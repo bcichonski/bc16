@@ -398,8 +398,10 @@ Use `-h` for help in each tool. File arguments accept a drive prefix: `[d:]name.
 | `texted` | `texted` | TextEd v1.2 (on `utils.bdd`, so run `b:` first), a line editor: `i <n> <s>` insert lines from `n` in steps of `s`, `p <n> <m>` print, `d <n> <m>` delete, `l <file>` load (replaces the buffer; a missing file prints the bdio error and keeps it), `s <file>` save (a missing file name or number prints an error and does nothing), `m` memory stats, `h` help, `q` quit |
 | `theodore` | `theodore` | On `utils.bdd`, so run `b:` first. Looking for uncle Theodore v1.1, a guessing game: find uncle Theodore among train stops 0..99 with north/south hints; the start stop comes from the hardware random generator; 100 (or more) quits |
 | `calc` | `calc` | On `utils.bdd`, so run `b:` first. Calculator v1.1, a bdos program (v1.1 adds input validation and the error messages): `h` help, `q` quit, and `+`, `-`, `*`, `/` on two operands (asked for with `1>` and `2>`, the result is printed after `res>`). An operand is a decimal number from 0 to 65535; anything else prints `error: bad number` and the operation stops there. Results are unsigned 16-bit and wrap modulo 65536 (`3-5` gives 65534), and `/` truncates (`100/7` gives 14). Dividing by 0 prints `error: division by zero`. Any other command prints `error: unknown command, type h for help` |
+| `basm` | `basm [d:]name` | assembler pass 1 (`BASM.PRG`, on `asm.bdd`): reads `NAME.BAS`, writes `NAME.BAI` on the same drive. Silent on success. See "The assembler" below |
+| `basm2` | `basm2 [d:]name` | assembler pass 2 (`BASM2.PRG`, on `asm.bdd`): reads `NAME.BAI`, writes the object `NAME.O` on the same drive and deletes `NAME.BAI`. Silent on success |
 
-`fddtest` and `debug` are in the sources but are not built onto the disc.
+`fddtest` and `debug` are in the sources but are not built onto the disc. `basm` and `basm2` are on the assembler disc, not on the system or the utilities disc.
 
 ### TextEd file format
 
@@ -418,6 +420,73 @@ ending with ` !ln`.
 
 For host text files (`ftool importtext` and `ftool exporttext`), see "Host text files" under "Building the system disc".
 
+## The assembler: `basm` and `basm2`
+
+The assembler runs on the BC64 in two programs, `BASM.PRG` (pass 1) and `BASM2.PRG` (pass 2). They are on the assembler disc
+`asm.bdd`. The design, the `.BAI` format and the measured sizes are in [06-bcc64.md](06-bcc64.md).
+
+### Commands
+
+```
+basm [d:]name      NAME.BAS -> NAME.BAI on the same drive
+basm2 [d:]name     NAME.BAI -> NAME.O on the same drive, and NAME.BAI is deleted
+```
+
+- `name` is the file name without its extension (an extension given is ignored). `d:` selects the drive; the default is the
+  active drive.
+- With no argument each program prints its usage. On success nothing is printed, except warnings.
+- The source is a texted file (the TextEd format, as `texted` saves it) or a plain text file. An `#include NAME.H` is
+  looked up on the source's drive, then on drive A.
+
+### Files
+
+| File | Written by | Contents | Kept |
+|---|---|---|---|
+| `NAME.BAI` | `basm` | the statements of the source, in the intermediate format | deleted by a successful `basm2`; kept after a `basm2` error, so `basm2` can be run again |
+| `NAME.O` | `basm2` | the BOF v1 object: the same bytes as `bc81asmc --obj` for the same source | deleted after an error |
+
+An existing `NAME.BAI` or `NAME.O` is deleted before the new one is created.
+
+### Errors
+
+```
+PROG.BAS:12: error: text
+```
+
+The format is `NAME.EXT:line: error: text`. `NAME.EXT` is the file that holds the line, which is an included header
+when the error is in one. The line number is decimal; in a texted source it is the TextEd record number. A warning is the
+same with `warning:` in place of `error:`. The first error stops the pass, the unfinished output is deleted, and nothing else
+is printed.
+
+### Limits
+
+- A line is at most 80 characters, not counting its number and its line end. `#include` nests at most 3 levels.
+- Names are 8+3 catalog names.
+- Pass 2 holds about 150 names of 8 characters. A full name table gives the error `too many names`.
+- `#code`, `#heap` and `#codelimit` are errors: the `.basm` syntax for them does not exist yet.
+- `.assert` is not checked. `basm` prints the warning `.assert not checked by basm`.
+- Blank lines are accepted.
+- Only the first error is reported. With several errors `basm2` may report a different first one than `bc81asmc`, which
+  sorts them by line.
+- A known quirk: a define name is replaced inside a multi-character `'...'` string and after a `:`. Do not use a define name in
+  those places.
+
+### The assembler disc
+
+`asm.bdd` is built by `./makedisc` from `src/asm.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the
+other discs, then `BASM.PRG` at track 12, sector 0, and `BASM2.PRG` after it. The two programs are built by `./buildasm`,
+which `./buildapps` calls, into the ignored folder `src/build/asm/`. The disc is not committed and not in the release zip.
+The measured code sizes are 32,183 bytes for `BASM.PRG` (457 bytes below the 32,640-byte limit) and 28,228 bytes for
+`BASM2.PRG` (4,412 below).
+
+Boot `asm.bdd` in drive A and put the work disc in drive B. Both programs are on A, so they run from the `A>` prompt, and
+the drive prefix names the work disc:
+
+```
+basm b:prog        PROG.BAS on B -> PROG.BAI on B
+basm2 b:prog       PROG.BAI on B -> PROG.O on B
+```
+
 ## Building the system disc
 
 From `src/` (the scripts pick the interpreter themselves: `winpty python` on Git Bash, else `python3`):
@@ -425,13 +494,13 @@ From `src/` (the scripts pick the interpreter themselves: `winpty python` on Git
 ```bash
 ./buildos      # bcOS ROM + boot loader + bdos shell
 ./buildtools   # ls cp format rm cha cat
-./buildapps    # helloworld texted theodore calc
-./makedisc     # convert each .btap to sectors, then build a fresh os.bdd (src/disc.bddmanifest) and utils.bdd (src/utils.bddmanifest)
+./buildapps    # helloworld texted theodore calc, and the assembler programs (buildasm)
+./makedisc     # convert each .btap to sectors, then build a fresh os.bdd (src/disc.bddmanifest), utils.bdd (src/utils.bddmanifest) and asm.bdd (src/asm.bddmanifest)
 ./run          # start the emulator; enter "os.bdd" when asked for the disk name
 ```
 
 A fresh clone must build first. Run the whole pipeline once: `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`.
-It recreates every ignored file that `disc.bddmanifest` and `utils.bddmanifest` use, the ROM, `os.bdd` and `utils.bdd`. `./run` prints this command
+It recreates every ignored file that `disc.bddmanifest`, `utils.bddmanifest` and `asm.bddmanifest` use, the ROM, `os.bdd`, `utils.bdd` and `asm.bdd`. `./run` prints this command
 when the ROM or `os.bdd` is missing. `python3 run_tests.py` runs it before the e2e tests.
 `debug`, `fddtest` and the programs in `src/bc/code/` are not part of the pipeline; build them on demand
 with `./bcc` (for example `./bcc bdos/debug`).
@@ -448,7 +517,7 @@ A single program can also be built with the console command `bcc bdos/ls` (after
 | `importsector in.bin disk.bdd track sector` | write a file to the disk starting at that sector |
 | `exportsector disk.bdd out.bin track sector` | read one sector out |
 | `dumpsector disk.bdd track sector count` | hex dump sectors |
-| `mkdisc disc.bddmanifest out.bdd` | build a disc from a manifest: places the files, writes the catalog. Any error stops it before anything is written (see below). `makedisc` runs it for `disc.bddmanifest` (`os.bdd`) and for `utils.bddmanifest` (`utils.bdd`) |
+| `mkdisc disc.bddmanifest out.bdd` | build a disc from a manifest: places the files, writes the catalog. Any error stops it before anything is written (see below). `makedisc` runs it for `disc.bddmanifest` (`os.bdd`), for `utils.bddmanifest` (`utils.bdd`) and for `asm.bddmanifest` (`asm.bdd`) |
 | `importtext DISC.bdd host.txt NAME.EXT` | add a host text file to an existing disc as the TextEd file `NAME.EXT` (line numbers 10, 20, 30 …). See "Host text files" |
 | `exporttext DISC.bdd NAME.EXT host.txt [--numbers]` | write the text of the TextEd file `NAME.EXT` to a host file, without line numbers; `--numbers` keeps the `<number> ` prefix of each record |
 

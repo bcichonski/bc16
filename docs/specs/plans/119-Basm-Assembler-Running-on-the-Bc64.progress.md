@@ -10,4 +10,4 @@ Wave snapshot: —
 | T3 | Pass 2: BASM2.PRG encoder and object writer | T2 | High | Done | opus 14:56–15:30 UTC; guard PASS, unit PASS, happy 54 OK, bcc64 16 OK; BASM2.PRG 28,228 B (4,412 left); name table 3,840 B (~153 names); ~0.6 s/stmt |
 | T4 | Byte-identity e2e: runtime.basm, sample modules, all forms | T3 | Medium | Done | sonnet 15:31 UTC, paused by API rate limit, resumed 19:01, finished 19:27; forms_all 124 s, fixkinds 97 s, runtime.basm 749 s (pass1 610 s + pass2 139 s, session timeout raised via mock in the test); tests.yml e2e timeout 10→20 min; wave guard PASS, unit PASS |
 | T5 | Workflow and error e2e: texted → basm → blink.py → run | T3 | Medium | Done | sonnet 15:31 UTC, paused by API rate limit, resumed 19:01, finished 19:14; workflow 51 s (happy), user errors 72 s; happy 55 OK, unit PASS |
-| T6 | Docs, decision C13, sizes and memory | T4, T5 | Low | In progress | haiku, started 19:28 UTC |
+| T6 | Docs, decision C13, sizes and memory | T4, T5 | Low | Done | haiku, started 19:28 UTC, finished 19:45 (fix-up: C13 plan-letter refs removed); guard PASS, unit PASS |

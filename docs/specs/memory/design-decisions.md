@@ -898,6 +898,39 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - the contracts, the limits (80-character lines, 255-byte code units, 3 include levels) and the file-kind rule are in `docs/06-bcc64.md`, "Shared tool modules (RDR, PRE, BOFW)".
 - **Trade-offs:** the three modules are only as small as their callers allow: every program that includes one pays for every function it contains (until dead-code elimination, C9, keeps only what is called). The caller owns the memory and must size the contexts. Three include levels are less than the host B sources nest, which is enough for BASM's `.h` includes but not for the compiler passes, which will need more. A plain file whose first line looks like a texted record is read as texted. A BOF file is sector padded after `END`, and readers ignore the padding (G15; owner decision on #118).
 
+---
+
+### C13. The BC64 assembler is two programs, BASM and BASM2, joined by a binary `.BAI` file (#119)
+- **Purpose:** an assembler that runs on the BC64 and writes the same object as `bc81asmc --obj` (A14), each program within
+  the 32,640-byte limit of one PRG.
+- **Rationale:** the shared base (`std.b`, `bdosh.b`, RDR, PRE and BOFW) alone is 26,677 bytes, so one program with the
+  parser and the encoder cannot fit. Doc 07 estimated 25–30 KB for one program; the measured code of the two programs is
+  60,411 bytes. Overlays are not available (blink has no overlay support). So the work is cut where the text ends: pass 1
+  (`basm`) reads the source and chooses the form of each statement, and pass 2 (`basm2`) writes the bytes and the object.
+  The cut matches the pass model of doc 07 (`bcc`, `bcc2`, `bcc3`). The `.BAI` format is the only contract between the
+  passes, and it lives in one shared module, `basmi.b`/`basmi.h`, so neither pass touches a record's bytes itself.
+- **Usage:**
+  - `basm [d:]name` reads `NAME.BAS` and writes `NAME.BAI` on the same drive; `basm2 [d:]name` reads `NAME.BAI` and writes
+    `NAME.O` on the same drive, then deletes `NAME.BAI`. No argument prints the usage. Both are silent on success;
+  - an error prints `NAME.EXT:line: error: text`, stops at the first error and deletes the unfinished output. After a
+    `basm2` error `NAME.BAI` stays, so the pass can be run again;
+  - the form table is only in pass 1 and the encoding table only in pass 2, so a syntax error is found before pass 2 runs
+    and pass 2 needs no text parser. `.assert` is skipped with a warning, since it writes no bytes and checking it would
+    need the second read of the source that A14 avoids. Blank lines are accepted, since they write no bytes, and
+    `runtime.basm` comments are wrapped to 80 characters so the file can be read on the BC64, which changes no output;
+  - the programs are built by `src/buildasm` (called by `buildapps`) into the ignored `src/build/asm/`; the disc `asm.bdd`
+    (`src/asm.bddmanifest`) is built by `./makedisc`, is not committed and is not in the release zip, since the work disc
+    is the space-critical one and the release is a follow-up;
+  - the sizes and memory are in `docs/06-bcc64.md`, and the user commands in `docs/05-bdos.md`. The e2e tests are the
+    area `bcc64` (`test_e2e_basm_*`, `test_e2e_basm2_*`).
+- **Trade-offs:** the user runs two commands and keeps a `.BAI` file between them. Every label reference is a fix (A14), so
+  the `.BAI` carries the names, and pass 2's name table caps the names at about 150 of 8 characters. `BASM.PRG` has only
+  457 bytes of code room, so any growth must be measured, and it may need to move to `basm2` or to a shared module. With
+  several errors, `basm2` may report a different first one than `bc81asmc`. PRE replaces define names inside multi-character
+  strings and after `:`, which the host does not do. Byte identity holds only for the sources that `bc81asmc --obj` accepts.
+
+---
+
 ## bcOS (`src/bc81asmc/bcOS/`)
 
 ### O1. The ROM stays minimal; features go to libraries or bdos
