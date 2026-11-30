@@ -7,6 +7,9 @@ Reference: `docs/02-assembler.md` has the syntax and full instruction encoding.
 
 ```bash
 cd src && python3 bc81asmc/bc81asmc.py --verbose path/file.basm   # -> path/file.btap (always btap)
+cd src && python3 bc81asmc/bc81asmc.py --lst path/file.lst --map path/file.map path/file.basm   # also the listing and the symbol map (both optional)
+cd src && python3 bc81asmc/bc81asmc.py --obj path/file.basm       # -> path/file.o (BOF v1) instead of the .btap; not with --lst/--map
+cd src && python3 bc81asmc/bc81asmc.py --dump path/file.o         # print the records of an object file, one per line
 bc81asmc --verbose path/file.basm                                 # same via the console command (`pip install -e .`), any directory
 cd src/bc81asmc && python3 -m unittest discover -s tests -t . -p "*_tests.py"   # grammar and emit tests (silent)
 cd src/bc81asmc && python3 -m unittest tests.bc81asmc_tests.TestGrammar.test_hex_imm8
@@ -15,6 +18,8 @@ cd src/bc81asmc && python3 -m unittest tests.bc81asmc_tests.TestGrammar.test_hex
 The diagnostics tests are `tests/bc81asmc_diag_tests.py` (records, formatter, parse-error conversion),
 `tests/bc81asmc_compile_diag_tests.py` (errors raised by `compile()`) and `tests/bc81asmc_cli_tests.py`
 (stderr, exit codes and `--verbose`, run as subprocesses).
+The listing and map tests are `tests/bc81asmc_listing_tests.py` (the formats, `read_map`, the real bcOS and boot images,
+and the `--lst`/`--map` flags as subprocesses).
 
 ## How it works
 
@@ -44,8 +49,30 @@ The diagnostics tests are `tests/bc81asmc_diag_tests.py` (records, formatter, pa
   Node positions are attributes (`lineno`, `col`), not dataclass fields, so node equality is
   unchanged. A new check (e.g. the `.assert` evaluation, #8) must append a `Diagnostic` and raise through
   this module, never `print` or raise a bare exception. Only `main()` prints and exits.
+- **Pre-pass (#114)**, `bc81asmc_pre.py`, before the parser. `assemble_text(text, path)` in `bc81asmc.py` runs
+  `prepass()` first. It replaces each `#include`, `#define` and `#link` line in the text handed to the parser with a bare
+  `;` comment line (blank lines are a syntax error in bc81asmc), so line numbers stay the same;
+  it reads B headers in the directory of the main file, and records the define table (`context.define_table`, a `DefineTable`), the `#link` names (`context.link_names`) and the non-fatal warnings
+  (`context.warnings`). Any pre-pass error stops the run before parsing. Name resolution is not in the pre-pass: a
+  name in a numeric operand is resolved in `bc81asmc_ast.py` (`CodeContext.number`, through `NameRef` in the grammar),
+  so the width comes from the operand. Tests: `tests/bc81asmc_pre_tests.py` (the pre-pass),
+  `tests/bc81asmc_pre_cli_tests.py` (the CLI, as subprocesses) and `tests/bc81asmc_define_operand_tests.py` (names in
+  operands).
 - Output is a `.btap` file: a 24-byte preamble (`00 ff 00 ff bc 05`, org, length, name),
   then every byte expanded to 8 bit-bytes, LSB first.
+- `--lst FILE` and `--map FILE` (#9). `compile()` keeps a `LineRecord` (line number, start and end address) per
+  source line in `context.line_records`, and the labels and `.def`s in `context.label_addresses` and `context.defs`.
+  The formatters in `bc81asmc_listing.py` (`format_listing`, `format_map`) read the bytes after pass 2, so the
+  listing shows the patched values. The module does no I/O: `main()` writes the files, after the `.btap` and only
+  on success.
+- **Object mode (`--obj`, #115)**, `bc81asmc_obj.py`. `main()` runs the normal pass 1 (`first_pass`), then
+  `compile_object()` classifies every name (global, external, local `.def`, local label; `.global`, `.extern` and `.sect`
+  are AST nodes that emit nothing), checks the object-mode rules, turns every label reference into a fix entry (the AST
+  marks which `hi`/`lo` references form one `ABS16` or `HILO` pair) and writes the records line by line through the shared
+  `src/bof.py` (`BofWriter`, the reader and `format_dump`, also used by `--dump`; G15, A14). The module does no I/O: `main()`
+  writes `file.o`, only on success. Flat output is unchanged. Tests: `tests/bc81asmc_obj_tests.py`,
+  `tests/bc81asmc_obj_cli_tests.py` (subprocesses), `tests/bc81asmc_object_directives_tests.py` (the directives) and
+  `src/tests/test_bof.py` (the BOF module).
 
 ## Rules
 

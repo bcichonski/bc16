@@ -49,7 +49,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   to the map is a cross-cutting story: update all of them plus `docs/05-bdos.md`.
   The map is checked at build time: `boot.basm` asserts the boot sector size (`<= 0x0e80`), the
   compiler asserts every program's image ends below its `#heap` and `bdos.b` ends below `0x5d00`
-  (`#codelimit`), and bcOS's asserts follow once #30 lands (#8).
+  (`#codelimit`), and bcOS's asserts follow once #30 lands (#8). The symbol maps of a build are
+  checked against this table by `python3 scripts/check_memory_map.py` (its test builds fresh maps), #9.
 - **Trade-offs:** one program at a time. Growth in bcOS or bdos forces coordinated address
   moves.
 
@@ -184,6 +185,43 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   decides.
 
 ---
+
+### G17. The reference linker fixes the link rules that BLINK will copy
+- **Purpose:** one set of link rules for the host linker `blink.py` (#117) and for BLINK on the BC64 (#126). `blink.py` links
+  BOF v1 objects (G15) into a raw image, so real links prove the object format and the algorithm before BASM (phase 2) and
+  BLINK (phase 3) copy them. The rules below are the contract: a change to one is a change to both, like G15.
+- **Rationale:** the linker decides what the program image is, so what it keeps, where it places things and which checks stop a
+  link must be fixed before a second implementation exists. Doing it on the host first, with unit tests, catches a wrong rule
+  before BLINK copies it. The algorithm is in [07, "What the linker does"](../../analysis/07-self-hosted-compiler.md#what-the-linker-does)
+  and ["Linker algorithm (BLINK)"](../../analysis/07-self-hosted-compiler.md#linker-algorithm-blink); the decisions that depart from
+  it or fill a gap are below.
+- **Usage:**
+  - **command line:** `cd src && python3 blink.py NAME [--lib DIR]`. `NAME` is a module name or a path, with or without `.o`; the
+    main object is `NAME.o` (lower case). The output is `NAME.prg` beside the main object: a raw image loaded at `#code`;
+  - **module list:** `RUNTIME` first, then `NAME`, then each `de` (NEED) name not yet listed, in discovery order. A module `M` is
+    `m.o`, searched in the main object's folder, then in the library folder (`src/bc/`, where `./buildos` writes `runtime.o`,
+    or `--lib DIR`). A missing module is an error naming the module that needs it;
+  - **roots:** every `SECTABS` section, the entry (the first section of `RUNTIME`, `runtime_entry`) and the section that defines
+    the global `F_main`. `F_main` is required. The roots are G15's plus `F_main`, because the entry does not call `F_main` until
+    #121. Dead sections are dropped: a section no root reaches is not in the image, and an undefined symbol used only by dropped
+    sections is not an error;
+  - **placement:** the entry first, so it is at `#code`; then `F_main`'s section, so the entry, which falls through, reaches
+    `main`; then the other kept `SECTSTAT` sections in module-list order and section order. A `SECTABS` section keeps its address
+    and is not part of the appended image;
+  - **linker symbols:** `__end` is the address after the last placed byte; `__heap` is the `#heap` value, defined only when an
+    object sets `#heap`. Both are defined by the linker, and an object defining either is a duplicate-symbol error;
+  - **checks, before any output:** the appended image over 32,640 bytes (255 sectors) is `program too big`; an end address that
+    reaches `#heap` or `#codelimit` is an error. Relative jumps (`REL7`, `REL15`) that are out of range are errors naming the
+    symbol (a local label as `MODULE label n`), found by the same pass 2 that builds the image;
+  - **errors and output:** every error is printed on stderr as `blink: error: <message>`, and the exit status is `1`. A failed link
+    creates no file and leaves an old `NAME.prg` as it was: the image is written through a temp file, only after every check
+    passed. A successful link prints `blink: NAME -> NAME.prg, N bytes, K sections kept, D dropped` and exits `0`;
+  - **determinism:** the same objects give byte-identical output.
+- **Trade-offs:** requiring `F_main` also for an assembly-only program is the conservative reading of the issue, and `__heap`
+  without a `#heap` is undefined rather than an error: both are assumptions to revisit with #121. There is no `disc full` check
+  (no disc on the host; BLINK has it, phase 3), no library archive (`LIBB.L`, later) and no dependence on #188: the linker reads
+  every G15 record, so BOF v1 does not change for two-pass `--obj`. Keeping `F_main` as a root until #121 costs nothing once the
+  entry calls it, and keeps an assembly-only program linkable now.
 
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
@@ -479,7 +517,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     language. It compares two operands (a `:name` or a literal, no arithmetic) and emits no bytes (#8);
   - lowercase only;
   - fixed-width hex: `0xHH`, `0xHHHH`, `#0xH`;
-  - generated `.basm` must follow the same rules.
+  - generated `.basm` must follow the same rules;
+  - `.db` also takes `hi(:name)` / `lo(:name)` operands, one byte of a label address each (A12).
 - **Trade-offs:** verbose hand-written asm, and idioms like `xor a` + `jmp z` for
   unconditional jumps.
 
@@ -598,6 +637,64 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - BASM must encode the same way when it exists (`docs/analysis/08-self-hosted-roadmap.md`, step 15).
 - **Trade-offs:** no CPU change: a hand-encoded `D0 xx` still decodes with port register 0, so only the assembler refuses to produce the other forms. The register form `out #r, r2` (`D8 r r2`) is unchanged.
 
+### A12. `.db` takes `hi(:name)` and `lo(:name)`: one byte of a label address
+- **Purpose:** let a `.db` line hold a single byte of a label's address, so generated or hand-written raw bytes can mix opcodes with address halves (the compiler's raw-byte `asm` statement, #120, passes the same spelling through).
+- **Rationale:** `.db :name` only emits both bytes, and `.mv` only loads a register pair, so a lone address byte could not be expressed. The new forms are operands, not an expression language: A3 stays (no arithmetic, no `:label+n`). They reuse the hi/lo emission `.mv` already has, so they resolve in pass 2 like `.db :name` and `.mv`.
+- **Usage:**
+  - `.db hi(:name)` emits the high byte, `.db lo(:name)` the low byte; lowercase, blanks inside the parentheses allowed;
+  - `name` is a label or a `.def` constant, forward or backward; an unknown name is the same positioned `undefined label` diagnostic as for `.db :name`;
+  - they mix with `0xHH`, `'text'` and `:label` in one `.db` line (`docs/02-assembler.md`).
+- **Trade-offs:** one more operand form in the grammar; nothing else (no arithmetic on the result).
+
+### A13. `#include`, `#define` and `#link` are a pre-pass; names are resolved in numeric operands
+- **Purpose:** let assembly source share named constants (device ports, addresses, masks) through B-style headers,
+  using `#include` and `#define` as B does (issue #114, roadmap step 32).
+- **Rationale:** a line pre-pass, not text substitution. The operand width is known only to the parser, because
+  the literals are fixed-width hex, and B's decimal and char forms are not assembly syntax, so substituting text would
+  need width-aware rewriting or a looser grammar. An included file is a B header: it carries defines, includes
+  and links, its prototypes are skipped and assembly code is never included (modules are linked from #115). `:name` is
+  never replaced, which differs on purpose from B's `asm` strings (C10). A value is checked only where a name
+  uses it, a define takes effect in reading order, and a redefinition warns with the last value winning.
+  Include paths are relative to the main file's directory at every level, with no depth limit, and a cycle is an error.
+  `#link` is recorded for `--obj` and changes no output. Register and pair names cannot be defined.
+- **Usage:**
+  - `#include NAME` reads a B header; `#define NAME value` names a number (decimal, `0x` hex of any digit count, or a
+    `'c'` char) that can stand where an operand takes a number; `#link NAME` records a module;
+  - a directive line emits nothing and has no address, and line numbers are unchanged (`docs/02-assembler.md`).
+- **Trade-offs:** one more line kind in front of the grammar; names are not expanded in strings, comments or labels, so
+  a label-like constant needs a `.def`; a bad value is reported at its use, not at its `#define`; a header cannot hold
+  code.
+
+### A14. `--obj` writes BOF v1 object files; names are classified at first sight, declarations come first
+- **Purpose:** make `bc81asmc --obj file.basm` write a relocatable `file.o` in BOF v1 (G15), the byte-exact reference
+  that BASM (phase 2) must reproduce and the input of `blink.py` (#117) (issue #115, roadmap step 33).
+- **Rationale:**
+  - one shared module `src/bof.py` holds the writer, the reader and the dump, so `blink.py` and `bc --obj` (#121) use
+    the same code (the ISA module, G14, is the precedent);
+  - the module name and the `NEED` names are upper case (BFS names, doc 07's `HELLO.O`); symbol and section names keep their case;
+  - code before the first `.sect` goes into an implicit `SECTSTAT` named after the module, so any plain `.basm` makes a
+    usable object; an `.org` file is one `SECTABS` section, and `.sect` there is an error;
+  - **declarations come first**: `.global`/`.extern` before any use or definition of the name, and a `.def` before its
+    first use. BASM reads the source once; at a forward reference it must already write the target (local label
+    `0x8000 | n` or symbol `k`), and no G15 record can later turn a local label into a global or a `.def` value.
+    Relaxing the rule needs a BASM declaration pre-scan or a format version bump, both owner decisions, so it stays;
+  - every label reference is a fix entry, numbered at first use (local labels by first appearance, `EXTRN` at first
+    use); only a local `.def` is resolved in place, as in a flat build;
+  - `de`, `ad` and `ab` records flush the open `CODE` record too (a clarification of G15's writing rules, no layout change);
+  - `.assert` naming a label is evaluated in an `.org` file and skipped with a warning in a relocatable module (the
+    address exists only after linking; the linker checks the image end);
+  - `.global`, `.extern` and `.sect` are no-ops without `--obj`, so every flat build is byte-identical and a runtime
+    source with `.sect` lines can still be pasted into one;
+  - no assembler syntax for `ad` records: no `.basm` uses `#code`/`#heap`/`#codelimit`, and #121, the first producer, adds
+    what it needs;
+  - `bc81asmc --dump file.o` is the dump command (the reader lives with the writer), not an `ftool` command.
+- **Usage:**
+  - `bc81asmc --obj file.basm` writes `file.o` and no `.btap`; it cannot be combined with `--lst` or `--map`;
+  - `bc81asmc --dump file.o` prints one line per record (`docs/02-assembler.md`, "Object files (`--obj`)").
+- **Trade-offs:** a source that uses a `.def` or a name before declaring it fails with `--obj` (not flat); a relative jump
+  to a local `.def` needs an `.org` file; an `.assert` on a label in a relocatable module is not checked until linking
+  (a warning marks it); `ad` records cannot be produced from assembly yet.
+
 ---
 
 ## Compiler (`src/bc/`)
@@ -617,6 +714,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Rationale:** CPU stack frames are 2–3 bytes per item (E4) and awkward to index.
   A separate stack (`sys_stackhead`, after the program image) with offset-based helpers
   is compact.
+  The calling convention built on it is frozen as an ABI in G16.
 - **Usage:**
   - a call pushes a scope (moves `sys_stackhead` forward), stores the arguments as the
     callee's first locals, `cal`s, then pops the scope;
@@ -651,6 +749,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   (bdos, texted).
 
 ### C5. Modularity is textual: `#include`/`#define`, one image, no linker
+*(Superseded by G16 once programs are linked, phase 3; today's host builds still work as described here.)*
+
 - **Purpose:** keep the compiler single-file-in, single-file-out.
 - **Rationale:** a linker and object format would double the toolchain. Textual inclusion
   is enough at this scale.
@@ -730,11 +830,58 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     entry code by `:label` references, in source order;
   - references inside `asm` strings count, and so do labels defined inside them (bdos.b's `main` loads
     `:bdio_call`, defined in an `asm` string of `bdio.b`); `;` comments do not count;
-  - the runtime is a list of fragments with declared dependencies (`bc_stdlib.py`); a fragment is emitted when
-    kept code references one of its labels, plus its dependency closure, in template order;
-  - each fragment is meant to become one `.sect` of `runtime.basm` (#116).
+  - the runtime is a list of fragments with dependencies derived from their references (`bc_stdlib.py`, C11); a
+    fragment is emitted when kept code references one of its labels, plus its dependency closure, in template order;
+  - each fragment is one `.sect` of `src/bc/runtime.basm` (C11).
 - **Trade-offs:** a false `:name` match only keeps code. A function reached only by a computed address (no
   label reference) would be dropped: take its address with `.mv rr, :label` in `asm` to keep it.
+
+### C10. Raw-byte `asm` statement and `#link` (syntax only until `--obj`)
+- **Purpose:** let B code place exact bytes and name the objects a header needs, without the compiler
+  needing an assembler (#120, roadmap step 38).
+- **Rationale:** `asm "…"` is text that an assembler on the BC64 would have to parse. A list of numbers and
+  label references maps one-to-one to `.db`, so the compiler stays a pass-through. The item set is the one
+  07 lists for BCC: no char literals, no expressions (A3).
+- **Usage:**
+  - `asm item, item, …;` writes one `.db` line in place. Items: a number 0–255 (decimal or `0x`) or a `#define`
+    name for one (1 byte); `:name` (2 bytes, high byte first); `hi(:name)` / `lo(:name)` (1 byte). A bad item
+    gives `raw asm: …` through `Context.add_error` (C6), and every bad item is reported;
+  - labels in items count for the dead-code step (C9), as labels in `asm` strings do;
+  - `#link NAME` is accepted and recorded per compile; it changes no output;
+  - the `--obj` side is #121, not this decision: `:name` becomes an `ABS16` fixup, `hi(:name)` / `lo(:name)`
+    become `HI8` / `LO8`, and each `#link` name becomes a `de` (NEED) record;
+  - `asm "…"` stays until #127.
+- **Trade-offs:** `'a'` is not an item, so a char byte is written as a number. A `#define` named like a label
+  used as `:name` replaces it too (D3, the same as in strings today). `hi`/`lo` in `.db` need the assembler
+  to know them (A12).
+
+---
+
+### C11. The runtime is an assembly source, `runtime.basm`, one section per routine
+- **Purpose:** keep the runtime routines in one assembly file that `bc` and `bc81asmc --obj` both read, so the
+  runtime can be linked as an object (`RUNTIME.O`) and dead-code elimination keeps only the routines a program uses (#116).
+- **Rationale:** the runtime was Python strings with a declared dependency list that had to match the text. An
+  assembly source is what BASM on the BC64 (phase 2) and the linker need. One `.sect` per routine gives the object
+  one section per routine, and deriving the dependencies from the `:label` references removes the list.
+- **Usage:**
+  - `src/bc/runtime.basm` is the only source of the routines. Edit the `.basm`, not Python. No blank lines
+    (`bc81asmc` rejects them);
+  - layout: a preamble (a header comment, `.extern sys_stackhead` and `sys_heaphead`, one `.global` per section
+    label, except the `os_metacall` `.def`); then the entry section `runtime_entry` (the banner comment and the
+    8-byte head, always emitted; the program entry stub moves here in #121); then one `.sect NAME` per routine or
+    data label, in the order the runtime emits them;
+  - `.global` is each section's own label (the routines, `sys_stdprntf`, `sys_seektmp`), not internal labels such as
+    `poke16_ok`, so generated code in another module can call or load them;
+  - `bc_stdlib.py` loads the file and keeps its public names; each `.sect` becomes a `Fragment` whose `deps` are the
+    other sections whose labels it references (the fixups of the object). The per-program tail (`sys_heaphead`
+    data, `sys_stackhead`, `sys_codeend`) stays generated by `bc`, not in the file;
+  - the emitted text of every program is unchanged (`python3 scripts/code_size.py --check`);
+  - `./buildos` runs `bc81asmc --obj` on the file to build `src/bc/runtime.o` (module `RUNTIME`). The object is
+    ignored by git (`*.o`) and not shipped yet. Tests check its structure (sections, globals, externs, fixups against
+    the derived dependencies), not its bytes: #188 changes the object format.
+- **Trade-offs:** `bc` drops the preamble and the `.sect` lines, so a directive that only `--obj` reads never reaches a
+  flat program; the build and the tests are what catch it. A label that is not `.global` cannot be linked from
+  another module.
 
 ---
 
@@ -951,7 +1098,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Rationale:** compiler output churned every PR that touched the compiler, and the ignore list had drifted from what was tracked (37 tracked-but-ignored files).
 - **Usage:**
   - a `.basm` with a `.b` of the same name in the same folder is a build output; ignored, never committed;
-  - ignored: `.genb`, `.btap`, `.sector(s)`, `.b81`, `.bdd`, including the ROM `bcos_v1_2_0.b81` and `src/os.bdd`. Committed exceptions: `bdos/testb.sectors` (the only tracked binary), hand-written `.basm` (`bcos.basm`, `boot.basm`, `examples/*.basm`);
+  - ignored: `.genb`, `.btap`, `.lst`, `.map` (the assembler listing and symbol map, #9), `.sector(s)`, `.b81`, `.bdd`, including the ROM `bcos_v1_2_0.b81` and `src/os.bdd`. Committed exceptions: `bdos/testb.sectors` (the only tracked binary), hand-written `.basm` (`bcos.basm`, `boot.basm`, `examples/*.basm`);
   - every `.basm` written by `bc` starts with `; generated by bc from <name>.b - do not edit`;
   - CI guards it: `git ls-files -i -c --exclude-standard` must print nothing, no tracked `X.basm` may sit beside a tracked `X.b`, and the e2e job runs `run_tests.py --group e2e` (which builds) and fails if `git status` is not clean afterwards; nothing is restored;
   - `run_tests.py` (all and e2e) builds `buildos`, `buildtools`, `buildapps`, `makedisc` first; `--no-build` skips it, `--group unit` never builds; every e2e test boots a temp copy of the fresh `os.bdd`; the real-ROM tests are in `test_e2e_rom.py`;
@@ -998,3 +1145,104 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - the emulator has `src/` on `sys.path`; the assembler, which runs with `src/bc81asmc/` first, appends `src/` to `sys.path` before importing the module;
   - to change an encoding, edit the module and `docs/02-assembler.md`, add tests on both sides, and extend the agreement and form-table tests.
 - **Trade-offs:** the tools now share one import outside their own folders, so each must find `src/` on its path. A mistake in the module breaks both tools at once, which the agreement and form-table tests are there to catch.
+
+### G15. Object files are BOF v1, a record stream whose layout is frozen
+- **Purpose:** one object format for every tool that writes or reads `.o` files: `bc81asmc --obj` (#115), `bc --obj` (#121), the
+  linkers `blink.py` (#117) and BLINK, and later BASM and BCC3 on the machine. The layout is a contract between them, like G1 (#113).
+- **Rationale:** bdos files are read strictly in order (no seek) and a writer can't know sizes before it writes, so the format is a
+  stream of short records with no index. One section per function makes dead-code elimination exact. 16-bit fix entries keep the
+  target in the placeholder, so a call or jump costs 1 fix byte. The design and its sizes are in
+  [07, "Object file format"](../../analysis/07-self-hosted-compiler.md#object-file-format); the record layout was decided on 2026-11-13
+  and the section records `SECTSTAT`/`SECTABS` in #113.
+- **Usage:**
+  - every record is `tag(1) length(1) content[length]` (content at most 255 bytes; a reader skips a record it doesn't need by its
+    length); 16-bit values are big-endian (G6); a name is the rest of its record and carries no length of its own;
+  - the records:
+
+    | Tag | Record | Content | Meaning |
+    |---|---|---|---|
+    | `b0` | header | `version(1) module-name` | always first, so the tag is also the magic number |
+    | `ee` | `EXTRN` | `name` | declares symbol number k (k = 0, 1, 2… in order of the `ee` records); defined in this or another module |
+    | `de` | `NEED` | `module-name` | from `#link module-name`: `module-name.O` must be linked too; missing is an error |
+    | `ad` | `ADDR` | `kind(1) value(2)` | from `#code` (kind 0), `#heap` (1) or `#codelimit` (2): an address of the finished program |
+    | `55` | `SECTSTAT` | `name` | starts a relocatable section (one function plus its strings); the section offset starts at 0; kept only if something kept refers to it |
+    | `5a` | `SECTABS` | `address(2) name` | starts a section placed at `address`: never moved, always kept; the section offset starts at 0 |
+    | `91` | `GLOBL` | `name` | the global symbol `name` is at the current section offset |
+    | `c0` | `CODE` | `bytes` | code/data bytes appended to the current section, placeholders included |
+    | `1a` | `LABEL` | `n(2)` | local label n is at the current section offset |
+    | `ab` | `ABS` | `value(2) name` | an absolute global symbol (from `.def`) |
+    | `f1` | fix `ABS16` | `offset(1)…` | 16-bit absolute address at each offset; the target is in the placeholder |
+    | `f2` | fix `REL15` | `offset(1)…` | 15-bit relative offset (`jrx`, `clr`); the target is in the placeholder |
+    | `f8` | fix `HI8` | `(offset(1) target(2))…` | high byte of the target's address |
+    | `f9` | fix `LO8` | `(offset(1) target(2))…` | low byte of the target's address |
+    | `fa` | fix `REL7` | `(offset(1) target(2))…` | 7-bit relative offset (`jmr`) |
+    | `fb` | fix `HILO` | `(offset(1) target(2))…` | high byte at `offset`, low byte at `offset + 2`: the `18 hh 14 ll` of `.mv csci, :x` |
+    | `ed` | `END` | – | end of the module: `ed 00` |
+
+  - fix records patch the `CODE` record they follow; each `offset` is a position in that record. A target is 16 bits: top bit clear =
+    symbol k (the k-th `ee` record), top bit set = local label n in the low 15 bits. `f1`/`f2` keep the target in their 2-byte
+    placeholder, so an entry is only the offset; `f8`, `f9`, `fa` and `fb` have 1-byte placeholders (written as `00`) and carry the
+    target in the entry. There is no addend. `REL15`/`REL7` are encoded as the assembler does (G5); a target out of range is a link
+    error naming the symbol;
+  - writing rules, which make the output deterministic: the `CODE` record is flushed when full, before a `LABEL`, `GLOBL`, `SECTSTAT`,
+    `SECTABS`, `ee` or `END`, and before a template (or raw `asm` item) that wouldn't fit whole, so a placeholder never straddles two records;
+    `de`, `ad` and `ab` records flush the open `CODE` record too, so the bytes before them are written first;
+    the fix records follow their `CODE` record directly, in tag order `f1`, `f2`, `f8`, `f9`, `fa`, `fb`, with offsets ascending,
+    empty lists not written, and a list over 255 bytes continued in another record with the same tag; every symbol a fix refers to
+    is declared by an `ee` record before the `CODE` record that uses it, written at its first use (a call within the module goes
+    through an `ee` too; `91` defines a name but allocates no number); a `de` for every `#link` and an `ad` for every `#code`, `#heap`
+    or `#codelimit` line is written where it appears, repeats included;
+  - sections: a `SECTSTAT` (`55`) section is relocatable and the linker keeps it only if something it keeps refers to it. A
+    `SECTABS` (`5a`) section is placed at the absolute `address(2)` instead of being appended to the image; it is not moved, it is
+    always kept, and overlapping another section is a link error naming both. An `.org` file assembled with `--obj` is one
+    `SECTABS` section at its `.org` address (A10). There is no flags byte. The dead-code roots are every `SECTABS` section plus the
+    first section of the first linked object, the entry (the runtime entry stub, or the entry of an assembly-only program), which
+    is placed at `#code`. The runtime entry stub refers to `F_main`, so a B program's roots are the same as "from `main`" today.
+    Section offsets start at 0 either way, and fix-ups in a `SECTABS` section resolve like any other;
+  - version: the header content starts with `version = 01`. A reader rejects any other version; any change to a record layout or
+    a flag meaning bumps it;
+  - worked example: the byte-exact `HELLO.O` of `word main() { puts("hi"); return 0; }` is in
+    [07, "Object file format"](../../analysis/07-self-hosted-compiler.md#object-file-format).
+- **Trade-offs:** no index, so a linker reads every object twice (symbols, then emit); a `CODE` record holds at most 255 bytes and an
+  `ee` flushes it, so short records cost 2 bytes of header each (a `.o` measured 1.7–1.9 × the code size in #115, mostly from `LABEL` records; see 07, "Size"). A new kind of section takes a new tag and a version bump. The two section tags are the
+  owner's decision in #113 (they replace a flags byte).
+
+### G16. The B calling convention is a frozen ABI, with fixed symbol names
+- **Purpose:** assembly modules (`.basm`, `runtime.basm`) call B and are called by B, and modules from different tools are linked
+  (G15). So the way arguments, results and registers are passed, and the names of the symbols, are a contract, like G1 (#113).
+- **Rationale:** until now the convention was only how the host compiler happens to work (C2). Writing it down as it is today costs
+  nothing and keeps every existing library working; changing it later would break every assembly routine. The design is in
+  [07, "The calling convention becomes an ABI"](../../analysis/07-self-hosted-compiler.md#the-calling-convention-becomes-an-abi) and
+  ["Symbol names"](../../analysis/07-self-hosted-compiler.md#symbol-names); every rule below was checked against `src/bc/bc_ast.py`
+  (`EXPRESSION_CALL`, `FUNCTION_DECLARATION.add_func_params`, `STATEMENT_RETURN`, `Context.push_scope`/`emit_stackhead_down`).
+- **Usage:**
+  - **arguments:** the caller moves `sys_stackhead` forward by the size of the locals it has declared so far (`push_scope('CALL')`),
+    stores the arguments there as the callee's first locals, `cal`s, then moves `sys_stackhead` back (`pop_scope`). The callee never
+    moves `sys_stackhead` itself. An argument's offset is the sum of the sizes of the arguments before it (byte 1,
+    word 2): in `poke8(word Paddr, byte value)`, `Paddr` is at 0 and `value` at 2. Assembly reads them as the compiler does:
+    `mov a, 0x02` + `cal :stackvar8gt8`;
+  - **variadic functions** (`printf(word PformatStr)***`): a hidden word with the number of arguments is added before the declared
+    parameters (offset 0), then the fixed arguments, then the extra ones, each as a word. For `printf`: the count at 0, `PformatStr`
+    at 2, the extra arguments at 4, 6, …;
+  - **return value:** in `csci`, which callers use whole (C3). A routine whose prototype says `byte` must return it with `cs` = 0, so
+    a caller can treat the result as a word. A `return e` leaves `e` in `csci`, and the unwinding `STACKHEAD -=` preserves `csci`;
+  - **registers:** the callee may change all of them, `A` and `F` included. A caller keeps live values on the CPU stack, as generated
+    code does. The CPU stack is balanced on return;
+  - **calling B from assembly:** move `sys_stackhead` forward past the routine's own frame (`stackheadrll8`, as in generated code),
+    store the arguments, `cal`, move it back. A leaf routine that keeps nothing on the software stack doesn't touch `sys_stackhead`;
+  - **entry from outside B:** code entered by something other than a B call is an assembly stub that builds a frame and calls B:
+    bcOS calling `bdio_call` through slot `0x37`, and the program entry in `runtime.basm`, which refers to `F_main`;
+  - **symbol names:** a B function `name` is the global symbol `F_name` (one namespace, so the prefix keeps B's `peek16` apart from
+    the runtime's `peek16`). `G_name` is reserved for B globals. Every other label (jump and string labels of a B function, assembly
+    labels like `poke16` or `sys_stackhead`) is local to its module and isn't callable from B by name. An assembly routine callable
+    from B defines `F_name`, exports it with `.global F_name`, and B sees it through a prototype in a `.h` file, which gives the
+    argument sizes the caller needs: `byte poke8(word Paddr, byte value);`;
+  - **replaces C5 from phase 3:** once programs are linked (#121–#126), "one image, no linker" (C5) no longer holds; this decision
+    and G15 are how modules fit together. Until then C5 describes how the host builds work.
+- **Known quirk:** the host compiler doesn't truncate a `byte` function's return value today: `byte f() { return 300; }` compiles to
+  `mov cs, 0x01` / `mov ci, 0x2c` / `ret`, so the caller sees 300. The ABI rule above is what callers may rely on and what assembly
+  routines must follow; B code that returns a value above 255 from a `byte` function is outside it.
+- **Trade-offs:** the software-stack frame layout and the "caller moves `sys_stackhead`" rule are frozen, so an optimisation such as
+  keeping arguments in registers needs a new ABI version rather than a quiet change (roadmap item 5b, inline variable access, only
+  changes how generated code reads variables, so it stays compatible). All registers being caller-saved costs extra pushes in
+  callers.

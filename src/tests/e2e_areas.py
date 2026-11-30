@@ -30,6 +30,7 @@ MODULE_AREA = {
     "test_e2e_harness": "emulator",
     "test_e2e_toolchain": "compiler",
     "test_e2e_return": "compiler",
+    "test_e2e_blink": "compiler",
     "test_e2e_bcos": "bcos",
     "test_e2e_rom": "bcos",
     "test_bc64_smoke": "bdos",
@@ -76,6 +77,7 @@ HAPPY = (
     "test_e2e_rom",
     "test_e2e_toolchain",
     "test_e2e_return",
+    "test_e2e_blink",
     "test_e2e_harness.SessionRunnerTests.test_real_boot_returns_output_and_leaves_source_untouched",
     "test_e2e_harness.GoldenTests",
     "test_e2e_harness.DiscMasksTests",
@@ -101,7 +103,7 @@ RULES = (
       "src/buildos", "src/buildtools", "src/buildapps", "src/makedisc", "src/bcc",
       "src/ftool", "src/ftool*.py",
       "src/bc64.py", "src/bc64/*", "src/bc81asmc/*", "src/bc/*")
-     + tuple("src/bdos/%s.b" % name for name in _SHARED_BDOS_LIBS), ALL),
+     + tuple("src/bdos/%s.%s" % (name, ext) for name in _SHARED_BDOS_LIBS for ext in ("b", "h")), ALL),
     (("src/bdos/*", "src/disc.bddmanifest", "src/utils.bddmanifest"), ("bdos", "compiler")),
 )
 

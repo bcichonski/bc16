@@ -10,7 +10,9 @@ written in B.
 | `bc.py` | CLI, preprocessor, top-level compile step |
 | `bc_grammar.py` | parsy grammar for expressions, statements and functions |
 | `bc_ast.py` | AST node classes, each with `emit()`: scopes, variables, code generation, constant-operand optimisations |
-| `bc_stdlib.py` | assembly runtime library appended to every program |
+| `bc_stdlib.py` | loader of `runtime.basm`: reads the assembly runtime once and gives its fragments to `add_stdlib` |
+| `runtime.basm` | the assembly runtime source, one `.sect` per routine or data label (C11); `bc81asmc --obj` builds it into `src/bc/runtime.o` |
+| `bc_labels.py` | label scanning of assembly text (`asm_labels`), shared by `bc_ast.py` and the loader |
 | `bc_dbg.py`, `tests/bc_tests.py` | debug helper, unit tests |
 | `grammar.txt`, `history.txt`, `bugs.txt` | design notes, code-size optimisation history, known bugs |
 | `code_size.csv` | committed code-size log per program (date, program, start, bytes, `.basm` hash), reported by `scripts/code_size.py` |
@@ -61,6 +63,7 @@ The preprocessor works line by line, before parsing:
 |---|---|
 | `#include file.b` | paste the file in (path relative to the **main** source file's directory) |
 | `#define NAME value` | token replacement. `NAME` is the first token, `value` is the rest of the line. Whole identifier tokens equal to `NAME` are replaced in code and in the string directly after `asm`; other strings, char literals and `//` comments are untouched. A redefinition with a different value warns and the last value wins; a malformed define is an error |
+| `#link NAME` | records `NAME` (one B identifier) as an object the program needs. No effect without `--obj`: the output is the same and the line is dropped. Names are kept per compile, in order, duplicates once. A malformed line is an error: `malformed #link (expected: #link NAME): <line>`. Writing them into the object as a `de` record is #121 |
 | `#code 0xHHHH` | address of the code (`.org`). Default `0x1000`; bdos programs use `0x6000` |
 | `#heap 0xHHHH` | start of the heap used by `malloc`. Default `0x3000` |
 | `#codelimit 0xHHHH` | optional second limit: the program's image must end below this address. Reset for every compile, so it has no default. `bdos.b` uses `0x5d00` |
@@ -119,10 +122,42 @@ Function calls are written `name(arg, arg, …)`. The argument list can span sev
 | while | `while (e) { … }` |
 | return | `return expression;` |
 | inline asm | `asm "mov a, #csci";`: the text is copied verbatim into the output |
+| raw-byte asm | `asm item, item, …;`: one `.db` line of bytes and label references, see [Raw-byte asm](#raw-byte-asm) |
 | comment | `// …` |
 
 There is no `for`, `break`, `continue`, arrays, structs or pointer types. Memory is accessed
 through `#addr` and the `peek8/peek16/poke8/poke16` library functions.
+
+### Raw-byte asm
+
+`asm item, item, …;` puts raw bytes in the output, for code the compiler cannot write yet. The design is in
+[07 "Raw `asm` in B"](analysis/07-self-hosted-compiler.md#raw-asm-in-b). The statement is not `asm "…"`: a string
+after `asm` keeps its old meaning until #127.
+
+| Item | Bytes | Output |
+|---|---|---|
+| decimal or `0x` number 0–255, or a `#define` name whose value is one | 1 | `0xHH` |
+| `:name` (a label) | 2, high byte first | `:name` |
+| `hi(:name)` / `lo(:name)` | 1 | the same text |
+
+```
+asm 0xd8, 0x81;                       // -> .db 0xd8, 0x81
+asm 0xd8, :poke16, hi(:x), lo(:x);    // -> .db 0xd8, :poke16, hi(:x), lo(:x)
+```
+
+- The statement writes one `.db` line where it stands, with no other code around it. `bc81asmc` assembles it
+  like any `.db`. The assembler accepts `hi(:name)` and `lo(:name)` as `.db` operands (decision A12, see
+  [02-assembler.md](02-assembler.md)).
+- `#define` names are replaced in items like anywhere in code (C5). A define named like a label used as `:name`
+  replaces that label too.
+- Char literals are not items: `'a'` is an error.
+- Labels in items count for the dead-code step, so a function referenced only from `:name` or `hi(:name)` is kept.
+- Every bad item is reported, and the compiler exits with code 1 without writing a `.basm`:
+
+  ```
+  file.b: error: raw asm: 256 is out of range (0-255)
+  file.b: error: raw asm: unknown item 'foo' (expected a number 0-255, :name, hi(:name) or lo(:name))
+  ```
 
 ### Functions
 
@@ -156,6 +191,143 @@ byte printf(word PformatStr)*** // variadic: extra args become word params P1, P
   labels `LABELxxxx`. Since #104, a jump or function label is written alone on its own line,
   with no `nop`, so it costs no bytes. Label-only lines need the assembler support added by
   #103. Hand-written `asm "label:"` lines in the B libraries (`stdio.b`) follow the same rule.
+
+## Calling convention (ABI)
+
+The convention below is frozen as a contract between B code, assembly modules and the linker.
+The full rules, the reasons and the known quirk are in
+[design decision G16](specs/memory/design-decisions.md#g16-the-b-calling-convention-is-a-frozen-abi-with-fixed-symbol-names);
+object files that carry these symbols are described by G15, and [`blink.py`](#linker-blinkpy) (#117) links them on the
+host. The compiler's own programs are still one image (C5): `bc --obj` (#121) does not produce objects yet.
+
+- **Arguments:** the caller moves `sys_stackhead` forward past its own locals, stores the arguments as the callee's first
+  locals, `cal`s, then moves it back. An argument's offset is the sum of the sizes before it (byte 1, word 2):
+  `poke8(word Paddr, byte value)` has `Paddr` at 0 and `value` at 2.
+- **Variadic (`***`):** a hidden word with the argument count at 0, then the fixed arguments, then the extra ones as words.
+- **Result:** in `csci`. A `byte` routine returns it with `cs` = 0; the host compiler doesn't enforce this yet
+  (`byte f() { return 300; }` returns 300).
+- **Registers:** all of them, `A` and `F` included, may change in a call. The CPU stack is balanced on return.
+- **Symbols:** a B function `name` is `F_name`; `G_name` is reserved for globals; other labels are local to their module.
+  Assembly callable from B defines and `.global`-exports `F_name` and is declared by a prototype.
+
+## Linker: `blink.py`
+
+`src/blink.py` is the host linker for BOF v1 objects (G15, #117). It joins the objects that `bc81asmc --obj` writes
+into one raw program image. Its rules are recorded in [G17](specs/memory/design-decisions.md#g17-the-reference-linker-fixes-the-link-rules-that-blink-will-copy);
+this section says how to run it and what it reports. It implements the algorithm that BLINK will run on the BC64, so
+a link here is a test of the object format and of that algorithm.
+
+### Command line
+
+```
+cd src && python3 blink.py NAME [--lib DIR]
+```
+
+- `NAME` is a module name or a path (`hello`, `build/hello`, `hello.o`). The main object is `NAME.o` (lower case).
+  A path is relative to the current folder, and the main object's folder is the first place searched.
+- `--lib DIR` sets the library folder. The default is `src/bc/`, the folder of `runtime.o` (`./buildos` writes it).
+- On success it writes `NAME.prg` beside the main object and prints one line on stdout:
+  `blink: NAME -> NAME.prg, N bytes, K sections kept, D dropped`, where `N` is the size of the appended image,
+  `K` the sections in the output (SECTABS included) and `D` the sections dropped.
+- `NAME.prg` is a raw image loaded at `#code` (`0x6000` unless the objects set another `#code`). It has no header:
+  it is the `.PRG` format the disc programs use.
+
+### Search path and module list
+
+- The module list starts with `RUNTIME`, then `NAME`. Pass 1 reads them in order. Each `de` (NEED) record of a module
+  appends its module name to the list, unless the name is already listed. So the list holds every module that is
+  needed transitively, in discovery order; a cycle or a repeated need is read once.
+- A module `M` is the file `m.o`. It is searched in the main object's folder first, then in the library folder.
+  A module that is not found is an error naming the module that needs it (`the command line` for `RUNTIME` and
+  `NAME`).
+- A bad header, an unsupported version or a damaged record makes that object unusable: the error names the module and
+  the file.
+
+### Roots, layout and dropped sections
+
+- **Roots:** every SECTABS section, the entry (the first section of `RUNTIME`, `runtime_entry`), and the section that
+  defines the global `F_main`. `F_main` is required: a link without it fails, since every program has a `main`.
+- **Mark:** from the roots, a reference goes to the section that defines the symbol, or to the section that holds the
+  local label. Each reached section is kept; every other section is dropped. A symbol that no module defines is an
+  error only when a kept section uses it. A dropped section's undefined symbols are not an error.
+- **Layout** from `#code`: the entry first, so it is at `#code`; then `F_main`'s section, so the entry falls through
+  into `main`; then the other kept SECTSTAT sections in module-list order and section order. SECTABS sections keep
+  their own addresses and are not part of the appended image.
+- The entry falls through into `F_main` until #121 adds `cal :F_main` to it. After #121 the call is redundant but
+  harmless.
+
+### Linker symbols
+
+- `__end` is the address after the last placed byte of the appended image. It is defined by every link.
+- `__heap` is the `#heap` value from an `ad` record. It is defined only when an object sets `#heap`; a reference to it
+  without `#heap` is `undefined symbol __heap`.
+- An object that defines `__end` or `__heap` is a duplicate-symbol error.
+
+### Size checks
+
+These run before any output is written:
+
+- the appended image is over 32,640 bytes (255 sectors): `program too big`;
+- the end address (one past the last byte) reaches `#heap` or `#codelimit` (`end >= limit`): the error names the end
+  address and the limit. A `#heap` or `#codelimit` that is at or below `#code` gives the same error.
+
+### Pass 2 and the relative-jump check
+
+Pass 2 builds the image in memory, applying the fix records as the assembler encodes them (G15, G5): `ABS16` is the
+2-byte address, `HI8`/`LO8` one byte of it, `HILO` the high byte at the offset and the low byte at offset + 2. `REL7`
+(`jmr`) and `REL15` (`jrx`, `clr`) are sign-magnitude distances from the placeholder, and a distance outside +-127 or
++-32767 is an error that names the **symbol** (a local label is named `MODULE label n`). That is the same check the
+assembler makes for a flat program, now made by the linker.
+
+### Errors and exit codes
+
+Every error is collected and printed on stderr, one per line, as `blink: error: <message>`. The link then stops with
+exit code `1`, before any output is written.
+
+| Message (after `blink: error: `) | Raised when |
+| :--- | :--- |
+| `module M not found (m.o, needed by X)` | a module of the list has no `m.o` in either folder; `X` is `the command line` or `module P` |
+| `module M: bad object PATH: ...` | the file is not a readable BOF v1 object (header, version or record) |
+| `module M: TAG record at offset N is outside a section` | a `CODE`, `GLOBL` or `LABEL` record comes before any section |
+| `module M: local label N is defined twice` | two `LABEL` records give the same label number in one module |
+| `conflicting #code: AAAA in module M, BBBB in module N` | two modules give `#code`, `#heap` or `#codelimit` different values |
+| `duplicate symbol S: defined twice in module M` | one module defines the global twice |
+| `duplicate symbol S: defined by A and B` | two modules define it; `A` may be `the linker` for `__end` and `__heap` |
+| `module M has no sections: there is no entry` | `RUNTIME` has no section to be the entry |
+| `undefined symbol F_main` | no module defines `F_main` |
+| `symbol F_main of module M is not in a section` | `F_main` is a `.def` constant, not a label |
+| `undefined symbol S (used by module M)` | a kept section refers to `S`, which no module defines |
+| `program too big: N bytes, at most 32640` | the appended image is too large |
+| `image end AAAA reaches #heap BBBB` (or `#codelimit`) | the end address reaches the limit |
+| `image end AAAAA is beyond the address space` | the end address is above `0xffff` |
+| `S (a-b) overlaps T (c-d)` | two placed areas overlap: the image and a SECTABS section, or two SECTABS sections |
+| `section 'x' of module M at AAAA has N bytes: NAME.prg holds only the image at #code CCCC` | a SECTABS section with bytes; an empty one (labels or `.def`s only) is fine |
+| `relative jump to S out of range: D bytes, REL7 reaches at most 127 (section 'x' of module M)` | a `jmr` (`REL7`) or `jrx`/`clr` (`REL15`, at most 32767) is too far |
+| `cannot write NAME.prg: ...` | the output cannot be written (exit `1`) |
+
+A usage error (for example a missing `NAME`) is reported by the argument parser and exits with status `2`.
+
+On a clean link the image goes to `NAME.prg.tmp` first and then replaces `NAME.prg`. So a failed link never creates
+or changes `NAME.prg`, and a write that fails midway leaves no partial file. The output is deterministic: the same
+objects give the same bytes.
+
+### Example
+
+```
+bc81asmc --obj hello.basm                  # writes hello.o beside the source (BOF v1)
+cd src && python3 blink.py hello           # links RUNTIME (src/bc/runtime.o) and hello.o into hello.prg
+blink: hello -> hello.prg, N bytes, K sections kept, D dropped
+```
+
+Before `./buildos` and `bc81asmc --obj`, the same command fails before it writes anything:
+
+```
+$ cd src && python3 blink.py hello
+blink: error: module RUNTIME not found (runtime.o, needed by the command line)
+blink: error: module HELLO not found (hello.o, needed by the command line)
+$ echo $?
+1
+```
 
 ## How the generated code works
 
@@ -192,25 +364,48 @@ byte printf(word PformatStr)*** // variadic: extra args become word params P1, P
   created while emitting it. A chunk is reachable when kept text contains a `:label` reference to a
   label it defines.
 - **References:** every `:name` outside `;` comments counts (`cal :F…`, `clr`/`jmp`, `.mv rr, :label`,
-  `.assert`). Labels defined inside `asm` strings count too: `bdos.b`'s `main` loads `:bdio_call`,
+  `.assert`). Labels in raw-byte `asm` items (`:name`, `hi(:name)`, `lo(:name)`) count the same way.
+  Labels defined inside `asm` strings count too: `bdos.b`'s `main` loads `:bdio_call`,
   a label in an `asm` string of `bdio.b`'s `bdio_call()`, so that function is kept. Comments do not count.
-- **Runtime:** `bc_stdlib.py` is a list of fragments, one per routine, each with a declared list of
-  the fragments it depends on. A fragment is emitted when kept code references one of its labels,
-  plus the closure of its declared dependencies, in template order. A unit test checks that each
-  declaration equals the labels the fragment's text references.
+- **Runtime:** `runtime.basm` is the assembly source of the runtime, one section per routine. `bc_stdlib.py`
+  loads it as a list of fragments, one per section. A fragment's dependencies are not declared: they are the
+  other fragments whose labels its text references. A fragment is emitted when kept code references one of
+  its labels, plus the closure of its dependencies, in template order.
 - **Always kept:** the entry code, the runtime banner and head lines, `sys_heaphead`, `sys_stackhead`
   (it stays the last byte of the image), `sys_codeend` and its asserts. `sys_stdprntf` and `sys_seektmp`
   are kept only when used (`printf`, `mseek`).
 - **Output order:** `.org`, the entry point, the kept functions, the kept strings, the runtime banner,
   the kept runtime fragments in template order, the runtime data. Every distance between two kept labels
   can only shrink, so no relative jump goes out of range.
-- **Sections:** each runtime fragment is meant to become one `.sect` of `runtime.basm` (#116),
-  linked by blink (#126).
+- **Sections:** each runtime fragment is one `.sect` of `src/bc/runtime.basm` (C11). `bc81asmc --obj` turns the
+  same file into `src/bc/runtime.o` (module `RUNTIME`, one section per routine), which `blink.py` (#117) links
+  on the host and BLINK (#126) will link on the machine.
 
-### Runtime stdlib (`bc_stdlib.py`, assembly)
+### Runtime stdlib (`runtime.basm`, assembly)
 
-Each routine is a fragment of `bc_stdlib.py` with its declared dependencies. A routine is emitted only
-when the kept code uses it, directly or through another routine. The table lists every routine the runtime can emit.
+Each routine is a `.sect` of `src/bc/runtime.basm`; `bc_stdlib.py` loads the file. A routine's dependencies are
+the sections whose labels it references (`:label`). A routine is emitted only when the kept code uses it, directly
+or through another routine. The table lists every routine the runtime can emit.
+
+The file, in order:
+
+- **Preamble:** a header comment, `.extern sys_stackhead` and `.extern sys_heaphead` (defined per program by the
+  tail `bc` generates, later by the linker), then one `.global` per section label: each routine and the data labels
+  `sys_stdprntf` and `sys_seektmp`. Internal labels such as `poke16_ok` get no `.global`. `os_metacall` is a section
+  holding only its `.def` of the bcOS address, so it has no `.global`.
+- **Entry section `runtime_entry`:** the first `.sect`. It holds the banner comment and the 8-byte head (4 times
+  `mov a, 0xff`), and it is always emitted, first. The program entry stub moves here in #121.
+- **One `.sect NAME` per routine or data label,** in the order the runtime emits them. A section runs to the next `.sect`.
+
+Rules:
+
+- Edit the `.basm`, not Python. `bc_stdlib.py` holds no assembly except the per-program tail.
+- No blank lines: `bc81asmc` rejects them.
+- The per-program tail (`sys_heaphead` data, `sys_stackhead`, `sys_codeend`) stays generated by `bc`; it is not in the file.
+- `./buildos` builds `src/bc/runtime.o` from the file (module `RUNTIME`). The object is ignored by git.
+  No test pins its bytes or offsets (#188 will change them); the tests check its structure.
+
+The table below lists the routines:
 
 | Group | Routines |
 |---|---|
