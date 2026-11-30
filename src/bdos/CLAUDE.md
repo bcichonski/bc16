@@ -37,7 +37,7 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
   The shared tool modules RDR, PRE and BOFW of the BC64 toolchain are not here: they are in `src/bcc64/` (C12).
 - **Library modules (`*a.basm`, #122):** the assembly routines of the libraries, one `.sect F_name` + `.global F_name`
   per routine, written from the compiled bodies of the B functions they replace: `stda.basm` (`std.b`), `stdioa.basm`
-  (`stdio.b`), `stringsa.basm` (`strings.b`), `stdmema.basm` (`stdmem.b`), `bdosha.basm` (`bdosh.b`), `bdioa.basm`
+  (`stdio.b`, incl. `printf`), `stringsa.basm` (`strings.b`), `stdmema.basm` (`stdmem.b`), `bdosha.basm` (`bdosh.b`), `bdioa.basm`
   (`bdio.b`), `bdosa.basm` (`bdos.b`), `fddtesta.basm` (`fddtest.b`). The `.b` keeps a prototype and one `#link NAME`
   line. The routine list is in `docs/05-bdos.md` ("Library modules"). `./buildos` builds each module to `*.o`.
 - **Programs:** `ls`, `cp`, `rm`, `cat`, `cha`, `format` and `helloworld` are on `os.bdd` (`helloworld` is on `utils.bdd` too).

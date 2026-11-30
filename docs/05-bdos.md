@@ -50,7 +50,7 @@ one `.sect F_name` with `.global F_name`. A program gets them through `#link NAM
 | Module | Routines | Prototype in |
 |---|---|---|
 | `stda.basm` | `peek8`, `peek16`, `poke8`, `poke16`, `mfill`, `memcpy` | `std.h` |
-| `stdioa.basm` | `putdigit`, `putb`, `putc`, `putw`, `putwnl`, `putnl`, `puts`, `putsnl`, `readsn` | `stdio.h` |
+| `stdioa.basm` | `putdigit`, `putb`, `putc`, `putw`, `putwnl`, `putnl`, `puts`, `putsnl`, `readsn`, `printf` | `stdio.h` |
 | `stringsa.basm` | `strpeek8`, `strpoke8`, `strnlen8`, `strcpy`, `strncpy`, `upchar`, `strnextword` | `strings.h` |
 | `stdmema.basm` | `mhead`, `mseeknode`, `mstackptr` | `mhead`: `stdmem.h`; the two helpers: `stdmem.b` |
 | `bdosha.basm` | `bdio_call` (the program-side wrapper; loads `BCOSMETA_BDOSCALLNO`) | `bdosh.h` |
@@ -64,6 +64,30 @@ The allocator is B only since #124 (decision [C15](specs/memory/design-decisions
 `mseeknode` and `mstackptr` are internal to `stdmem`, not library API, so their prototypes stay in `stdmem.b`. `malloc`
 gets the node from `mseeknode(size + 4)` and reads its next field itself: next = 0 means the node is the terminal node,
 so the free address is node + 4 (end of heap); otherwise the free address is next.
+
+### printf
+
+`printf(word PformatStr)***` is the routine `F_printf` of `stdioa.basm` (#123). `stdio.h` keeps its prototype, and
+`stdio.b` has no body for it. The format text is printed as it is, and each directive takes the next extra argument:
+
+| Format text | Output | Consumes an argument |
+|---|---|---|
+| any char other than `%` | the char | no |
+| `%%` | `%` | no |
+| `%n` | newline | no |
+| `%x` | the low byte of the argument, 2 hex digits | yes |
+| `%w` | the argument word, 4 hex digits | yes |
+| `%s` | the NUL-terminated string the argument points to | yes |
+| `%` + any other char | nothing | no |
+
+The arguments are read by the variadic rule of the ABI (G16): the word at offset 0 is the count of all arguments
+(the format included), `PformatStr` is at 2 and extra argument *i* (0-based) at `4 + 2·i`. Each argument is a word.
+Two malformed calls are safe: a value directive (`%x`, `%w`, `%s`) with no extra argument left prints nothing and
+consumes nothing, and a `%` that is the last character of the format ends the output. `printf` returns 0.
+
+The directive characters are `PRINTF_*` defines in `stdio.h`, written as hex values (`0x25` `%`, `0x6e` `n`,
+`0x78` `x`, `0x77` `w`, `0x73` `s`): `bc` pastes a module's `#define` values into the flat `.basm` as written, and
+the assembler takes no char immediates.
 
 ## Boot
 

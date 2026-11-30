@@ -48,6 +48,7 @@ MODULE_AREA = {
     "test_e2e_utils_disc": "bdos",
     "test_e2e_layout_shift": "bdos",
     "test_e2e_random": "bdos",
+    "test_e2e_printf": "bdos",
     "test_e2e_ftool_text": "bdos",
     "test_e2e_texted": "bdos",
     "test_e2e_texted_commands": "bdos",
