@@ -58,6 +58,10 @@ MODULE_AREA = {
     "test_e2e_basm_cli": "bcc64",
     "test_e2e_basm_parse": "bcc64",
     "test_e2e_basm_errors": "bcc64",
+    "test_e2e_basm_obj": "bcc64",
+    "test_e2e_basm_obj_forms": "bcc64",
+    "test_e2e_basm2_errors": "bcc64",
+    "test_e2e_basm2_order": "bcc64",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
