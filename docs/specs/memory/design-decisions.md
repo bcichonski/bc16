@@ -693,7 +693,30 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `bc81asmc --dump file.o` prints one line per record (`docs/02-assembler.md`, "Object files (`--obj`)").
 - **Trade-offs:** a source that uses a `.def` or a name before declaring it fails with `--obj` (not flat); a relative jump
   to a local `.def` needs an `.org` file; an `.assert` on a label in a relocatable module is not checked until linking
-  (a warning marks it); `ad` records cannot be produced from assembly yet.
+  (a warning marks it); `ad` records cannot be produced from assembly yet (A15 adds the source form).
+
+---
+
+### A15. `#code`, `#heap` and `#codelimit` lines write `ad` records with `--obj` and do nothing in a flat build
+- **Purpose:** let `bc --obj` (#121) pass the B program's `#code`, `#heap` and `#codelimit` addresses on to the linker
+  as `ad` records (G15), so that the object file carries them as the B compiler's directives do (issue #121, D6).
+- **Rationale:**
+  - the spelling is the B compiler's (`#code ADDR` with `ADDR` read as hex, `0x` optional, either case, up to `0xffff`), so
+    a line means the same in a `.b` file and in the `.basm` that `bc` writes from it;
+  - the lines are pre-pass lines, like `#link` (A13): they are blanked to `;` and keep every line number, so a flat
+    build assembles to the same bytes with or without them, and no flat output changes (`code_size.py --check`);
+  - one `ad` record per line, in source order, repeats included: the linker sees the same sequence the source gave, and
+    the record carries no meaning beyond its kind and value (`ADDR_CODE`, `ADDR_HEAP`, `ADDR_CODELIMIT` in `src/bof.py`);
+  - a malformed line is a positioned error in both modes, like a bad `#link`, so an object never silently drops one;
+  - the records are placed with the `NEED` records by line, so a relocatable module's record order follows its source;
+  - supersedes the note in A14 that `ad` records have no assembler syntax.
+  - identifiers may start with `_` (A2, T5), so an object can reference the linker symbols `__end` and `__heap` (G17) with `.extern` and `:name`; flat builds are unchanged.
+- **Usage:**
+  - `#code 0x6000`, `#heap 0xf000`, `#codelimit 0x5d00` in a `.basm` (or `.b`) file; `bc81asmc --dump file.o` shows them as `ADDR`;
+  - the syntax and the error text are in `docs/02-assembler.md`, "`#code`, `#heap` and `#codelimit`".
+- **Trade-offs:** the assembler does not check that the addresses make sense (a `#heap` below `#code`, or a
+  `#codelimit` past the heap): that is the linker's check (`blink.py`, "conflicting" and "image end" errors), not the
+  assembler's, so a bad value reaches the `.o` and fails at link time.
 
 ---
 

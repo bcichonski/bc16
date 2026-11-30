@@ -37,7 +37,7 @@ hexprefix = string('0x')
 accumulator = string('a').desc('accumulator')
 quote = string("'")
 
-ident = letter + (letter | digit | underscore).many().concat()
+ident = (letter | underscore) + (letter | digit | underscore).many().concat()
 quotedstr = lexeme(quote >> regex(r"[^']*") << quote).desc('quoted string')
 labelstr = lexeme(seq(pos, colon + ident).combine(sourcename)).desc('label string')
 

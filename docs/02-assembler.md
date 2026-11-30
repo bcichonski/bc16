@@ -143,6 +143,9 @@ label:   mnemonic operands   ; comment
 - **Mnemonics and register names must be lowercase.**
 - A label is an identifier followed by `:` at the start of a line. To refer to a label,
   prefix it with a colon: `:label`. A label or `.def` may resolve to 0x0000.
+- An identifier starts with a letter or `_` and continues with letters, digits or `_` (T5, A2). A leading `_` is
+  allowed in labels, `.def`, `.global`, `.extern` and `:references`, so an object `.basm` can name the linker symbols
+  `__end` and `__heap` (`.extern __end` then `.mv dsdi, :__end`, see G17). Flat output is unchanged, since no build used such a name before.
 - A label may also stand alone on a line, optionally followed by a `; comment`. Such a line
   emits no bytes. The label gets the address of the next emitted byte. Several label-only lines
   in a row share that address. A label-only line at the end of the file gets the end address
@@ -249,6 +252,31 @@ The listing is:
 ```
 
 so the image is `11 2a 2a ff f0`, at 0x1234.
+
+### `#code`, `#heap` and `#codelimit`
+
+Three more pre-pass lines take an address, spelled as in the B compiler (`bc`), so a header and the `.basm` of the
+same program can share them:
+
+```
+#code ADDR             ; the code segment of the B program
+#heap ADDR             ; the heap segment
+#codelimit ADDR        ; the end of the code (the limit the B compiler checks)
+```
+
+`ADDR` is one hex number, `0x` optional, one or more hex digits in either case (`0x6000`, `0X6000`, `6000`), with a
+value up to `0xffff`. A trailing `;` comment is allowed. The rules of a directive line (blank or end of line after the
+word, no address, no bytes, line numbers kept) are the same as for `#include`, `#define` and `#link` above.
+
+- In a flat build (no `--obj`) the line does nothing: it is listed as a `;` line and emits no bytes, so the `.btap` is
+  the same as without it. The flat program's `.org` still gives its start address.
+- With `--obj` each line writes one `ad` record (`ADDR` in `--dump`), in source order, repeats included: `#code 0x6000`
+  gives `ad` kind 0 (code), `#heap` kind 1 (heap), `#codelimit` kind 2 (codelimit), decided in
+  [A15](specs/memory/design-decisions.md#a15-code-heap-and-codelimit-lines-write-ad-records-with---obj-and-do-nothing-in-a-flat-build).
+  The records are placed by line with the `NEED` records (see [Record order](#record-order-and-flushing)).
+- A malformed line (no value, a non-hex or extra operand, or a value above `0xffff`) is a positioned error in both
+  modes, reported like a bad `#link`, for example `prog.basm:3:1: error: malformed #heap (expected: #heap 0xHHHH, an address up to 0xffff)`.
+  A header may not hold one (`unexpected line in a header`).
 
 ### How the two passes work
 
@@ -553,7 +581,8 @@ The assembler does not check the range of a relative jump in an object (the link
 
 The records follow the source lines in order. For each line:
 
-1. a `NEED` for each `#link` that belongs to the line;
+1. a `NEED` for each `#link` that belongs to the line, and an `ADDR` for each `#code`, `#heap` or `#codelimit` line
+   (in source order, the two kinds interleaved by line);
 2. the section: `SECTSTAT` for a `.sect`, or for the implicit first section; `SECTABS` for an `.org` file (address and
    module name), written at the first line that needs a section;
 3. `GLOBL` or `LABEL` for the label defined on the line;
@@ -569,9 +598,9 @@ fb`, offsets ascending, empty lists not written. A list that does not fit one re
 same tag (85 three-byte entries or 255 one-byte entries at most). The output is deterministic: the same source gives
 the same bytes.
 
-`ad` (`ADDR`) records, for `#code`, `#heap` and `#codelimit`, are **not** written by the assembler yet: there is no
-`.basm` syntax for them. `src/bof.py` can write and read them; `bc --obj` (#121), the first producer, adds the source
-form it needs.
+`ad` (`ADDR`) records, for `#code`, `#heap` and `#codelimit` lines (see above), come from the lines themselves: each
+one is written with the `NEED` records, in source order, so an `ADDR` record follows the `NEED` of the `#link` lines
+before it. They are not tied to a section.
 
 ### `.assert` and `.org` files
 
