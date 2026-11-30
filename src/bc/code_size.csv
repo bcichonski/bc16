@@ -158,3 +158,4 @@ date,program,start,bytes,basm_sha
 2026-11-30,module/bofw,0x6000,9631,5b1a79b5b26f
 2026-11-30,module/pre,0x6000,9802,5a648cdf7ebd
 2026-11-30,module/rdr,0x6000,7900,55e40fd02403
+2026-11-30,bcc64/basm,0x6000,32377,01b3722adb88

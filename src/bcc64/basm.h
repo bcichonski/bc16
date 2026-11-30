@@ -31,30 +31,32 @@
 // bytes. The software stack of B grows up from the end of the code, so the data starts at 0xe400, above room for it.
 // Everything the program owns at run time is there, up to the CPU stack that grows down from 0xfffe:
 //   BASM_PRE    0xe400  PRE context (PRE_CTX_LEN, its RDR context is the first part)
-//   BASM_TABLE  0xe700  the PRE define table, BASM_TABLELEN bytes
-//   BASM_BAI    0xef00  the .BAI writer context (BAI_CTX_LEN)
-//   BASM_NAME   0xf100  catalog name of the source; BASM_OUT the .BAI name; BASM_FILE the file of the last record
-//   BASM_STATE  0xf130  1 after the first statement that is not a .def (no .org after it)
-//   BASM_MSG    0xf140  a diagnostic being built
-//   BASM_KEY    0xf1e0  shape code and class being looked up
-//   BASM_CUR    0xf1f0  the operand being parsed
-//   BASM_OPS    0xf200  the operand slots, BASM_MAXOPS of BASM_OPLEN bytes
+//   BASM_TABLE  0xe700  the PRE define table, BASM_TABLELEN bytes (4,352: bdioh.h alone takes 3,545)
+//   BASM_BAI    0xf800  the .BAI writer context (BAI_CTX_LEN)
+//   BASM_NAME   0xf920  catalog name of the source; BASM_OUT the .BAI name; BASM_FILE the file of the last record
+//   BASM_STATE  0xf950  1 after the first statement that is not a .def (no .org after it)
+//   BASM_MSG    0xf960  a diagnostic being built
+//   BASM_KEY    0xfa00  shape code and class being looked up
+//   BASM_CUR    0xfa10  the operand being parsed
+//   BASM_OPS    0xfa20  the operand slots, BASM_MAXOPS of BASM_OPLEN bytes, up to 0xfc00
+// That leaves 1,022 bytes (0xfc00-0xfffe) for the CPU stack, which holds only return addresses and temporaries
+// (assembling bdioa and bdosha uses 88 bytes of it).
 
 #define BASM_OK 0x00
 #define BASM_ERR 0x03
 
 #define BASM_PRE 0xe400
 #define BASM_TABLE 0xe700
-#define BASM_TABLELEN 0x0800
-#define BASM_BAI 0xef00
-#define BASM_NAME 0xf100
-#define BASM_OUT 0xf110
-#define BASM_FILE 0xf120
-#define BASM_STATE 0xf130
-#define BASM_MSG 0xf140
-#define BASM_KEY 0xf1e0
-#define BASM_CUR 0xf1f0
-#define BASM_OPS 0xf200
+#define BASM_TABLELEN 0x1100
+#define BASM_BAI 0xf800
+#define BASM_NAME 0xf920
+#define BASM_OUT 0xf930
+#define BASM_FILE 0xf940
+#define BASM_STATE 0xf950
+#define BASM_MSG 0xf960
+#define BASM_KEY 0xfa00
+#define BASM_CUR 0xfa10
+#define BASM_OPS 0xfa20
 #define BASM_OPLEN 8
 #define BASM_MAXOPS 60
 

@@ -70,6 +70,7 @@ MODULE_AREA = {
     "test_e2e_basm_lib_3": "bcc64",
     "test_e2e_basm_lib_4": "bcc64",
     "test_e2e_basm_lib_5": "bcc64",
+    "test_e2e_basm_lib_6": "bcc64",
     "test_e2e_basm2_errors": "bcc64",
     "test_e2e_basm2_order": "bcc64",
     "test_e2e_basm_workflow": "bcc64",
