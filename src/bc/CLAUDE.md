@@ -14,6 +14,7 @@ cd src/bc && python3 -m unittest discover -s tests -t . -p "*_tests.py"   # gram
 python3 scripts/code_size.py                      # code size of every program: Markdown table vs src/bc/code_size.csv
 python3 scripts/code_size.py --check              # optional, local: exit 1 if a program differs from its latest CSV row
 python3 scripts/code_size.py --record             # after an intended codegen change: append the changed rows to the CSV
+cd src && python3 bc/bc.py --obj bdos/helloworld.b   # object mode (#121, C13): -> bdos/helloworld.obj.basm, then bdos/helloworld.o
 cd src && python3 bc81asmc/bc81asmc.py --obj bc/runtime.basm   # runtime.basm -> bc/runtime.o (module RUNTIME; ./buildos does this)
 cd src && python3 bc81asmc/bc81asmc.py --dump bc/runtime.o     # print the object
 ```
