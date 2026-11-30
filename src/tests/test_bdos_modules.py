@@ -28,7 +28,7 @@ MODULES = {
     "stda": ("peek8", "peek16", "poke8", "poke16", "mfill", "memcpy"),
     "stdioa": ("putdigit", "putb", "putc", "putw", "putwnl", "putnl", "puts", "putsnl", "readsn", "printf"),
     "stringsa": ("strpeek8", "strpoke8", "strnlen8", "strcpy", "strncpy", "upchar", "strnextword"),
-    "stdmema": ("mhead",),
+    "stdmema": ("mhead", "mseeknode", "mstackptr"),
     "bdosha": ("bdio_call",),
     "bdioa": ("bdio_getstate", "bdio_rngbyte", "bdio_get_procstackhead", "bdio_get_sysstackhead"),
     "bdosa": ("eject",),
@@ -70,8 +70,16 @@ def b_sources():
 
 class BdosModulesTests(unittest.TestCase):
     def test_there_are_30_routines(self):
-        self.assertEqual(len(ALL_FUNCTIONS), 31)
-        self.assertEqual(len(set(ALL_FUNCTIONS)), 31)
+        # 30 routines of #122 + printf (#123) + the 2 allocator helpers of stdmema (mseeknode, mstackptr, #124)
+        self.assertEqual(len(ALL_FUNCTIONS), 33)
+        self.assertEqual(len(set(ALL_FUNCTIONS)), 33)
+
+    def test_stdmem_b_has_no_asm(self):
+        # #124: the allocator is B only; stores go through poke16, register values come back from
+        # the stdmema helpers as call results. No asm statement (text or raw-byte) in stdmem.b.
+        text = read(os.path.join(BDOS, "stdmem.b"))
+        lines = [n for n, line in enumerate(text.splitlines(), 1) if "asm" in line]
+        self.assertEqual(lines, [], "stdmem.b has asm on lines %s" % lines)
 
     def test_no_b_source_defines_a_body_for_printf(self):
         # the body regex above does not match the `***` variadic signature, so check printf explicitly
