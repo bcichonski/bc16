@@ -6,6 +6,13 @@
 ;   + blink links STDIOA.o.
 ; The B side keeps only the prototype. No blank lines: the assembler rejects
 ;   them.
+; F_printf (#123) is hand-written: it reads its arguments by the G16 variadic
+;   rule (count of all arguments at offset 0, PformatStr at 2, extra argument i
+;   at 4 + 2*i). While it runs it keeps its state in its own frame: offset 0
+;   holds the next argument offset (high byte) and the extra arguments left (low
+;   byte), offset 2 the format pointer. A value directive with no argument left
+;   prints nothing; a trailing lone % ends the output.
+#include stdio.h
 .global F_putdigit
 .global F_putb
 .global F_putc
@@ -15,6 +22,7 @@
 .global F_puts
 .global F_putsnl
 .global F_readsn
+.global F_printf
 .extern print_newline
 .extern printhex16
 .extern printhex4
@@ -23,6 +31,7 @@
 .extern readstr
 .extern stackvar8gt16
 .extern stackvar8gt8
+.extern stackvar8st16
 .sect F_putdigit
 F_putdigit:
                 mov a, 0x00
@@ -90,4 +99,109 @@ F_readsn:
                 pop di
                 pop ds
                 cal :readstr
+                ret
+.sect F_printf
+F_printf:
+                mov a, 0x00
+                cal :stackvar8gt16
+                mov a, ci
+                dec a
+                mov ci, a
+                mov cs, 0x04
+                mov a, 0x00
+                cal :stackvar8st16
+printf_loop:
+                mov a, 0x02
+                cal :stackvar8gt16
+                mov a, #csci
+                jrx z, :printf_end
+                sub PRINTF_FORMATCHAR
+                jmr z, :printf_frmt
+                mov a, #csci
+                mov cs, 0x01
+                out #cs, a
+                xor a
+                jrx z, :printf_next
+printf_frmt:
+                inc csci
+                mov a, #csci
+                jrx z, :printf_end
+                mov a, 0x02
+                cal :stackvar8st16
+                mov a, #csci
+                mov di, a
+                sub PRINTF_FORMATCHAR
+                jmr nz, :printf_nprc
+                mov a, PRINTF_FORMATCHAR
+                mov cs, 0x01
+                out #cs, a
+                xor a
+                jrx z, :printf_next
+printf_nprc:
+                mov a, di
+                sub PRINTF_NEWLINECHAR
+                jmr nz, :printf_nnwl
+                cal :print_newline
+                xor a
+                jrx z, :printf_next
+printf_nnwl:
+                mov a, di
+                sub PRINTF_HEX8
+                jmr z, :printf_value
+                mov a, di
+                sub PRINTF_HEX16
+                jmr z, :printf_value
+                mov a, di
+                sub PRINTF_STRING
+                jrx nz, :printf_next
+printf_value:
+                psh di
+                mov a, 0x00
+                cal :stackvar8gt16
+                mov a, ci
+                jmr z, :printf_noarg
+                dec a
+                mov ci, a
+                mov a, cs
+                psh a
+                add 0x02
+                mov cs, a
+                mov a, 0x00
+                cal :stackvar8st16
+                pop a
+                cal :stackvar8gt16
+                pop a
+                mov di, a
+                sub PRINTF_HEX8
+                jmr nz, :printf_nh8
+                mov a, ci
+                cal :printhex8
+                xor a
+                jmr z, :printf_next
+printf_nh8:
+                mov a, di
+                sub PRINTF_HEX16
+                jmr nz, :printf_nh16
+                cal :printhex16
+                xor a
+                jmr z, :printf_next
+printf_nh16:
+                mov ds, cs
+                mov di, ci
+                cal :printstr
+                xor a
+                jmr z, :printf_next
+printf_noarg:
+                pop a
+printf_next:
+                mov a, 0x02
+                cal :stackvar8gt16
+                inc csci
+                mov a, 0x02
+                cal :stackvar8st16
+                xor a
+                jrx z, :printf_loop
+printf_end:
+                mov cs, 0x00
+                mov ci, 0x00
                 ret
