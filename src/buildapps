@@ -26,4 +26,8 @@ echo building calc...
 ./bcc ./bdos/calc
 check_exit_code $?
 
+echo building assembler programs...
+./buildasm
+check_exit_code $?
+
 echo done!

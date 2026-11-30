@@ -1,0 +1,13 @@
+# Progress — 119 BASM: assembler running on the BC64
+
+Plan revision: A2
+Wave snapshot: —
+
+| Task | Title | Depends on | Complexity | Status | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| T1 | Skeletons, intermediate format, build and `asm.bdd` | — | Medium | Done | reset by A2; sonnet r3 12:26–14:10 UTC (paused by API rate limit ~12:35–14:01, resumed same agent); guard: e2e_areas.py config change accepted (plan §2.3 'Change'); unit PASS, happy 54 OK, bcc64 7 OK; BASM.PRG 24,060 B (8,580 left), BASM2.PRG 12,378 B (20,262 left). r2: sonnet 12:20–12:24 Blocked SPEC test-conflict main (base build in scratchpad/base). r1: sonnet 12:13–12:16 Blocked SPEC test-conflict; runtime.basm D7 rewrap done; probe sizes pass1 19,094 B, pass2 (overestimate) 24,019 B |
+| T2 | Pass 1: BASM.PRG parser | T1 | High | Not started | |
+| T3 | Pass 2: BASM2.PRG encoder and object writer | T2 | High | Not started | |
+| T4 | Byte-identity e2e: runtime.basm, sample modules, all forms | T3 | Medium | Not started | |
+| T5 | Workflow and error e2e: texted → basm → blink.py → run | T3 | Medium | Not started | |
+| T6 | Docs, decision C13, sizes and memory | T4, T5 | Low | Not started | |

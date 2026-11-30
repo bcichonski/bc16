@@ -22,7 +22,7 @@ def headers(folder=BCC64):
 
 class Bcc64HeadersTests(unittest.TestCase):
     def test_modules_exist(self):
-        self.assertEqual(["bofw", "pre", "rdr"], [os.path.splitext(os.path.basename(p))[0] for p in headers()])
+        self.assertEqual(["basm", "basm2", "basmi", "bofw", "pre", "rdr"], [os.path.splitext(os.path.basename(p))[0] for p in headers()])
 
     def test_each_module_starts_by_including_its_header(self):
         for path in headers():
@@ -51,7 +51,8 @@ class Bcc64HeadersTests(unittest.TestCase):
             bdos_functions.update(FUNCTION.findall(read(path)))
         for path in sorted(glob.glob(os.path.join(BCC64, "*.b"))):
             with self.subTest(source=os.path.basename(path)):
-                self.assertEqual(set(), set(FUNCTION.findall(read(path))) & bdos_functions)
+                # main is every program's entry point, not a library function: BASM and BASM2 are programs
+                self.assertEqual(set(), (set(FUNCTION.findall(read(path))) & bdos_functions) - {"main"})
 
     def test_module_changes_trigger_the_bcc64_area(self):
         from tests import e2e_areas

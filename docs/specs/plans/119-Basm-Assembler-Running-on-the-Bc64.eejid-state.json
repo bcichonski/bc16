@@ -1,0 +1,87 @@
+{
+  "ticket": "119",
+  "checkout_path": "/c/workspace/bc16-119",
+  "branch": "ai/feature/119-basm-assembler-running-on-the-bc64",
+  "tools": {
+    "github_mcp": true,
+    "gh": true,
+    "ci_logs": "gh",
+    "ci_rerun": "gh"
+  },
+  "phases": {
+    "review_story": {
+      "status": "done"
+    },
+    "spec_plan": {
+      "status": "done",
+      "plan_file": "/c/workspace/bc16-119/docs/specs/plans/119-Basm-Assembler-Running-on-the-Bc64.md",
+      "revision": "A2",
+      "amendments": [
+        {
+          "id": "A1",
+          "source": "implementation",
+          "requested_by": "T1",
+          "requests": [
+            "test-conflict \u2014 allow T1 to change `src/tests/test_bcc64_headers.py :: Bcc64HeadersTests.test_modules_exist` \u2014 it asserts the bcc64 headers are exactly [\"bofw\",\"pre\",\"rdr\"]; any new BASM header breaks it.",
+            "test-conflict \u2014 the shared .BAI format header has no .b \u2014 `test_each_module_starts_by_including_its_header` requires every bcc64 X.h to have an X.b starting with `#include X.h`.",
+            "wrong-fact \u2014 D7 says `code_size.py --check` proves runtime.basm comment rewrap leaves program text unchanged \u2014 bc pastes runtime comments into every program's .basm, so --check reports \"code changed\" (sha only, sizes equal) for every program; RUNTIME.O verified byte-identical.",
+            "missing-task \u2014 `scripts/code_size.py` SOURCE_DIRS/MODULES do not cover programs in src/bcc64; the two program rows need a code_size.py change."
+          ],
+          "result": "4 accepted (1 as design change: shared module basmi.b instead of a header-only file); A1 \u2014 FINAL \u2014 tasks amended: T1",
+          "status": "done"
+        },
+        {
+          "id": "A2",
+          "source": "implementation",
+          "requested_by": "T1",
+          "requests": [
+            "test-conflict \u2014 test_no_function_name_clashes_with_a_bdos_library vs main"
+          ],
+          "result": "accepted; A2 \u2014 FINAL \u2014 tasks amended: T1",
+          "status": "done"
+        }
+      ]
+    },
+    "implementation": {
+      "status": "in_progress",
+      "base_refs": {
+        "bc16": "abd3e5c17149f02d93d2c3bee3eef0430b284027"
+      }
+    },
+    "verification": {
+      "status": "pending",
+      "round": 0,
+      "max_rounds": 3,
+      "history": []
+    },
+    "finalize": {
+      "status": "pending",
+      "pr_urls": []
+    },
+    "pr_monitor": {
+      "status": "pending",
+      "repos": {}
+    }
+  },
+  "github": {
+    "repo": "bcichonski/bc16",
+    "story_issue": 119,
+    "story_points_estimated": true,
+    "story_moved_to_development": true,
+    "estimates_posted": true,
+    "estimates": [
+      {
+        "kind": "BE",
+        "repo": "bc16",
+        "estimate_hours": 4,
+        "done_hours": 0
+      }
+    ],
+    "sub_issues": [],
+    "pending_writes": []
+  },
+  "notes": [
+    "MCP issue_read get fails with output-schema error; issue reads via gh.",
+    "Worktree /c/workspace/bc16-119 cut from origin/master abd3e5c."
+  ]
+}

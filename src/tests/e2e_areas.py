@@ -55,6 +55,7 @@ MODULE_AREA = {
     "test_e2e_calc": "bdos",
     "test_e2e_theodore": "bdos",
     "test_e2e_shared_modules": "bcc64",
+    "test_e2e_basm_cli": "bcc64",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
@@ -102,11 +103,11 @@ RULES = (
     (_E2E_INFRA, ALL),
     (("run_tests.py", "pyproject.toml", ".github/workflows/tests.yml",
       "src/bc64/testdata/*",
-      "src/buildos", "src/buildtools", "src/buildapps", "src/makedisc", "src/bcc",
+      "src/buildos", "src/buildtools", "src/buildapps", "src/buildasm", "src/makedisc", "src/bcc",
       "src/ftool", "src/ftool*.py",
       "src/bc64.py", "src/bc64/*", "src/bc81asmc/*", "src/bc/*")
      + tuple("src/bdos/%s.%s" % (name, ext) for name in _SHARED_BDOS_LIBS for ext in ("b", "h")), ALL),
-    (("src/bcc64/*",), ("bcc64",)),
+    (("src/bcc64/*", "src/asm.bddmanifest"), ("bcc64",)),
     # the bcc64 modules run on the booted system and do their file I/O through bdio
     (("src/bdos/bdos.b", "src/bdos/bdio.b", "src/bdos/boot.basm"), ("bdos", "compiler", "bcc64")),
     (("src/bdos/*", "src/disc.bddmanifest", "src/utils.bddmanifest"), ("bdos", "compiler")),

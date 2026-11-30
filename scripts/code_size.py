@@ -19,8 +19,8 @@ Usage (from any directory):
                                             Nothing is appended when nothing changed.
     --csv FILE and --root DIR (the folder holding src/) override the defaults; for tests.
 
-A program is a .b file directly in src/bdos/ or src/bc/code/ that defines main (the other files
-are include libraries). Ids look like bdos/ls and code/funrec. The shared B modules in MODULES (src/bcc64: module/rdr, module/pre,
+A program is a .b file directly in src/bdos/, src/bc/code/ or src/bcc64/ that defines main (the other files
+are include libraries). Ids look like bdos/ls, code/funrec and bcc64/basm. The shared B modules in MODULES (src/bcc64: module/rdr, module/pre,
 module/bofw) are measured too, as rows like the programs'. A module's bytes are those of a probe
 program (#code 0x6000, the module's includes, a main that calls every function prototyped in the
 module's .h with zero arguments behind a condition that is false at run time) minus the same
@@ -61,6 +61,10 @@ RECORD_COMMAND = "python3 scripts/code_size.py --record"
 SOURCE_DIRS = (("bdos", os.path.join("src", "bdos")),
                ("code", os.path.join("src", "bc", "code")))
 
+# Programs of the BC64 toolchain in src/bcc64 (BASM, BASM2): ids bcc64/basm and bcc64/basm2. They include the bdos
+# libraries, so they are built in the temp folder that holds the bdos sources and the bcc64 sources together.
+PROGRAM_DIRS = (("bcc64", os.path.join("src", "bcc64")),)
+
 # Shared B modules of the BC64 toolchain: (name in src/bcc64, includes the probe needs before the module, #heap of the probe)
 MODULES = (("rdr", ("std.b", "bdosh.b"), 0xe100),
            ("pre", ("std.b", "bdosh.b", "rdr.b"), 0xe100),
@@ -80,7 +84,7 @@ class Measurement:
 def discover(root):
     """Return {program id: path of its .b} for every .b with a main, sorted by id."""
     found = {}
-    for prefix, rel in SOURCE_DIRS:
+    for prefix, rel in SOURCE_DIRS + PROGRAM_DIRS:
         folder = os.path.join(root, rel)
         if not os.path.isdir(folder):
             continue
@@ -205,6 +209,8 @@ def measure_all(root, ids=None):
 
         for program in programs:
             source = os.path.join(tmp, *program.split("/")) + ".b"
+            if program.split("/")[0] in dict(PROGRAM_DIRS):
+                source = os.path.join(tmp, "bdos", program.split("/")[1] + ".b")
             text, start, size, error = build(source)
             if error:
                 failures[program] = error

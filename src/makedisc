@@ -59,12 +59,24 @@ echo converting calc to sectors...
 ./ftool btap2bin bdos/calc.btap bdos/calc.sectors
 check_exit_code $?
 
+echo converting basm to sectors...
+./ftool btap2bin build/asm/basm.btap build/asm/basm.sectors
+check_exit_code $?
+
+echo converting basm2 to sectors...
+./ftool btap2bin build/asm/basm2.btap build/asm/basm2.sectors
+check_exit_code $?
+
 echo building os disc from disc.bddmanifest
 ./ftool mkdisc disc.bddmanifest os.bdd
 check_exit_code $?
 
 echo building utils disc from utils.bddmanifest
 ./ftool mkdisc utils.bddmanifest utils.bdd
+check_exit_code $?
+
+echo building assembler disc from asm.bddmanifest
+./ftool mkdisc asm.bddmanifest asm.bdd
 check_exit_code $?
 
 echo done!
