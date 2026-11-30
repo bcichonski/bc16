@@ -70,9 +70,10 @@ jobs:
             git ls-files -i -c --exclude-standard
             status=1
           fi
-          # a tracked X.basm beside a tracked X.b is compiler output and must not be committed
+          # a tracked X.basm (or X.obj.basm, bc --obj) beside a tracked X.b is compiler output and must not be committed
           while IFS= read -r basm; do
-            if git ls-files --error-unmatch -- "${basm%.basm}.b" > /dev/null 2>&1; then
+            if git ls-files --error-unmatch -- "${basm%.basm}.b" > /dev/null 2>&1 \
+               || git ls-files --error-unmatch -- "${basm%.obj.basm}.b" > /dev/null 2>&1; then
               echo "::error::${basm} is generated from ${basm%.basm}.b and must not be tracked"
               status=1
             fi
