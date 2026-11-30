@@ -55,6 +55,7 @@ MODULE_AREA = {
     "test_e2e_texted_flows": "bdos",
     "test_e2e_calc": "bdos",
     "test_e2e_theodore": "bdos",
+"test_e2e_stdmem": "bdos",
     "test_e2e_shared_modules": "bcc64",
 }
 
