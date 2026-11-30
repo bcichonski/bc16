@@ -72,6 +72,56 @@ def parse_runtime(source, name='<runtime>'):
     return '\n'.join(preamble) + '\n', ''.join(line + '\n' for line in entry_lines), fragments
 
 
+def parse_module(source, name):
+    """Parse the text of a library `.basm` module (flat mode, `#link NAME`, C14) into
+    (exports, [Fragment]). Like runtime.basm without the entry section: everything before the first
+    `.sect` is a preamble that is never emitted; one Fragment per `.sect`. `.global NAME` lines
+    (anywhere) name the exports, in file order; `.global`/`.extern` lines are never emitted. A
+    fragment's `deps` are the other sections of the module whose labels it references (runtime and
+    other modules are resolved by Context.add_stdlib). Raises RuntimeSourceError on a malformed module:
+    a bad `.sect` or `.global` line, a duplicate section, no section, an export no section defines."""
+    sections = []
+    exports = []
+    for number, line in enumerate(source.splitlines(), 1):
+        stripped = line.strip()
+        word = stripped.split(None, 1)[0] if stripped else ''
+        if word in ('.global', '.extern'):
+            parts = stripped.split()
+            if len(parts) != 2:
+                raise RuntimeSourceError('{0}:{1}: expected "{2} NAME", got {3!r}'.format(name, number, word, line))
+            if word == '.global' and parts[1] not in exports:
+                exports.append(parts[1])
+            continue
+        if line.startswith('.sect'):
+            parts = line.split()
+            if parts[0] != '.sect' or len(parts) != 2:
+                raise RuntimeSourceError('{0}:{1}: expected ".sect NAME", got {2!r}'.format(name, number, line))
+            if any(existing == parts[1] for existing, _ in sections):
+                raise RuntimeSourceError('{0}:{1}: duplicate section {2}'.format(name, number, parts[1]))
+            sections.append((parts[1], []))
+        elif sections:
+            sections[-1][1].append(line)
+    if not sections:
+        raise RuntimeSourceError('{0}: no ".sect" line, nothing to load'.format(name))
+    texts = [(section, ''.join(line + '\n' for line in lines)) for section, lines in sections]
+    owner = {}
+    for section, text in texts:
+        for label in asm_labels(text)[0]:
+            owner.setdefault(label, section)
+    for label in exports:
+        if label not in owner:
+            raise RuntimeSourceError('{0}: .global {1} is not defined by any section'.format(name, label))
+    fragments = []
+    for section, text in texts:
+        deps = []
+        for label in sorted(asm_labels(text)[1]):
+            dep = owner.get(label)
+            if dep is not None and dep != section and dep not in deps:
+                deps.append(dep)
+        fragments.append(Fragment(section, text, tuple(deps)))
+    return exports, fragments
+
+
 _preamble, _entry, runtime_fragments = parse_runtime(pathlib.Path(RUNTIME_PATH))
 
 # The entry section: its comment lines are the banner (emitted after a blank line), the rest the head.

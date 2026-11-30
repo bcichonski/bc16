@@ -1,5 +1,6 @@
 #code 0x0f00
 #heap 0x5fd0
+#link bdosa
 // Code must end below BDIO_FDESCBUF_ADDR (0x5d00); checked at assembly time
 #codelimit 0x5d00
 
@@ -41,12 +42,6 @@ byte printhelp()
 }
 
 byte eject()
-{
-    asm "mov a, 0x2d";
-    asm "psh a";
-    asm "pop f";
-    asm "cal :os_metacall";
-}
 
 byte changedrive(byte drivechar)
 {

@@ -1,0 +1,89 @@
+; stda.basm - assembly routines of std.h (peek/poke/mfill/memcpy: memory access primitives of std.b), one .sect per routine.
+; Written from the compiled bodies of the former B functions with asm text, so the bytes are the same.
+; bc (flat build) pastes the sections a program uses (#link stda); bc --obj + blink links STDA.o.
+; The B side keeps only the prototype. No blank lines: the assembler rejects them.
+.global F_peek8
+.global F_peek16
+.global F_poke8
+.global F_poke16
+.global F_mfill
+.global F_memcpy
+.extern mem_cpy
+.extern mfill
+.extern peek16
+.extern poke16
+.extern stackvar8gt16
+.extern stackvar8gt8
+.sect F_peek8
+F_peek8:
+                mov a, 0x00
+                cal :stackvar8gt16
+                mov a, #csci
+                mov cs, 0x00
+                mov ci, a
+                ret
+.sect F_peek16
+F_peek16:
+                mov a, 0x00
+                cal :stackvar8gt16
+                mov ds, cs
+                mov di, ci
+                cal :peek16
+                ret
+.sect F_poke8
+F_poke8:
+                mov a, 0x02
+                cal :stackvar8gt8
+                mov a, ci
+                psh a
+                mov a, 0x00
+                cal :stackvar8gt16
+                pop a
+                mov #csci, a
+                ret
+.sect F_poke16
+F_poke16:
+                mov a, 0x00
+                cal :stackvar8gt16
+                psh cs
+                psh ci
+                mov a, 0x02
+                cal :stackvar8gt16
+                pop di
+                pop ds
+                cal :poke16
+                ret
+.sect F_mfill
+F_mfill:
+                mov a, 0x00
+                cal :stackvar8gt16
+                psh cs
+                psh ci
+                mov a, 0x04
+                cal :stackvar8gt8
+                psh a
+                mov a, 0x02
+                cal :stackvar8gt16
+                pop a
+                pop di
+                pop ds
+                cal :mfill
+                ret
+.sect F_memcpy
+F_memcpy:
+                mov a, 0x04
+                cal :stackvar8gt16
+                psh cs
+                psh ci
+                mov a, 0x00
+                cal :stackvar8gt16
+                psh cs
+                psh ci
+                mov a, 0x02
+                cal :stackvar8gt16
+                pop di
+                pop ds
+                pop f
+                pop a
+                cal :mem_cpy
+                ret

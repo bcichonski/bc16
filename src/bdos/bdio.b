@@ -1,13 +1,7 @@
 #include bdioh.b
+#link bdioa
 
 byte bdio_getstate()
-{
-    //reads the fdd state
-
-    FDD_PORT;
-    asm "in a, #ci";
-    asm "mov ci, a";
-}
 
 byte bdio_checkstate()
 {
@@ -49,16 +43,8 @@ byte bdio_configure(word Pmembuf)
 }
 
 word bdio_get_procstackhead()
-{
-    asm "mov cs, ss";
-    asm "mov ci, si";
-}
 
 word bdio_get_sysstackhead()
-{
-    asm ".mv dsdi, :sys_stackhead";
-    asm "cal :peek16";
-}
 
 byte bdio_iosec(byte fddcmd, byte track, byte sector, word Pmembuf) 
 {
@@ -1303,13 +1289,6 @@ word bdio_fbinbufwrite(byte fhandle, word Pmembuf, word length)
 }
 
 byte bdio_rngbyte()
-{
-    //reads one random byte from the rng port
-
-    BDIO_RNG_PORT;
-    asm "in a, #ci";
-    asm "mov ci, a";
-}
 
 word bdio_random(word max)
 {

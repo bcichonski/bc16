@@ -182,7 +182,9 @@ def measure_all(root, ids=None):
                 continue
             os.makedirs(os.path.join(tmp, prefix))
             for name in os.listdir(folder):
-                if name.endswith((".b", ".h")):
+                if name.endswith((".b", ".h")) or (
+                        # hand-written .basm library modules (#link NAME); a .basm next to a .b is compiler output
+                        name.endswith(".basm") and not os.path.isfile(os.path.join(folder, name[:-5] + ".b"))):
                     shutil.copyfile(os.path.join(folder, name), os.path.join(tmp, prefix, name))
         # the module probes are built in tmp/bdos, next to the bdos libraries they include
         module_folder = os.path.join(root, MODULE_DIR)

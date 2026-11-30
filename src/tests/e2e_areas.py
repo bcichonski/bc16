@@ -31,6 +31,7 @@ MODULE_AREA = {
     "test_e2e_toolchain": "compiler",
     "test_e2e_return": "compiler",
     "test_e2e_blink": "compiler",
+    "test_e2e_bc_obj": "compiler",
     "test_e2e_bcos": "bcos",
     "test_e2e_rom": "bcos",
     "test_bc64_smoke": "bdos",
@@ -118,7 +119,9 @@ RULES = (
       "src/buildos", "src/buildtools", "src/buildapps", "src/buildasm", "src/makedisc", "src/bcc",
       "src/ftool", "src/ftool*.py",
       "src/bc64.py", "src/bc64/*", "src/bc81asmc/*", "src/bc/*")
-     + tuple("src/bdos/%s.%s" % (name, ext) for name in _SHARED_BDOS_LIBS for ext in ("b", "h")), ALL),
+     + tuple("src/bdos/%s.%s" % (name, ext) for name in _SHARED_BDOS_LIBS for ext in ("b", "h"))
+     # the library routines in assembly (#122) are shared library code too
+     + tuple("src/bdos/%sa.basm" % name for name in ("std", "stdio", "strings", "stdmem", "bdosh")), ALL),
     (("src/bcc64/*", "src/asm.bddmanifest"), ("bcc64",)),
     # the bcc64 modules run on the booted system and do their file I/O through bdio
     (("src/bdos/bdos.b", "src/bdos/bdio.b", "src/bdos/boot.basm"), ("bdos", "compiler", "bcc64")),

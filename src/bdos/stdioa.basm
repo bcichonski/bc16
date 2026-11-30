@@ -1,0 +1,89 @@
+; stdioa.basm - assembly routines of stdio.h (console output and input routines of stdio.b), one .sect per routine.
+; Written from the compiled bodies of the former B functions with asm text, so the bytes are the same.
+; bc (flat build) pastes the sections a program uses (#link stdioa); bc --obj + blink links STDIOA.o.
+; The B side keeps only the prototype. No blank lines: the assembler rejects them.
+.global F_putdigit
+.global F_putb
+.global F_putc
+.global F_putw
+.global F_putwnl
+.global F_putnl
+.global F_puts
+.global F_putsnl
+.global F_readsn
+.extern print_newline
+.extern printhex16
+.extern printhex4
+.extern printhex8
+.extern printstr
+.extern readstr
+.extern stackvar8gt16
+.extern stackvar8gt8
+.sect F_putdigit
+F_putdigit:
+                mov a, 0x00
+                cal :stackvar8gt8
+                mov a, ci
+                cal :printhex4
+                ret
+.sect F_putb
+F_putb:
+                mov a, 0x00
+                cal :stackvar8gt8
+                mov a, ci
+                cal :printhex8
+                ret
+.sect F_putc
+F_putc:
+                mov a, 0x00
+                cal :stackvar8gt8
+                mov cs, 0x01
+                mov ci, a
+                out #cs, a
+                ret
+.sect F_putw
+F_putw:
+                mov a, 0x00
+                cal :stackvar8gt16
+                cal :printhex16
+                ret
+.sect F_putwnl
+F_putwnl:
+                mov a, 0x00
+                cal :stackvar8gt16
+                cal :printhex16
+                cal :print_newline
+                ret
+.sect F_putnl
+F_putnl:
+                cal :print_newline
+                ret
+.sect F_puts
+F_puts:
+                mov a, 0x00
+                cal :stackvar8gt16
+                mov ds, cs
+                mov di, ci
+                cal :printstr
+                ret
+.sect F_putsnl
+F_putsnl:
+                mov a, 0x00
+                cal :stackvar8gt16
+                mov ds, cs
+                mov di, ci
+                cal :printstr
+                cal :print_newline
+                ret
+.sect F_readsn
+F_readsn:
+                mov a, 0x00
+                cal :stackvar8gt16
+                psh cs
+                psh ci
+                mov a, 0x02
+                cal :stackvar8gt8
+                pop di
+                pop ds
+                cal :readstr
+                ret

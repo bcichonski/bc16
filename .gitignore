@@ -107,7 +107,17 @@ ENV/
 src/bdos/*.basm
 # hand-written boot loader source
 !src/bdos/boot.basm
+!src/bdos/stda.basm
+!src/bdos/stdioa.basm
+!src/bdos/stringsa.basm
+!src/bdos/stdmema.basm
+!src/bdos/bdosha.basm
+!src/bdos/bdioa.basm
+!src/bdos/bdosa.basm
+!src/bdos/fddtesta.basm
 src/bc/code/*.basm
+# object-mode compiler output (bc --obj writes X.obj.basm, then X.o)
+*.obj.basm
 # assembler and ftool intermediates
 *.btap
 *.lst

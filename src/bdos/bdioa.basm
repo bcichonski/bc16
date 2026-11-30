@@ -1,0 +1,35 @@
+; bdioa.basm - assembly routines of bdio.b (port reads and stack head getters of bdio.b), one .sect per routine.
+; Written from the compiled bodies of the former B functions with asm text, so the bytes are the same.
+; bc (flat build) pastes the sections a program uses (#link bdioa); bc --obj + blink links BDIOA.o.
+; The B side keeps only the prototype. No blank lines: the assembler rejects them.
+#include bdioh.h
+.global F_bdio_getstate
+.global F_bdio_rngbyte
+.global F_bdio_get_procstackhead
+.global F_bdio_get_sysstackhead
+.extern peek16
+.extern sys_stackhead
+.sect F_bdio_getstate
+F_bdio_getstate:
+                mov cs, 0x00
+                mov ci, FDD_PORT
+                in a, #ci
+                mov ci, a
+                ret
+.sect F_bdio_rngbyte
+F_bdio_rngbyte:
+                mov cs, 0x00
+                mov ci, BDIO_RNG_PORT
+                in a, #ci
+                mov ci, a
+                ret
+.sect F_bdio_get_procstackhead
+F_bdio_get_procstackhead:
+                mov cs, ss
+                mov ci, si
+                ret
+.sect F_bdio_get_sysstackhead
+F_bdio_get_sysstackhead:
+                .mv dsdi, :sys_stackhead
+                cal :peek16
+                ret

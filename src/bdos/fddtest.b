@@ -1,18 +1,12 @@
 #code 0x6000
 #heap 0xf000
+#link fddtesta
 
 #include std.b
 #include stdio.b
 #include strings.b
 
 byte getFddPing()
-{
-    asm "mov ci, 0x08";
-    asm "mov a, 0xf0";
-    asm "out #ci, a";
-    asm "in a, #ci";
-    asm "mov ci, a";
-}
 
 byte testFddPing()
 {
