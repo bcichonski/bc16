@@ -134,6 +134,8 @@ class Context:
         self.main_functions = None  # obj: names of the functions defined in the main source file (None: all)
         self.addr_directives = []   # obj: [(kind 'code'/'heap'/'codelimit', address)] in source order
         self.link_names = []        # obj: #link names, first-seen order
+        self.module_labels = {}     # flat: F_name exported by a #link'ed .basm module -> module path (C14)
+        self.module_fragments = []  # flat: [(module path, Fragment)] of the loaded modules, link then file order
         self.data = ''
         self.basm = ''
         self.errors = []
@@ -262,6 +264,8 @@ class Context:
                 self.add_error('Function {0}: the symbol {1} is longer than {2} characters'.format(
                     function_name, 'F_' + function_name[:10] + '...', MAX_SYMBOL_NAME))
             return label
+        if 'F_' + function_name in self.module_labels:
+            return 'F_' + function_name  # flat (C14): the routine of a #link'ed .basm module
         if len(function_name) > 10:
             function_name = function_name[:10]
         function_name = function_name.upper()
@@ -347,26 +351,41 @@ class Context:
     def add_stdlib(self):
         '''Appends the runtime: only the fragments referenced by the kept output plus the closure of
         their declared dependencies, in template order; then the heap/stack head data and sys_codeend.'''
+        # one closure over the runtime fragments and the fragments of the #link'ed modules (C14);
+        # keys: ('runtime', name) and (module path, name)
         owner = {}
-        fragments = {}
+        deps = {}
         for fragment in runtime_fragments:
-            fragments[fragment.name] = fragment
+            key = ('runtime', fragment.name)
+            deps[key] = [('runtime', dep) for dep in fragment.deps]
             for label in asm_labels(fragment.text)[0]:
-                owner.setdefault(label, fragment.name)
+                owner.setdefault(label, key)
+        for path, fragment in self.module_fragments:
+            for label in asm_labels(fragment.text)[0]:
+                owner.setdefault(label, (path, fragment.name))
+        for path, fragment in self.module_fragments:
+            key = (path, fragment.name)
+            deps[key] = [owner[label] for label in sorted(asm_labels(fragment.text)[1])
+                         if label in owner and owner[label] != key]
         pending = [owner[label] for label in asm_labels(self.basm)[1] if label in owner]
         kept = set()
         while pending:
-            name = pending.pop()
-            if name not in kept:
-                kept.add(name)
-                pending.extend(fragments[name].deps)
+            key = pending.pop()
+            if key not in kept:
+                kept.add(key)
+                pending.extend(deps[key])
         self.emit(runtime_banner)
         self.emit(runtime_head)
         for fragment in runtime_fragments:
-            if fragment.name in kept:
+            if ('runtime', fragment.name) in kept:
                 self.emit(fragment.text)
             else:
                 bc_log.trace('Dropped unused runtime routine {0}'.format(fragment.name))
+        for path, fragment in self.module_fragments:
+            if (path, fragment.name) in kept:
+                self.emit(fragment.text)
+            else:
+                bc_log.trace('Dropped unused module routine {0} ({1})'.format(fragment.name, path))
         self.emit(runtime_tail.format(STACKHEAD, HEAPHEAD, hi(self.heap_segment_addr), lo(self.heap_segment_addr)))
         # End-of-image label on the first assert line (costs no bytes), then the optional #codelimit assert
         self.emit('sys_codeend: .assert :sys_codeend < 0x{0:04x}\n'.format(self.heap_segment_addr))
@@ -1028,6 +1047,11 @@ class FUNCTION_DECLARATION(Instruction):
             function_data = self.add_declaration(context)
 
         if self.code is not None:
+            module = context.module_labels.get('F_' + self.function_name) if not context.obj else None
+            if module is not None:
+                context.add_error('Function {0} has a body, but its routine F_{0} is also defined by module {1}'.format(
+                    self.function_name, module))
+                return
             self.add_code(function_data, context)
             function_data['code'] = True
 

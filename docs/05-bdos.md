@@ -39,6 +39,27 @@ Building a program creates generated files next to it: `*.genb` (preprocessed), 
 clone (the pipeline command is below). Only `boot.basm` (hand-written) and `testb.sectors` (sample
 data) are committed. `os.bdd`, `utils.bdd` and the ROM are build outputs too and are not committed.
 
+## Library modules
+
+The assembly routines of the libraries are in `.basm` modules in `src/bdos/` (#122, decision
+[C14](specs/memory/design-decisions.md#c14-flat-bc-pastes-the-used-sections-of-linked-basm-modules-122)). Each routine is
+one `.sect F_name` with `.global F_name`. A program gets them through `#link NAME` (see
+[03-compiler.md](03-compiler.md#library-modules-link-in-flat-mode)). `./buildos` assembles every module to an object
+`src/bdos/<name>.o` (ignored by git). The prototypes stay in the headers, or in the `.b` where there is no header:
+
+| Module | Routines | Prototype in |
+|---|---|---|
+| `stda.basm` | `peek8`, `peek16`, `poke8`, `poke16`, `mfill`, `memcpy` | `std.h` |
+| `stdioa.basm` | `putdigit`, `putb`, `putc`, `putw`, `putwnl`, `putnl`, `puts`, `putsnl`, `readsn` | `stdio.h` |
+| `stringsa.basm` | `strpeek8`, `strpoke8`, `strnlen8`, `strcpy`, `strncpy`, `upchar`, `strnextword` | `strings.h` |
+| `stdmema.basm` | `mhead` | `stdmem.h` |
+| `bdosha.basm` | `bdio_call` (the program-side wrapper; loads `BCOSMETA_BDOSCALLNO`) | `bdosh.h` |
+| `bdioa.basm` | `bdio_getstate` (loads `FDD_PORT`), `bdio_rngbyte` (loads `BDIO_RNG_PORT`), `bdio_get_procstackhead`, `bdio_get_sysstackhead` | `bdio.b` |
+| `bdosa.basm` | `eject` | `bdos.b` |
+| `fddtesta.basm` | `getFddPing` | `fddtest.b` |
+
+`bdio.b`, `bdos.b` and `fddtest.b` have no header, so their prototypes stay in the `.b`. Creating those headers is #126.
+
 ## Boot
 
 1. bcOS finds the drive, loads **track 0 sector 0** to `0x0e00` and jumps there (see

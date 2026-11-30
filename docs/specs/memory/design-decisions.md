@@ -950,6 +950,40 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   linker's dead-code elimination removes unused code.
 - **Replaces:** nothing yet. C5 still describes the flat host build; G16 describes the ABI that object mode follows.
 
+### C14. Flat `bc` pastes the used sections of `#link`ed `.basm` modules (#122)
+- **Purpose:** move the assembly routines of the B libraries (the 30 functions whose body is only `asm "…"` text and
+  parameter loads) into `.basm` modules that follow the frozen ABI (G16). B keeps a prototype for each one, and every
+  program keeps its size. Linking every program with blink is #126, which needs #123–#125 first.
+- **Rationale:** a `#link NAME` line already names an object for `blink.py` (C13, G15). Flat `bc` reads the same line and
+  pastes the sections of `NAME.basm` that a program uses, exactly as it pastes the runtime's (C9, C11). No program changes
+  its build until #126, and no second directive has to name the same module.
+- **Usage:**
+  - in a flat build `#link NAME` reads `NAME.basm`, first in the main source's folder, then in `src/bdos` (D4). If neither
+    has it, the line has no effect, as for a `#link` of a B object (D5);
+  - a module is parsed like `runtime.basm`: one fragment per `.sect`, and no entry section. Its `.global`, `.extern`,
+    `.def`, comment, `#include` and `#define` lines are never emitted. Its `#define` names are substituted in the code, and
+    its `#include`s are looked up next to the module file;
+  - a function declared without a body whose `F_name` a loaded module exports is called as `F_name`, with no numbered
+    label. Two errors: a function with a body whose `F_name` a module also exports, and two loaded modules that export the
+    same `F_name`. A malformed module is an error that names the file;
+  - after the C9 closure, the kept module fragments join the kept runtime fragments in one closure, and are emitted after
+    them, in link order then file order;
+  - modules are named `<lib>a.basm`: `stda`, `stdioa`, `stringsa`, `stdmema`, `bdosha`, `bdioa`, `bdosa`, `fddtesta`. Each
+    name is 8 characters or fewer, and `std.b` can later become `std.o` without a clash (D2);
+  - the `#link` line goes in the `.b` that holds the function's body, not in a header, so two `.b` files that include
+    one header cannot define the same routine twice (D3). Prototypes stay in the `.h` files (std, stdio, strings, stdmem,
+    bdosh), and in the `.b` for bdio, bdos and fddtest, which have no header (D6);
+  - `bc --obj` does not read modules: the prototypes become `.extern`, and the `#link` names are the object's `de` records
+    (C13). `./buildos` assembles each module to `src/bdos/<name>.o` with `bc81asmc --obj`, next to `bc/runtime.o`.
+- **Trade-offs:** the module routines are hand-written copies of the compiled bodies, so a change to a B body must be copied
+  into its module by hand, and the size record (`scripts/code_size.py`) shows any difference. Until #126 the flat paste is
+  how a disc program gets these routines, while the `--obj` build links the module objects, so one routine exists in two
+  forms.
+- **Bridge:** this is a bridge until #126 links every program with blink. Then the flat paste of modules is no longer needed,
+  and the `#link` lines move into the headers as part of that split (D3).
+- **Related:** G16 (the ABI and the `F_name` symbols the routines follow), C13 (object mode), C9 (the dead-code closure),
+  C11 (`runtime.basm`, the pattern this copies).
+
 ## bcOS (`src/bc81asmc/bcOS/`)
 
 ### O1. The ROM stays minimal; features go to libraries or bdos

@@ -1,0 +1,98 @@
+; stringsa.basm - assembly routines of strings.h (string routines of strings.b), one .sect per routine.
+; Written from the compiled bodies of the former B functions with asm text, so the bytes are the same.
+; bc (flat build) pastes the sections a program uses (#link stringsa); bc --obj + blink links STRINGSA.o.
+; The B side keeps only the prototype. No blank lines: the assembler rejects them.
+.global F_strpeek8
+.global F_strpoke8
+.global F_strnlen8
+.global F_strcpy
+.global F_strncpy
+.global F_upchar
+.global F_strnextword
+.extern nextword
+.extern stackvar8gt16
+.extern stackvar8gt8
+.extern str_cpy
+.extern str_len8
+.extern strncpy
+.extern upchar
+.sect F_strpeek8
+F_strpeek8:
+                mov a, 0x00
+                cal :stackvar8gt16
+                mov a, #csci
+                mov cs, 0x00
+                mov ci, a
+                ret
+.sect F_strpoke8
+F_strpoke8:
+                mov a, 0x02
+                cal :stackvar8gt8
+                mov a, ci
+                psh a
+                mov a, 0x00
+                cal :stackvar8gt16
+                pop a
+                mov #csci, a
+                ret
+.sect F_strnlen8
+F_strnlen8:
+                mov a, 0x00
+                cal :stackvar8gt16
+                psh cs
+                psh ci
+                mov a, 0x02
+                cal :stackvar8gt8
+                mov cs, ci
+                pop di
+                pop ds
+                cal :str_len8
+                mov cs, 0x00
+                ret
+.sect F_strcpy
+F_strcpy:
+                mov a, 0x00
+                cal :stackvar8gt16
+                psh cs
+                psh ci
+                mov a, 0x02
+                cal :stackvar8gt16
+                pop di
+                pop ds
+                cal :str_cpy
+                ret
+.sect F_strncpy
+F_strncpy:
+                mov a, 0x00
+                cal :stackvar8gt16
+                psh cs
+                psh ci
+                mov a, 0x04
+                cal :stackvar8gt8
+                psh ci
+                mov a, 0x02
+                cal :stackvar8gt16
+                pop a
+                pop di
+                pop ds
+                cal :strncpy
+                ret
+.sect F_upchar
+F_upchar:
+                mov a, 0x00
+                cal :stackvar8gt8
+                mov a, ci
+                cal :upchar
+                mov cs, 0x00
+                mov ci, a
+                ret
+.sect F_strnextword
+F_strnextword:
+                mov a, 0x00
+                cal :stackvar8gt16
+                mov ds, cs
+                mov di, ci
+                cal :nextword
+                mov cs, ds
+                mov ci, di
+                ret

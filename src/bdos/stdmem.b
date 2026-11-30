@@ -1,4 +1,5 @@
 #include stdmem.h
+#link stdmema
 
 //heap begins at value stored in SYS_HEAPHEAD (usually 0x3000)
 //it consists memory chunks wrapped in records
@@ -170,12 +171,6 @@ byte mfree(word Phandle)
     asm "cal :poke16";
 
     mcompact(Phandle);
-}
-
-word mhead()
-{
-    asm ".mv dsdi, :sys_heaphead";
-    asm "cal :peek16";
 }
 
 word mtotal()

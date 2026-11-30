@@ -65,7 +65,7 @@ The preprocessor works line by line, before parsing:
 |---|---|
 | `#include file.b` | paste the file in (path relative to the **main** source file's directory) |
 | `#define NAME value` | token replacement. `NAME` is the first token, `value` is the rest of the line. Whole identifier tokens equal to `NAME` are replaced in code and in the string directly after `asm`; other strings, char literals and `//` comments are untouched. A redefinition with a different value warns and the last value wins; a malformed define is an error |
-| `#link NAME` | records `NAME` (one B identifier) as an object the program needs. Without `--obj` the output is the same and the line is dropped. With `--obj` it becomes a `de` record. Names are kept per compile, in order, duplicates once. A malformed line is an error: `malformed #link (expected: #link NAME): <line>` |
+| `#link NAME` | records `NAME` (one B identifier) as an object the program needs. Without `--obj` the line is dropped and `NAME.basm`, if one exists (main source's folder, then `src/bdos`), is pasted in: its used sections, see [Library modules](#library-modules-link-in-flat-mode). With `--obj` it becomes a `de` record. Names are kept per compile, in order, duplicates once. A malformed line is an error: `malformed #link (expected: #link NAME): <line>` |
 | `#code 0xHHHH` | address of the code (`.org`). Default `0x1000`; bdos programs use `0x6000` |
 | `#heap 0xHHHH` | start of the heap used by `malloc`. Default `0x3000` |
 | `#codelimit 0xHHHH` | optional second limit: the program's image must end below this address. Reset for every compile, so it has no default. `bdos.b` uses `0x5d00` |
@@ -192,7 +192,7 @@ byte printf(word PformatStr)*** // variadic: extra args become word params P1, P
 - Assembly labels are `F<NAME up to 10 chars><id>`. Data labels are `DATAxxxx` and jump
   labels `LABELxxxx`. Since #104, a jump or function label is written alone on its own line,
   with no `nop`, so it costs no bytes. Label-only lines need the assembler support added by
-  #103. Hand-written `asm "label:"` lines in the B libraries (`stdio.b`) follow the same rule.
+  #103. Hand-written `asm "label:"` lines in the library modules (`src/bdos/*a.basm`, #122) follow the same rule.
 
 ## Calling convention (ABI)
 
@@ -246,7 +246,7 @@ cd src && python3 blink.py bdos/helloworld            # -> bdos/helloworld.prg (
   written. The default heap address (0x3000) lies inside bdos when a program is linked at 0x6000.
 - **No `main` is allowed.** A module without `main` is a valid object and needs no `#heap`; a link needs `F_main` in one of
   its modules, and `blink.py` reports the error then.
-- **Flat mode is unchanged.** Without `--obj` the output is the same as before, and `bc81asmc` builds the same `.btap`.
+- **Flat mode is unchanged** for a program with no `#link`ed module: without `--obj` the output is the same as before, and `bc81asmc` builds the same `.btap`. A `#link` that finds a module adds its used sections (C14).
 
 To link a program: `python3 blink.py NAME --lib DIR`, where `NAME.o` is the main object and `DIR` holds `runtime.o` and the
 other objects it needs (see [Command line](#command-line)).
@@ -412,6 +412,7 @@ $ echo $?
   loads it as a list of fragments, one per section. A fragment's dependencies are not declared: they are the
   other fragments whose labels its text references. A fragment is emitted when kept code references one of
   its labels, plus the closure of its dependencies, in template order.
+- **Library modules:** the sections of the `#link`ed `.basm` modules (flat mode, C14) join the same closure. They are emitted after the runtime fragments, in link order then file order, and only when kept code reaches them.
 - **Always kept:** the entry code, the runtime banner and head lines, `sys_heaphead`, `sys_stackhead`
   (it stays the last byte of the image), `sys_codeend` and its asserts. `sys_stdprntf` and `sys_seektmp`
   are kept only when used (`printf`, `mseek`).
@@ -471,6 +472,27 @@ The table below lists the routines:
 | `random.b` | `random(max)`: random number via `BDIO_RANDOM`; include after `bdosh.b` |
 
 `printf` format codes: `%s` string, `%w` hex word, `%x` hex byte, `%n` newline.
+
+## Library modules (`#link` in flat mode)
+
+The assembly routines of the B libraries are not in the `.b` files. They are in `.basm` modules in `src/bdos/`
+(#122, decision [C14](specs/memory/design-decisions.md#c14-flat-bc-pastes-the-used-sections-of-linked-basm-modules-122)),
+one `.sect F_name` and `.global F_name` per routine. The `.b` keeps a prototype for each routine and one `#link NAME`
+line. The routines of each module are listed in [05-bdos.md](05-bdos.md#library-modules).
+
+- **Lookup:** in a flat build `#link NAME` reads `NAME.basm` from the folder of the main source, then from `src/bdos`.
+  If neither has it, the line has no effect (as for a `#link` of a B object). `#include` lines of a module are looked up
+  next to the module file.
+- **Pasting:** a found module is read like `runtime.basm`: one fragment per `.sect`. The preamble (`.global`, `.extern`,
+  `.def`, comments, `#include`, `#define`) is never emitted. Its `#define` names are substituted in its text, so the
+  output holds values. Only the sections that kept code reaches are emitted, with the runtime routines they call.
+- **Labels:** a function declared without a body whose `F_name` a loaded module exports is called as `F_name`. Module
+  routines use no label number.
+- **Errors** (`<file>: error: ...`, exit 1): a function that has a body and whose `F_name` a module also exports; two
+  loaded modules that export the same `F_name`; a malformed module (a bad `.sect` or `.global` line, a duplicate section,
+  no section, a `.global` that no section defines). The message names the module file.
+- **Object mode:** `bc --obj` does not read modules. The prototypes become `.extern` and `#link` becomes a `de` record,
+  so `blink.py` links the module objects that `./buildos` builds.
 
 ## Example
 

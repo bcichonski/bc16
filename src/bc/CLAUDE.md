@@ -16,6 +16,7 @@ python3 scripts/code_size.py --check              # optional, local: exit 1 if a
 python3 scripts/code_size.py --record             # after an intended codegen change: append the changed rows to the CSV
 cd src && python3 bc/bc.py --obj bdos/helloworld.b   # object mode (#121, C13): -> bdos/helloworld.obj.basm, then bdos/helloworld.o
 cd src && python3 bc81asmc/bc81asmc.py --obj bc/runtime.basm   # runtime.basm -> bc/runtime.o (module RUNTIME; ./buildos does this)
+cd src && python3 bc81asmc/bc81asmc.py --obj bdos/stda.basm    # library module (#122) -> bdos/stda.o (module STDA; ./buildos does every module)
 cd src && python3 bc81asmc/bc81asmc.py --dump bc/runtime.o     # print the object
 ```
 
@@ -43,8 +44,8 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   in code and in the `asm` string only, never other strings, char literals or `//` comments;
   a redefinition with a different value warns, last wins; a malformed define is an error), `#code` / `#heap` (module globals for the code and heap addresses), `#codelimit`
   (reset on every `preprocess()`, so it does not leak between compiles), `#link NAME` (one identifier;
-  recorded in `linkNames`, reset per compile, traced with `--verbose`, dropped from the source and
-  without effect on the output until `--obj`; a malformed one is an error), and drops `//` lines.
+  recorded in `linkNames`, reset per compile, traced with `--verbose`, dropped from the source; a flat build
+  pastes `NAME.basm` when it finds one (main folder, then `src/bdos`; no effect when it finds none, C14), `--obj` makes it a `de` record; a malformed one is an error), and drops `//` lines.
 - `bc_grammar.py` (parsy) builds the AST from `bc_ast.py`. Each node's `emit(context)`
   appends assembly text to `Context.basm`. `PROGRAM.emit` prepends the entry point; then the
   data segment and the asm runtime (`runtime.basm`, loaded by `bc_stdlib.py`) are appended. The per-program
@@ -64,6 +65,10 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
     `deps`, in file order;
   - a fragment's `deps` are derived by the loader: the other sections whose labels its text references. There is
     no list to keep in step, so edit only the `.basm` text.
+  - **library modules** (C14, flat mode): `load_modules` (`bc.py`) reads the `NAME.basm` of each `#link` that is found,
+    with `parse_module` (`bc_stdlib.py`), into fragments. `add_stdlib` emits them with the same closure, after the runtime
+    fragments. A prototype-only function whose `F_name` a module exports is called as `F_name` (`get_function_call_label`);
+    a function with a body and the same export is an error.
 - **Code model:**
   - an expression's result is in `csci`, and a binary operator's right operand in `dsdi`;
   - intermediate values go on the CPU stack;

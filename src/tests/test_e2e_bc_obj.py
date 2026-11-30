@@ -18,6 +18,7 @@ BLINK = os.path.join(h.SRC, "blink.py")
 ASMC = os.path.join(h.SRC, "bc81asmc", "bc81asmc.py")
 BDOS = os.path.join(h.SRC, "bdos")
 MAX_INSTRUCTIONS = 300000000
+MODULES = ("stda", "stdioa")  # the library modules the programs below #link (#122)
 
 MAIN = """\
 #code 0x6000
@@ -66,6 +67,9 @@ class BcObjE2ETests(unittest.TestCase):
                     handle.write(text)
             shutil.copy(RUNTIME, os.path.join(tmp, "runtime.basm"))
             self.run_tool(tmp, ASMC, "--obj", "runtime.basm")
+            for module in MODULES:
+                shutil.copy(os.path.join(BDOS, module + ".basm"), os.path.join(tmp, module + ".basm"))
+                self.run_tool(tmp, ASMC, "--obj", module + ".basm")
             for name in ("helloworld", "twomod", "other"):
                 self.run_tool(tmp, BC, "--obj", name + ".b")
             self.run_tool(tmp, BLINK, "helloworld", "--lib", tmp)

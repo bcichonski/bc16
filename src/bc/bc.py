@@ -11,6 +11,8 @@ import bc_log
 from bc_ast import *
 from bc_grammar import program
 from parsy import ParseError, line_info_at
+from bc_labels import strip_asm_comment
+from bc_stdlib import RuntimeSourceError, parse_module
 
 sys.setrecursionlimit(2000)
 
@@ -20,6 +22,9 @@ codeLimit = None
 linkNames = []  # #link names of the current compile, first-seen order (written by --obj, #121)
 addrDirectives = []  # #code/#heap/#codelimit of the current compile: (kind, address), source order, repeats kept
 mainFunctions = set()  # functions whose body is in the main source file, not in an #included file (--obj, D3a)
+linkDir = '.'  # folder of the main source of the current compile: first place a #link NAME.basm module is looked up
+# the library folder (src/bdos): second place a #link NAME.basm module is looked up (flat mode, C14)
+LIBRARY_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bdos')
 
 ASMC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bc81asmc', 'bc81asmc.py')
 
@@ -30,6 +35,8 @@ def read_input_file(fname):
 def compile(ast, verbose, obj=False):
     bc_log.set_verbose(verbose)
     context = Context(codeSegment, heapSegment, False, codeLimit, obj)
+    if not obj:
+        context.module_labels, context.module_fragments = load_modules(linkNames)
     if obj:
         context.main_functions = set(mainFunctions)
         context.addr_directives = list(addrDirectives)
@@ -64,6 +71,120 @@ def compile(ast, verbose, obj=False):
     bc_log.trace('No errors')
     
     return output
+
+def find_module(name):
+    """The path of NAME.basm for `#link NAME` (flat mode, C14): the main source's folder first, then the
+    library folder. None when there is none."""
+    for folder in (linkDir, LIBRARY_DIR):
+        path = os.path.join(folder, name + '.basm')
+        if os.path.isfile(path):
+            return path
+    return None
+
+def module_error(message):
+    bc_log.error(message)
+    sys.exit(1)
+
+def read_header_defines(path, module, defines, chain):
+    """Collects the #define lines of a header #included by a module (nested #includes too, from the
+    header's folder); every other line of a header (prototypes, comments) is skipped."""
+    real = os.path.realpath(path)
+    if real in chain:
+        module_error('{0}: #include cycle through {1}'.format(module, path))
+    try:
+        content = read_input_file(path)
+    except OSError:
+        module_error('{0}: cannot read #include {1}'.format(module, path))
+    for line in content.splitlines():
+        collect_module_directive(line.strip(), os.path.dirname(path), module, defines, chain + [real])
+
+def collect_module_directive(line, folder, module, defines, chain):
+    """Handles one `#include`/`#define` line of a module or of a header it includes. True when it was one."""
+    if re.match(r'#define(\s|$)', line):
+        parsed = parse_define(line)
+        if parsed is None:
+            module_error('{0}: malformed #define (expected: #define NAME value): {1}'.format(module, line))
+        defines[parsed[0]] = parsed[1]
+        return True
+    if re.match(r'#include(\s|$)', line):
+        fname = line[len('#include'):].strip()
+        if not fname:
+            module_error('{0}: malformed #include (expected: #include NAME): {1}'.format(module, line))
+        read_header_defines(os.path.join(folder, fname), module, defines, chain)
+        return True
+    return False
+
+def substitute_module_code(code, defines):
+    """#define substitution in the code part of one module line: whole identifiers (#19, A13), never
+    in quoted literals, `:label` references or `label:` definitions."""
+    out = []
+    pos = 0
+    for literal in re.finditer(r"'[^']*'|\"[^\"]*\"", code):
+        out.append(substitute_module_tokens(code[pos:literal.start()], defines))
+        out.append(literal.group(0))
+        pos = literal.end()
+    out.append(substitute_module_tokens(code[pos:], defines))
+    return ''.join(out)
+
+def substitute_module_tokens(text, defines):
+    out = []
+    pos = 0
+    for match in TOKEN.finditer(text):
+        token = match.group(0)
+        start, end = match.start(), match.end()
+        if token[0].isdigit() or token not in defines:
+            continue
+        if (start > 0 and text[start - 1] == ':') or text.startswith(':', end):
+            continue
+        out.append(text[pos:start])
+        out.append(defines[token])
+        pos = end
+    out.append(text[pos:])
+    return ''.join(out)
+
+def load_module(path):
+    """(exports, [Fragment]) of one library module: its #include/#define lines are dropped and their
+    names substituted in the rest of the text, then the text is split into sections (parse_module)."""
+    try:
+        source = read_input_file(path)
+    except OSError as ex:
+        module_error('{0}: cannot read module: {1}'.format(path, ex))
+    defines = {}
+    kept = []
+    for line in source.splitlines():
+        if not collect_module_directive(line.strip(), os.path.dirname(path), path, defines, [os.path.realpath(path)]):
+            kept.append(line)
+    lines = []
+    for line in kept:
+        stripped = line.strip()
+        if defines and not stripped.startswith(('.sect', '.global', '.extern')):
+            code = strip_asm_comment(line)
+            line = substitute_module_code(code, defines) + line[len(code):]
+        lines.append(line)
+    try:
+        return parse_module('\n'.join(lines) + '\n', path)
+    except RuntimeSourceError as ex:
+        module_error('malformed module: {0}'.format(ex))
+
+def load_modules(names):
+    """Flat mode (C14): loads the NAME.basm module of every #link NAME that has one. Returns
+    ({exported label: module path}, [(module path, Fragment)] in link order then file order). A #link
+    without a module has no effect. Two modules exporting one label is an error."""
+    labels = {}
+    fragments = []
+    for name in names:
+        path = find_module(name)
+        if path is None:
+            bc_log.trace('Link {0}: no {0}.basm module, no effect in flat mode'.format(name))
+            continue
+        bc_log.trace('Link {0}: module {1}'.format(name, path))
+        exports, module_fragments = load_module(path)
+        for label in exports:
+            if label in labels:
+                module_error('{0} is exported by two modules: {1} and {2}'.format(label, labels[label], path))
+            labels[label] = path
+        fragments += [(path, fragment) for fragment in module_fragments]
+    return labels, fragments
 
 def save_output_file(fname, code):
     with open(fname, 'w', encoding='utf8') as file_handle:
@@ -158,6 +279,8 @@ def preprocess(input, verbose, defaultdir):
     global codeLimit
     codeLimit = None  # #codelimit is per compile, unlike #code/#heap
     linkNames.clear()  # so is the #link list
+    global linkDir
+    linkDir = defaultdir if defaultdir else '.'
     addrDirectives.clear()
 
     lines = input.splitlines()
