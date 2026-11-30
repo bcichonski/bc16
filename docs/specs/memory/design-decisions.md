@@ -1093,6 +1093,18 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - one error value, `0xf3`, covers both places (one value per meaning, #38); `0xf4`–`0xfe` stay free.
 - **Trade-offs:** the largest-gap rule can leave several small gaps that no file can use, so a disc can report `disc full` while some free sectors remain; a file that outgrew its gap keeps the sectors that fit and must be removed by hand. `DEFRAG` (moving files together) is a follow-up. Creating a file while the write handle is open is not supported (not guarded).
 
+### D13. Shared tool modules RDR, PRE and BOFW are B include libraries with caller-owned state (#118)
+- **Purpose:** one implementation of source reading, preprocessing and object writing for the assembler (BASM, #119) and the later tools, instead of one copy per tool.
+- **Rationale:** B has no globals, and a fixed address in a library would collide with the caller's own memory map (D5). So each module keeps its state in a context block that the caller provides, with its size in the header, and the three modules are opt-in includes (D7), not part of `bdosh.b` or `std.b`. The three are B sources, not `.o` modules, because BLINK on the BC64 is phase 3. The host reference (`bof.BofWriter`, `bc.py`'s #19 rule, TextEd's `readLines`) is the oracle for each module's bytes and rules.
+- **Usage:**
+  - include order: `std.b`, `bdosh.b`, `rdr.b`, `pre.b`, `bofw.b`; each `X.b` starts with `#include X.h`, and every `#define` and prototype is in the header;
+  - each module keeps its state in `RDR_CTX_LEN`, `PRE_CTX_LEN` or `BOFW_CTX_LEN` bytes of caller memory; PRE also takes a define table of caller memory, and the RDR context is at PRE's offset 0; nothing is added to `bdosh.b` or `std.b`;
+  - the modules print `NAME.EXT:line: error|warning: text` (the `bc81asmc` form, decimal line numbers) and return a documented error result; the caller stops;
+  - PRE replaces defined names outside `"..."` strings, `'c'` char literals and `//` comments, with no exception for `asm` strings (D-4); a redefinition with another value warns; PRE does not strip comments, the tool does;
+  - BOFW writes the BOF v1 records of G15 through the one buffered write handle, with the same bytes as `bof.BofWriter` for the same calls; `extrn` keeps no name table, so the caller declares each name once and dedupes names itself (D-5);
+  - the contracts, the limits (80-character lines, 255-byte code units, 3 include levels) and the file-kind rule are in `docs/05-bdos.md`, "Shared tool modules (RDR, PRE, BOFW)".
+- **Trade-offs:** the three modules are only as small as their callers allow: every program that includes one pays for every function it contains (until dead-code elimination, C9, keeps only what is called). The caller owns the memory and must size the contexts. Three include levels are less than the host B sources nest (A-6), which is enough for BASM's `.h` includes but not for the compiler passes, which will need more. A plain file whose first line looks like a texted record is read as texted (A-1). A BOF file is sector padded after `END`, and readers ignore the padding (G15, A1).
+
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).
 - **Rationale:** compiler output churned every PR that touched the compiler, and the ignore list had drifted from what was tracked (37 tracked-but-ignored files).
@@ -1201,6 +1213,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     Section offsets start at 0 either way, and fix-ups in a `SECTABS` section resolve like any other;
   - version: the header content starts with `version = 01`. A reader rejects any other version; any change to a record layout or
     a flag meaning bumps it;
+  - reader rule (A1): a reader stops at `END` and ignores any bytes after it, because bdos files are whole sectors, so a `.o`
+    written on the BC64 has zero padding after `END`. This changes no layout, so the version stays `01`; writers write nothing after `END`;
   - worked example: the byte-exact `HELLO.O` of `word main() { puts("hi"); return 0; }` is in
     [07, "Object file format"](../../analysis/07-self-hosted-compiler.md#object-file-format).
 - **Trade-offs:** no index, so a linker reads every object twice (symbols, then emit); a `CODE` record holds at most 255 bytes and an
