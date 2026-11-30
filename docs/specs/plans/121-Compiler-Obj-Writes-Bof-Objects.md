@@ -1,16 +1,15 @@
 # Compiler --obj Writes BOF Objects Plan
 
-**Plan Status**: `DRAFT - BLOCKED`
+**Plan Status**: `FINAL`
 
 **Story Type**: `Internal`
 
 **Plan Revision**: `A0`
 
 > This plan captures **what** to build and **why**. It does not contain implementation code.
-> Blocked on **#117** (`blink.py`, OQ-1): AC-1 needs `blink.py`, which is not on `master` on 2026-11-27. #117's
-> own plan was made `FINAL` the same day, and its implementation was in progress in a parallel /grind run. The design below
-> follows that plan's linker contract (entry placement, `__end`/`__heap`, roots), so once #117 is merged
-> this plan only needs re-checking against the merged code (OQ-2), not rewriting.
+> Re-run 2026-11-30 after #117 merged: OQ-1/OQ-2 closed against the merged `src/blink.py` (see §3.2). The
+> re-check changed D4/D5 (the entry stub lives at the head of `F_main`'s section, `runtime.basm` is untouched) and
+> fixed the stub's last instruction (`ret`, since `bc.py` compiles with `hardkill=False`).
 
 ---
 
@@ -24,10 +23,10 @@
 *   **Goal**: `bc --obj file.b` writes `file.o`, a BOF v1 module that `blink.py` (#117) links with `RUNTIME.O` and other
     modules into a program that runs.
 *   **In scope**: `bc --obj` (an object-mode `.basm` plus `bc81asmc --obj`), `F_name` symbols, externals from prototypes,
-    one section per function with its strings, `de`/`ad` records, the runtime entry stub in `runtime_entry`,
+    one section per function with its strings, `de`/`ad` records, the entry stub and program cells in `F_main`'s section,
     tests, and `docs/03-compiler.md`.
 *   **Out of scope**: switching disc builds to linking (#122+), library split (`.h` + `.o`, roadmap item 5),
-    `G_name` globals (the compiler rejects globals), moving `asm "…"` (#127), #188's two-pass `--obj`.
+    changing `runtime.basm`, `G_name` globals (the compiler rejects globals), moving `asm "…"` (#127), #188's two-pass `--obj`.
 
 ### 1.1 Acceptance criteria (from the issue, verbatim)
 
@@ -40,26 +39,31 @@ Facts closed from the issue's Proposal: `.o` goes through `.basm` and `bc81asmc 
 a prototype without a body → external reference; one section per function, strings after its code; `#link` → `de`;
 `#code`/`#heap`/`#codelimit` → `ad`; runtime helpers are external references to `RUNTIME.O`.
 
-### 1.2 Prerequisites (verified on `origin/master` ed66a75, 2026-11-27)
+### 1.2 Prerequisites (re-verified on `origin/master` abd3e5c, 2026-11-30)
 
-*   Closed: #104, #113, #115, #116, #120.
-*   **Open: #117** (`blink.py`). Draft PR #189 was `[BLOCKED]` on #116. Its plan
-    (`117-Blink-Reference-Linker-Bof-Objects.md` on branch `ai/feature/117-…`) is now `FINAL`: roots = `SECTABS` +
-    the runtime entry + `F_main`'s section; `F_main`'s section follows the entry (D10); blink defines `__end` (address
-    after the last placed byte) and `__heap` (the `#heap` value) (D12); library folder `src/bc/`; output `NAME.prg`.
-*   **Open: #188** (two-pass `--obj`). It changes `.o` bytes but not the BOF v1 layout. This story stays correct
-    across it. Tests pin structure and the run result, not `.o` bytes (as #116 did). AC-2 compares two runs of the same build.
-*   The assembler writes `de` from a `#link` line (`bc81asmc_obj.py`, A13/A14), but has **no syntax for `ad`**.
+*   Closed: #104, #113, #115, #116, #117 (PR #189, `src/blink.py`, decision G17), #120.
+*   Merged blink (`src/blink.py`): module list `RUNTIME`, `NAME`, then each `de` in order; roots = SECTABS + the
+    entry (first section of RUNTIME) + the section **defining** `F_main`, which is placed right after the entry;
+    `__end` = address after the last placed byte, `__heap` = the `#heap` address and **undefined without `#heap`**;
+    a duplicate global (across modules) is an error; output `name.prg` beside the main object; `--lib DIR` (default `src/bc/`).
+*   `runtime_entry` today is the 8-byte head only and falls through into `F_main`'s section. The #117 tests rely on
+    that: `test_e2e_blink` (an asm `F_main` that ends with `ret`, no `#heap`) and `test_blink.RealRuntimeTests`
+    (kept set exactly `{runtime_entry, F_main, printstr, print_newline}`). Both are protected baseline tests.
+*   **Open: #188** (two-pass `--obj`). It changes `.o` bytes but not the BOF v1 layout. Tests pin structure and the
+    run result, not `.o` bytes (as #116/#117 did). AC-2 compares two runs of the same build.
+*   The assembler writes `de` from a `#link` line (`bc81asmc_pre.py`/`bc81asmc_obj.py`, A13/A14), but has **no
+    syntax for `ad`** (`bof.BofWriter.addr` and the kinds 0/1/2 exist).
+*   Decision ids on master: last are A14, C12 (#118), D12, G17. This story takes **C13** and **A15**.
 
 ### 1.3 Technical Summary
 
 *   **Touched areas**: `src/bc/bc.py` (CLI, `--obj`), `src/bc/bc_ast.py` (object-mode emit: labels, sections,
-    externs, entry), `src/bc/bc_stdlib.py` + `src/bc/runtime.basm` (entry stub in `runtime_entry`, program cells),
-    `src/bc81asmc/` (an `ad` source form), tests in `src/bc/tests/`, `src/bc81asmc/tests/` and an e2e test in
-    `src/tests/`, `docs/03-compiler.md`, `docs/02-assembler.md`, design decisions.
+    externs, entry stub, program cells), `src/bc81asmc/` (an `ad` source form), tests in `src/bc/tests/`,
+    `src/bc81asmc/tests/` and an e2e test in `src/tests/`, `docs/03-compiler.md`, `docs/02-assembler.md`, design decisions.
+    `src/bc/runtime.basm` and `src/bc/bc_stdlib.py` are **not** changed.
 *   **End-state observable behaviour**: `python3 bc/bc.py --obj bdos/helloworld.b` writes `helloworld.o`. Then
-    `python3 blink.py bdos/helloworld` writes a `.prg` that prints `Hello world!` and `10` on the emulator. A flat compile
-    writes the same `.basm` as before.
+    `python3 blink.py bdos/helloworld` writes `helloworld.prg`, which prints `Hello world!` and `10` on the emulator. A flat
+    compile writes the same `.basm` as before.
 
 ---
 
@@ -71,7 +75,7 @@ a prototype without a body → external reference; one section per function, str
 
 ```mermaid
 flowchart LR
-  b["file.b (+ #include .b/.h)"] -->|bc --obj| ob["file.obj.basm<br/>.global F_*, .extern, .sect per function, #link, ad lines"]
+  b["file.b (+ #include .b/.h)"] -->|bc --obj| ob["file.obj.basm<br/>.global F_*, .extern, .sect per function, #link, #code/#heap lines"]
   ob -->|bc81asmc --obj| o["file.o (BOF v1)"]
   rt["runtime.basm"] -->|buildos: bc81asmc --obj| ro["src/bc/runtime.o"]
   o --> bl["blink.py (#117)"]
@@ -88,23 +92,24 @@ sequenceDiagram
   participant AS as bc81asmc --obj
   participant BL as blink.py
   BC->>BC: compile as today, but label functions F_name, keep each function's strings beside it
-  BC->>BC: no runtime paste, no entry stub, no tail; .extern for runtime + prototype names
+  BC->>BC: no runtime paste, no tail; .extern for runtime + prototype names; stub + cells at the head of F_main's section
   BC->>AS: write object-mode .basm, run assembler in --obj mode
   AS-->>BC: file.o (ee/91/55/c0/fixups/de/ad)
-  BL->>BL: RUNTIME first; runtime_entry -> F_main; NEED chain; __end/__heap
+  BL->>BL: RUNTIME first; runtime_entry falls through into F_main's section (stub: cells, cal :F_main, ret); __end/__heap
 ```
 
 ### 2.2 External Contracts & Evidence
 
-N/A — Internal story. The contracts are the repo's own: G15 (BOF v1), G16 (ABI, `F_name`), C10, C11, A13, A14, and
-#117's linker rules (its plan, OQ-2).
+N/A — Internal story. The contracts are the repo's own: G15 (BOF v1), G16 (ABI, `F_name`), G17 (blink), C10, C11,
+A13, A14.
 
 #### Source Conflict Log
 
 | Topic | Source A | Source B | Conflict | Chosen Handling |
 | :--- | :--- | :--- | :--- | :--- |
-| Who holds the entry stub | C11: "the program entry stub moves into `runtime_entry` in #121" | Flat `bc` emits the stub before the functions | Flat output must not change (AC-3) | The stub goes into `runtime_entry`. Flat mode keeps emitting today's stub from `bc_ast.py` and takes only the 8-byte head from the entry section (D4) |
-| `sys_stackhead`/`sys_heaphead` | C11: `.extern` in `runtime.basm`, defined per program by `bc`'s tail | #117 D12: linker defines `__end`/`__heap` | There are no aliases in BOF v1 | D5 |
+| Who holds the entry stub | C11: "the program entry stub moves into `runtime_entry` in #121" | G17 / merged blink: `runtime_entry` falls through into `F_main`'s section; #117's protected tests link a hand-written `F_main` without `#heap` against the real runtime | A stub in `runtime_entry` must name `__heap` (undefined without `#heap`) and `poke16`, which breaks `test_e2e_blink` and `RealRuntimeTests` | The stub goes at the head of `F_main`'s section, written by `bc --obj` (D4). `runtime.basm` is untouched. C11's note gets a pointer to C13 |
+| `sys_stackhead`/`sys_heaphead` | C11: `.extern` in `runtime.basm`, defined per program by `bc`'s tail | Linker: no aliases in BOF v1; only blink knows the image end (`__end`) | The cell cannot be "the last byte" in a linked image | The module with `main` defines both as 2-byte global cells in `F_main`'s section; the stub stores `__end` in the stack-head cell (D5) |
+| Stub end | Plan A0 draft: `kil` | `bc.py` compiles with `Context(..., hardkill=False)` → flat stub ends `ret` | — | `ret`, as flat |
 | `ad` source form | Issue: `#code`/`#heap`/`#codelimit` → `ad` | `bc81asmc` has no `ad` syntax | Missing piece | D6 |
 | Function labels | G16: `F_name` | `get_function_call_label` truncates to 10 chars, upper-cases and numbers | Flat output must not change | Object mode only (D2) |
 
@@ -114,28 +119,33 @@ N/A — Internal story. The contracts are the repo's own: G15 (BOF v1), G16 (ABI
 | :--- | :--- | :--- |
 | `src/bc/bc.py` | CLI (`--btap` today), `#link` collection (`linkNames`), `#code`/`#heap`/`#codelimit` parsing | Add `--obj`. Write `.obj.basm`, run the assembler in obj mode |
 | `src/bc/bc_ast.py` | `Context` (labels, `link_functions` DCE, `add_stdlib`, `add_preamble`), `PROGRAM.emit` (entry stub), `FUNCTION_DECLARATION` (prototypes, labels), `EXPRESSION_CALL` | Object-mode switches |
-| `src/bc/bc_stdlib.py`, `src/bc/runtime.basm` | Runtime loader / entry section / program cells | Entry stub in `runtime_entry`. Flat mode still gets only the head |
 | `src/bc81asmc/bc81asmc_pre.py`, `bc81asmc_obj.py`, `src/bof.py` | Pre-pass and obj writer, `BofWriter.addr` | Add the `ad` source form (D6) |
 | `src/bc/tests/`, `src/bc81asmc/tests/` | Unit tests | Add |
 | `src/tests/test_e2e_*.py`, `src/tests/e2e_areas.py` | AC-1 e2e (compiler area) | Add and register |
-| `docs/03-compiler.md`, `docs/02-assembler.md`, `docs/specs/memory/design-decisions.md` | AC-4. New decision C12 (and A15 for `ad`). Re-check ids before the PR | Change |
+| `docs/03-compiler.md`, `docs/02-assembler.md`, `docs/specs/memory/design-decisions.md` | AC-4. New decisions C13 and A15; pointer from C5/C11 | Change |
+| `.gitignore` | `*.obj.basm` beside a `.b` | Check / add |
 | `scripts/code_size.py`, `src/bc/code_size.csv` | AC-3 proof (`--check` delta 0, no "code changed") | Run only |
 
 ### 2.4 Key Algorithms & Behaviour
 
-*   **Object mode is a second emit mode of the same compiler.** Parsing, scopes, codegen templates and the DCE input are
-    shared. The mode changes only labels, layout and what is pasted. `--obj` with `--btap` is a usage error.
-*   **Symbols**: a function with a body is the global `F_name` (full name, case kept, no number), and its section is named `F_name`.
-    A prototype without a body is `.extern F_name`. Runtime labels that generated code or `asm` strings reference
-    (`poke16`, `printstr`, `stackvarget8`, `os_metacall`, …) are `.extern`. Jump/data labels inside a function stay local.
+*   **Object mode is a second emit mode of the same compiler.** Parsing, scopes and codegen templates are shared.
+    The mode changes only labels, layout, the entry and what is pasted. `--obj` with `--btap` is a usage error.
+*   **Symbols**: a function with a body is the global `F_name` (full name, case kept, no number), and its section is
+    named `F_name`. A prototype without a body in this compile is `.extern F_name`. Runtime labels that generated code
+    or `asm` strings reference (`poke16`, `printstr`, `stackvarget8`, `os_metacall`, …) are `.extern` (only the ones
+    referenced). Jump/data labels inside a function stay local.
 *   **Sections**: one `.sect F_name` per function, in source order. Its code is followed by its strings and data
     (today's per-chunk `data` slice, `Context.chunks`). Dead-code elimination is the linker's job in object mode: every
-    function with a body is written (D3).
+    function with a body is written (D3), including those of `#include`d `.b` files.
 *   **Declarations come first** (A14 one-pass rule): all `.global`, `.extern` and `#link` lines go before the first `.sect`.
-*   **Records from directives**: each `#link NAME` → a `#link NAME` line → `de` (module name upper-cased, as the
-    assembler does). `#code`/`#heap`/`#codelimit` → `ad` kinds 0/1/2, written where they appear, repeats included (G15).
-*   **Entry and program cells** (D4, D5): `runtime_entry` becomes head + stub. The stub sets the stack head from
-    `__end`, the heap head from `__heap`, `cal :F_main`, then `kil`. The linker places it at `#code` with `F_main`'s section after it.
+*   **Records from directives**: each `#link NAME` → a `#link NAME` line → `de`. `#code`/`#heap`/`#codelimit` →
+    `#code ADDR` / `#heap ADDR` / `#codelimit ADDR` lines → `ad` kinds 0/1/2, in source order, repeats included (G15).
+*   **Entry and program cells** (D4, D5), only in the module that defines `main`: the section `F_main` starts with the
+    stub (falls through from `runtime_entry`, which blink places right before it), then the two 2-byte cells
+    `sys_stackhead`/`sys_heaphead` (`.global`, jumped over or after the stub's `ret`), then `F_main:` and main's code and
+    strings. The stub stores `:__end` into `sys_stackhead` (the software stack grows up from the image end), stores the
+    heap address into `sys_heaphead` (`:__heap` when the compile saw `#heap`, else the literal default heap address
+    as flat), `cal :F_main`, `ret`. A module without `main` is fine in object mode (no stub, no cells, no error).
 *   **Determinism**: no time, path or set-order dependence in the `.basm` or `.o`. Building twice gives identical bytes (AC-2).
 *   **Flat mode unchanged**: `code_size.py --check` must report delta 0 and no "code changed" for every program (AC-3).
 
@@ -144,31 +154,36 @@ N/A — Internal story. The contracts are the repo's own: G15 (BOF v1), G16 (ABI
 ## 3. Key Decisions & Assumptions
 
 *   **D1 — CLI and files**: `bc --obj file.b` writes `file.obj.basm` (generated header like every bc output, ignored by
-    git) and runs `bc81asmc --obj` on it to get `file.o` beside the source. Module name = the source stem, upper-cased by the
-    assembler as today. *Assumption*: a separate `.obj.basm` name so a flat `.basm` and an object `.basm` of the same
-    program never overwrite each other. Check that `.gitignore` and the CI "tracked `X.basm` beside `X.b`" guard cover it.
-*   **D2 — `F_name` only in object mode**: flat mode keeps its generated labels (AC-3). Object mode uses the full B name. A
-    B name over the assembler's label-length limit is an error naming the function. *Assumption*: no truncation, since a
+    git) and runs `bc81asmc --obj` on it to get `file.o` beside the source. Module name = the `.obj.basm` stem as the
+    assembler derives it; if the assembler would name it `FILE.OBJ`/similar, bc passes or produces the source stem so the
+    module is `FILE` (blink finds `NAME.o` by `#link NAME`). *Assumption*: a separate `.obj.basm` name so a flat `.basm`
+    and an object `.basm` of the same program never overwrite each other. `.gitignore` and the CI "tracked `X.basm` beside
+    `X.b`" guard must cover `X.obj.basm`.
+*   **D2 — `F_name` only in object mode**: flat mode keeps its generated labels (AC-3). Object mode uses the full B
+    name. A name the assembler or BOF cannot hold is an error naming the function. *Assumption*: no truncation, since a
     truncated global could collide across modules.
 *   **D3 — No compiler DCE in object mode**: `link_functions` is skipped. Every defined function becomes a section, and
-    blink drops the unused ones (G15). This matches "one section per function makes dead-code elimination exact".
-*   **D4 — Entry stub in `runtime.basm`**: the stub moves into `runtime_entry` (C11 says so). `bc_stdlib.py` splits the
-    entry section so flat mode still emits only the banner + 8-byte head, and `bc_ast.py` keeps writing the flat stub.
-    The stub ends with `kil`, as with today's default `hardkill`.
-*   **D5 — `sys_stackhead`/`sys_heaphead` in a linked program**: `runtime.basm` gets a data section for the heap-head cell
-    (a 2-byte global `sys_heaphead`) and uses `__end` as the stack-head cell (in flat code `sys_stackhead` is the last
-    label of the image, with the stack after it). The runtime's references switch to these names, with flat mode
-    substituting today's names when it pastes the text, so the flat output stays identical. *Assumption* resting on #117
-    D12 (`__end`, `__heap` are linker globals). Re-check against the merged blink (OQ-2).
-*   **D6 — `ad` in the assembler**: `bc81asmc`'s pre-pass accepts `#code ADDR`, `#heap ADDR`, `#codelimit ADDR` lines (the
-    same spelling as B) and, in `--obj` mode, writes an `ad` record where each appears. In flat mode the line is dropped. A
-    flat program's `.org` still comes from bc. New decision A15.
-*   **D7 — Two-module AC-1 program**: a new fixture, a main module that `#link`s a second B module and calls a function
-    of it through a prototype, plus that module. Each is compiled with `bc --obj`, and the result is checked on the emulator. Kept light (G13).
-*   **D8 — How AC-1 runs**: the e2e test links to a `.prg` and runs it the way #117's AC-1 test runs a linked program
-    (re-use its harness helper). *Assumption*: reuse rather than invent. Depends on OQ-1/OQ-2.
-*   **D9 — Decision records**: C12 (object mode of `bc`), A15 (`ad` lines). C5's note "superseded by G16 from phase 3"
-    gets a pointer to C12. Re-check the last ids on `origin/master` before the PR.
+    blink drops the unused ones (G15). Consequence (documented): two modules that both `#include` the same `.b` library
+    define the same `F_*` twice and fail to link (duplicate symbol) until the library split (roadmap item 5).
+*   **D4 — Entry stub at the head of `F_main`'s section** (changed on the re-run, replaces C11's "moves into
+    `runtime_entry`" note): blink already places `F_main`'s section right after `runtime_entry` and the entry falls
+    through. Writing the stub there keeps `runtime.basm`, `bc_stdlib.py`, the flat paste and #117's tests unchanged.
+    The stub ends with `ret` (flat uses `hardkill=False`).
+*   **D5 — Program cells**: the module with `main` defines `sys_stackhead` and `sys_heaphead` as 2-byte global cells
+    in `F_main`'s section; `runtime.basm` keeps its two `.extern`s. The stack-head cell holds `__end` (flat: the cell is
+    the last label and holds its own address + 2; same meaning, stack area after the image). Heap: `:__heap` with `#heap`,
+    else the literal default (no `__heap` reference, so a program without `#heap` still links).
+*   **D6 — `ad` in the assembler**: `bc81asmc`'s pre-pass accepts `#code ADDR`, `#heap ADDR`, `#codelimit ADDR` lines
+    (the same spelling as B) and, in `--obj` mode, writes an `ad` record for each, in order. In flat mode the line is
+    dropped (a flat program's `.org` still comes from bc). A malformed line is a positioned error. New decision A15.
+*   **D7 — Two-module AC-1 program**: new fixtures, a main module that `#link`s a second B module and calls a function
+    of it through a prototype, plus that module (no `main`, does not `#include` a `.b` library the main module includes, D3).
+    Each is compiled with `bc --obj`, linked by `blink.py` and run on the emulator. Kept light (G13).
+*   **D8 — How AC-1 runs**: like `src/tests/test_e2e_blink.py`: in a temp dir, assemble `runtime.basm --obj`, build the
+    objects, `blink.py NAME --lib <tmp>`, `h.disc_put` the `.prg` onto a copy of `os.bdd`, run it from the shell, assert
+    markers and the shell prompt after the program.
+*   **D9 — Decision records**: C13 (object mode of `bc`: F_name, sections, externs, stub/cells, `.obj.basm`), A15 (`ad`
+    lines). C5's "superseded by G16 from phase 3" and C11's stub note get a pointer to C13.
 
 ### 3.1 Decision Lock
 
@@ -177,66 +192,58 @@ N/A — Internal story. The contracts are the repo's own: G15 (BOF v1), G16 (ABI
 | Function symbol | `F_name`, full name | G16 | bc object mode |
 | Object `.basm` name | `file.obj.basm` | D1 | bc.py |
 | Section per | function (code, then its strings) | Issue, G15 | bc object mode |
-| Stub end | `kil` | today's `hardkill` default | runtime.basm |
+| Entry stub | head of `F_main`'s section, ends `ret` | D4, flat `hardkill=False` | bc object mode |
+| Program cells | `sys_stackhead`, `sys_heaphead` globals in `F_main`'s section | D5 | bc object mode |
+| `runtime.basm` | unchanged | D4 | — |
 | Flat output | byte-identical | AC-3 | `code_size.py --check` |
+| New decision ids | C13, A15 | §1.2 | design-decisions.md |
 
 ### 3.2 Open Questions
 
 | Question | Impact if wrong | Resolution Attempt | Owner / Follow-up |
 | :--- | :--- | :--- | :--- |
-| **OQ-1**: `blink.py` (#117) is not on `master`. AC-1 ("built by `bc --obj` + `blink.py` runs") can't be met or tested without it. | AC-1 unmet, or a plan built on a linker that changes when it merges | Checked 2026-11-27: #117 OPEN, PR #189 draft, its plan `FINAL` and a /grind 117 run active on `ai/feature/117-…`. Stacking on an unmerged, in-progress branch was rejected: the roadmap order puts #117 first, and the memory rule says bail out when a phase needs the earlier step's artifacts | Owner / re-run `/grind 121` after #117 merges |
-| **OQ-2**: D5/D8 rest on #117's plan (D10 F_main after entry, D12 `__end`/`__heap`), not on merged code | Wrong stub or cell names; a re-plan | Read #117's FINAL plan | Re-check against merged `src/blink.py` on the re-run, then flip to FINAL |
+| ~~OQ-1~~: `blink.py` (#117) not on `master` | — | **Closed 2026-11-30**: #117 merged (PR #189); branch merged with `origin/master` abd3e5c | — |
+| ~~OQ-2~~: D5/D8 rest on #117's plan, not merged code | — | **Closed 2026-11-30**: read `src/blink.py` (`MAIN_SYMBOL`, `END_SYMBOL`, `HEAP_SYMBOL`, `_mark`, `_layout`) and its tests. `__end`/`__heap`/F_main placement match; `__heap` is undefined without `#heap` and #117's protected tests link the real runtime without `#heap`, so D4/D5 were changed to keep the stub out of `runtime.basm` (flagged in the PR as a deviation from C11's note) | Owner to confirm the stub placement in the PR |
 
 ---
 
 ## 4. Task Breakdown
 
-> Valid once OQ-1/OQ-2 are closed. Re-check `Tests to modify` against master at that time.
-
 ### T1 — `ad` lines in bc81asmc
 
-*   **Goal**: the assembler pre-pass accepts `#code`/`#heap`/`#codelimit ADDR`. `--obj` writes an `ad` record where each appears, and flat mode ignores it (D6).
+*   **Goal**: the assembler pre-pass accepts `#code`/`#heap`/`#codelimit ADDR`. `--obj` writes an `ad` record for each, in order, and flat mode ignores it (D6).
 *   **Depends on**: —
 *   **Complexity**: Low
 *   **Files**: `src/bc81asmc/bc81asmc_pre.py`, `bc81asmc_obj.py`, `src/bof.py` (reference), `docs/02-assembler.md`, design decision A15.
-*   **Definition of Done**: `--dump` shows `ADDR` records at the right place, in order, with repeats. A malformed line is a positioned error. Flat outputs are byte-identical.
-*   **Tests**: assembler unit tests: each kind, repeats, malformed, flat no-op.
+*   **Definition of Done**: `--dump` shows `ADDR` records in order, with repeats. A malformed line is a positioned error. Flat outputs are byte-identical (`code_size.py --check`).
+*   **Tests**: assembler unit tests in `src/bc81asmc/tests/`: each kind, repeats, malformed, flat no-op.
 *   **Tests to modify**: None
 
-### T2 — Entry stub and program cells in `runtime.basm`
+### T2 — `bc --obj`
 
-*   **Goal**: `runtime_entry` = head + stub (`__end`, `__heap`, `cal :F_main`, `kil`), heap-head cell per D5. The flat paste is unchanged (D4).
-*   **Depends on**: —
-*   **Complexity**: Medium
-*   **Files**: `src/bc/runtime.basm`, `src/bc/bc_stdlib.py`, the runtime tests in `src/bc/tests/`.
-*   **Definition of Done**: `./buildos` builds `runtime.o` whose entry section references `F_main`, `__end` and `__heap`. `code_size.py --check` delta 0, no code change.
-*   **Tests**: compiler unit tests on the parsed runtime (entry split, new externs/globals).
-*   **Tests to modify**: to be listed on the re-run: any `src/bc/tests/` test pinning `runtime_entry`'s section content or the externs list (C11 structure tests), AC/D4. Grep `runtime_entry`, `sys_stackhead` in `src/bc/tests/` first.
-
-### T3 — `bc --obj`
-
-*   **Goal**: object-mode emit (D1–D3) and `de`/`ad` lines. `bc.py --obj` writes `file.obj.basm` and runs the assembler in obj mode.
-*   **Depends on**: T1, T2
+*   **Goal**: object-mode emit (D1–D5) and `#link`/`#code`/`#heap`/`#codelimit` lines. `bc.py --obj` writes `file.obj.basm` and runs the assembler in obj mode to write `file.o`.
+*   **Depends on**: T1
 *   **Complexity**: High
 *   **Files**: `src/bc/bc.py`, `src/bc/bc_ast.py`, `.gitignore`, `src/bc/tests/`.
-*   **Definition of Done**: helloworld and the D7 fixture compile to `.o` files. The dump shows one `SECTSTAT` per function, a `GLOBL F_name` each, an `EXTRN` per prototype and runtime label, `NEED` per `#link`, and `ADDR` per directive. Two runs are byte-identical. Flat `code_size.py --check` delta 0.
-*   **Tests**: compiler unit tests: symbols, prototype → extern, strings in their function's section, `de`/`ad`, determinism, `--obj --btap` error, long-name error.
-*   **Tests to modify**: None expected (flat output unchanged)
+*   **Definition of Done**: helloworld and the D7 fixtures compile to `.o` files. The dump shows one `SECTSTAT` per function, a `GLOBL F_name` each, `GLOBL sys_stackhead`/`sys_heaphead` only in the module with `main`, an `EXTRN` per prototype and referenced runtime label, `NEED` per `#link`, and `ADDR` per directive. Linking helloworld with `blink.py` against `runtime.o` succeeds. Two runs are byte-identical. Flat `code_size.py --check` delta 0, no "code changed". `runtime.basm` unchanged.
+*   **Tests**: compiler unit tests in `src/bc/tests/`: symbols, prototype → extern, strings in their function's section, stub/cells only with `main`, module without `main`, `de`/`ad`, determinism, `--obj --btap` error, a blink link of the result (no emulator).
+*   **Tests to modify**: None (flat output unchanged; the runtime is not touched)
 
-### T4 — AC-1 e2e: linked helloworld and a two-module program
+### T3 — AC-1 e2e: linked helloworld and a two-module program
 
 *   **Goal**: build with `bc --obj` + `blink.py` and run on the emulator (D7, D8).
-*   **Depends on**: T3 (and #117 merged)
+*   **Depends on**: T2
 *   **Complexity**: Medium
-*   **Files**: `src/tests/test_e2e_*.py`, fixtures, `src/tests/e2e_areas.py` (compiler area, not HAPPY unless it is a main flow).
-*   **Definition of Done**: both programs print the expected output; the test runs in tens of seconds.
+*   **Files**: `src/tests/test_e2e_*.py` (new module), fixtures (B sources inline in the test or under `src/bc64/testdata/e2e/`), `src/tests/e2e_areas.py` (compiler area, not HAPPY).
+*   **Definition of Done**: both programs print the expected output and return to the shell; the module runs in tens of seconds.
 *   **Tests to modify**: None
 
-### T5 — Docs
+### T4 — Docs
 
-*   **Goal**: `docs/03-compiler.md` documents `--obj` (AC-4), with decision C12 and pointers from C5/C11.
-*   **Depends on**: T3
+*   **Goal**: `docs/03-compiler.md` documents `--obj` (AC-4), with decision C13 and pointers from C5/C11; root/`src/bc` `CLAUDE.md` line on `bc --obj` updated from "will".
+*   **Depends on**: T2
 *   **Complexity**: Low
+*   **Files**: `docs/03-compiler.md`, `docs/specs/memory/design-decisions.md`, `CLAUDE.md`, `src/bc/CLAUDE.md` (if it lists CLI flags).
 *   **Tests to modify**: None
 
 ---
@@ -253,16 +260,16 @@ N/A — Internal story. The contracts are the repo's own: G15 (BOF v1), G16 (ABI
 | :--- | :--- | :--- |
 | External contracts verified | N/A | Internal |
 | Evidence sources reproducible | N/A | Internal |
-| Identifier meaning evidenced | N/A | Internal |
-| Every `Assumption` is linked to an Open Question (§3.2) | Yes | D5/D8 → OQ-2; D1/D2 are low-stakes defaults |
-| No unresolved Open Questions (for `FINAL`) | No | OQ-1 (#117 not merged) |
+| Identifier meaning evidenced | Yes | blink symbols read from merged `src/blink.py`; decision ids from master |
+| Every `Assumption` is linked to an Open Question (§3.2) | Yes | D1/D2 are low-stakes defaults; D4/D5 flagged for owner confirmation |
+| No unresolved Open Questions (for `FINAL`) | Yes | OQ-1/OQ-2 closed 2026-11-30 |
 | Each Decision states a single committed approach | Yes | |
-| Tasks are independent, each with a Definition of Done and test expectations | Yes | T4 needs #117 |
+| Tasks are independent, each with a Definition of Done and test expectations | Yes | |
 | Required infra reflected | N/A | |
 
-**Self-review note**: the compiler side (T1–T3, T5) does not depend on blink's code, but AC-1 does. The stub/cell
-names (D5) follow #117's plan, not its merged code. On the re-run, read `src/blink.py` for the linker symbols and entry
-placement first, then grep `src/bc/tests/` for tests pinning `runtime_entry` to fill T2's `Tests to modify`.
+**Self-review note**: the re-run moved the stub out of `runtime.basm` (D4) because a stub there must reference
+`__heap` and `poke16`, which breaks #117's protected tests (`test_e2e_blink`, `RealRuntimeTests`). This is the
+conservative reading; it is reversible later (#122+) without changing the `.o` contract of user modules.
 
 ## 7. Amendment Log
 

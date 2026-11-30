@@ -13,15 +13,16 @@
       "status": "done"
     },
     "spec_plan": {
-      "status": "blocked",
+      "status": "done",
       "plan_file": "docs/specs/plans/121-Compiler-Obj-Writes-Bof-Objects.md",
       "revision": "A0",
-      "amendments": [],
-      "reason": "OQ-1: #117 blink.py not merged (AC-1 needs it; parallel /grind 117 in progress); OQ-2: D5/D8 rest on #117 plan, not merged code"
+      "amendments": []
     },
     "implementation": {
-      "status": "pending",
-      "base_refs": {}
+      "status": "in_progress",
+      "base_refs": {
+        "bc16": "abd3e5c17149f02d93d2c3bee3eef0430b284027"
+      }
     },
     "verification": {
       "status": "pending",
@@ -30,7 +31,7 @@
       "history": []
     },
     "finalize": {
-      "status": "done",
+      "status": "pending",
       "pr_urls": [
         {
           "repo": "bc16",
@@ -48,14 +49,22 @@
     "repo": "bcichonski/bc16",
     "story_issue": 121,
     "story_points_estimated": true,
-    "story_moved_to_development": false,
-    "estimates_posted": false,
-    "estimates": [],
+    "story_moved_to_development": true,
+    "estimates_posted": true,
+    "estimates": [
+      {
+        "kind": "BE",
+        "repo": "bc16",
+        "estimate_hours": 3.0,
+        "done_hours": 0
+      }
+    ],
     "sub_issues": [],
     "pending_writes": []
   },
   "notes": [
-    "Dependency #117 (blink.py) OPEN at run start (draft PR #189 blocked on #116; #116 merged 2026-11-27 13:43, bc16-117 merged master 13:45 — a parallel /grind 117 looks active). #188 (two-pass --obj) also open.",
-    "Plan retention skipped deleting 9-Assembler-Listing-And-Symbol-Map.md (no CHANGELOG entry)."
+    "Dependency #117 (blink.py) OPEN at run start (draft PR #189 blocked on #116; #116 merged 2026-11-27 13:43, bc16-117 merged master 13:45 \u2014 a parallel /grind 117 looks active). #188 (two-pass --obj) also open.",
+    "Plan retention skipped deleting 9-Assembler-Listing-And-Symbol-Map.md (no CHANGELOG entry).",
+    "2026-11-30 re-run: #117 merged; merged origin/master abd3e5c; OQ-1/OQ-2 closed by hand; D4/D5 changed (stub in F_main's section, runtime.basm untouched) because a runtime_entry stub would break #117's protected tests; stub ends ret (hardkill=False); decisions C13/A15 (C12 taken by #118). Tasks renumbered T1-T4 before any work; the stale blocked-run progress sidecar (5 tasks, all Not started) was removed so the orchestrator starts it from the FINAL plan."
   ]
 }
