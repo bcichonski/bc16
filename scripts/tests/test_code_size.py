@@ -240,7 +240,7 @@ class Modes(TempTree):
 
 
 class Modules(TempTree):
-    """The shared B modules (module/<name> rows): discovery, the probe difference, skipping."""
+    """The shared B modules in src/bcc64 (module/<name> rows): discovery, the probe difference, skipping."""
 
     HEADER = "#define TINY_K 3\nbyte tiny_add(word a, word b)\nbyte tiny_one(byte a)\nbyte tiny_none()\n"
     BODY = ("#include tiny.h\n"
@@ -254,18 +254,19 @@ class Modules(TempTree):
                                                                      ("absent", ("std.b",), 0xe100)))
         patcher.start()
         self.addCleanup(patcher.stop)
+        os.makedirs(os.path.join(self.root, "src", "bcc64"))
 
     def add_module(self):
         for name in ("std.b", "std.h"):
             shutil.copyfile(os.path.join(ROOT, "src", "bdos", name), os.path.join(self.root, "src", "bdos", name))
-        self.write("src/bdos/tiny.h", self.HEADER)
-        self.write("src/bdos/tiny.b", self.BODY)
+        self.write("src/bcc64/tiny.h", self.HEADER)
+        self.write("src/bcc64/tiny.b", self.BODY)
 
     def test_discovery_lists_only_modules_with_both_files(self):
         self.assertEqual(code_size.discover_modules(self.root), {})
         self.add_module()
         self.assertEqual(list(code_size.discover_modules(self.root)), ["module/tiny"])
-        os.remove(os.path.join(self.root, "src", "bdos", "tiny.h"))
+        os.remove(os.path.join(self.root, "src", "bcc64", "tiny.h"))
         self.assertEqual(code_size.discover_modules(self.root), {})
 
     def test_prototypes_and_probe_calls_use_zero_arguments(self):
@@ -281,17 +282,17 @@ class Modules(TempTree):
 
     def test_size_is_the_probe_difference_and_nothing_is_written_to_the_root(self):
         self.add_module()
-        before = sorted(os.listdir(os.path.join(self.root, "src", "bdos")))
+        before = {d: sorted(os.listdir(os.path.join(self.root, "src", d))) for d in ("bdos", "bcc64")}
         results, failures = code_size.measure_all(self.root)
         self.assertEqual(failures, {})
         self.assertEqual(list(results), ["module/tiny"])
         found = results["module/tiny"]
         self.assertEqual(found.start, 0x6000)
         self.assertGreater(found.size, 0)
-        self.assertEqual(sorted(os.listdir(os.path.join(self.root, "src", "bdos"))), before)
+        self.assertEqual({d: sorted(os.listdir(os.path.join(self.root, "src", d))) for d in ("bdos", "bcc64")}, before)
         # a module with fewer functions is smaller: only its own code counts
-        self.write("src/bdos/tiny.h", "byte tiny_none()\n")
-        self.write("src/bdos/tiny.b", "#include tiny.h\nbyte tiny_none()\n{\n    return 42;\n}\n")
+        self.write("src/bcc64/tiny.h", "byte tiny_none()\n")
+        self.write("src/bcc64/tiny.b", "#include tiny.h\nbyte tiny_none()\n{\n    return 42;\n}\n")
         smaller, _ = code_size.measure_all(self.root)
         self.assertLess(smaller["module/tiny"].size, found.size)
         self.assertNotEqual(smaller["module/tiny"].sha, found.sha)
@@ -308,14 +309,14 @@ class Modules(TempTree):
 
     def test_module_size_excludes_the_code_of_its_dependency(self):
         self.add_module()
-        self.write("src/bdos/user.h", "byte user_f(byte a)\n")
-        self.write("src/bdos/user.b",
+        self.write("src/bcc64/user.h", "byte user_f(byte a)\n")
+        self.write("src/bcc64/user.b",
                    "#include dep.b\n#include user.h\nbyte user_f(byte a)\n{\n    return dep_f(a) + 1;\n}\n")
         mods = (("dep", ("std.b",), 0xe100), ("user", ("std.b", "dep.b"), 0xe100))
         sizes = []
         for extra in ("", "byte dep_g(byte a)\n{\n    return a * 3 + 5;\n}\n"):
-            self.write("src/bdos/dep.h", "byte dep_f(byte a)\n" + ("byte dep_g(byte a)\n" if extra else ""))
-            self.write("src/bdos/dep.b", "#include dep.h\nbyte dep_f(byte a)\n{\n    return a + 9;\n}\n" + extra)
+            self.write("src/bcc64/dep.h", "byte dep_f(byte a)\n" + ("byte dep_g(byte a)\n" if extra else ""))
+            self.write("src/bcc64/dep.b", "#include dep.h\nbyte dep_f(byte a)\n{\n    return a + 9;\n}\n" + extra)
             with unittest.mock.patch.object(code_size, "MODULES", mods):
                 results, failures = code_size.measure_all(self.root)
             self.assertEqual(failures, {})
@@ -331,11 +332,11 @@ class Modules(TempTree):
         self.assertEqual(len(lines), 2)
         self.assertEqual(lines[1].split(",")[1:3], ["module/tiny", "0x6000"])
         self.assertEqual(self.run_main("--check")[0], 0)
-        self.write("src/bdos/tiny.b", self.BODY.replace("a + 7", "a + 8"))
+        self.write("src/bcc64/tiny.b", self.BODY.replace("a + 7", "a + 8"))
         code, _, err = self.run_main("--check")
         self.assertEqual(code, 1)
         self.assertIn("module/tiny", err)
-        os.remove(os.path.join(self.root, "src", "bdos", "tiny.b"))
+        os.remove(os.path.join(self.root, "src", "bcc64", "tiny.b"))
         code, _, err = self.run_main("--check")
         self.assertEqual(code, 1)
         self.assertIn("module/tiny: removed", err)

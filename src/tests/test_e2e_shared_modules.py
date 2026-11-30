@@ -1,4 +1,6 @@
-"""E2E: the shared B modules of the bdos tools (#118). T1: RDR, the texted / plain line reader.
+"""E2E: the shared B modules RDR, PRE and BOFW of the BC64 toolchain in src/bcc64 (#118, area bcc64).
+
+T1: RDR, the texted / plain line reader.
 
 One session runs a B program that reads fixtures from disc A (and B) through RDR and prints every
 line as NAME.EXT:<line>:<text>: TextEd files, plain files with every line end, include pushes up to
@@ -18,6 +20,7 @@ import bof
 import ftool_text
 
 BDOS_DIR = os.path.join(h.SRC, "bdos")
+BCC64_DIR = os.path.join(h.SRC, "bcc64")
 RDR_PROGRAM = os.path.join(h.GOLDEN_DIR, "shared_modules_rdr_prog.b")
 RDR_SCENARIO = "shared_modules_rdr_run"
 SECTION = re.compile(rb"A>e2eprog[^\n]*\n(.*?)(?=A>)", re.S)
@@ -246,8 +249,9 @@ class SharedModulesTests(unittest.TestCase):
                 result.stdout.decode("latin-1")[-3000:], result.stderr.decode("latin-1")[-3000:]))
 
     def build_program(self, tmp, program, disk_a):
-        for lib in glob.glob(os.path.join(BDOS_DIR, "*.b")) + glob.glob(os.path.join(BDOS_DIR, "*.h")):
-            shutil.copy(lib, tmp)
+        for folder in (BDOS_DIR, BCC64_DIR):
+            for lib in glob.glob(os.path.join(folder, "*.b")) + glob.glob(os.path.join(folder, "*.h")):
+                shutil.copy(lib, tmp)
         shutil.copy(program, os.path.join(tmp, "prog.b"))
         self.run_tool(tmp, os.path.join(h.SRC, "bc", "bc.py"), "--btap", "prog.b")
         self.run_tool(tmp, os.path.join(h.SRC, "bc81asmc", "bc81asmc.py"), "--btap", "prog.basm")

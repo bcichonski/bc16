@@ -1,4 +1,4 @@
-// bofw.h - BOFW, the shared BOF v1 object writer of the bdos tools (issue 118).
+// bofw.h - BOFW, the shared BOF v1 object writer of the BC64 toolchain in src/bcc64 (BASM, BCC, BLINK; issue 118). The bdos libraries come from src/bdos.
 //
 // Include after std.b and bdosh.b (they bring stdio.b and the bdio wrappers):
 //   #include std.b

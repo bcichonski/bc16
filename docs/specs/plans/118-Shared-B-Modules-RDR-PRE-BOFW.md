@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A1`
+**Plan Revision**: `A2`
 
 > This plan captures **what** to build and **why**. It does not contain implementation code.
 > It replaces the `DRAFT - BLOCKED` version of 2026-11-24. That version was blocked on phase 1
@@ -503,3 +503,5 @@ intermediates. That is why T2–T5 are chained even where the code is independen
 | A1 | contradiction: D-6 kept the reader strict and cut the padding in the test; owner: "ignore bytes after the end" | accepted (owner decision) | D-6 rewritten; §2.2/§2.4/§5 updated; T3, T4, T6 amended (no cut, docs split) |
 | A1 | test-conflict: `test_bof.py :: ReaderErrorTests.test_data_after_end` | accepted: the owner's rule deliberately changes what it asserts | listed in T7's Tests to modify |
 | A1 | missing-task: change the reader and its docs | accepted | added T7 (Low); T3 depends on T7 |
+| A2 | wrong-fact: the modules are not bdos (owner) | accepted (owner decision) | files moved from `src/bdos/` to `src/bcc64/` (owner chose the name: `src/bcc` is the compile script); docs moved to the new `docs/06-bcc64.md`; decision D13 became C12; done directly after the PR, not re-planned task by task |
+| A2 | missing-task: a test area for the toolchain (owner) | accepted | new e2e area `bcc64` (`MODULE_AREA`, rules for `src/bcc64/*`, and `bdos.b`/`bdio.b`/`boot.basm` also trigger it); `src/tests/test_bcc64_headers.py` keeps the header rules for the moved files |

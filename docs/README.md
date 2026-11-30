@@ -10,6 +10,7 @@ software stack, all in this repository. The pages below describe the current `ma
 | [03-compiler.md](03-compiler.md) | `bc`: the B language (types, operators, statements, functions), preprocessor, code generation model, libraries |
 | [04-bcos.md](04-bcos.md) | bcOS 1.2 ROM monitor: boot, command line, tape format, `os_metacall` system call table |
 | [05-bdos.md](05-bdos.md) | bdos 1.1: boot loader, memory map, BFS disk format, bdio API, shell, disc utilities, building `os.bdd` |
+| [06-bcc64.md](06-bcc64.md) | the BC64 toolchain written in B (`src/bcc64/`): the shared modules RDR, PRE and BOFW, later BASM, BLINK and BCC |
 
 Analysis of the current state, roadmap, problems and proposals per component: [analysis/](analysis/README.md).
 

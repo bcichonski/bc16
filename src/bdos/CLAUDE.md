@@ -33,7 +33,8 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
   error codes, bdio call numbers and **fixed memory addresses**.
 - **Libraries:** `std.b`, `stdio.b`, `strings.b`, `stdmem.b`, `bdostools.b`, `random.b` (opt-in `random(max)`;
   include after `bdosh.b`, it includes nothing itself), `bdosargs.b` (opt-in argument helpers of the utilities:
-  `getdrive`, `getswitch`, `argfile`, `printusage`, …; include after `bdostools.b`, it includes nothing itself), `rdr.b`, `pre.b` and `bofw.b` (shared tool modules, opt-in, see docs/05-bdos.md).
+  `getdrive`, `getswitch`, `argfile`, `printusage`, …; include after `bdostools.b`, it includes nothing itself).
+  The shared tool modules RDR, PRE and BOFW of the BC64 toolchain are not here: they are in `src/bcc64/` (C12).
 - **Programs:** `ls`, `cp`, `rm`, `cat`, `cha`, `format` and `helloworld` are on `os.bdd` (`helloworld` is on `utils.bdd` too).
   `texted`, `theodore` and `calc` are on `utils.bdd` (run `b:` first). `calc` is a bdos program (`#code 0x6000`, a heap,
   `bdosh.b`, like `theodore`). `fddtest.b` and `debug.b` aren't built onto the disc.

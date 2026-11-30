@@ -20,7 +20,7 @@ Usage (from any directory):
     --csv FILE and --root DIR (the folder holding src/) override the defaults; for tests.
 
 A program is a .b file directly in src/bdos/ or src/bc/code/ that defines main (the other files
-are include libraries). Ids look like bdos/ls and code/funrec. The shared B modules in MODULES (module/rdr, module/pre,
+are include libraries). Ids look like bdos/ls and code/funrec. The shared B modules in MODULES (src/bcc64: module/rdr, module/pre,
 module/bofw) are measured too, as rows like the programs'. A module's bytes are those of a probe
 program (#code 0x6000, the module's includes, a main that calls every function prototyped in the
 module's .h with zero arguments behind a condition that is false at run time) minus the same
@@ -61,11 +61,11 @@ RECORD_COMMAND = "python3 scripts/code_size.py --record"
 SOURCE_DIRS = (("bdos", os.path.join("src", "bdos")),
                ("code", os.path.join("src", "bc", "code")))
 
-# Shared B modules: (name in src/bdos, includes the probe needs before the module, #heap of the probe)
+# Shared B modules of the BC64 toolchain: (name in src/bcc64, includes the probe needs before the module, #heap of the probe)
 MODULES = (("rdr", ("std.b", "bdosh.b"), 0xe100),
            ("pre", ("std.b", "bdosh.b", "rdr.b"), 0xe100),
            ("bofw", ("std.b", "bdosh.b"), 0xe100))
-MODULE_DIR = os.path.join("src", "bdos")
+MODULE_DIR = os.path.join("src", "bcc64")
 PROTO_RE = re.compile(r"^\s*(?:byte|word)\s+(\w+)\s*\(([^)]*)\)\s*$", re.MULTILINE)
 MAIN_RE = re.compile(r"^\s*\w+\s+main\s*\(", re.MULTILINE)
 
@@ -180,6 +180,12 @@ def measure_all(root, ids=None):
             for name in os.listdir(folder):
                 if name.endswith((".b", ".h")):
                     shutil.copyfile(os.path.join(folder, name), os.path.join(tmp, prefix, name))
+        # the module probes are built in tmp/bdos, next to the bdos libraries they include
+        module_folder = os.path.join(root, MODULE_DIR)
+        if os.path.isdir(module_folder) and os.path.isdir(os.path.join(tmp, "bdos")):
+            for name in os.listdir(module_folder):
+                if name.endswith((".b", ".h")):
+                    shutil.copyfile(os.path.join(module_folder, name), os.path.join(tmp, "bdos", name))
 
         def build(source):
             """Compile and assemble a .b; return (text, start, size, error message or None)."""

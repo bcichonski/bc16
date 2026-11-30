@@ -14,6 +14,7 @@ holds its whole stack, and each component has its own `CLAUDE.md` with its speci
 | compiler `bc` (C-like B language) | `src/bc/` | `docs/03-compiler.md` |
 | bcOS ROM monitor | `src/bc81asmc/bcOS/` | `docs/04-bcos.md` |
 | bdos disk OS, utilities, apps, B libraries | `src/bdos/` | `docs/05-bdos.md` |
+| BC64 toolchain on the BC64 (BASM, BLINK, BCC in B; shared modules RDR, PRE, BOFW) | `src/bcc64/` | `docs/06-bcc64.md` |
 
 `docs/0X-*.md` are the detailed reference. Read the relevant page before changing a
 component, and update it in the same change when behaviour changes.
@@ -89,7 +90,7 @@ python3 run_tests.py --group unit < /dev/null            # unit suites only: emu
 python3 run_tests.py --group e2e < /dev/null             # e2e suite only (full tier, every area)
 python3 run_tests.py --group e2e --tier happy < /dev/null   # e2e happy-path tier only (what a PR runs)
 python3 run_tests.py --group e2e --changed origin/master < /dev/null  # e2e areas the change affects since origin/master (none: nothing runs)
-python3 run_tests.py --group e2e --area bdos < /dev/null    # e2e of one area: emulator, assembler, compiler, bcos, bdos (repeatable)
+python3 run_tests.py --group e2e --area bdos < /dev/null    # e2e of one area: emulator, assembler, compiler, bcos, bdos, bcc64 (repeatable)
 python3 run_tests.py --group e2e --jobs 4 < /dev/null       # e2e modules in parallel (default: CPU count; --jobs 1 = one process)
 
 cd src && python3 -m unittest discover -s bc64/tests -t . -p "test_*.py"    # emulator package tests (the emulator suite also has src/tests/)
