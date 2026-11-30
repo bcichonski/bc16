@@ -1,0 +1,13 @@
+; fddtesta.basm - assembly routines of fddtest.b (getFddPing of fddtest.b), one .sect per routine.
+; Written from the compiled bodies of the former B functions with asm text, so the bytes are the same.
+; bc (flat build) pastes the sections a program uses (#link fddtesta); bc --obj + blink links FDDTESTA.o.
+; The B side keeps only the prototype. No blank lines: the assembler rejects them.
+.global F_getFddPing
+.sect F_getFddPing
+F_getFddPing:
+                mov ci, 0x08
+                mov a, 0xf0
+                out #ci, a
+                in a, #ci
+                mov ci, a
+                ret

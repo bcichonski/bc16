@@ -1,0 +1,29 @@
+; bdosha.basm - assembly routines of bdosh.h (bdio_call, the program-side BDOS call wrapper of bdosh.b), one .sect per routine.
+; Written from the compiled bodies of the former B functions with asm text, so the bytes are the same.
+; bc (flat build) pastes the sections a program uses (#link bdosha); bc --obj + blink links BDOSHA.o.
+; The B side keeps only the prototype. No blank lines: the assembler rejects them.
+#include bdosh.h
+.global F_bdio_call
+.extern stackvar8gt16
+.extern stackvar8gt8
+.def os_metacall, 0x0008
+.sect F_bdio_call
+F_bdio_call:
+                mov cs, 0x00
+                mov ci, BCOSMETA_BDOSCALLNO
+                psh ci
+                mov a, 0x00
+                cal :stackvar8gt8
+                psh ci
+                mov a, 0x03
+                cal :stackvar8gt16
+                psh ci
+                psh cs
+                mov a, 0x01
+                cal :stackvar8gt16
+                pop ds
+                pop di
+                pop a
+                pop f
+                cal :os_metacall
+                ret
