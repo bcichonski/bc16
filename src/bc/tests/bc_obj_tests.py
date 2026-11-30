@@ -244,6 +244,10 @@ class ObjTests(unittest.TestCase):
         for name in os.listdir(BDOS):
             if name.endswith(('.b', '.h')):
                 shutil.copy(os.path.join(BDOS, name), self.tmp)
+        for module in ('stda', 'stdioa'):  # #122: the library routines are separate objects
+            shutil.copy(os.path.join(BDOS, module + '.basm'), self.tmp)
+            res = self.run_py(ASMC, '--obj', module + '.basm')
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.bc_obj('helloworld')
         res = self.link('helloworld')
         self.assertEqual(res.returncode, 0, res.stderr)
