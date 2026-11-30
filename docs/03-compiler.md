@@ -171,7 +171,7 @@ byte add(word a, word b)        // definition
 
 byte later(word x);             // forward declaration (no body)
 
-byte printf(word PformatStr)*** // variadic: extra args become word params P1, P2, …
+byte sum(word count)***         // variadic: extra args become word params P1, P2, …
 { … }                           // and "<name>PLEN" holds the argument count
 ```
 
@@ -206,6 +206,7 @@ host. `bc --obj` ([Object mode](#object-mode-bc---obj)) writes objects that foll
   locals, `cal`s, then moves it back. An argument's offset is the sum of the sizes before it (byte 1, word 2):
   `poke8(word Paddr, byte value)` has `Paddr` at 0 and `value` at 2.
 - **Variadic (`***`):** a hidden word with the argument count at 0, then the fixed arguments, then the extra ones as words.
+  The library routine `printf` is a module routine that reads them by offset ([05-bdos.md](05-bdos.md#printf)).
 - **Result:** in `csci`. A `byte` routine returns it with `cs` = 0; the host compiler doesn't enforce this yet
   (`byte f() { return 300; }` returns 300).
 - **Registers:** all of them, `A` and `F` included, may change in a call. The CPU stack is balanced on return.
@@ -414,8 +415,8 @@ $ echo $?
   its labels, plus the closure of its dependencies, in template order.
 - **Library modules:** the sections of the `#link`ed `.basm` modules (flat mode, C14) join the same closure. They are emitted after the runtime fragments, in link order then file order, and only when kept code reaches them.
 - **Always kept:** the entry code, the runtime banner and head lines, `sys_heaphead`, `sys_stackhead`
-  (it stays the last byte of the image), `sys_codeend` and its asserts. `sys_stdprntf` and `sys_seektmp`
-  are kept only when used (`printf`, `mseek`).
+  (it stays the last byte of the image), `sys_codeend` and its asserts. `sys_seektmp` is kept only when used
+  (`mseek`). `sys_stdprntf` has no user since `printf` moved to `stdioa` (#123), so it is dropped.
 - **Output order:** `.org`, the entry point, the kept functions, the kept strings, the runtime banner,
   the kept runtime fragments in template order, the runtime data. Every distance between two kept labels
   can only shrink, so no relative jump goes out of range.
@@ -464,14 +465,15 @@ The table below lists the routines:
 | File | Functions |
 |---|---|
 | `std.b` | `TRUE/FALSE`, `peek8`, `peek16`, `poke8`, `poke16`, `parsedecw`, `mfill`, `mzero`, `memcpy` |
-| `stdio.b` | `putc`, `putb`, `putw`, `putwnl`, `putnl`, `puts`, `putsnl`, `putdigit`, `putdecw`, `putdecwnl`, `readsn`, `printf` |
+| `stdio.b` | `putc`, `putb`, `putw`, `putwnl`, `putnl`, `puts`, `putsnl`, `putdigit`, `putdecw`, `putdecwnl`, `readsn` |
 | `stdmem.b` | `malloc`, `mfree`, `mcompact`, `mhead`, `mtotal` (`NULL`) |
 | `strings.b` | `strpeek8`, `strpoke8`, `strnlen8`, `strcpy`, `strncpy`, `strncmp` (`STRCMP_EQ/LT/GT`), `strnposc`, `strnextword`, `upchar`, `upstring`, `strndecw` |
 | `bdosh.b` + `bdioh.b` | bdos system-call wrappers and constants (see [05-bdos.md](05-bdos.md)) |
 | `bdostools.b` | `bdio_fnormalize`: `name.ext` → the space-padded 8+3 catalog form |
 | `random.b` | `random(max)`: random number via `BDIO_RANDOM`; include after `bdosh.b` |
 
-`printf` format codes: `%s` string, `%w` hex word, `%x` hex byte, `%n` newline.
+`printf` is a routine of the module `stdioa.basm` (#123), not of `stdio.b`. Its format codes are in
+[05-bdos.md](05-bdos.md#printf): `%s` string, `%w` hex word, `%x` hex byte, `%n` newline.
 
 ## Library modules (`#link` in flat mode)
 
