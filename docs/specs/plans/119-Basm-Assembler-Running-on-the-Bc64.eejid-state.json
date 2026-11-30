@@ -43,14 +43,14 @@
       ]
     },
     "implementation": {
-      "status": "in_progress",
+      "status": "done",
       "base_refs": {
         "bc16": "abd3e5c17149f02d93d2c3bee3eef0430b284027"
       }
     },
     "verification": {
-      "status": "pending",
-      "round": 0,
+      "status": "in_progress",
+      "round": 1,
       "max_rounds": 3,
       "history": []
     },
@@ -74,7 +74,7 @@
         "kind": "BE",
         "repo": "bc16",
         "estimate_hours": 4,
-        "done_hours": 0
+        "done_hours": 4
       }
     ],
     "sub_issues": [],
