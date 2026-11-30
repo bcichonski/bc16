@@ -54,6 +54,7 @@ MODULE_AREA = {
     "test_e2e_texted_flows": "bdos",
     "test_e2e_calc": "bdos",
     "test_e2e_theodore": "bdos",
+    "test_e2e_shared_modules": "bdos",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
@@ -74,6 +75,7 @@ HAPPY = (
     "test_e2e_texted_flows.TextedFlowTests.test_startup_banner",
     "test_e2e_bcos.BcosMonitorTests.test_boot_and_unknown_command",
     "test_e2e_bcos.BcosMonitorTests.test_dump_write_print",
+    "test_e2e_shared_modules.SharedModulesTests.test_ac1_texted_plain_includes_defines_to_object_file",
     "test_e2e_rom",
     "test_e2e_toolchain",
     "test_e2e_return",
@@ -90,7 +92,7 @@ HAPPY = (
 NONE = ()
 ALL = AREAS
 _SHARED_BDOS_LIBS = ("std", "stdio", "stdmem", "strings", "bdosh", "bdioh",
-                     "bdosargs", "bdostools", "random")
+                     "bdosargs", "bdostools", "random", "rdr", "pre", "bofw")
 _E2E_INFRA = ("src/tests/e2e_harness.py", "src/tests/e2e_areas.py", "src/tests/__init__.py")
 
 RULES = (

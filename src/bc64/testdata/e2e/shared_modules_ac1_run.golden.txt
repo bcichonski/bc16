@@ -1,0 +1,14 @@
+..........................
+MAIN.TXT:20:link runtime
+MAIN.TXT:30:addr 0 6000
+MAIN.TXT:40:first alpha line
+PLAIN.TXT:2:plain red alpha
+DEEP.TXT:1:deep alpha red
+DEEP.TXT:3:tail 77
+PLAIN.TXT:4:addr 2 5D00
+PLAIN.TXT:5:back red
+MAIN.TXT:60:addr 1 A000
+MAIN.TXT:70:last alpha 77
+-- eof
+done
+

@@ -1,0 +1,94 @@
+........
+== TEXTED.TXT
+TEXTED.TXT:10:first line
+TEXTED.TXT:20: 
+TEXTED.TXT:30:line with <tab>	and more
+TEXTED.TXT:40:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+TEXTED.TXT:50:line number 5 of the texted file
+TEXTED.TXT:60:line number 6 of the texted file
+TEXTED.TXT:70:line number 7 of the texted file
+TEXTED.TXT:80:line number 8 of the texted file
+TEXTED.TXT:90:line number 9 of the texted file
+TEXTED.TXT:100:line number 10 of the texted file
+TEXTED.TXT:110:line number 11 of the texted file
+TEXTED.TXT:120:line number 12 of the texted file
+TEXTED.TXT:130:line number 13 of the texted file
+TEXTED.TXT:140:line number 14 of the texted file
+TEXTED.TXT:150:line number 15 of the texted file
+-- eof
+== SKIPREC.TXT
+SKIPREC.TXT:10:first
+SKIPREC.TXT:20:second
+SKIPREC.TXT:65535:highest
+SKIPREC.TXT:50:end
+-- eof
+== PLAINLF.TXT
+PLAINLF.TXT:1:one
+PLAINLF.TXT:2:two
+PLAINLF.TXT:3:
+PLAINLF.TXT:4:four
+PLAINLF.TXT:5:last without end
+-- eof
+== PLAINCR.TXT
+PLAINCR.TXT:1:a
+PLAINCR.TXT:2:b
+PLAINCR.TXT:3:
+PLAINCR.TXT:4:d
+-- eof
+== PLAIN13.TXT
+PLAIN13.TXT:1:x
+PLAIN13.TXT:2:y
+PLAIN13.TXT:3:
+PLAIN13.TXT:4:z
+-- eof
+== PLAINCRL.TXT
+PLAINCRL.TXT:1:cccccccccccccccccccccccccccccccccccccccccccccccccc
+PLAINCRL.TXT:2:dddddddddddddddddddddddddddddddddddddddddddddddddd
+PLAINCRL.TXT:3:eeeeeeeeeeeeeeeeeeeeeee
+PLAINCRL.TXT:4:f
+PLAINCRL.TXT:5:
+PLAINCRL.TXT:6:last without end
+-- eof
+== PADDED.TXT
+PADDED.TXT:1:abc
+PADDED.TXT:2:def
+-- eof
+== EMPTY.TXT
+-- eof
+== MAINB.TXT
+MAINB.TXT:1:main 1
+MAINB.TXT:2:@A:INC1    TXT
+INC1.TXT:10:inc1 a
+INC1.TXT:20:@B:INCB    TXT
+INCB.TXT:1:incb 1
+INCB.TXT:2:incb 2
+INC1.TXT:30:inc1 c
+INC1.TXT:40:@A:INC2    TXT
+INC2.TXT:1:inc2 1
+INC2.TXT:2:inc2 2
+INC1.TXT:50:inc1 e
+MAINB.TXT:3:main 3
+-- eof
+== DEEP1.TXT
+DEEP1.TXT:1:deep1
+DEEP1.TXT:2:@A:DEEP2   TXT
+DEEP2.TXT:1:deep2
+DEEP2.TXT:2:@A:DEEP3   TXT
+DEEP3.TXT:1:deep3
+DEEP3.TXT:2:@A:DEEP4   TXT
+DEEP3.TXT:2: error: include nested too deep
+== MISS.TXT
+MISS.TXT:1:miss 1
+MISS.TXT:2:@A:NOPE    TXT
+MISS.TXT:2: error: file not found: NOPE.TXT
+== NOMAIN.TXT
+NOMAIN.TXT:0: error: file not found
+== LONGPL.TXT
+LONGPL.TXT:1:ok
+LONGPL.TXT:2:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+LONGPL.TXT:3: error: line too long
+== LONGTX.TXT
+LONGTX.TXT:10:ok
+LONGTX.TXT:20: error: line too long
+done
+

@@ -1,0 +1,116 @@
+// pre.h - PRE, the shared preprocessor of the bdos tools (issue 118).
+//
+// Include after std.b, bdosh.b and rdr.b (PRE reads its lines through RDR):
+//   #include std.b
+//   #include bdosh.b
+//   #include rdr.b
+//   #include pre.b
+// PRE reads a source file through RDR, follows #include, keeps a #define table, replaces defined names and hands
+// #link, #code, #heap and #codelimit to the caller as events.
+//
+// State: the context block of PRE_CTX_LEN bytes and the define table area, both provided by the caller (fixed
+// memory or malloc). The module has no globals and uses no fixed address. The RDR context is the first part of
+// the PRE context (offset 0), so rdr_lineno(Pctx), rdr_catname(Pctx), rdr_error(Pctx, ...) and
+// rdr_warning(Pctx, ...) work on a PRE context.
+//
+// Calls:
+//   pre_open(Pctx, Ptable, capacity, drive, Pcatname)
+//                         zeroes the context, empties the define table (capacity bytes at Ptable) and opens the
+//                         main file Pcatname (11 characters, as bdio_fnormalize gives them) on drive through
+//                         rdr_open. PRE_OK, or PRE_ERR (printed).
+//   pre_next(Pctx)        handles lines until one is for the caller. The result is:
+//                         PRE_LINE          an expanded line is ready: pre_text, with rdr_lineno / rdr_catname;
+//                         PRE_EV_LINK       #link NAME: pre_text holds NAME;
+//                         PRE_EV_CODE, PRE_EV_HEAP, PRE_EV_CODELIMIT
+//                                           #code / #heap / #codelimit X: pre_value holds X (the BOF ADDR kind is
+//                                           result - PRE_EV_CODE: 0, 1, 2);
+//                         PRE_EOF           end of the main file;
+//                         PRE_ERR           an error was printed, the caller stops (and calls pre_close).
+//   pre_close(Pctx)       closes every file still open (call it after an error too).
+//   pre_text(Pctx)        the expanded line or the #link name, NUL-terminated, valid until the next pre_next.
+//   pre_value(Pctx)       the 16-bit value of the last #code / #heap / #codelimit event.
+//
+// Directives: a line whose first non-blank text is # and one of the words include, define, link, code, heap,
+// codelimit, followed by a blank or the end of the line. Any other line (an unknown #word too) is expanded and
+// passed on.
+//   #include NAME.EXT     NAME.EXT is looked up on the main file's drive, then on drive A; with an A: or B:
+//                         prefix only on that drive. The file is read next (RDR include stack, RDR_MAXDEPTH
+//                         levels). Not found: "file not found: NAME.EXT".
+//   #define NAME value    NAME is an identifier, value the rest of the line without the blanks around it. A
+//                         redefinition with another value prints the warning "redefined: NAME" and the new value
+//                         wins. The table holds the entries (name length, value length, name, value) in the
+//                         caller's area; a full table is an error.
+//   #link NAME            exactly one identifier.
+//   #code X, #heap X, #codelimit X
+//                         X is hex, with or without 0x, at most 0xffff, never define-expanded.
+// A malformed directive is the error "malformed #word".
+//
+// Replacement (the #19 rule of bc.py): whole identifier tokens (a letter or _, then letters, digits and _) are
+// replaced by their value; a token starting with a digit is skipped whole (0x13 stays); a value is not rescanned;
+// nothing is replaced inside "..." strings, inside 'c' char literals or after //. There is no exception for asm
+// strings. An expanded line longer than PRE_MAXLINE characters is the error "expanded line too long".
+//
+// Diagnostics are RDR's: "NAME.EXT:<decimal line>: error: <text>" (or "warning:") for the current line.
+
+#define PRE_OK 0x00
+#define PRE_LINE 0x00
+#define PRE_EOF 0x01
+#define PRE_ERR 0x03
+#define PRE_EV_LINK 0x04
+#define PRE_EV_CODE 0x05
+#define PRE_EV_HEAP 0x06
+#define PRE_EV_CODELIMIT 0x07
+
+#define PRE_MAXLINE 120
+#define PRE_CTX_LEN 728
+
+#define PRE_D_NONE 0
+#define PRE_D_INCLUDE 1
+#define PRE_D_DEFINE 2
+#define PRE_D_LINK 3
+#define PRE_D_CODE 4
+#define PRE_D_HEAP 5
+#define PRE_D_CODELIMIT 6
+
+#define PRE_CH_TAB 0x09
+#define PRE_CH_DQUOTE 0x22
+#define PRE_CH_QUOTE 0x27
+
+#define PRE_C_TABLE 580
+#define PRE_C_CAP 582
+#define PRE_C_USED 584
+#define PRE_C_VALUE 586
+#define PRE_C_ARGS 588
+#define PRE_C_OUTLEN 590
+#define PRE_C_OVER 592
+#define PRE_C_WORD 594
+#define PRE_C_INCNAME 596
+#define PRE_C_LINE 608
+
+byte pre_isblank(byte char)
+byte pre_isstart(byte char)
+byte pre_isident(byte char)
+word pre_skipblanks(word Ptext)
+word pre_wordend(word Ptext)
+word pre_len(word Ptext)
+byte pre_isword(word Pword, word len, word Pkey)
+byte pre_same(word Pa, word Pb, word len)
+byte pre_isplain(byte char)
+byte pre_isname(word Pname, word len)
+byte pre_say(word Pctx, byte warning, word Ptext, word Pextra, word extraLen)
+byte pre_malformed(word Pctx)
+word pre_entvalue(word Pentry)
+word pre_entnext(word Pentry)
+word pre_lookup(word Pctx, word Pname, word len)
+byte pre_emit(word Pctx, word Psrc, word len)
+byte pre_expand(word Pctx, word Ptext)
+byte pre_directive(word Pctx, word Ptext)
+byte pre_define(word Pctx)
+byte pre_link(word Pctx)
+byte pre_hex(word Pctx)
+byte pre_include(word Pctx)
+byte pre_open(word Pctx, word Ptable, word capacity, byte drive, word Pcatname)
+byte pre_next(word Pctx)
+byte pre_close(word Pctx)
+word pre_text(word Pctx)
+word pre_value(word Pctx)
