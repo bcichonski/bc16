@@ -135,3 +135,6 @@ date,program,start,bytes,basm_sha
 2026-11-30,module/bofw,0x6000,9631,4b911febdfcb
 2026-11-30,module/pre,0x6000,9802,feaa5b5ed6a6
 2026-11-30,module/rdr,0x6000,7900,4c64023ad22d
+2026-11-30,bdos/calc,0x6000,3948,7d82e1777c8c
+2026-11-30,bdos/texted,0x6000,12978,923e76911bf9
+2026-11-30,bdos/theodore,0x6000,2407,cd0c001d8214

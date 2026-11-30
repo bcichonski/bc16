@@ -52,13 +52,18 @@ one `.sect F_name` with `.global F_name`. A program gets them through `#link NAM
 | `stda.basm` | `peek8`, `peek16`, `poke8`, `poke16`, `mfill`, `memcpy` | `std.h` |
 | `stdioa.basm` | `putdigit`, `putb`, `putc`, `putw`, `putwnl`, `putnl`, `puts`, `putsnl`, `readsn` | `stdio.h` |
 | `stringsa.basm` | `strpeek8`, `strpoke8`, `strnlen8`, `strcpy`, `strncpy`, `upchar`, `strnextword` | `strings.h` |
-| `stdmema.basm` | `mhead` | `stdmem.h` |
+| `stdmema.basm` | `mhead`, `mseeknode`, `mstackptr` | `mhead`: `stdmem.h`; the two helpers: `stdmem.b` |
 | `bdosha.basm` | `bdio_call` (the program-side wrapper; loads `BCOSMETA_BDOSCALLNO`) | `bdosh.h` |
 | `bdioa.basm` | `bdio_getstate` (loads `FDD_PORT`), `bdio_rngbyte` (loads `BDIO_RNG_PORT`), `bdio_get_procstackhead`, `bdio_get_sysstackhead` | `bdio.b` |
 | `bdosa.basm` | `eject` | `bdos.b` |
 | `fddtesta.basm` | `getFddPing` | `fddtest.b` |
 
 `bdio.b`, `bdos.b` and `fddtest.b` have no header, so their prototypes stay in the `.b`. Creating those headers is #126.
+
+The allocator is B only since #124 (decision [C15](specs/memory/design-decisions.md#c15-library-b-code-never-reads-registers-left-by-a-b-expression-assembly-helpers-return-one-value-124)). Its two helpers
+`mseeknode` and `mstackptr` are internal to `stdmem`, not library API, so their prototypes stay in `stdmem.b`. `malloc`
+gets the node from `mseeknode(size + 4)` and reads its next field itself: next = 0 means the node is the terminal node,
+so the free address is node + 4 (end of heap); otherwise the free address is next.
 
 ## Boot
 
