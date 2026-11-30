@@ -484,7 +484,9 @@ is printed.
 - A line is at most 80 characters, not counting its number and its line end. `#include` nests at most 3 levels.
 - Names are 8+3 catalog names.
 - Pass 2 holds about 150 names of 8 characters. A full name table gives the error `too many names`.
-- `#code`, `#heap` and `#codelimit` are errors: the `.basm` syntax for them does not exist yet.
+- `#code`, `#heap` and `#codelimit` of the main file are written as `ad` records, in source order, as `bc81asmc --obj` does.
+  In an included header such a line is the error `unexpected line in a header`, as on the host.
+- Names (labels, `:refs`, and the names of `.def`, `.global`, `.extern` and `.sect`) may start with `_`, as on the host.
 - `.assert` is not checked. `basm` prints the warning `.assert not checked by basm`.
 - Blank lines are accepted.
 - Only the first error is reported. With several errors `basm2` may report a different first one than `bc81asmc`, which
@@ -497,8 +499,8 @@ is printed.
 `asm.bdd` is built by `./makedisc` from `src/asm.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the
 other discs, then `BASM.PRG` at track 12, sector 0, and `BASM2.PRG` after it. The two programs are built by `./buildasm`,
 which `./buildapps` calls, into the ignored folder `src/build/asm/`. The disc is not committed and not in the release zip.
-The measured code sizes are 32,183 bytes for `BASM.PRG` (457 bytes below the 32,640-byte limit) and 28,228 bytes for
-`BASM2.PRG` (4,412 below).
+The measured code sizes are 32,377 bytes for `BASM.PRG` (263 bytes below the 32,640-byte limit) and 28,751 bytes for
+`BASM2.PRG` (3,889 below).
 
 Boot `asm.bdd` in drive A and put the work disc in drive B. Both programs are on A, so they run from the `A>` prompt, and
 the drive prefix names the work disc:

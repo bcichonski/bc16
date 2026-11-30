@@ -990,7 +990,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   the 32,640-byte limit of one PRG.
 - **Rationale:** the shared base (`std.b`, `bdosh.b`, RDR, PRE and BOFW) alone is 26,677 bytes, so one program with the
   parser and the encoder cannot fit. Doc 07 estimated 25–30 KB for one program; the measured code of the two programs is
-  60,411 bytes. Overlays are not available (blink has no overlay support). So the work is cut where the text ends: pass 1
+  61,128 bytes (BASM 32,377, BASM2 28,751). Overlays are not available (blink has no overlay support). So the work is cut where the text ends: pass 1
   (`basm`) reads the source and chooses the form of each statement, and pass 2 (`basm2`) writes the bytes and the object.
   The cut matches the pass model of doc 07 (`bcc`, `bcc2`, `bcc3`). The `.BAI` format is the only contract between the
   passes, and it lives in one shared module, `basmi.b`/`basmi.h`, so neither pass touches a record's bytes itself.
@@ -1003,6 +1003,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     and pass 2 needs no text parser. `.assert` is skipped with a warning, since it writes no bytes and checking it would
     need the second read of the source that A14 avoids. Blank lines are accepted, since they write no bytes, and
     `runtime.basm` comments are wrapped to 80 characters so the file can be read on the BC64, which changes no output;
+    the same holds for the library modules `src/bdos/*a.basm` and `bdioh.h` (#122, T8);
+  - `#code`, `#heap` and `#codelimit` of the main file are `ad` records (A15): pass 2 writes them in source order with the
+    `NEED` records, as `bc81asmc --obj` does. In an included header they are an error. Names may start with `_`;
   - the programs are built by `src/buildasm` (called by `buildapps`) into the ignored `src/build/asm/`; the disc `asm.bdd`
     (`src/asm.bddmanifest`) is built by `./makedisc`, is not committed and is not in the release zip, since the work disc
     is the space-critical one and the release is a follow-up;
@@ -1010,7 +1013,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     area `bcc64` (`test_e2e_basm_*`, `test_e2e_basm2_*`).
 - **Trade-offs:** the user runs two commands and keeps a `.BAI` file between them. Every label reference is a fix (A14), so
   the `.BAI` carries the names, and pass 2's name table caps the names at about 150 of 8 characters. `BASM.PRG` has only
-  457 bytes of code room, so any growth must be measured, and it may need to move to `basm2` or to a shared module. With
+  263 bytes of code room, so any growth must be measured, and it may need to move to `basm2` or to a shared module. With
   several errors, `basm2` may report a different first one than `bc81asmc`. PRE replaces define names inside multi-character
   strings and after `:`, which the host does not do. Byte identity holds only for the sources that `bc81asmc --obj` accepts.
 

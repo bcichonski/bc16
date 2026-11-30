@@ -39,6 +39,6 @@ ordinary bdos programs, and they include the bdos libraries (`std.b`, `bdosh.b`,
   `src/bc/code_size.csv`).
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
   Measure before adding.
-- **BASM.PRG has 457 bytes of room left** (32,183 of 32,640 bytes, the `bcc64/basm` row of `src/bc/code_size.csv`). Measure
-  every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
+- **BASM.PRG has 263 bytes of room left** (32,377 of 32,640 bytes, the `bcc64/basm` row of `src/bc/code_size.csv`; BASM2.PRG
+  has 3,889 left, 28,751 bytes). Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
 
