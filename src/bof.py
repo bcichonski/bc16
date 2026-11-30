@@ -11,8 +11,9 @@ its fix records follow it directly in tag order with offsets ascending.
 `read_records` parses bytes back and `dump` formats them as text. Both raise `BofError`,
 which carries the byte offset of the problem.
 
-The module is plain Python with no imports from the tools, shared by the assembler
-(src/bc81asmc/), blink.py and bc.
+`read_records` stops at the END record and ignores every byte after it: bdos files are whole
+sectors, so a `.o` written on the BC64 may carry zero padding after END. The module is plain
+Python with no imports from the tools, shared by the assembler (src/bc81asmc/), blink.py and bc.
 """
 
 VERSION = 0x01
@@ -361,17 +362,16 @@ def _decode(offset, tag, content):
 
 
 def read_records(data):
-    """Parse a whole file into a list of `Record`. Raises `BofError` (with the byte offset)
-    for a wrong first tag, a version other than 01, a truncated record, an unknown tag,
-    a malformed record, bytes after END or a missing END."""
+    """Parse a file into a list of `Record`, up to and including the END record. Bytes after
+    END are not read at all (zero padding or not: G15). Raises `BofError` (with the byte
+    offset) for a wrong first tag, a version other than 01, a truncated record, an unknown
+    tag, a malformed record or a missing END."""
     data = bytes(data)
     records = []
     pos = 0
     ended = False
     code_len = None     # length of the CODE record the next fix records patch
-    while pos < len(data):
-        if ended:
-            raise BofError('data after END record', pos)
+    while pos < len(data) and not ended:
         if len(data) - pos < 2:
             raise BofError('truncated record header', pos)
         tag, length = data[pos], data[pos + 1]

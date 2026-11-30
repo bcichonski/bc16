@@ -380,7 +380,7 @@ class ReaderErrorTests(unittest.TestCase):
         self.assertRejects(b'\xb0\x02\x01M\x77\x00\xed\x00', 4, 'unknown record tag')
 
     def test_data_after_end(self):
-        self.assertRejects(HELLO_O + b'\x00', 99, 'after END')
+        self.assertEqual(bof.read_records(HELLO_O + b'\x00'), bof.read_records(HELLO_O))
 
     def test_missing_end(self):
         self.assertRejects(HELLO_O[:-2], 97, 'missing END')
@@ -432,6 +432,26 @@ class DumpTests(unittest.TestCase):
             "003b  ee EXTRN    symbol 0 's'",
             "003e  ed END",
             ""]))
+
+
+class TrailingBytesTests(unittest.TestCase):
+    """A reader stops at END and ignores every byte after it (G15, A1): bdos files are whole
+    sectors, so a `.o` written on the BC64 carries zero padding after END."""
+
+    def test_sector_zero_padding_after_end_is_ignored(self):
+        padded = HELLO_O + bytes(512 - len(HELLO_O))
+        self.assertEqual(len(padded), 512)
+        records = bof.read_records(padded)
+        self.assertEqual(records, bof.read_records(HELLO_O))
+        self.assertEqual(records[-1].tag, bof.TAG_END)
+        self.assertEqual(records[-1].offset, 97)
+
+    def test_non_zero_bytes_after_end_are_ignored(self):
+        trailing = b'\xb0\x02\x09\x09\xff\xc0\x05'     # a second header, then a stray byte and a CODE record cut short
+        self.assertEqual(bof.read_records(HELLO_O + trailing), bof.read_records(HELLO_O))
+
+    def test_dump_of_padded_file_is_same_as_unpadded(self):
+        self.assertEqual(bof.dump(HELLO_O + bytes(512 - len(HELLO_O))), bof.dump(HELLO_O))
 
 
 if __name__ == '__main__':

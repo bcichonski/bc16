@@ -187,7 +187,7 @@ python3 run_tests.py < /dev/null              # from the repo root: all suites; 
 python3 run_tests.py --group e2e --no-build < /dev/null   # e2e only, no build (outputs must exist)
 python3 run_tests.py --group e2e --tier happy < /dev/null # only the happy-path tests (main flows; what a pull request runs)
 python3 run_tests.py --group e2e --changed origin/master < /dev/null # only the e2e areas affected since origin/master (none: nothing runs)
-python3 run_tests.py --group e2e --area bdos < /dev/null  # only the modules of one area (repeatable): emulator, assembler, compiler, bcos, bdos
+python3 run_tests.py --group e2e --area bdos < /dev/null  # only the modules of one area (repeatable): emulator, assembler, compiler, bcos, bdos, bcc64
 python3 run_tests.py --group e2e --jobs 4 < /dev/null     # modules in parallel (default: CPU count; --jobs 1 = one process)
 cd src && python3 -m unittest tests.test_e2e_bdos   # one module
 ```

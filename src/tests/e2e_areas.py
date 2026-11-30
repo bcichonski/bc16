@@ -22,8 +22,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 
-# Named after the doc pages 01..05.
-AREAS = ("emulator", "assembler", "compiler", "bcos", "bdos")
+# Named after the doc pages 01..06.
+AREAS = ("emulator", "assembler", "compiler", "bcos", "bdos", "bcc64")
 
 # Every e2e module (module name without the "tests." prefix) belongs to exactly one area.
 MODULE_AREA = {
@@ -54,6 +54,7 @@ MODULE_AREA = {
     "test_e2e_texted_flows": "bdos",
     "test_e2e_calc": "bdos",
     "test_e2e_theodore": "bdos",
+    "test_e2e_shared_modules": "bcc64",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
@@ -74,6 +75,7 @@ HAPPY = (
     "test_e2e_texted_flows.TextedFlowTests.test_startup_banner",
     "test_e2e_bcos.BcosMonitorTests.test_boot_and_unknown_command",
     "test_e2e_bcos.BcosMonitorTests.test_dump_write_print",
+    "test_e2e_shared_modules.SharedModulesTests.test_ac1_texted_plain_includes_defines_to_object_file",
     "test_e2e_rom",
     "test_e2e_toolchain",
     "test_e2e_return",
@@ -104,6 +106,9 @@ RULES = (
       "src/ftool", "src/ftool*.py",
       "src/bc64.py", "src/bc64/*", "src/bc81asmc/*", "src/bc/*")
      + tuple("src/bdos/%s.%s" % (name, ext) for name in _SHARED_BDOS_LIBS for ext in ("b", "h")), ALL),
+    (("src/bcc64/*",), ("bcc64",)),
+    # the bcc64 modules run on the booted system and do their file I/O through bdio
+    (("src/bdos/bdos.b", "src/bdos/bdio.b", "src/bdos/boot.basm"), ("bdos", "compiler", "bcc64")),
     (("src/bdos/*", "src/disc.bddmanifest", "src/utils.bddmanifest"), ("bdos", "compiler")),
 )
 

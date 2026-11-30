@@ -1,0 +1,93 @@
+..................
+== PMAIN.TXT
+PMAIN.TXT:20:x <- 10 + y;
+PINCB.TXT:1:pincb from B: 10
+PINCA.TXT:2:local 7 10
+PINCB.TXT:1:pincb from A: 10
+PMAIN.TXT:60:MAXLINE + MY_MAX + 10
+PMAIN.TXT:70:7 BIG
+PMAIN.TXT:80:done main
+-- eof
+== PRULES.TXT
+PRULES.TXT:2:x <- 10 + y;
+PRULES.TXT:3:MAXLINE + MY_MAX + 10
+PRULES.TXT:4:puts("MAX"); 10
+PRULES.TXT:5:c <- '"'; d <- 10; e <- '/'; f <- 10;
+PRULES.TXT:7:c <- 'M'; 10
+PRULES.TXT:8:x <- 10; // MAX stays
+PRULES.TXT:9:puts("//"); 10
+PRULES.TXT:12:y <- 0x10 + 0xFF; 5
+PRULES.TXT:14:a <- 0xAB; 9
+PRULES.TXT:16:x <- (1 + 2) * 3;
+PRULES.TXT:19:B
+PRULES.TXT:20:asm "mov ci, MAX ; MAXX";
+PRULES.TXT:22: warning: redefined: V
+PRULES.TXT:23:2
+PRULES.TXT:25:2
+PRULES.TXT:27:[a b]
+PRULES.TXT:29:3 3
+PRULES.TXT:30:#foo 10
+PRULES.TXT:31:#defineX 10
+PRULES.TXT:32:  # define 10
+PRULES.TXT:33:link runtime
+PRULES.TXT:34:addr 0 6000
+PRULES.TXT:35:addr 1 A000
+PRULES.TXT:36:addr 2 5D00
+PRULES.TXT:37:addr 0 FFFF
+PRULES.TXT:38:addr 1 0012
+PRULES.TXT:39:"unterminated MAX
+PRULES.TXT:40:
+PRULES.TXT:41:last 10
+-- eof
+== PTABLE.TXT
+PTABLE.TXT:2: warning: redefined: AAAA
+PTABLE.TXT:3:2222
+PTABLE.TXT:5:1 2222
+PTABLE.TXT:6: error: define table full
+-- stop
+== PLONG.TXT
+PLONG.TXT:2:vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv  vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+PLONG.TXT:3: error: expanded line too long
+-- stop
+== EDEF1.TXT
+EDEF1.TXT:1: error: malformed #define
+-- stop
+== EDEF2.TXT
+EDEF2.TXT:1:ok
+EDEF2.TXT:2: error: malformed #define
+-- stop
+== EDEF3.TXT
+EDEF3.TXT:1: error: malformed #define
+-- stop
+== EDEF4.TXT
+EDEF4.TXT:1: error: malformed #define
+-- stop
+== ELINK1.TXT
+ELINK1.TXT:1: error: malformed #link
+-- stop
+== ELINK2.TXT
+ELINK2.TXT:1: error: malformed #link
+-- stop
+== ELINK3.TXT
+ELINK3.TXT:1: error: malformed #link
+-- stop
+== EADDR1.TXT
+EADDR1.TXT:1: error: malformed #code
+-- stop
+== EADDR2.TXT
+EADDR2.TXT:1: error: malformed #heap
+-- stop
+== EADDR3.TXT
+EADDR3.TXT:1: error: malformed #codelimit
+-- stop
+== EINC1.TXT
+EINC1.TXT:1: error: file not found: NOFILE.TXT
+-- stop
+== EINC2.TXT
+EINC2.TXT:1: error: file not found: PINCA.TXT
+-- stop
+== EINC3.TXT
+EINC3.TXT:1: error: malformed #include
+-- stop
+done
+
