@@ -12,6 +12,144 @@ PR on GitHub, and drafts from the diff. The format for an entry is in
 
 ---
 
+## [118] Shared B modules RDR, PRE and BOFW for the BC64 toolchain — 2026-11-30
+
+Tags: `bdos` `compiler` `build` `tests` `docs`
+PR: [#182](https://github.com/bcichonski/bc16/pull/182)
+Builds on: #113, #115, #117
+
+### What was built
+- New folder `src/bcc64/` for the B code of the BC64 toolchain, with three include libraries and their headers: `rdr.b`/`rdr.h` (reads plain and texted source files line by line, with includes up to 3 levels), `pre.b`/`pre.h` (the `#include`/`#define`/`#link` preprocessor, replacing names outside strings, char literals and `//` comments) and `bofw.b`/`bofw.h` (writes BOF v1 records through one buffered write handle). Each keeps its state in a caller-owned context block (`RDR_CTX_LEN`, `PRE_CTX_LEN`, `BOFW_CTX_LEN`).
+- New e2e module `src/tests/test_e2e_shared_modules.py` with four test programs and goldens in `src/bc64/testdata/e2e/shared_modules_*`; BOFW's output is checked byte for byte against `bof.BofWriter`. `e2e_areas.py` gains the area `bcc64` (triggered by `src/bcc64/`, `bdos.b`, `bdio.b` and `boot.basm`).
+- New `src/tests/test_bcc64_headers.py` for the header rules. `scripts/code_size.py` measures the modules (`module/*` rows in `src/bc/code_size.csv`: rdr 7900, pre 9802, bofw 9631 bytes) with tests in `scripts/tests/test_code_size.py`.
+- `src/bof.py`: `read_records` stops at `END` and ignores the bytes after it (BC64 `.o` files are sector-padded); tests in `test_bof.py` and `test_blink.py`.
+- Docs: new `docs/06-bcc64.md` (module contracts, limits, file-kind rule), decision C12, `src/bcc64/CLAUDE.md`.
+
+### Key decisions reflected in the diff
+- The BC64 toolchain sources live in `src/bcc64/`, not `src/bdos/`; they are bdos programs that include the bdos libraries (owner, C12).
+- The modules are opt-in includes with caller-owned state, not additions to `bdosh.b` or `std.b`.
+- B costs about 27–30 bytes per code line, so the three modules plus `std`/`bdosh` take about 26.7 KB of the 32,640-byte program limit: BASM (#119) cannot be one program.
+
+## [117] blink.py, the reference linker for BOF objects — 2026-11-30
+
+Tags: `compiler` `build` `abi` `tests` `docs`
+PR: [#189](https://github.com/bcichonski/bc16/pull/189)
+Builds on: #113, #115, #116
+
+### What was built
+- New `src/blink.py`: `cd src && python3 blink.py NAME [--lib DIR]` links `RUNTIME`, `NAME` and every `de` (NEED) module into a raw `NAME.prg` loaded at `#code`. It reads the objects with `bof.read_records`, marks live sections from the roots, lays them out, defines `__end` and `__heap`, checks size, `#heap`/`#codelimit` and relative-jump ranges, then patches every fixup kind.
+- Errors go to stderr as `blink: error: …` with exit status 1; the image is written through a temp file only after every check passed, so a failed link leaves no new file.
+- New tests: `src/tests/test_blink.py` (86 unit tests) and `src/tests/test_e2e_blink.py` (a linked hello program runs on the emulator, area `compiler`).
+- Docs: the linker section of `docs/03-compiler.md`, decision G17.
+
+### Key decisions reflected in the diff
+- Roots are every `SECTABS` section, the runtime entry and the section defining `F_main`; `F_main` is required and placed right after `runtime_entry`, which falls through to it until #121 adds the call.
+- `__heap` is undefined without `#heap`; an object defining `__end` or `__heap` is a duplicate-symbol error.
+
+## [116] runtime.basm holds the compiler runtime, one section per routine — 2026-11-27
+
+Tags: `compiler` `build` `tests` `docs`
+PR: [#190](https://github.com/bcichonski/bc16/pull/190)
+Builds on: #16, #115
+
+### What was built
+- New `src/bc/runtime.basm`: every runtime routine as assembly, a preamble of `.extern`/`.global` lines, the entry section `runtime_entry`, then one `.sect` per routine or data label.
+- `src/bc/bc_stdlib.py` no longer holds the routines as Python strings: it loads `runtime.basm` and turns each `.sect` into a `Fragment` whose dependencies come from its `:label` references. The shared label scanning is in the new `src/bc/bc_labels.py`.
+- `./buildos` runs `bc81asmc --obj` on the file to build `src/bc/runtime.o` (module `RUNTIME`, git-ignored).
+- New tests `src/bc/tests/bc_runtime_loader_tests.py` check the loader and the object's sections, globals, externs and fixups against the derived dependencies.
+- Docs: `docs/03-compiler.md`, decision C11, `src/bc/CLAUDE.md`.
+
+### Key decisions reflected in the diff
+- The emitted program text is unchanged (`code_size.py --check`); `bc` drops the preamble and `.sect` lines from flat builds.
+- Tests check the object's structure, not its bytes, because #188 changes how `--obj` writes it.
+
+## [115] bc81asmc --obj writes BOF v1 object files — 2026-11-25
+
+Tags: `assembler` `abi` `tests` `docs`
+PR: [#187](https://github.com/bcichonski/bc16/pull/187)
+Builds on: #113, #114
+
+### What was built
+- New `src/bof.py`, shared by every tool: `BofWriter`, `read_records` and `dump` for the G15 record stream.
+- New `src/bc81asmc/bc81asmc_obj.py`: after the flat pass 1, it classifies every name (global, external, local `.def`, local label), checks the object-mode rules and turns every label reference into a fix entry (`ABS16`, `REL15`, `HI8`, `LO8`, `REL7`, `HILO`).
+- New directives `.global`, `.extern` and `.sect` (no-ops without `--obj`). `bc81asmc --obj file.basm` writes `file.o`; `bc81asmc --dump file.o` prints one line per record.
+- New tests: `src/tests/test_bof.py`, `bc81asmc_obj_tests.py`, `bc81asmc_obj_cli_tests.py`, `bc81asmc_object_directives_tests.py`.
+- Docs: "Object files (`--obj`)" in `docs/02-assembler.md`, decision A14, size notes in `docs/analysis/07`.
+
+### Key decisions reflected in the diff
+- Declarations come first: `.global`/`.extern`/`.def` must precede any use, because BASM reads the source once.
+- Code before the first `.sect` is an implicit section named after the module; an `.org` file is one `SECTABS` section.
+- A measured `.o` is 1.7–1.9 × the code size, mostly from `LABEL` records (07 estimated 1.2–1.3 ×).
+
+## [114] Assembler #include, #define and #link, and the library .h headers — 2026-11-25
+
+Tags: `assembler` `bdos` `b-stdlib` `tests` `docs`
+PR: [#186](https://github.com/bcichonski/bc16/pull/186)
+
+### What was built
+- New pre-pass `src/bc81asmc/bc81asmc_pre.py`: `#include`, `#define` and `#link` lines become bare `;` lines (line numbers unchanged); included files are B headers whose defines are read and prototypes skipped; cycles are errors. Defined names are resolved where an operand takes a number.
+- New headers `std.h`, `stdio.h`, `stdmem.h`, `strings.h`, `bdioh.h`, `bdosh.h`, `bdosargs.h`, `bdostools.h`, `random.h` in `src/bdos/`; the `.b` libraries include them, and the bdio codes moved from `bdioh.b` into `bdioh.h`.
+- New tests: `bc81asmc_pre_tests.py`, `bc81asmc_pre_cli_tests.py`, `bc81asmc_define_operand_tests.py`, `bc81asmc_bdos_headers_tests.py`, `src/tests/test_bdos_headers.py`.
+- Docs: `docs/02-assembler.md`, `docs/05-bdos.md`, decision A13.
+
+### Key decisions reflected in the diff
+- A line pre-pass, not text substitution: `:name` is never replaced, and register names cannot be defined.
+- `#link` is only recorded (for `--obj`); it changes no output.
+
+## [120] Raw-byte asm statement and #link in bc — 2026-11-25
+
+Tags: `compiler` `assembler` `tests` `docs`
+PR: [#185](https://github.com/bcichonski/bc16/pull/185)
+
+### What was built
+- `bc` accepts `asm item, item, …;` (numbers 0–255, `#define` names, `:name`, `hi(:name)`, `lo(:name)`) and writes one `.db` line; every bad item is reported as `raw asm: …`. `#link NAME` is accepted and recorded per compile (`bc_grammar.py`, `bc_ast.py`, `bc.py`).
+- The assembler's `.db` takes `hi(:name)` and `lo(:name)` operands (`bc81asmc_grammar.py`, `bc81asmc_ast.py`).
+- New tests: `src/bc/tests/bc_rawasm_tests.py`, `src/bc81asmc/tests/bc81asmc_db_hilo_tests.py`.
+- Docs: `docs/02-assembler.md`, `docs/03-compiler.md`, decisions A12 and C10.
+
+### Key decisions reflected in the diff
+- Items are plain numbers and label references only, no char literals or expressions, so the compiler stays a pass-through to `.db`. `asm "…"` stays until #127.
+
+## [113] BOF v1 object format and the B calling convention as a frozen ABI — 2026-11-25
+
+Tags: `abi` `docs`
+PR: [#183](https://github.com/bcichonski/bc16/pull/183)
+
+### What was built
+- Decision G15: BOF v1, a stream of `tag length content` records (header, `EXTRN`, `NEED`, `ADDR`, `SECTSTAT`, `SECTABS`, `GLOBL`, `CODE`, `LABEL`, `ABS`, six fix kinds, `END`) with deterministic writing rules and a version byte.
+- Decision G16: the B calling convention frozen as an ABI (arguments on the software stack, variadic count word, result in `csci`, all registers caller-saved, `F_name`/`G_name` symbol names).
+- `docs/analysis/07-self-hosted-compiler.md` updated with the final record layout and a byte-exact `HELLO.O`; notes in `docs/02-assembler.md`, `docs/03-compiler.md` and the roadmap.
+
+### Key decisions reflected in the diff
+- Two section tags (`SECTSTAT`, `SECTABS`) replace a flags byte (owner).
+- Known quirk kept out of the ABI: the host compiler doesn't truncate a `byte` function's return value.
+
+## [9] Assembler listing (--lst) and symbol map (--map) — 2026-11-24
+
+Tags: `assembler` `build` `tests` `docs`
+PR: [#184](https://github.com/bcichonski/bc16/pull/184)
+
+### What was built
+- `bc81asmc --lst FILE` writes a listing (address, bytes, source) and `--map FILE` a symbol map (labels and `.def` constants by value), formatted by the new `src/bc81asmc/bc81asmc_listing.py`.
+- `src/bcc`, `src/buildos` and `src/bc64_toolchain.py` write `.lst` and `.map` next to every build; both are git-ignored.
+- New `scripts/check_memory_map.py` checks the G2 memory map (bcOS, boot, bdos and program origins and limits) against the built maps.
+- New tests: `src/bc81asmc/tests/bc81asmc_listing_tests.py`, `scripts/tests/test_check_memory_map.py`, additions to `src/tests/test_bc64_toolchain.py`.
+- Docs: `docs/02-assembler.md`, decision G2 note.
+
+## [161] CPU: O after shl/shl16 is signed overflow, like add — 2026-11-24
+
+Tags: `emulator` `abi` `tests` `docs`
+PR: [#181](https://github.com/bcichonski/bc16/pull/181)
+Builds on: #55
+
+### What was built
+- `src/bc64/bc8183_cpu.py`: after `shl`/`shl16`, `O` is set when the result read as signed differs from the signed operand × 2ⁿ (as for `add x, x`); a count of at least the width gives `O` = 1 for a non-zero operand. `shr` still clears `O`.
+- Tests in `src/bc64/tests/test_cpu_alu.py` (e.g. `0x40 shl 1` now sets `O`, `0xC0 shl 1` clears it).
+- Docs: `docs/01-emulator.md`, decisions E12/E13 updated.
+
+### Key decisions reflected in the diff
+- After a multi-bit `shl` no flag reports a lost 1 bit any more. The audit of the current build found no flag read after a shift, so no program changes.
+
 ## [5] Shared bc8183 ISA table for the emulator and the assembler — 2026-11-24
 
 Tags: `emulator` `assembler` `abi` `tests` `docs`
