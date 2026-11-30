@@ -1,0 +1,13 @@
+.............
+k=0 1
+.k=2
+out end=0
+ERR1.O:0: error: code unit too long
+long unit=3
+extrn=65535
+err end=3
+full open=0
+FULL.O:0: error: disc full
+full end=3
+done
+

@@ -20,7 +20,13 @@ Usage (from any directory):
     --csv FILE and --root DIR (the folder holding src/) override the defaults; for tests.
 
 A program is a .b file directly in src/bdos/ or src/bc/code/ that defines main (the other files
-are include libraries). Ids look like bdos/ls and code/funrec. Every program is compiled by a
+are include libraries). Ids look like bdos/ls and code/funrec. The shared B modules in MODULES (src/bcc64: module/rdr, module/pre,
+module/bofw) are measured too, as rows like the programs'. A module's bytes are those of a probe
+program (#code 0x6000, the module's includes, a main that calls every function prototyped in the
+module's .h with zero arguments behind a condition that is false at run time) minus the same
+probe without the calls; dead-code elimination makes the difference the module's own code. The
+probes are generated in the temp copy only, start is 0x6000 and basm_sha is that of the probe with
+the calls. A --root without a module's .b and .h skips the module. Every program is compiled by a
 fresh bc.py process and assembled in a temp copy of the sources, so the repo tree is never
 written to. The size is len(context.bytes) of the assembler, i.e. the codelen of the .btap.
 
@@ -54,6 +60,13 @@ RECORD_COMMAND = "python3 scripts/code_size.py --record"
 # (id prefix, folder relative to the root)
 SOURCE_DIRS = (("bdos", os.path.join("src", "bdos")),
                ("code", os.path.join("src", "bc", "code")))
+
+# Shared B modules of the BC64 toolchain: (name in src/bcc64, includes the probe needs before the module, #heap of the probe)
+MODULES = (("rdr", ("std.b", "bdosh.b"), 0xe100),
+           ("pre", ("std.b", "bdosh.b", "rdr.b"), 0xe100),
+           ("bofw", ("std.b", "bdosh.b"), 0xe100))
+MODULE_DIR = os.path.join("src", "bcc64")
+PROTO_RE = re.compile(r"^\s*(?:byte|word)\s+(\w+)\s*\(([^)]*)\)\s*$", re.MULTILINE)
 MAIN_RE = re.compile(r"^\s*\w+\s+main\s*\(", re.MULTILINE)
 
 
@@ -79,6 +92,42 @@ def discover(root):
                 if MAIN_RE.search(handle.read()):
                     found["%s/%s" % (prefix, name[:-2])] = path
     return dict(sorted(found.items()))
+
+
+def discover_modules(root):
+    """Return {module id: (name, includes, heap)} for the MODULES whose .b and .h exist under root."""
+    folder = os.path.join(root, MODULE_DIR)
+    return {"module/" + name: (name, includes, heap) for name, includes, heap in MODULES
+            if os.path.isfile(os.path.join(folder, name + ".b"))
+            and os.path.isfile(os.path.join(folder, name + ".h"))}
+
+
+def prototypes(header_text):
+    """Return [(function name, parameter count)] for the prototypes in a module header."""
+    found = []
+    for match in PROTO_RE.finditer(header_text):
+        params = match.group(2).strip()
+        found.append((match.group(1), len(params.split(",")) if params else 0))
+    return found
+
+
+def probe_source(name, includes, heap, header_text, with_calls, dependency_headers=()):
+    """The probe program text: the includes and the module, and main with (or without) the calls.
+    The functions of the dependency modules (their headers) are called in both variants, so the code
+    the module reaches in them is not counted as the module's own."""
+    lines = ["#code 0x6000", "#heap 0x%04x" % heap, ""]
+    lines += ["#include " + include for include in includes]
+    lines += ["#include %s.b" % name, "", "byte main()", "{"]
+    calls = [prototype for text in dependency_headers for prototype in prototypes(text)]
+    if with_calls:
+        calls += prototypes(header_text)
+    if calls:
+        lines += ["    if(peek16(0) = 0x1234)", "    {"]
+        for function, count in calls:
+            lines.append("        %s(%s);" % (function, ", ".join(["0"] * count)))
+        lines.append("    }")
+    lines += ["    return 0;", "}", ""]
+    return "\n".join(lines)
 
 
 def basm_sha(text):
@@ -131,23 +180,61 @@ def measure_all(root, ids=None):
             for name in os.listdir(folder):
                 if name.endswith((".b", ".h")):
                     shutil.copyfile(os.path.join(folder, name), os.path.join(tmp, prefix, name))
-        for program in programs:
-            source = os.path.join(tmp, *program.split("/")) + ".b"
+        # the module probes are built in tmp/bdos, next to the bdos libraries they include
+        module_folder = os.path.join(root, MODULE_DIR)
+        if os.path.isdir(module_folder) and os.path.isdir(os.path.join(tmp, "bdos")):
+            for name in os.listdir(module_folder):
+                if name.endswith((".b", ".h")):
+                    shutil.copyfile(os.path.join(module_folder, name), os.path.join(tmp, "bdos", name))
+
+        def build(source):
+            """Compile and assemble a .b; return (text, start, size, error message or None)."""
             completed = subprocess.run(
                 [sys.executable, bc_py, source], cwd=os.path.join(ROOT, "src", "bc"),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 encoding="utf-8", errors="replace")
             if completed.returncode != 0:
-                failures[program] = "bc failed: " + (completed.stderr.strip() or completed.stdout.strip())
-                continue
+                return None, 0, 0, "bc failed: " + (completed.stderr.strip() or completed.stdout.strip())
             with open(source[:-2] + ".basm", "r", encoding="utf8") as handle:
                 text = handle.read()
             try:
                 start, size = assemble(text)
             except Exception as error:  # parse and assembler errors; the name is what matters
-                failures[program] = "assembler failed: %s: %s" % (type(error).__name__, error)
+                return None, 0, 0, "assembler failed: %s: %s" % (type(error).__name__, error)
+            return text, start, size, None
+
+        for program in programs:
+            source = os.path.join(tmp, *program.split("/")) + ".b"
+            text, start, size, error = build(source)
+            if error:
+                failures[program] = error
                 continue
             results[program] = Measurement(start, size, basm_sha(text))
+        modules = discover_modules(root)
+        if ids is not None:
+            modules = {key: value for key, value in modules.items() if key in ids}
+        for module, (name, includes, heap) in modules.items():
+            with open(os.path.join(root, MODULE_DIR, name + ".h"), "r", encoding="utf8") as handle:
+                header_text = handle.read()
+            dependency_headers = []
+            for include in includes:
+                if include.endswith(".b") and include[:-2] in [known for known, _, _ in MODULES]:
+                    dependency = os.path.join(root, MODULE_DIR, include[:-2] + ".h")
+                    if os.path.isfile(dependency):
+                        with open(dependency, "r", encoding="utf8") as handle:
+                            dependency_headers.append(handle.read())
+            measured = {}
+            for with_calls in (True, False):
+                source = os.path.join(tmp, "bdos", "_probe_%s_%s.b" % (name, "calls" if with_calls else "none"))
+                with open(source, "w", encoding="utf8", newline="\n") as handle:
+                    handle.write(probe_source(name, includes, heap, header_text, with_calls, dependency_headers))
+                measured[with_calls] = build(source)
+            error = measured[True][3] or measured[False][3]
+            if error:
+                failures[module] = error
+                continue
+            text, start, size, _ = measured[True]
+            results[module] = Measurement(start, size - measured[False][2], basm_sha(text))
     return results, failures
 
 
@@ -279,7 +366,7 @@ def main(argv=None):
     for program, message in failures.items():
         sys.stderr.write("%s: %s\n" % (program, message))
     latest = read_log(csv_path)
-    changes = compare(results, latest, set(discover(args.root)))
+    changes = compare(results, latest, set(discover(args.root)) | set(discover_modules(args.root)))
 
     if args.record:
         if failures:

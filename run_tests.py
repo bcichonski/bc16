@@ -23,7 +23,7 @@ comparing against them. It still builds first unless --no-build is given.
 The e2e suite can be narrowed and parallelised (unit suites are never affected):
 --tier happy runs only the happy-path tests listed in src/tests/e2e_areas.py (HAPPY);
 --tier full (the default) runs every e2e test.
---area NAME (repeatable; emulator, assembler, compiler, bcos, bdos) runs only the e2e modules of
+--area NAME (repeatable; emulator, assembler, compiler, bcos, bdos, bcc64) runs only the e2e modules of
 those areas (the map is src/tests/e2e_areas.py); without it every e2e module runs, including one
 the map doesn't know yet.
 --jobs N (default: the number of CPUs) runs the e2e suite as one unittest process per module, up

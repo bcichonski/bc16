@@ -9,7 +9,8 @@ The order is: **fixes** (emulator, assembler, compiler, bdos) → **host assembl
 → **assembler on the BC64** → **linker on the BC64** → **compiler passes** → chaining.
 
 The "Done" column marks finished steps with the PR that closed the issue (status on
-2026-11-24: every phase 0 step is done except 6a and 24; phase 1 has not started).
+2026-11-30: phases 0 and 1 are done; in phase 2 step 36 is done; in phase 3 step 38 is done
+and step 39 (#121) is next).
 
 Work one step at a time, top to bottom. Steps inside the same phase and track can sometimes
 run in parallel (the "Track" column), but every step depends only on steps above it.
@@ -28,7 +29,7 @@ that BCC3 copies.
 | 4 | ✅ #139 | #53 | emulator | zero flag from the unwrapped result | runtime comparison helpers depend on flags |
 | 5 | ✅ #143 | #54 | emulator | overflow/carry semantics, borrow. **Decided (2026-11-20):** `C` = unsigned carry/borrow, `O` = signed overflow ([E13](../specs/memory/design-decisions.md)) | same |
 | 6 | ✅ #141 | #55 | emulator | `shl`/`shr` flags. **Decided (2026-11-20):** `Z`/`N` from the stored result, `C` = last bit shifted out, `O` = a 1 bit shifted out for `shl` and 0 for `shr`; the same for 16-bit (E12) | same |
-| 6a |  | #161 | emulator | `O` after `shl` becomes signed overflow, as after `add` (E13); `shr` keeps `O` = 0. Added 2026-11-23: E12 was decided before E13, so today `shl a, 1` and `add a, a` set different `O` | same; the flags are frozen at step 31 |
+| 6a | ✅ #181 | #161 | emulator | `O` after `shl` becomes signed overflow, as after `add` (E13); `shr` keeps `O` = 0. Added 2026-11-23: E12 was decided before E13, so today `shl a, 1` and `add a, a` set different `O` | same; the flags are frozen at step 31 |
 | 7 | ✅ #147 | #56 | emulator + assembler | register forms of `shl`/`shr`. **Settled (2026-11-22):** no code change; register counts use the long form `58 ro` ([E15](../specs/memory/design-decisions.md)) | an encoding decision BASM must copy |
 | 8 | ✅ #138 | #57 | emulator + assembler | 16-bit pair ops ignore the second operand. **Decided (2026-11-19):** the CPU keeps the implied second pair (`csci`→`dsdi`, `dsdi`→`csci`, `af`→`csci`) and the assembler enforces it; BASM must apply the same rule | same |
 | 9 | ✅ #140 | #58 | emulator + assembler | 16-bit results in `A:F`. **Decided (2026-11-20):** `af` stays allowed as a 16-bit destination and the CPU is unchanged: `A` gets the high byte of the result, `F` the flags, and the low byte is lost. Use `csci` or `dsdi` for 16-bit arithmetic ([E14](../specs/memory/design-decisions.md)) | same |
@@ -46,7 +47,7 @@ that BCC3 copies.
 | 21 | ✅ #154 | #69 | compiler | unknown-operator error crashes | same |
 | 22 | ✅ #177 | #29 | compiler | runtime clean-up | before the runtime moves to `runtime.basm` |
 | 23 | ✅ #173 | #16 | compiler | **host `bc` drops unused functions and runtime routines** | BASM and BLINK are built by `bc`; BASM's 25–30 KB estimate is close to the 32,640-byte file limit. Split the runtime so each piece becomes one `.sect` in #116 |
-| 24 |  | #34 | compiler | spike: hot-path helpers inline, private or ROM. Spike PR #171 closed unmerged (2026-11-23); the owner chose a `#optimize` directive instead, filed as #172. Issue #34 is still open | if inlined, the templates change; must be before #131 |
+| 24 | ✅ – | #34 | compiler | spike: hot-path helpers inline, private or ROM. Spike PR #171 closed unmerged (2026-11-23); the owner chose a `#optimize` directive instead, filed as #172. Issue #34 closed without a PR | if inlined, the templates change; must be before #131 |
 | 25 | ✅ #170 | #41 | bdos | reuse freed disc space. **Decided:** a new file goes in the largest free gap; writing past it is `disc full` (`0xf3`) ([D12](../specs/memory/design-decisions.md)) | every compile leaves 20–30 KB of holes; replaces the `pack` utility of the earlier plan |
 | 26 | ✅ #150 | #73 | bdos | `cp` never makes the copy (already fixed by #37; regression tests added) | needed to move `.O` and `.PRG` files between discs |
 | 27 | ✅ #155 | #82 | bdos | `strnextword` never returns 0. One `strnextword` that returns the NUL address, never 0 (D9) | every new tool's "no name → usage" check |
@@ -56,7 +57,7 @@ that BCC3 copies.
 
 Optional in this phase: #61 (DMA address `0xf0xx` read as PING; ✅ #174), #5 (shared ISA table
 (✅ #179); the disassembler, which helps test BASM's encoder, was split into #178), #9 (listing
-and symbol map: helps read byte-identical diffs).
+and symbol map: helps read byte-identical diffs; ✅ #184).
 
 Not in this plan: #18 (precedence; today's quirks stay in B 1.4), #21–#26 (language
 features: each would have to be built twice), #17, #27, #28, #33.
@@ -69,28 +70,34 @@ freed space; every program is smaller after #16 and the sizes are recorded.
 tape round trip in `test_e2e_bcos.py` (#32, #62), which is not a phase 0 step.
 `test_e2e_rm_alloc` and `test_e2e_alloc_gap` cover `rm` then create.
 All 18 programs in `src/bc/code_size.csv` are smaller after #16 (total 105367 → 77385 bytes).
-Two steps are still open: 6a (#161) and 24 (#34, see above). 6a changes the flags, so it
-must land before step 31 freezes them.
+Two steps were still open then: 6a (#161) and 24 (#34, see above). 6a changes the flags, so it
+had to land before step 31 froze them. Both closed later (6a by #181 on 2026-11-24, before
+step 31; #34 closed in favour of #172), so phase 0 is complete.
 
 ## Phase 1: the host assembler writes object files
 
 | Step | Done | Issue | What |
 |---|:-:|---|---|
-| 31 |  | #113 | BOF v1 object format and the ABI recorded as design decisions; `SECTSTAT`/`SECTABS` section records decided |
-| 32 |  | #114 | `bc81asmc`: `#include` / `#define` from `.h` files, `#link` |
-| 33 |  | #115 | `bc81asmc --obj`: `.global`, `.extern`, `.sect`, every fix-up kind, a `.o` dump |
-| 34 |  | #116 | `runtime.basm`: the runtime as an assembly source, one section per routine |
-| 35 |  | #117 | `blink.py`, the reference linker |
+| 31 | ✅ #183 | #113 | BOF v1 object format and the ABI recorded as design decisions; `SECTSTAT`/`SECTABS` section records decided |
+| 32 | ✅ #186 | #114 | `bc81asmc`: `#include` / `#define` from `.h` files, `#link` |
+| 33 | ✅ #187 | #115 | `bc81asmc --obj`: `.global`, `.extern`, `.sect`, every fix-up kind, a `.o` dump |
+| 34 | ✅ #190 | #116 | `runtime.basm`: the runtime as an assembly source, one section per routine |
+| 35 | ✅ #189 | #117 | `blink.py`, the reference linker |
 
 **Exit:** an assembly-only program (`runtime.basm` + `hello.basm`) assembled with `--obj`,
 linked by `blink.py`, runs on the emulator.
+
+**Exit check (2026-11-30):** met. `src/tests/test_e2e_blink.py` assembles `runtime.basm` and
+an assembly-only hello with `--obj`, links them with `blink.py` and runs the result from the
+shell (#117). Follow-up, not blocking: #188 (two-pass `--obj`, so the declare-before-use rule
+of A14 can go).
 
 ## Phase 2: the assembler on the BC64
 
 | Step | Done | Issue | What |
 |---|:-:|---|---|
-| 36 |  | #118 | shared B modules: texted reader (RDR), preprocessor (PRE), object writer (BOFW) |
-| 37 |  | #119 | `BASM.PRG`, starting with a size spike |
+| 36 | ✅ #182 | #118 | shared B modules: texted reader (RDR), preprocessor (PRE), object writer (BOFW) |
+| 37 |  | #119 | `BASM.PRG`, starting with a size spike. #118 measured B at ~27–30 bytes per line: RDR + PRE + BOFW + `std`/`bdosh` already take ~26.7 KB of the 32,640-byte limit, so the spike must choose passes, asm modules or overlays |
 
 **Exit:** `runtime.basm` and sample modules assembled on the BC64 are byte-identical to
 `bc81asmc --obj`; an assembly program goes texted → `basm` → `blink.py` → runs.
@@ -101,8 +108,8 @@ Steps 38–45 don't depend on phase 2 and can run in parallel with it.
 
 | Step | Done | Issue | What |
 |---|:-:|---|---|
-| 38 |  | #120 | `bc`: raw-byte `asm` statement and `#link` |
-| 39 |  | #121 | `bc --obj`: `F_name` symbols, externals from prototypes, a section per function |
+| 38 | ✅ #185 | #120 | `bc`: raw-byte `asm` statement and `#link` |
+| 39 |  | #121 | `bc --obj`: `F_name` symbols, externals from prototypes, a section per function. In progress: draft PR #191 |
 | 40 |  | #122 | the 30 assembly routines with a B header move to `.basm` modules |
 | 41 |  | #123 | `printf` as an assembly module (variadic ABI) |
 | 42 |  | #124 | `stdmem` allocator without the `dsdi` side effect |

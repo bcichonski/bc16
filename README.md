@@ -44,7 +44,7 @@ E2E has two tiers:
   `e2e-happy` CI job (timeout 5 minutes).
 - **full**: every e2e test, edge cases included. It runs only on a push (merge) to `master`, not on pull requests. A pull request can
   therefore merge with an edge-case failure that only the master run shows. The full tier is split into areas named after the doc pages:
-  `emulator`, `assembler`, `compiler`, `bcos` and `bdos` (`docs/01-emulator.md` to `docs/05-bdos.md`). CI runs one job per affected area, in
+  `emulator`, `assembler`, `compiler`, `bcos`, `bdos` and `bcc64` (`docs/01-emulator.md` to `docs/06-bcc64.md`). CI runs one job per affected area, in
   parallel (`e2e (<area>)`, timeout 10 minutes each). The assembler has no e2e module of its own yet; it is covered by unit tests and by
   every other area.
 Master also runs the full tier of every area nightly (03:00 UTC) and on manual dispatch. A red master run must be fixed right away: a later push that touches other areas runs only its own areas and can turn the badge green while the failure remains.
@@ -55,7 +55,9 @@ shared B libraries, so these work as a chain reaction:
 | Changed | Areas that run |
 | :--- | :--- |
 | the emulator, the assembler (including bcOS), the compiler, the shared B libraries (`src/bdos/std*.b` and friends, `src/bc/code/`), the build scripts in `src/`, the e2e harness, the test data, `run_tests.py`, the workflow | all |
+| `src/bdos/bdos.b`, `bdio.b`, `boot.basm` (the system the BC64 toolchain runs on) | `bdos`, `compiler` and `bcc64` |
 | other `src/bdos/` sources and the disc manifests | `bdos` and `compiler` |
+| `src/bcc64/` (the BC64 toolchain modules) | `bcc64` |
 | an e2e test module | the area of that module |
 | docs, `scripts/`, unit tests | none |
 | a path the rules do not know | all |

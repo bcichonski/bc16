@@ -14,6 +14,7 @@ holds its whole stack, and each component has its own `CLAUDE.md` with its speci
 | compiler `bc` (C-like B language) | `src/bc/` | `docs/03-compiler.md` |
 | bcOS ROM monitor | `src/bc81asmc/bcOS/` | `docs/04-bcos.md` |
 | bdos disk OS, utilities, apps, B libraries | `src/bdos/` | `docs/05-bdos.md` |
+| BC64 toolchain on the BC64 (BASM, BLINK, BCC in B; shared modules RDR, PRE, BOFW) | `src/bcc64/` | `docs/06-bcc64.md` |
 
 `docs/0X-*.md` are the detailed reference. Read the relevant page before changing a
 component, and update it in the same change when behaviour changes.
@@ -89,7 +90,7 @@ python3 run_tests.py --group unit < /dev/null            # unit suites only: emu
 python3 run_tests.py --group e2e < /dev/null             # e2e suite only (full tier, every area)
 python3 run_tests.py --group e2e --tier happy < /dev/null   # e2e happy-path tier only (what a PR runs)
 python3 run_tests.py --group e2e --changed origin/master < /dev/null  # e2e areas the change affects since origin/master (none: nothing runs)
-python3 run_tests.py --group e2e --area bdos < /dev/null    # e2e of one area: emulator, assembler, compiler, bcos, bdos (repeatable)
+python3 run_tests.py --group e2e --area bdos < /dev/null    # e2e of one area: emulator, assembler, compiler, bcos, bdos, bcc64 (repeatable)
 python3 run_tests.py --group e2e --jobs 4 < /dev/null       # e2e modules in parallel (default: CPU count; --jobs 1 = one process)
 
 cd src && python3 -m unittest discover -s bc64/tests -t . -p "test_*.py"    # emulator package tests (the emulator suite also has src/tests/)
@@ -189,8 +190,8 @@ without the other and the system breaks silently.
   format in `docs/02-assembler.md`). `python3 scripts/check_memory_map.py` checks the addresses above against those
   maps after a build.
 - **Object files (BOF v1):** `bc81asmc --obj file.basm` writes `file.o` and `bc81asmc --dump file.o` prints it (#115,
-  A14, format in G15). `./buildos` builds `src/bc/runtime.o` from `src/bc/runtime.basm`. `src/bof.py` is the shared BOF v1 module (writer, reader, dump); `blink.py` and `bc --obj` will
-  import it, so change the format there and in G15 together.
+  A14, format in G15). `./buildos` builds `src/bc/runtime.o` from `src/bc/runtime.basm`. `src/blink.py` (#117) now links objects: `blink.py` imports `bof.py`, and `bc --obj` (#121) will too.
+  `bof.py` is the shared BOF v1 module (writer, reader, dump), so change the format there and in G15 together.
 - **Disk layout:** the boot loader range and the catalog location are requirements stated in
   `src/disc.bddmanifest`, and `ftool mkdisc` checks them. A file over its `max=` also fails the build.
 
