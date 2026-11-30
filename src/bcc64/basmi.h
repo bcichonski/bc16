@@ -24,6 +24,8 @@
 //                a pair, a condition) or a name (BAI_O_REF the :name reference, BAI_O_HI hi(:name), BAI_O_LO
 //                lo(:name), BAI_O_NAME a bare name of .global / .extern / .sect / .def, BAI_O_STR a quoted string).
 //   BAI_K_END    empty: the end of the statements.
+//   BAI_K_ADDR   3 bytes: a #code / #heap / #codelimit of the main file: the kind (byte, 0 code, 1 heap, 2 codelimit,
+//                the BOF ADDR kinds) and the address (word); pass 2 writes it as an ad record at that position.
 //
 // Writer:  basmi_wopen(Pctx, drive, Pcatname)       creates the file (an older file of that name is deleted first)
 //          basmi_wfile(Pctx, Pcatname)              a FILE record
@@ -47,6 +49,7 @@
 #define BAI_K_NEED 2
 #define BAI_K_STMT 3
 #define BAI_K_END 4
+#define BAI_K_ADDR 5
 
 #define BAI_O_VALUE 1
 #define BAI_O_REF 2
@@ -66,7 +69,7 @@
 
 #define BAI_FORMS 67
 #define BAI_MAXPAY 255
-#define BAI_MAXKIND 4
+#define BAI_MAXKIND 5
 
 #define BAI_C_HANDLE 0
 #define BAI_C_DRIVE 1

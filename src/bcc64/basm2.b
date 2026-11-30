@@ -753,6 +753,7 @@ byte basm2_pass(byte drive)
     byte kind;
     byte status;
     byte done;
+    byte addr;
 
     mzero(BASM2_STATE, BASM2_STATELEN);
     poke8(BASM2_NAMES, 0);
@@ -783,6 +784,11 @@ byte basm2_pass(byte drive)
         {
             basmi_rstr(BASM2_BAI, BASM2_TMP);
             status <- bofw_need(BASM2_BOFW, BASM2_TMP);
+        }
+        if(kind = BAI_K_ADDR)
+        {
+            addr <- basmi_r8(BASM2_BAI);
+            status <- bofw_addr(BASM2_BOFW, addr, basmi_r16(BASM2_BAI));
         }
         if(kind = BAI_K_STMT)
         {

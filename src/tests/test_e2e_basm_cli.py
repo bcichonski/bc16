@@ -58,12 +58,12 @@ class BasmCliTests(unittest.TestCase):
 
         out = self.session(
             ["basm", "basm2", "basm b:nofile", "basm2 b:nofile", "basm b:badcode", "basm2 b:corrupt"],
-            [("BADCODE.BAS", b"; fine\n#code 6000\n"), ("CORRUPT.BAI", bytes([1, 11]) + b"CORRUPT    " + bytes([9, 0]))],
+            [("BADCODE.BAS", b"; fine\nfoo a\n"), ("CORRUPT.BAI", bytes([1, 11]) + b"CORRUPT    " + bytes([9, 0]))],
             inspect)
         h.assert_markers(out, [
             b"usage: basm [d:]name", b"usage: basm2 [d:]name",
             b"NOFILE.BAS:0: error: file not found", b"NOFILE.BAI:0: error: file not found",
-            b"BADCODE.BAS:2: error: #code, #heap and #codelimit are not supported",
+            b"BADCODE.BAS:2: error: unknown mnemonic: foo",
             b"CORRUPT.BAI:0: error: bad intermediate file"])
         self.assertNotIn("BADCODE.BAI", found["b"])
         self.assertNotIn("NOFILE.BAI", found["b"])

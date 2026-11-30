@@ -590,7 +590,15 @@ byte basm_pass(byte drive)
             }
             if(result >= PRE_EV_CODE)
             {
-                status <- basm_error(BASM_PRE, "#code, #heap and #codelimit are not supported");
+                //an ADDR record; in a header ("#") the line is an error as in bc81asmc (the main file: "" is fine)
+                status <- basm_header(BASM_PRE, "#" + (rdr_depth(BASM_PRE) = 1));
+                if(status = BASM_OK)
+                {
+                    basmi_wbegin(BASM_BAI, BAI_K_ADDR);
+                    basmi_w8(BASM_BAI, result - PRE_EV_CODE);
+                    basmi_w16(BASM_BAI, pre_value(BASM_PRE));
+                    status <- basmi_wend(BASM_BAI);
+                }
             }
         }
     }

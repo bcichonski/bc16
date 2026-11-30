@@ -58,7 +58,7 @@
     "implementation": {
       "status": "in_progress",
       "base_refs": {
-        "bc16": "abd3e5c17149f02d93d2c3bee3eef0430b284027"
+        "bc16": "1afe6fbd0f6501bc731e264774850f8649328297"
       }
     },
     "verification": {
@@ -113,6 +113,7 @@
   },
   "notes": [
     "MCP issue_read get fails with output-schema error; issue reads via gh.",
-    "Worktree /c/workspace/bc16-119 cut from origin/master abd3e5c."
+    "Worktree /c/workspace/bc16-119 cut from origin/master abd3e5c.",
+    "base_ref moved to merge-base 1afe6fbd0f6501bc731e264774850f8649328297 after merging origin/master (#121, #122)"
   ]
 }

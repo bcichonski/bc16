@@ -11,6 +11,7 @@
 // (mnemonic, operand shapes) pair is looked up in the form table of basm_match, which gives the form id of
 // bc8183_isa.FORMS or the directive kind of the STMT record. A line of an included file (a B header) may only be
 // blank, a // comment or a byte / word prototype; it is skipped. .assert is skipped with a warning.
+// #link gives a NEED record and #code / #heap / #codelimit of the main file an ADDR record (in a header it is an error).
 //
 // Form table (basm_match): entries of 4 characters, grouped by mnemonic ('A' + its position in the list of
 // basm_line): the mnemonic, '0' + the index (the form id of bc8183_isa.FORMS, or 67..73 for the directives .org .db

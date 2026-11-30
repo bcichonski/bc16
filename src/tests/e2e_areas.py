@@ -64,6 +64,7 @@ MODULE_AREA = {
     "test_e2e_basm_obj_forms_all": "bcc64",
     "test_e2e_basm_obj_fixkinds": "bcc64",
     "test_e2e_basm_obj_runtime": "bcc64",
+    "test_e2e_basm_obj_addr": "bcc64",
     "test_e2e_basm2_errors": "bcc64",
     "test_e2e_basm2_order": "bcc64",
     "test_e2e_basm_workflow": "bcc64",
