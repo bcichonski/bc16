@@ -1000,5 +1000,20 @@ class AbsoluteSectionOutputTests(Pass2TestCase):
         self.assertTrue(any('relative jump to F_main out of range' in e for e in errors), errors)
 
 
+class PaddedObjectTests(Pass2TestCase):
+
+    def test_zero_padding_after_end_links_the_same_image(self):
+        self.std(main_calls('helper'))
+        plain = self.resolve()
+        self.assertOk(plain)
+        with open(os.path.join(self.main_dir, 'hello.o'), 'rb') as fh:
+            data = fh.read()
+        self.raw('HELLO', data + bytes(512 - len(data)))
+        padded = self.resolve()
+        self.assertOk(padded)
+        self.assertEqual(padded.image, plain.image)
+        self.assertEqual(padded.image, b'\x11\xff\x11\xff' + b'\xa8\x60\x08\xb0' + b'\x00\xb0')
+
+
 if __name__ == '__main__':
     unittest.main()

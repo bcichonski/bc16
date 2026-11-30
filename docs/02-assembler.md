@@ -584,6 +584,7 @@ form it needs.
 ### The dump format
 
 `bc81asmc --dump file.o` prints one line per record: the file offset (hex), the tag, the record name and the content.
+The reader stops at `END` and ignores any bytes after it (zero padding from a bdos sector is accepted), so `--dump` prints the same text for a padded file.
 Names are text, `GLOBL`, `LABEL` and `CODE` show their offset in the section (`@n`), `CODE` bytes are in hex, fix
 entries show the offset and the target as `symbol k 'name'` or `label n`. Example (the `HELLO.O` source of doc 07):
 
