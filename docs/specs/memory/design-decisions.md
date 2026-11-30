@@ -693,7 +693,30 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `bc81asmc --dump file.o` prints one line per record (`docs/02-assembler.md`, "Object files (`--obj`)").
 - **Trade-offs:** a source that uses a `.def` or a name before declaring it fails with `--obj` (not flat); a relative jump
   to a local `.def` needs an `.org` file; an `.assert` on a label in a relocatable module is not checked until linking
-  (a warning marks it); `ad` records cannot be produced from assembly yet.
+  (a warning marks it); `ad` records cannot be produced from assembly yet (A15 adds the source form).
+
+---
+
+### A15. `#code`, `#heap` and `#codelimit` lines write `ad` records with `--obj` and do nothing in a flat build
+- **Purpose:** let `bc --obj` (#121) pass the B program's `#code`, `#heap` and `#codelimit` addresses on to the linker
+  as `ad` records (G15), so that the object file carries them as the B compiler's directives do (issue #121, D6).
+- **Rationale:**
+  - the spelling is the B compiler's (`#code ADDR` with `ADDR` read as hex, `0x` optional, either case, up to `0xffff`), so
+    a line means the same in a `.b` file and in the `.basm` that `bc` writes from it;
+  - the lines are pre-pass lines, like `#link` (A13): they are blanked to `;` and keep every line number, so a flat
+    build assembles to the same bytes with or without them, and no flat output changes (`code_size.py --check`);
+  - one `ad` record per line, in source order, repeats included: the linker sees the same sequence the source gave, and
+    the record carries no meaning beyond its kind and value (`ADDR_CODE`, `ADDR_HEAP`, `ADDR_CODELIMIT` in `src/bof.py`);
+  - a malformed line is a positioned error in both modes, like a bad `#link`, so an object never silently drops one;
+  - the records are placed with the `NEED` records by line, so a relocatable module's record order follows its source;
+  - supersedes the note in A14 that `ad` records have no assembler syntax.
+  - identifiers may start with `_` (A2, T5), so an object can reference the linker symbols `__end` and `__heap` (G17) with `.extern` and `:name`; flat builds are unchanged.
+- **Usage:**
+  - `#code 0x6000`, `#heap 0xf000`, `#codelimit 0x5d00` in a `.basm` (or `.b`) file; `bc81asmc --dump file.o` shows them as `ADDR`;
+  - the syntax and the error text are in `docs/02-assembler.md`, "`#code`, `#heap` and `#codelimit`".
+- **Trade-offs:** the assembler does not check that the addresses make sense (a `#heap` below `#code`, or a
+  `#codelimit` past the heap): that is the linker's check (`blink.py`, "conflicting" and "image end" errors), not the
+  assembler's, so a bad value reaches the `.o` and fails at link time.
 
 ---
 
@@ -749,7 +772,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   (bdos, texted).
 
 ### C5. Modularity is textual: `#include`/`#define`, one image, no linker
-*(Superseded by G16 once programs are linked, phase 3; today's host builds still work as described here.)*
+*(Superseded by G16 once programs are linked, phase 3; object mode (`bc --obj`, C13) is the first step; today's flat host builds still work as described here.)*
 
 - **Purpose:** keep the compiler single-file-in, single-file-out.
 - **Rationale:** a linker and object format would double the toolchain. Textual inclusion
@@ -868,7 +891,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     (`bc81asmc` rejects them);
   - layout: a preamble (a header comment, `.extern sys_stackhead` and `sys_heaphead`, one `.global` per section
     label, except the `os_metacall` `.def`); then the entry section `runtime_entry` (the banner comment and the
-    8-byte head, always emitted; the program entry stub moves here in #121); then one `.sect NAME` per routine or
+    8-byte head, always emitted; the program entry stub was planned here for #121 but went to `F_main`'s section, see C13:
+    a stub here needs `__heap`, which is undefined without `#heap`); then one `.sect NAME` per routine or
     data label, in the order the runtime emits them;
   - `.global` is each section's own label (the routines, `sys_stdprntf`, `sys_seektmp`), not internal labels such as
     `poke16_ok`, so generated code in another module can call or load them;
@@ -897,6 +921,34 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - BOFW writes the BOF v1 records of G15 through the one buffered write handle, with the same bytes as `bof.BofWriter` for the same calls; `extrn` keeps no name table, so the caller declares each name once and dedupes names itself;
   - the contracts, the limits (80-character lines, 255-byte code units, 3 include levels) and the file-kind rule are in `docs/06-bcc64.md`, "Shared tool modules (RDR, PRE, BOFW)".
 - **Trade-offs:** the three modules are only as small as their callers allow: every program that includes one pays for every function it contains (until dead-code elimination, C9, keeps only what is called). The caller owns the memory and must size the contexts. Three include levels are less than the host B sources nest, which is enough for BASM's `.h` includes but not for the compiler passes, which will need more. A plain file whose first line looks like a texted record is read as texted. A BOF file is sector padded after `END`, and readers ignore the padding (G15; owner decision on #118).
+
+### C13. Object mode (`bc --obj`) writes a BOF v1 object through `bc81asmc --obj`, with `F_name` globals and private library copies (#121)
+- **Purpose:** let a B program be linked with other modules (G15, G17, `blink.py`) instead of being one image, starting with
+  one object per source file.
+- **Rationale:** `bc` already emits assembly text, and `bc81asmc --obj` (A14) is the one BOF writer (`bof.py`). So object
+  mode is `bc` emitting an object-mode `.basm` and the assembler writing the object, with no second writer. Object mode is a
+  flag of the compile, so the flat output stays byte-identical and its tests stay as they were.
+- **Usage:**
+  - `bc --obj file.b` writes `file.obj.basm` beside the source and runs `bc81asmc --obj` on it, which writes `file.o`; the
+    module name is the source stem. `--obj` with `--btap` is a usage error;
+  - each function defined in the main source file is `F_name`, exported with `.global`. Functions from an `#include`d `.b`
+    file are module-private copies with local labels, so a library included by two objects links without duplicate symbols
+    (the shared-library split is #126);
+  - a prototype without a body, and any other referenced label, is `.extern`; a referenced runtime `.def` constant (such as
+    `os_metacall`) is copied as a `.def`;
+  - one section per function, `.sect F_name`, holding the code and then its strings. The compiler does no dead-code
+    elimination; the linker keeps what a link reaches (G17);
+  - `#link` becomes `de`; `#code`, `#heap` and `#codelimit` become `ad` records;
+  - the entry stub is at the head of `F_main`'s section: it sets `sys_stackhead` to `__end` and `sys_heaphead` to `__heap`,
+    calls `F_main` and returns. The two cells `sys_stackhead` and `sys_heaphead` follow the `ret`, so they are never run.
+    `runtime_entry` falls through into the stub;
+  - a module that defines `main` must have a `#heap` line (A3): without it the default heap address would lie inside bdos
+    when the program is linked at 0x6000, so `bc --obj` reports `object mode: a module with main needs #heap` and exits 1
+    with no `.o`. A module without `main` is allowed and needs no `#heap`; the linker reports a missing `F_main`.
+- **Trade-offs:** each object carries its own copy of every library function it includes, so a program linked from several
+  objects that share a library holds several copies until #126. The compiler emits the whole of each object, and only the
+  linker's dead-code elimination removes unused code.
+- **Replaces:** nothing yet. C5 still describes the flat host build; G16 describes the ABI that object mode follows.
 
 ## bcOS (`src/bc81asmc/bcOS/`)
 

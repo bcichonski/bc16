@@ -9,7 +9,8 @@ is the same as without `--obj`. Then:
 - the object-mode rules are checked (declarations before use, `.org`/`.sect` placement, sections);
 - every label reference becomes a fix entry (cal/.db :x -> ABS16, jrx/clr -> REL15, hi( ) -> HI8,
   lo( )/jmp -> LO8, jmr -> REL7, .mv -> HILO) and the records are written line by line in the order of
-  the plan's section 2.4: NEED, section, GLOBL/LABEL, ABS, EXTRN, CODE.
+  the plan's section 2.4: NEED, section, GLOBL/LABEL, ABS, EXTRN, CODE. The `ad` records of `#code`, `#heap` and
+  `#codelimit` (A15) are written with the NEED records, in source order.
 
 The module does no I/O; `main()` in bc81asmc.py writes the file.
 """
@@ -18,6 +19,7 @@ import os
 import bof
 from bc81asmc_ast import (ORG, DEF, ASSERT, GLOBAL, EXTERN, SECT, NameRef, PAIR_ABS16, PAIR_HILO)
 from bc81asmc_diag import Diagnostic, AssemblerError
+from bc81asmc_pre import AddrDirective
 
 # the 2-byte reference kinds and the 1-byte ones, as recorded by CodeContext
 _KIND_FIX = {'hi': bof.FIX_HI8, 'lo': bof.FIX_LO8, 'lorel': bof.FIX_REL7, 'rel15': bof.FIX_REL15}
@@ -65,9 +67,10 @@ def _line_refs(context, span, refpos):
     return refs
 
 
-def compile_object(ast, verbose, module, defines=None, link_occurrences=None):
+def compile_object(ast, verbose, module, defines=None, link_occurrences=None, addr_directives=None):
     """Assemble a parsed program into a BOF v1 module named `module`. Returns the CodeContext with the
     object bytes in `context.object_bytes` and the object-mode warnings in `context.warnings`.
+    `link_occurrences` and `addr_directives` (the pre-pass lists) give the NEED and ADDR records.
     Raises AssemblerError (warnings included) on any error."""
     from bc81asmc import first_pass, patch_reference, evaluate_asserts
     from bc81asmc_ast import CodeContext
@@ -236,15 +239,25 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None):
     # -- records ---------------------------------------------------------------------------------
     try:
         writer = bof.BofWriter(module)
-        needs = sorted(context.link_occurrences, key=lambda o: o.line)
-        need_index = 0
+        # NEED (#link) and ADDR (#code, #heap, #codelimit) records by main-file line, in source order
+        events = sorted(list(context.link_occurrences) + list(addr_directives or []), key=lambda e: e.line)
+        event_index = 0
+
+        def write_events(upto):
+            nonlocal event_index
+            while event_index < len(events) and events[event_index].line <= upto:
+                event = events[event_index]
+                event_index += 1
+                if isinstance(event, AddrDirective):
+                    writer.addr(event.kind, event.value)
+                else:
+                    writer.need(event.name.upper())
+
         in_section = False
         for span, refs in zip(spans, lines_refs):
             node = span.node
             lineno = getattr(node, 'lineno', 0)
-            while need_index < len(needs) and needs[need_index].line <= lineno:
-                writer.need(needs[need_index].name.upper())
-                need_index += 1
+            write_events(lineno)
             if isinstance(node, SECT):
                 writer.sectstat(node.name)
                 in_section = True
@@ -289,9 +302,7 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None):
                         data[offset + 2] = 0
                     fixes.append((kind, offset, target))
             writer.code(bytes(data), fixes)
-        while need_index < len(needs):
-            writer.need(needs[need_index].name.upper())
-            need_index += 1
+        write_events(float('inf'))
         if org_ok and not in_section:
             writer.sectabs(context.startaddr, module)
         writer.end()

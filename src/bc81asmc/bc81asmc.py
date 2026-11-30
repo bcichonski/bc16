@@ -261,7 +261,8 @@ def assemble_text(text, path, verbose=False, obj=False):
     print('Generating code')
     try:
         if obj:
-            context = compile_object(ast, verbose, module_name(path), pre.defines, pre.link_occurrences)
+            context = compile_object(ast, verbose, module_name(path), pre.defines, pre.link_occurrences,
+                                     pre.addr_directives)
         else:
             context = compile(ast, verbose, pre.defines, pre.link_names, pre.link_occurrences)
     except AssemblerError as error:
