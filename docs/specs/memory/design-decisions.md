@@ -981,6 +981,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   forms.
 - **Bridge:** this is a bridge until #126 links every program with blink. Then the flat paste of modules is no longer needed,
   and the `#link` lines move into the headers as part of that split (D3).
+- `printf` joined `stdioa` in #123 (`F_printf`), reading its arguments by the G16 variadic rule.
 - **Related:** G16 (the ABI and the `F_name` symbols the routines follow), C13 (object mode), C9 (the dead-code closure),
   C11 (`runtime.basm`, the pattern this copies).
 

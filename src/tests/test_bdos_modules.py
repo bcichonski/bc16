@@ -1,6 +1,6 @@
 """Static and tool checks of the assembly library modules src/bdos/*a.basm (#122, C14).
 
-The 30 library routines that used to be B functions with `asm` text are separate .basm
+The 31 library routines (30 that used to be B functions with `asm` text, plus printf, #123) are separate .basm
 modules: the B sources keep only prototypes, every routine is its own `.sect F_name`
 exported with `.global F_name`, and the modules assemble to objects that blink links.
 """
@@ -26,7 +26,7 @@ import bof
 
 MODULES = {
     "stda": ("peek8", "peek16", "poke8", "poke16", "mfill", "memcpy"),
-    "stdioa": ("putdigit", "putb", "putc", "putw", "putwnl", "putnl", "puts", "putsnl", "readsn"),
+    "stdioa": ("putdigit", "putb", "putc", "putw", "putwnl", "putnl", "puts", "putsnl", "readsn", "printf"),
     "stringsa": ("strpeek8", "strpoke8", "strnlen8", "strcpy", "strncpy", "upchar", "strnextword"),
     "stdmema": ("mhead",),
     "bdosha": ("bdio_call",),
@@ -70,8 +70,15 @@ def b_sources():
 
 class BdosModulesTests(unittest.TestCase):
     def test_there_are_30_routines(self):
-        self.assertEqual(len(ALL_FUNCTIONS), 30)
-        self.assertEqual(len(set(ALL_FUNCTIONS)), 30)
+        self.assertEqual(len(ALL_FUNCTIONS), 31)
+        self.assertEqual(len(set(ALL_FUNCTIONS)), 31)
+
+    def test_no_b_source_defines_a_body_for_printf(self):
+        # the body regex above does not match the `***` variadic signature, so check printf explicitly
+        for path in b_sources():
+            body = re.search(r"^[ \t]*(?:byte|word)[ \t]+printf[ \t]*\([^)]*\)[ \t]*(?:\*\*\*)?[ \t]*\r?\n?[ \t]*\{",
+                             read(path), re.M)
+            self.assertIsNone(body, "%s defines a body for printf" % os.path.basename(path))
 
     def test_no_b_source_defines_a_body_for_a_module_routine(self):
         for path in b_sources():
