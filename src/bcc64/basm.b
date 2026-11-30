@@ -25,7 +25,7 @@ byte basm_sync(word Ppre)
     word Pname;
 
     Pname <- rdr_catname(Ppre);
-    if(strncmp(Pname, BASM_FILE, 11) != STRCMP_EQ)
+    if(pre_same(Pname, BASM_FILE, 11) = 0)
     {
         memcpy(Pname, BASM_FILE, 11);
         return basmi_wfile(BASM_BAI, BASM_FILE);
@@ -33,16 +33,511 @@ byte basm_sync(word Ppre)
     return BAI_OK;
 }
 
-byte basm_line(word Ppre)
-{
-    //one expanded source line: the parser of the statements goes here (issue 119, T2)
-    return BASM_OK;
-}
-
-byte basm_unsupported(word Ppre, word Ptext)
+byte basm_error(word Ppre, word Ptext)
 {
     rdr_error(Ppre, Ptext);
     return BASM_ERR;
+}
+
+byte basm_say(word Ppre, word Ptext, word Pword, word len)
+{
+    //the error Ptext followed by the len characters at Pword
+    word n;
+
+    n <- pre_len(Ptext);
+    memcpy(Ptext, BASM_MSG, n);
+    memcpy(Pword, BASM_MSG + n, len);
+    poke8(BASM_MSG + n + len, 0);
+    return basm_error(Ppre, BASM_MSG);
+}
+
+word basm_scan(word Plist, word Pword)
+{
+    //the position of the NUL-terminated Pword in the blank-separated Plist, or 0xff (assembly: it is the hot loop)
+    Pword;
+    asm "psh cs";
+    asm "psh ci";
+    asm "mov a, 0x00";
+    asm "psh a";
+    Plist;
+    asm "basm_scan_entry:";
+    asm "pop a";
+    asm "pop di";
+    asm "pop ds";
+    asm "psh ds";
+    asm "psh di";
+    asm "psh a";
+    asm "basm_scan_cmp:";
+    asm "mov a, #dsdi";
+    asm "jmr z, :basm_scan_end";
+    asm "mov f, #csci";
+    asm "sub f";
+    asm "jmr nz, :basm_scan_skip";
+    asm "inc csci";
+    asm "inc dsdi";
+    asm "xor a";
+    asm "jmr z, :basm_scan_cmp";
+    asm "basm_scan_end:";
+    asm "mov a, #csci";
+    asm "jmr z, :basm_scan_found";
+    asm "sub 0x20";
+    asm "jmr z, :basm_scan_found";
+    asm "basm_scan_skip:";
+    asm "mov a, #csci";
+    asm "jmr z, :basm_scan_none";
+    asm "inc csci";
+    asm "sub 0x20";
+    asm "jmr nz, :basm_scan_skip";
+    asm "pop a";
+    asm "inc a";
+    asm "psh a";
+    asm "xor a";
+    asm "jmr z, :basm_scan_entry";
+    asm "basm_scan_none:";
+    asm "pop a";
+    asm "mov a, 0xff";
+    asm "psh a";
+    asm "basm_scan_found:";
+    asm "pop a";
+    asm "pop di";
+    asm "pop ds";
+    asm "mov cs, 0x00";
+    asm "mov ci, a";
+}
+
+word basm_find(word Plist, word Pword, word len)
+{
+    //the position of the word (len characters at Pword) in the blank-separated Plist, or 0xff
+    byte saved;
+    word n;
+
+    saved <- peek8(Pword + len);
+    poke8(Pword + len, 0);
+    n <- basm_scan(Plist, Pword);
+    poke8(Pword + len, saved);
+    return n;
+}
+
+word basm_identend(word P)
+{
+    //the end of the identifier at P (P itself when there is none)
+    if(pre_isstart(peek8(P)))
+    {
+        P <- P + 1;
+        while(pre_isident(peek8(P)))
+        {
+            P <- P + 1;
+        }
+    }
+    return P;
+}
+
+word basm_operand(word P)
+{
+    //parses one operand at P into BASM_CUR; returns the end of it, or 0
+    byte char;
+    byte class;
+    byte ident;
+    byte base;
+    byte digit;
+    word Pend;
+    word Ptext;
+    word value;
+    word len;
+    word n;
+
+    char <- peek8(P);
+    if(char = '#')
+    {
+        //#register (O when it is a, ci or di), #pair (M when csci, dsdi or sssi), #number (N below 0x10), else X
+        P <- basm_operand(P + 1);
+        n <- basm_find("A R B P C", BASM_CUR, 1);
+        if(n > 4)
+        {
+            n <- 5;
+        }
+        poke8(BASM_CUR, peek8("OHOHNXMMMMXX" + (n * 2) + ((#(BASM_CUR + 2)) > (7 + ((n = 2) * 8)))));
+        poke8(BASM_CUR + 1, 0);
+        return P;
+    }
+    class <- 'B';
+    ident <- 0;
+    value <- 0;
+    len <- 0;
+    Ptext <- P + 1;
+    Pend <- 0;
+    if((char >= '0') && (char <= '9'))
+    {
+        //decimal, or 0x and hex digits
+        base <- 10;
+        if(peek8(P + 1) = 'x')
+        {
+            base <- 16;
+            P <- P + 2;
+        }
+        Ptext <- P;
+        digit <- 0;
+        while(digit < base)
+        {
+            digit <- (peek8(P) | 0x20) - '0';
+            if(digit > 9)
+            {
+                digit <- digit - 39;
+            }
+            if(digit < base)
+            {
+                value <- (value * base) + digit;
+                P <- P + 1;
+            }
+        }
+        if(P != Ptext)
+        {
+            Pend <- P;
+        }
+        if(value > 0xff)
+        {
+            class <- 'W';
+        }
+    }
+    if(char = ':')
+    {
+        class <- 'L';
+        Pend <- basm_identend(Ptext);
+        len <- Pend - Ptext;
+        if(len = 0)
+        {
+            Pend <- 0;
+        }
+    }
+    if(char = PRE_CH_QUOTE)
+    {
+        Pend <- Ptext;
+        while(peek8(Pend) && (peek8(Pend) != PRE_CH_QUOTE))
+        {
+            Pend <- Pend + 1;
+        }
+        len <- Pend - Ptext;
+        class <- 'S';
+        if(len = 1)
+        {
+            //'c' is the number of the character
+            class <- 'B';
+            value <- peek8(Ptext);
+        }
+        Pend <- Pend + 1;
+        if(peek8(Pend - 1) = 0)
+        {
+            Pend <- 0;
+        }
+    }
+    if(pre_isstart(char))
+    {
+        Ptext <- P;
+        Pend <- basm_identend(P);
+        len <- Pend - P;
+        ident <- 1;
+        n <- basm_find("hi lo", P, len);
+        P <- pre_skipblanks(Pend);
+        if((n != 0xff) && (peek8(P) = '('))
+        {
+            //hi(:label) or lo(:label)
+            P <- basm_operand(pre_skipblanks(P + 1));
+            if((P = 0) || (peek8(BASM_CUR) != 'L'))
+            {
+                return 0;
+            }
+            P <- pre_skipblanks(P);
+            poke8(BASM_CUR, peek8("hl" + n));
+            if(peek8(P) != ')')
+            {
+                return 0;
+            }
+            return P + 1;
+        }
+        //registers, pairs (high << 4 | low) and conditions: the class and the two nibbles of the value
+        n <- basm_find("a ci di cs ds f si ss pc csci dsdi sssi af z c n o nz nc nn no", Ptext, len);
+        class <- 'n';
+        if(n != 0xff)
+        {
+            class <- peek8("ARRRRRRRRPPCYTTTTTTTT" + n);
+            n <- ((peek8("00000000089=100000000" + n) - '0') << 4) | (peek8("14589;<=?45<;01234567" + n) - '0');
+        }
+        value <- n;
+    }
+    poke8(BASM_CUR, class);
+    poke8(BASM_CUR + 1, ident);
+    poke16(BASM_CUR + 2, value);
+    poke16(BASM_CUR + 4, Ptext);
+    poke8(BASM_CUR + 6, len);
+    return Pend;
+}
+
+byte basm_operands(word P)
+{
+    //parses the operands at P into BASM_OPS; returns their count, or 0xff
+    byte n;
+
+    n <- 0;
+    P <- pre_skipblanks(P);
+    while(peek8(P))
+    {
+        P <- basm_operand(P);
+        if((P = 0) || (n = BASM_MAXOPS))
+        {
+            return 0xff;
+        }
+        memcpy(BASM_CUR, BASM_OPS + (n * BASM_OPLEN), BASM_OPLEN);
+        n <- n + 1;
+        P <- pre_skipblanks(P);
+        if(peek8(P) = ',')
+        {
+            P <- pre_skipblanks(P + 1);
+            if(peek8(P) = 0)
+            {
+                return 0xff;
+            }
+        }
+        else
+        {
+            if(peek8(P))
+            {
+                return 0xff;
+            }
+        }
+    }
+    return n;
+}
+
+byte basm_fits(word Pcode, word Pop)
+{
+    //TRUE when the operand in the slot Pop has the shape code at Pcode (see basm.h)
+    byte code;
+    byte class;
+
+    code <- peek8(Pcode);
+    class <- peek8(Pop);
+    if(code = 'D')
+    {
+        poke8(Pop, 'D');
+        return peek8(Pop + 1);
+    }
+    if(code = 'Q')
+    {
+        return (class = 'P') && ((#(Pop + 2)) = (0x119 - (#(BASM_OPS + 2))));
+    }
+    //the shape code and the class, or a pair of them that fits
+    poke8(BASM_KEY, code);
+    poke8(BASM_KEY + 1, class);
+    return (code = class) || (basm_find("WB RA HO YP YC CP VB VS VL Vh Vl", BASM_KEY, 2) != 0xff);
+}
+
+byte basm_match(byte mn, byte nops)
+{
+    //the form id or directive kind whose mnemonic and operand shapes fit the operands, or 0xff
+    word P;
+    byte index;
+    byte i;
+    byte ok;
+    word Pcode;
+
+    //entries of 4 characters grouped by mnemonic: the mnemonic, '0' + the index, two shape codes or blanks. The index is
+    //the form id in FORMS order (24-27 are never emitted), then .org .db .mv .def .global .extern .sect (67-73)
+    P <- "A0  B1RBB2RRB3RMB4MRC5R D6R E7B E8R ELPWEMPQF9B F:R FNPWFOPQG;B G<R GVPWGWPQH=B H>R HXPWHYPQI?B I@R IZPWI[PQJAB JBR J\PBJ]PQKCB KDR K^PBK_PQLEA LbP MFA M`P NGA NaP OPPWOQPQPRPWPSPQQTPWQUPQRcTYRdTLSeTLSfTRTgTLThTRUiL UjY VkL VlC Wm  Xn  YoRNYpRHZqHRZrOB[sW \tV ]uYL^vDW_wD `xD ayD ";
+    P <- P + ((peek8("01567;?CGKOSUWY[]_acegijkmopqrstu" + mn) - '0') * 4);
+    while(peek8(P) = (mn + 'A'))
+    {
+        //nops shapes: the character at 1 + nops is a shape (or the index) and the one after it a blank
+        ok <- (mn = BASM_MN_DB) || ((nops < 3) && (peek8(P + 1 + nops) != ' ') && ((nops = 2) || (peek8(P + 2 + nops) = ' ')));
+        i <- 0;
+        while(ok && (i < nops))
+        {
+            Pcode <- P + 2 + i;
+            if(mn = BASM_MN_DB)
+            {
+                Pcode <- "V";
+            }
+            ok <- basm_fits(Pcode, BASM_OPS + (i * BASM_OPLEN));
+            i <- i + 1;
+        }
+        if(ok)
+        {
+            index <- peek8(P + 1) - '0';
+            if(index >= BAI_FORMS)
+            {
+                return index + BAI_D_ORG - BAI_FORMS;
+            }
+            return index;
+        }
+        P <- P + 4;
+    }
+    return 0xff;
+}
+
+byte basm_strip(word P)
+{
+    //cuts the ; comment (not inside '...') and the blanks before it (assembly: it reads every character of a line)
+    P;
+    asm "mov ds, cs";
+    asm "mov di, ci";
+    asm "mov a, 0x00";
+    asm "psh a";
+    asm "basm_strip_loop:";
+    asm "mov a, #csci";
+    asm "jmr z, :basm_strip_cut";
+    asm "sub 0x27";
+    asm "jmr nz, :basm_strip_semi";
+    asm "pop a";
+    asm "xor 0x01";
+    asm "psh a";
+    asm "xor a";
+    asm "jmr z, :basm_strip_keep";
+    asm "basm_strip_semi:";
+    asm "mov a, #csci";
+    asm "sub 0x3b";
+    asm "jmr nz, :basm_strip_blank";
+    asm "pop a";
+    asm "psh a";
+    asm "or a";
+    asm "jmr z, :basm_strip_cut";
+    asm "xor a";
+    asm "jmr z, :basm_strip_keep";
+    asm "basm_strip_blank:";
+    asm "mov a, #csci";
+    asm "sub 0x20";
+    asm "jmr z, :basm_strip_next";
+    asm "mov a, #csci";
+    asm "sub 0x09";
+    asm "jmr z, :basm_strip_next";
+    asm "basm_strip_keep:";
+    asm "inc csci";
+    asm "mov ds, cs";
+    asm "mov di, ci";
+    asm "xor a";
+    asm "jmr z, :basm_strip_loop";
+    asm "basm_strip_next:";
+    asm "inc csci";
+    asm "xor a";
+    asm "jmr z, :basm_strip_loop";
+    asm "basm_strip_cut:";
+    asm "pop a";
+    asm "xor a";
+    asm "mov #dsdi, a";
+}
+
+byte basm_header(word Ppre, word P)
+{
+    //a line of an included B header: blank, // comment or a byte / word prototype
+    if((peek8(P) = 0) || pre_same(P, "//", 2))
+    {
+        return BASM_OK;
+    }
+    if(basm_find("byte word", P, pre_wordend(P) - P) != 0xff)
+    {
+        return BASM_OK;
+    }
+    return basm_error(Ppre, "unexpected line in a header");
+}
+
+byte basm_line(word Ppre)
+{
+    //one expanded source line: skipped, or one STMT record; BASM_OK, or BASM_ERR (printed)
+    word P;
+    word Pmn;
+    word Plabel;
+    word Pend;
+    word Pop;
+    byte mn;
+    byte nops;
+    byte kind;
+    byte seen;
+    byte i;
+    byte type;
+
+    P <- pre_skipblanks(pre_text(Ppre));
+    if(rdr_depth(Ppre) > 1)
+    {
+        return basm_header(Ppre, P);
+    }
+    basm_strip(P);
+    if(peek8(P) = 0)
+    {
+        return BASM_OK;
+    }
+
+    Plabel <- 0;
+    Pend <- basm_identend(P);
+    if((Pend != P) && (peek8(Pend) = ':'))
+    {
+        Plabel <- P;
+        poke8(Pend, 0);
+        P <- pre_skipblanks(Pend + 1);
+    }
+
+    kind <- BAI_D_NONE;
+    nops <- 0;
+    if(peek8(P))
+    {
+        Pmn <- P;
+        P <- pre_wordend(P);
+        mn <- basm_find("nop mov psh pop add sub and or xor shl shr not inc dec mul div mod jmp jmr jrx cal clr ret kil in out .org .db .mv .def .global .extern .sect .assert", Pmn, P - Pmn);
+        if(mn = 0xff)
+        {
+            return basm_say(Ppre, "unknown mnemonic: ", Pmn, P - Pmn);
+        }
+        if(mn = BASM_MN_ASSERT)
+        {
+            rdr_warning(Ppre, ".assert not checked by basm");
+            if(Plabel = 0)
+            {
+                return BASM_OK;
+            }
+        }
+        else
+        {
+            nops <- basm_operands(P);
+            kind <- 0xff;
+            if(nops != 0xff)
+            {
+                kind <- basm_match(mn, nops);
+            }
+            if(kind = 0xff)
+            {
+                if(peek8(Pmn) = '.')
+                {
+                    return basm_say(Ppre, "malformed ", Pmn, P - Pmn);
+                }
+                return basm_say(Ppre, "bad operand: ", Pmn, pre_len(Pmn));
+            }
+        }
+    }
+
+    //.org comes first: before any code, label, .sect, .global, .extern or another .org (only .def may come before)
+    seen <- peek8(BASM_STATE);
+    if((kind = BAI_D_ORG) && (seen || (Plabel != 0)))
+    {
+        return basm_error(Ppre, ".org must come before any code or label");
+    }
+    poke8(BASM_STATE, seen || (Plabel != 0) || (kind != BAI_D_DEF));
+    basmi_wstmt(BASM_BAI, rdr_lineno(Ppre), Plabel, kind);
+    i <- 0;
+    while(i < nops)
+    {
+        Pop <- BASM_OPS + (i * BASM_OPLEN);
+        //the class gives the BAI_O_ type: L h l D S are 2 .. 6, every other class is a value (1)
+        type <- basm_find("L h l D S", Pop, 1) + 2;
+        if(type < BAI_O_REF)
+        {
+            basmi_wopval(BASM_BAI, #(Pop + 2));
+        }
+        else
+        {
+            P <- #(Pop + 4);
+            poke8(P + peek8(Pop + 6), 0);
+            basmi_wopstr(BASM_BAI, type, P);
+        }
+        i <- i + 1;
+    }
+    return basmi_wend(BASM_BAI);
 }
 
 byte basm_pass(byte drive)
@@ -62,6 +557,7 @@ byte basm_pass(byte drive)
         return BASM_ERR;
     }
     memcpy(BASM_NAME, BASM_FILE, 11);
+    poke8(BASM_STATE, 0);
 
     status <- basmi_wfile(BASM_BAI, BASM_FILE);
     result <- PRE_LINE;
@@ -94,7 +590,7 @@ byte basm_pass(byte drive)
             }
             if(result >= PRE_EV_CODE)
             {
-                status <- basm_unsupported(BASM_PRE, "#code, #heap and #codelimit are not supported");
+                status <- basm_error(BASM_PRE, "#code, #heap and #codelimit are not supported");
             }
         }
     }

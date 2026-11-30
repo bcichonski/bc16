@@ -56,6 +56,8 @@ MODULE_AREA = {
     "test_e2e_theodore": "bdos",
     "test_e2e_shared_modules": "bcc64",
     "test_e2e_basm_cli": "bcc64",
+    "test_e2e_basm_parse": "bcc64",
+    "test_e2e_basm_errors": "bcc64",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
