@@ -1,7 +1,11 @@
-; stdioa.basm - assembly routines of stdio.h (console output and input routines of stdio.b), one .sect per routine.
-; Written from the compiled bodies of the former B functions with asm text, so the bytes are the same.
-; bc (flat build) pastes the sections a program uses (#link stdioa); bc --obj + blink links STDIOA.o.
-; The B side keeps only the prototype. No blank lines: the assembler rejects them.
+; stdioa.basm - assembly routines of stdio.h (console output and input
+;   routines of stdio.b), one .sect per routine.
+; Written from the compiled bodies of the former B functions with asm text, so
+;   the bytes are the same.
+; bc (flat build) pastes the sections a program uses (#link stdioa); bc --obj
+;   + blink links STDIOA.o.
+; The B side keeps only the prototype. No blank lines: the assembler rejects
+;   them.
 .global F_putdigit
 .global F_putb
 .global F_putc

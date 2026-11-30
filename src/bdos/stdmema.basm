@@ -1,7 +1,11 @@
-; stdmema.basm - assembly routines of stdmem.h (mhead of stdmem.b), one .sect per routine.
-; Written from the compiled bodies of the former B functions with asm text, so the bytes are the same.
-; bc (flat build) pastes the sections a program uses (#link stdmema); bc --obj + blink links STDMEMA.o.
-; The B side keeps only the prototype. No blank lines: the assembler rejects them.
+; stdmema.basm - assembly routines of stdmem.h (mhead of stdmem.b), one .sect
+;   per routine.
+; Written from the compiled bodies of the former B functions with asm text, so
+;   the bytes are the same.
+; bc (flat build) pastes the sections a program uses (#link stdmema); bc --obj
+;   + blink links STDMEMA.o.
+; The B side keeps only the prototype. No blank lines: the assembler rejects
+;   them.
 .global F_mhead
 .extern peek16
 .extern sys_heaphead
