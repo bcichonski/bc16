@@ -238,11 +238,14 @@ cd src && python3 blink.py bdos/helloworld            # -> bdos/helloworld.prg (
 - **Sections.** One section per function, `.sect F_name`: its code, then its strings. There is no dead-code elimination in
   the compiler; `blink.py` keeps only the sections a link reaches.
 - **Entry stub.** The head of `F_main`'s section holds the program entry. It sets `sys_stackhead` to `__end` (the end
-  of the image, defined by the linker), sets `sys_heaphead` to `__heap` when the source has a `#heap` (the linker defines it
-  then) or to the default heap address otherwise, then `cal :F_main` and `ret`. `sys_stackhead` and `sys_heaphead` are
+  of the image, defined by the linker), sets `sys_heaphead` to `__heap` (the linker defines it from the `#heap` line),
+  then `cal :F_main` and `ret`. `sys_stackhead` and `sys_heaphead` are
   the two 2-byte cells after the `ret`, so they are never executed. `runtime_entry` falls through into this stub.
-- **No `main` is allowed.** A module without `main` is a valid object; a link needs `F_main` in one of its modules, and
-  `blink.py` reports the error then.
+- **`#heap` is required with `main`.** A module that defines `main` and has no `#heap` line is an error:
+  `object mode: a module with main needs #heap (the default heap would lie inside bdos)`, exit code 1, and no `file.o` is
+  written. The default heap address (0x3000) lies inside bdos when a program is linked at 0x6000.
+- **No `main` is allowed.** A module without `main` is a valid object and needs no `#heap`; a link needs `F_main` in one of
+  its modules, and `blink.py` reports the error then.
 - **Flat mode is unchanged.** Without `--obj` the output is the same as before, and `bc81asmc` builds the same `.btap`.
 
 To link a program: `python3 blink.py NAME --lib DIR`, where `NAME.o` is the main object and `DIR` holds `runtime.o` and the

@@ -1,6 +1,6 @@
 # Progress — 121 Compiler --obj writes BOF objects
 
-Plan revision: A2
+Plan revision: A3
 Wave snapshot: —
 
 | Task | Title | Depends on | Complexity | Status | Notes |
@@ -10,3 +10,4 @@ Wave snapshot: —
 | T3 | AC-1 e2e: linked helloworld and a two-module program | T2 | Medium | Done | A1 amended before start; finished 14:19Z; test-guard PASS; unit+changed+module PASS (agent run, ~3 s); sonnet, started 14:13Z |
 | T4 | Docs | T2 | Low | Done | haiku, started 14:13Z, finished 14:16Z; diff reviewed (no out-of-scope edits); unit PASS (agent run) |
 | T5 | Leading `_` in bc81asmc identifiers | — | Low | Done | added by A2; haiku, started 2026-11-30 14:01Z, finished 14:04Z; test-guard PASS; unit + code_size --check PASS (agent run) |
+| T6 | Missing `#heap` is an error in object mode | T2 | Low | Done | added by A3 (owner, after PR); haiku, started 14:42Z, finished 14:47Z; test-guard PASS; unit+compiler area+code_size PASS (agent run) |

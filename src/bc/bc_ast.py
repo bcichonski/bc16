@@ -376,11 +376,11 @@ class Context:
     def object_entry(self, main_label):
         '''Object mode (C13, D4/D5): the entry stub and the program cells at the head of F_main's
         section. RUNTIME's entry falls through into it (blink places F_main's section right after
-        the entry); the cells come after the stub's ret, so they are never executed.'''
-        if any(kind == 'heap' for kind, _ in self.addr_directives):
-            heap, heap_text = '.mv csci, :{0}'.format(HEAP_SYMBOL), HEAP_SYMBOL
-        else:
-            heap, heap_text = self.load_csci(self.heap_segment_addr), '0x{0:04x}'.format(self.heap_segment_addr)
+        the entry); the cells come after the stub's ret, so they are never executed. A module with main needs
+        #heap (A3): without it the default heap would lie inside bdos, so it is an error and no object is written.'''
+        if not any(kind == 'heap' for kind, _ in self.addr_directives):
+            self.add_error('object mode: a module with main needs #heap (the default heap would lie inside bdos)')
+        heap, heap_text = '.mv csci, :{0}'.format(HEAP_SYMBOL), HEAP_SYMBOL
         return """;MAIN ENTRYPOINT (falls through from runtime_entry)
 ;&STACKHEAD <- {0}
                 .mv csci, :{0}

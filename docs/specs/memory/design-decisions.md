@@ -939,10 +939,12 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - one section per function, `.sect F_name`, holding the code and then its strings. The compiler does no dead-code
     elimination; the linker keeps what a link reaches (G17);
   - `#link` becomes `de`; `#code`, `#heap` and `#codelimit` become `ad` records;
-  - the entry stub is at the head of `F_main`'s section: it sets `sys_stackhead` to `__end` and `sys_heaphead` to `__heap`
-    (or the default heap address without `#heap`), calls `F_main` and returns. The two cells `sys_stackhead` and
-    `sys_heaphead` follow the `ret`, so they are never run. `runtime_entry` falls through into the stub;
-  - a module without `main` is allowed; the linker reports a missing `F_main`.
+  - the entry stub is at the head of `F_main`'s section: it sets `sys_stackhead` to `__end` and `sys_heaphead` to `__heap`,
+    calls `F_main` and returns. The two cells `sys_stackhead` and `sys_heaphead` follow the `ret`, so they are never run.
+    `runtime_entry` falls through into the stub;
+  - a module that defines `main` must have a `#heap` line (A3): without it the default heap address would lie inside bdos
+    when the program is linked at 0x6000, so `bc --obj` reports `object mode: a module with main needs #heap` and exits 1
+    with no `.o`. A module without `main` is allowed and needs no `#heap`; the linker reports a missing `F_main`.
 - **Trade-offs:** each object carries its own copy of every library function it includes, so a program linked from several
   objects that share a library holds several copies until #126. The compiler emits the whole of each object, and only the
   linker's dead-code elimination removes unused code.

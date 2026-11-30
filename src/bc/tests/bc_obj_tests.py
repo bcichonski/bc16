@@ -140,7 +140,7 @@ class ObjTests(unittest.TestCase):
         self.assertNotIn('.sect runtime_entry', self.basm('prog'))
 
     def test_runtime_def_constant_is_copied_not_extern(self):
-        self.bc_obj('m', 'byte main()\n{\n    asm "cal :os_metacall";\n}\n')
+        self.bc_obj('m', '#heap 0xf000\nbyte main()\n{\n    asm "cal :os_metacall";\n}\n')
         text = self.basm('m')
         self.assertIn('.def os_metacall, 0x0008\n', text)
         self.assertNotIn('.extern os_metacall', text)
@@ -174,13 +174,12 @@ class ObjTests(unittest.TestCase):
             'cal :F_main', 'ret',
             'sys_stackhead: .db 0x00, 0x00', 'sys_heaphead: .db 0x00, 0x00', 'F_main:'])
 
-    def test_stub_without_heap_uses_the_literal_default(self):
-        self.bc_obj('m', 'byte main()\n{\n    word a;\n    a <- 1;\n}\n')
-        text = self.basm('m')
-        self.assertNotIn('__heap', text)
-        main = self.section_text(text, 'F_main')
-        self.assertLess(main.index('mov cs, 0x'), main.index('F_main:'))
-        self.assertNotIn('__heap', self.names('m', bof.TAG_EXTRN))
+    def test_main_without_heap_is_an_error_and_writes_no_object(self):
+        self.write('m.b', 'byte main()\n{\n    word a;\n    a <- 1;\n}\n')
+        res = self.run_py(BC, '--obj', 'm.b')
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('object mode: a module with main needs #heap', res.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'm.o')))
 
     def test_module_without_main_has_no_stub_or_cells(self):
         self.write('lib.b', LIB)
@@ -190,6 +189,11 @@ class ObjTests(unittest.TestCase):
         text = self.basm('other')
         for absent in ('sys_stackhead', 'sys_heaphead', '__end', 'F_main', 'MAIN ENTRYPOINT'):
             self.assertNotIn(absent, text)
+
+    def test_module_without_main_and_without_heap_compiles(self):
+        self.write('lib.b', LIB)
+        self.bc_obj('other', OTHER)
+        self.assertEqual(self.names('other', bof.TAG_GLOBL), ['F_otherfn'])
 
     def test_flat_compile_without_main_is_still_an_error(self):
         self.write('other.b', 'word f()\n{\n    return 1;\n}\n')
@@ -224,7 +228,7 @@ class ObjTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'm.o')))
 
     def test_assembler_error_is_reported_and_exits_1(self):
-        self.write('m.b', 'byte main()\n{\n    asm "bogus a, b";\n}\n')
+        self.write('m.b', '#heap 0xf000\nbyte main()\n{\n    asm "bogus a, b";\n}\n')
         res = self.run_py(BC, '--obj', 'm.b')
         self.assertEqual(res.returncode, 1)
         self.assertIn('m.b: error: bc81asmc --obj failed on m.obj.basm', res.stderr)

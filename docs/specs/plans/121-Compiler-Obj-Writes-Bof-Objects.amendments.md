@@ -8,3 +8,7 @@ missing-test — The D7 two-module e2e program must have both modules `#include`
 ## A2 — 2026-11-30 — requested by T2
 
 missing-task — bc81asmc identifiers must allow a leading `_` so `.extern __end` / `.extern __heap` (linker symbols, G17) can be referenced — evidence: `src/bc81asmc/bc81asmc_grammar.py:40` `ident = letter + ...`; `bc --obj bdos/helloworld.b` → `helloworld.obj.basm:7:1: error: syntax error: unexpected '.extern'`.
+
+## A3 — 2026-11-30 — requested by owner (after PR review, via side-agent note)
+
+wrong-fact — D5's fallback (no `#heap` → the literal default heap 0x3000) puts a linked program's heap inside bdos (0x0f00–0x5d00) when blink places it at 0x6000; owner: "make missing #heap an error" — in `--obj` mode, a module that defines `main` without a `#heap` line is a compile error naming `#heap`; modules without `main` need none — evidence: `src/bc/bc.py` `heapSegment = 0x3000`, `bc_ast.Context.object_entry` else-branch; CLAUDE.md memory map (bdos 0x0f00, user programs 0x6000).

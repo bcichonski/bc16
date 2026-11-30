@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A2`
+**Plan Revision**: `A3`
 
 > This plan captures **what** to build and **why**. It does not contain implementation code.
 > Re-run 2026-11-30 after #117 merged: OQ-1/OQ-2 closed against the merged `src/blink.py` (see §3.2). The
@@ -179,8 +179,9 @@ A13, A14.
     The stub ends with `ret` (flat uses `hardkill=False`).
 *   **D5 — Program cells**: the module with `main` defines `sys_stackhead` and `sys_heaphead` as 2-byte global cells
     in `F_main`'s section; `runtime.basm` keeps its two `.extern`s. The stack-head cell holds `__end` (flat: the cell is
-    the last label and holds its own address + 2; same meaning, stack area after the image). Heap: `:__heap` with `#heap`,
-    else the literal default (no `__heap` reference, so a program without `#heap` still links).
+    the last label and holds its own address + 2; same meaning, stack area after the image). Heap: `:__heap`. **Amended in A3 (owner):** a module that defines `main`
+    without `#heap` is a compile error in object mode (the old literal default 0x3000 lies inside bdos when the program
+    is linked at 0x6000); modules without `main` need no `#heap`.
 *   **D6 — `ad` in the assembler**: `bc81asmc`'s pre-pass accepts `#code ADDR`, `#heap ADDR`, `#codelimit ADDR` lines
     (the same spelling as B) and, in `--obj` mode, writes an `ad` record for each, in order. In flat mode the line is
     dropped (a flat program's `.org` still comes from bc). A malformed line is a positioned error. New decision A15.
@@ -252,6 +253,16 @@ A13, A14.
 *   **Tests**: assembler unit tests: leading underscore in label/extern/global/reference.
 *   **Tests to modify**: None
 
+### T6 — Missing `#heap` is an error in object mode
+
+*   **Amended in**: A3
+*   **Goal**: `bc --obj` on a module that defines `main` and has no `#heap` line fails with an error naming `#heap` (exit 1, no `.o` written); the stub always uses `:__heap`. Modules without `main` and flat mode are unchanged.
+*   **Depends on**: T2
+*   **Complexity**: Low
+*   **Files**: `src/bc/bc_ast.py`, `src/bc/bc.py`, `src/bc/tests/bc_obj_tests.py` (added by this story), `docs/03-compiler.md`, decision C13.
+*   **Definition of Done**: the error case and the no-`main`-without-`#heap` case are tested; flat `code_size.py --check` +0; docs/C13 say so.
+*   **Tests to modify**: `src/bc/tests/bc_obj_tests.py :: test_stub_without_heap_uses_the_literal_default` and any test in that file compiling a `main` module without `#heap` in object mode — reason: A3 makes that an error (the file is new in this story, not a baseline test)
+
 ### T3 — AC-1 e2e: linked helloworld and a two-module program
 
 *   **Amended in**: A1
@@ -301,5 +312,6 @@ conservative reading; it is reversible later (#122+) without changing the `.o` c
 | Rev | Request | Decision | Plan changes |
 | :--- | :--- | :--- | :--- |
 | A1 | missing-requirement (owner): included `.b` library functions module-private, only main-file functions global | Accepted — verified: blink rejects only duplicate globals (`src/blink.py` duplicate-symbol check), so D3 as written made two modules sharing `std.b` unlinkable. Owner chose option A; option B (libraries as objects) moved to #126 | New D3a, §2.4 Symbols/Sections, Decision Lock row; T2 amended (DoD, tests) |
+| A3 | wrong-fact (owner): missing `#heap` → error in `--obj` | Accepted — verified: the 0x3000 fallback lies in bdos (0x0f00–0x5d00) for a program at 0x6000 | D5 amended; added T6 |
 | A2 | missing-task (T2): leading `_` identifiers in bc81asmc | Accepted — verified at `bc81asmc_grammar.py:40`; without it no module can reference `__end`/`__heap` | Added T5; T2 depends on T5 |
 | A1 | missing-test (owner): D7 program shares `.b` includes between both modules | Accepted — covers D3a end to end | D7 and T3 amended (DoD) |
