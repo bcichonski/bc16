@@ -1,6 +1,6 @@
 # Progress — 119 BASM: assembler running on the BC64
 
-Plan revision: A2
+Plan revision: A3
 Wave snapshot: —
 
 | Task | Title | Depends on | Complexity | Status | Notes |
@@ -11,3 +11,6 @@ Wave snapshot: —
 | T4 | Byte-identity e2e: runtime.basm, sample modules, all forms | T3 | Medium | Done | sonnet 15:31 UTC, paused by API rate limit, resumed 19:01, finished 19:27; forms_all 124 s, fixkinds 97 s, runtime.basm 749 s (pass1 610 s + pass2 139 s, session timeout raised via mock in the test); tests.yml e2e timeout 10→20 min; wave guard PASS, unit PASS |
 | T5 | Workflow and error e2e: texted → basm → blink.py → run | T3 | Medium | Done | sonnet 15:31 UTC, paused by API rate limit, resumed 19:01, finished 19:14; workflow 51 s (happy), user errors 72 s; happy 55 OK, unit PASS |
 | T6 | Docs, decision C13, sizes and memory | T4, T5 | Low | Done | haiku, started 19:28 UTC, finished 19:45 (fix-up: C13 plan-letter refs removed); guard PASS, unit PASS |
+| T7 | `ad` records and `_` identifiers in BASM/BASM2 (A3) | T6 | High | Not started | added by A3 |
+| T8 | Byte identity of the library `.basm` modules (A3) | T7 | Medium | Not started | added by A3 |
+| T9 | Docs for A3 | T8 | Low | Not started | added by A3 |

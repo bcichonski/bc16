@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A2`
+**Plan Revision**: `A3`
 
 > This plan captures **what** to build and **why** — domain, architecture, decisions, and verified facts.
 > It deliberately does **not** contain implementation code, pseudocode, line numbers, mock setups, or test bodies.
@@ -23,8 +23,7 @@
 *   **In scope**: the BASM programs, their build, a disc that carries them, e2e tests for every AC, the size and memory
     measurements, the user docs (`docs/05-bdos.md`) and the internals (`docs/06-bcc64.md`), one design decision.
 *   **Out of scope**: BLINK on the BC64, the compiler passes, `bdio_chain` (phase 5: one command running both passes),
-    `ad` records / `#code`/`#heap`/`#codelimit` (no `.basm` syntax for them exists on the host either, see 02-assembler
-    "Record order and flushing"), adding the new disc to the release zip, `.assert` evaluation (see D4).
+    adding the new disc to the release zip, `.assert` evaluation (see D4).
 
 ### 1.1 Technical Summary
 
@@ -128,7 +127,8 @@ No argument prints a usage text. Both are silent on success apart from warnings.
 **Pass 1 (BASM.PRG) — parse.** Drives PRE line by line (`pre_next`), so `#include`, `#define` and `#link` behave exactly
 as documented for PRE (search drive of the main file, then A; 3 levels). For each line:
 *   `PRE_EV_LINK` → a NEED record for the name (upper case) at that position.
-*   `#code`/`#heap`/`#codelimit` events → error (no `.basm` syntax for `ad` records yet).
+*   `#code`/`#heap`/`#codelimit` events → an ADDR record (kind and value) at that position (Amended in: A3: since #121,
+    A15, `bc81asmc --obj` writes them as `ad` records).
 *   In an included file (depth > 1) the line is a B-header line: blank, `//` comment, or a `byte`/`word` prototype is
     skipped; anything else is an error in that file at that line (02-assembler rule).
 *   In the main file: strip the `;` comment (not inside `'...'`), skip a blank/comment-only line (D6), split an optional
@@ -149,7 +149,7 @@ as documented for PRE (search drive of the main file, then A; 3 levels). For eac
     any other name → local label, numbered 0, 1, 2 … per module in order of first appearance (reference or definition).
     EXTRN symbol numbers count from 0 in order of first use; BOFW does not deduplicate, so pass 2 keeps the number per
     name. A global label used in its own module also goes through an EXTRN.
-*   **Records per line, in the oracle's order**: NEED(s) of that line, the section (`SECTSTAT` at `.sect` or the implicit
+*   **Records per line, in the oracle's order**: NEED and ADDR records of that line in source order (A3), the section (`SECTSTAT` at `.sect` or the implicit
     module-named section at the first line with a label or bytes; `SECTABS` at the `.org` address for an `.org` file,
     named after the module), GLOBL/LABEL, ABS, EXTRN(s) in reference order, then the line's bytes as one BOFW unit with
     its fixes. An `.org` file with no labels/bytes still gets its `SECTABS` before END.
@@ -182,7 +182,7 @@ using `#heap`, and records the actual numbers (AC 4).
     table; `BASM2.PRG` = `.BAI` reader + encoder + name table + BOFW. *Why*: measured on 2026-11-30, the libraries plus
     RDR+PRE+BOFW are already 26,677 of 32,640 bytes; split this way each pass starts from ~18.7 KB (RDR+PRE program) and
     ~13.5 KB (BOFW program). It is the issue's named fallback and matches the doc 07 pass model (`bcc`, `bcc2`, `bcc3`
-    with the same argument). Overlays are rejected: blink has no overlay support. Recorded as decision **C13**.
+    with the same argument). Overlays are rejected: blink has no overlay support. Recorded as decision **C15** (#121 and #122 took C13 and C14 on master; A3).
 *   **D2 — Choosing the form is pass 1's job; bytes are pass 2's.** All syntax errors (unknown mnemonic, bad operand,
     include not found) surface in pass 1, so the user fixes the source before running pass 2; pass 2 needs no text
     parser. The form table lives only in pass 1, the encoding (opcode byte(s) per form id + where each operand goes)
@@ -224,7 +224,7 @@ using `#heap`, and records the actual numbers (AC 4).
 | Max source line | 80 characters (RDR), expanded 120 (PRE) | C12 | modules |
 | Include depth | 3 (RDR) | C12 | modules |
 | Byte identity reference | `bc81asmc --obj` | issue, A14 | e2e tests |
-| Design decision id | **C13** | next free C id (C12 is the bcc64 toolchain) | design-decisions.md |
+| Design decision id | **C15** | next free C id after #121 (C13) and #122 (C14) merged (A3) | design-decisions.md |
 | e2e area | `bcc64` | C12 | e2e_areas.py |
 
 ### 3.2 Open Questions
@@ -246,6 +246,9 @@ Builds share the worktree's `os.bdd`/intermediates: tasks that build or run e2e 
 | `T4` | Byte-identity e2e: runtime.basm, sample modules, all forms | `T3` | `Medium` |
 | `T5` | Workflow and error e2e: texted → basm → blink.py → run | `T3` | `Medium` |
 | `T6` | Docs, decision C13, sizes and memory | `T4`, `T5` | `Low` |
+| `T7` | `ad` records and `_` identifiers in BASM/BASM2 (A3) | `T6` | `High` |
+| `T8` | Byte identity of the library `.basm` modules (A3) | `T7` | `Medium` |
+| `T9` | Docs for A3 | `T8` | `Low` |
 
 ### T1 — Skeletons, intermediate format, build and `asm.bdd`
 
@@ -365,6 +368,54 @@ Builds share the worktree's `os.bdd`/intermediates: tasks that build or run e2e 
 *   **Tests expected**: none beyond the existing suite.
 *   **Tests to modify**: None.
 
+
+### T7 — `ad` records and `_` identifiers in BASM/BASM2 (A3)
+
+*   **Goal**: BASM/BASM2 match the `bc81asmc --obj` that master has since #121: `#code X`, `#heap X`, `#codelimit X` in
+    an assembly source give `ad` records (kinds code 0, heap 1, codelimit 2) in source order together with the NEED records,
+    exactly where the oracle writes them; identifiers (labels, `:refs`, `.def`/`.global`/`.extern`/`.sect` names) may start
+    with `_`.
+*   **Depends on**: `T6`
+*   **Complexity**: `High` (BASM.PRG has ~457 bytes left; the change must fit)
+*   **Pointers**: `src/bc81asmc/bc81asmc_obj.py` (`write_events`), `bc81asmc_pre.py` (`AddrDirective`), `bc81asmc_grammar.py`
+    (`ident`), tests `bc81asmc_addr_directives_tests.py`, `bc81asmc_leading_underscore_tests.py`; `src/bcc64/basm.b|h`,
+    `basm2.b|h`, `basmi.b|h` (a new ADDR record kind may be added to the `.BAI` format), `bofw_addr`, PRE events.
+*   **Definition of Done**: byte identity with the oracle for sources with `#code`/`#heap`/`#codelimit` (incl. between
+    `#link`s and inside an included header, as the oracle orders them) and with `_`-leading names; both programs still within
+    32,640 bytes; sizes recorded.
+*   **Tests expected**: new e2e module(s) in area `bcc64` comparing basm+basm2 with `bc81asmc --obj` for those sources; a
+    unit check of any new `.BAI` record kind if the format grows.
+*   **Tests to modify**: `src/tests/test_e2e_basm_cli.py :: BasmCliTests.test_usage_and_errors_leave_no_output_file` —
+    only its `BADCODE.BAS` case, which expects `#code` to be the error `#code, #heap and #codelimit are not supported`
+    (A3: by the A15 oracle `#code` is valid; replace the case with another pass-1 error or drop it). None other.
+*   **Amended in**: A3
+
+### T8 — Byte identity of the library `.basm` modules (A3)
+
+*   **Goal**: AC 1's "sample modules" include the real library modules of #122.
+*   **Depends on**: `T7`
+*   **Complexity**: `Medium`
+*   **Pointers**: `src/bdos/{bdio,bdos,bdosh,fddtest,std,stdio,stdmem,strings}a.basm`, their `#include`d headers
+    (`src/bdos/*.h`, which go on the work disc or asm.bdd), `src/tests/test_bdos_modules.py`, `test_e2e_basm_obj_runtime.py`.
+*   **Definition of Done**: the header comment lines over 80 characters in those 8 files are rewrapped (comments only; every
+    built output byte-identical, `code_size.py --record` for sha-only rows); an e2e test assembles each module on the BC64 and
+    compares with `bc81asmc --obj` up to END; run time recorded (keep each module under ~2 minutes, split if needed).
+*   **Tests expected**: e2e as above.
+*   **Tests to modify**: None.
+*   **Amended in**: A3
+
+### T9 — Docs for A3
+
+*   **Goal**: docs match: BASM supports `#code`/`#heap`/`#codelimit` (`ad` records) and `_` names; sizes updated; decision C15.
+*   **Depends on**: `T8`
+*   **Complexity**: `Low`
+*   **Pointers**: `docs/05-bdos.md`, `docs/06-bcc64.md`, `docs/specs/memory/design-decisions.md` (C15), `src/bcc64/CLAUDE.md`.
+*   **Definition of Done**: no doc still says these directives are errors in BASM; new sizes; the library-module identity
+    test listed.
+*   **Tests expected**: none.
+*   **Tests to modify**: None.
+*   **Amended in**: A3
+
 ---
 
 ## 5. Verification
@@ -409,3 +460,7 @@ lines accepted.
 | A1 | wrong-fact: D7's `code_size.py --check` proof does not work | accepted — bc pastes runtime comments into every `.basm` | D7 proof = RUNTIME.O + `.btap` byte identity; `--record` the sha-only rows; T1 DoD |
 | A1 | missing-task: code_size.py does not cover `src/bcc64` programs | accepted — folded into T1 (already a pointer) | T1 DoD |
 | A2 | test-conflict: `test_no_function_name_clashes_with_a_bdos_library` matches every program's `main` | accepted — `main` is the entry point of every bdos and bcc64 program, not a library function (D1) | T1 `Tests to modify` lists it, with the change limited to excluding `main`; note on the other header rules |
+| A3 | wrong-fact: `#code`/`#heap`/`#codelimit` are now `ad` records in the oracle (#121, A15) | accepted — byte identity (AC 1) follows the live oracle | §1, §2.4; new T7 |
+| A3 | wrong-fact: identifiers may start with `_` (#121) | accepted — same reason | T7 |
+| A3 | uncovered-AC: library `.basm` modules (#122) are AC 1's sample modules | accepted — doc 07 names them as BASM's inputs | new T8 |
+| A3 | wrong-fact: decision id C13 taken by #121 | accepted — renumbered C15 | §3, §3.1; T9 |
