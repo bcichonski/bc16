@@ -1,0 +1,10 @@
+# Amendment requests — #121 Compiler --obj writes BOF objects
+
+## A1 — 2026-11-30 — requested by owner (mid-run, via side-agent note)
+
+missing-requirement — In object mode, functions from `#include`d `.b` libraries must not be exported: only functions defined in the main source file are global `F_name`; functions pulled in by `#include X.b` get their own sections with local labels (a module-private copy, like a flat program today; blink's per-section DCE drops unused ones) — evidence: plan D3 exports every function incl. included libraries, so two modules that both `#include std.b` fail in blink with "duplicate symbol" (src/blink.py:317-319, only globals must be unique). Owner chose this ("go with A") over compiling libraries as separate objects, which goes to #126 (roadmap step 44).
+missing-test — The D7 two-module e2e program must have both modules `#include` the same `.b` libraries (e.g. std.b, stdio.b) and call the same library function, so the duplicate-symbol case is covered — evidence: owner request; D7 as written avoids shared includes.
+
+## A2 — 2026-11-30 — requested by T2
+
+missing-task — bc81asmc identifiers must allow a leading `_` so `.extern __end` / `.extern __heap` (linker symbols, G17) can be referenced — evidence: `src/bc81asmc/bc81asmc_grammar.py:40` `ident = letter + ...`; `bc --obj bdos/helloworld.b` → `helloworld.obj.basm:7:1: error: syntax error: unexpected '.extern'`.

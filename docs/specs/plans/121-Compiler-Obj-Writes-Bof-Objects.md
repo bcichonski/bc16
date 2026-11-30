@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A0`
+**Plan Revision**: `A2`
 
 > This plan captures **what** to build and **why**. It does not contain implementation code.
 > Re-run 2026-11-30 after #117 merged: OQ-1/OQ-2 closed against the merged `src/blink.py` (see §3.2). The
@@ -130,13 +130,16 @@ A13, A14.
 
 *   **Object mode is a second emit mode of the same compiler.** Parsing, scopes and codegen templates are shared.
     The mode changes only labels, layout, the entry and what is pasted. `--obj` with `--btap` is a usage error.
-*   **Symbols**: a function with a body is the global `F_name` (full name, case kept, no number), and its section is
-    named `F_name`. A prototype without a body in this compile is `.extern F_name`. Runtime labels that generated code
+*   **Symbols** (amended in A1): a function with a body **defined in the main source file** is the global `F_name`
+    (full name, case kept, no number), and its section is named `F_name`. A function whose body comes from an
+    `#include`d `.b` file is **module-private**: its own section (named `F_name` too; section names need not be unique
+    across modules), its label not `.global` (a local label in BOF), so two modules that include the same library each
+    carry a private copy and never clash in blink (only globals must be unique, `src/blink.py` duplicate-symbol check). A prototype without a body in this compile is `.extern F_name`. Runtime labels that generated code
     or `asm` strings reference (`poke16`, `printstr`, `stackvarget8`, `os_metacall`, …) are `.extern` (only the ones
     referenced). Jump/data labels inside a function stay local.
 *   **Sections**: one `.sect F_name` per function, in source order. Its code is followed by its strings and data
     (today's per-chunk `data` slice, `Context.chunks`). Dead-code elimination is the linker's job in object mode: every
-    function with a body is written (D3), including those of `#include`d `.b` files.
+    function with a body is written (D3), including the private copies of `#include`d `.b` files (blink drops the unused sections).
 *   **Declarations come first** (A14 one-pass rule): all `.global`, `.extern` and `#link` lines go before the first `.sect`.
 *   **Records from directives**: each `#link NAME` → a `#link NAME` line → `de`. `#code`/`#heap`/`#codelimit` →
     `#code ADDR` / `#heap ADDR` / `#codelimit ADDR` lines → `ad` kinds 0/1/2, in source order, repeats included (G15).
@@ -163,8 +166,13 @@ A13, A14.
     name. A name the assembler or BOF cannot hold is an error naming the function. *Assumption*: no truncation, since a
     truncated global could collide across modules.
 *   **D3 — No compiler DCE in object mode**: `link_functions` is skipped. Every defined function becomes a section, and
-    blink drops the unused ones (G15). Consequence (documented): two modules that both `#include` the same `.b` library
-    define the same `F_*` twice and fail to link (duplicate symbol) until the library split (roadmap item 5).
+    blink drops the unused ones (G15).
+*   **D3a — Included libraries are module-private** (A1, owner choice "A"): only functions defined in the main source
+    file are exported (`.global F_name`). Functions from `#include`d `.b` files get local labels in their own sections,
+    so a main module and a `#link`ed module that both `#include std.b` link fine; a library function used by both is
+    linked twice (one copy per module), like every flat program today. A prototype whose body is in an included `.b`
+    resolves to that private copy, not to an extern. Compiling libraries once as their own objects (`#include X.b` →
+    `X.h` + implicit `#link X`) is the owner's option "B", moved to #126 (roadmap step 44), which replaces D3a.
 *   **D4 — Entry stub at the head of `F_main`'s section** (changed on the re-run, replaces C11's "moves into
     `runtime_entry`" note): blink already places `F_main`'s section right after `runtime_entry` and the entry falls
     through. Writing the stub there keeps `runtime.basm`, `bc_stdlib.py`, the flat paste and #117's tests unchanged.
@@ -176,8 +184,9 @@ A13, A14.
 *   **D6 — `ad` in the assembler**: `bc81asmc`'s pre-pass accepts `#code ADDR`, `#heap ADDR`, `#codelimit ADDR` lines
     (the same spelling as B) and, in `--obj` mode, writes an `ad` record for each, in order. In flat mode the line is
     dropped (a flat program's `.org` still comes from bc). A malformed line is a positioned error. New decision A15.
-*   **D7 — Two-module AC-1 program**: new fixtures, a main module that `#link`s a second B module and calls a function
-    of it through a prototype, plus that module (no `main`, does not `#include` a `.b` library the main module includes, D3).
+*   **D7 — Two-module AC-1 program** (amended in A1): new fixtures, a main module that `#link`s a second B module and
+    calls a function of it through a prototype, plus that module (no `main`). **Both modules `#include` the same `.b`
+    libraries (e.g. `std.b`, `stdio.b`) and both call the same library function**, so the shared-library case (D3a) is covered.
     Each is compiled with `bc --obj`, linked by `blink.py` and run on the emulator. Kept light (G13).
 *   **D8 — How AC-1 runs**: like `src/tests/test_e2e_blink.py`: in a temp dir, assemble `runtime.basm --obj`, build the
     objects, `blink.py NAME --lib <tmp>`, `h.disc_put` the `.prg` onto a copy of `os.bdd`, run it from the shell, assert
@@ -194,6 +203,7 @@ A13, A14.
 | Section per | function (code, then its strings) | Issue, G15 | bc object mode |
 | Entry stub | head of `F_main`'s section, ends `ret` | D4, flat `hardkill=False` | bc object mode |
 | Program cells | `sys_stackhead`, `sys_heaphead` globals in `F_main`'s section | D5 | bc object mode |
+| Included `.b` functions | module-private (local labels, own sections) | D3a, A1 | bc object mode |
 | `runtime.basm` | unchanged | D4 | — |
 | Flat output | byte-identical | AC-3 | `code_size.py --check` |
 | New decision ids | C13, A15 | §1.2 | design-decisions.md |
@@ -221,21 +231,36 @@ A13, A14.
 
 ### T2 — `bc --obj`
 
+*   **Amended in**: A2 (Depends on now T1, T5)
+
 *   **Goal**: object-mode emit (D1–D5) and `#link`/`#code`/`#heap`/`#codelimit` lines. `bc.py --obj` writes `file.obj.basm` and runs the assembler in obj mode to write `file.o`.
 *   **Depends on**: T1
 *   **Complexity**: High
 *   **Files**: `src/bc/bc.py`, `src/bc/bc_ast.py`, `.gitignore`, `src/bc/tests/`.
-*   **Definition of Done**: helloworld and the D7 fixtures compile to `.o` files. The dump shows one `SECTSTAT` per function, a `GLOBL F_name` each, `GLOBL sys_stackhead`/`sys_heaphead` only in the module with `main`, an `EXTRN` per prototype and referenced runtime label, `NEED` per `#link`, and `ADDR` per directive. Linking helloworld with `blink.py` against `runtime.o` succeeds. Two runs are byte-identical. Flat `code_size.py --check` delta 0, no "code changed". `runtime.basm` unchanged.
-*   **Tests**: compiler unit tests in `src/bc/tests/`: symbols, prototype → extern, strings in their function's section, stub/cells only with `main`, module without `main`, `de`/`ad`, determinism, `--obj --btap` error, a blink link of the result (no emulator).
+*   **Definition of Done**: helloworld and the D7 fixtures compile to `.o` files. The dump shows one `SECTSTAT` per function, a `GLOBL F_name` for each function defined in the main source file and none for functions from `#include`d `.b` files (D3a), `GLOBL sys_stackhead`/`sys_heaphead` only in the module with `main`, an `EXTRN` per prototype and referenced runtime label, `NEED` per `#link`, and `ADDR` per directive. Linking helloworld with `blink.py` against `runtime.o` succeeds. Two runs are byte-identical. Flat `code_size.py --check` delta 0, no "code changed". `runtime.basm` unchanged.
+*   **Tests**: compiler unit tests in `src/bc/tests/`: symbols, included-library functions not global (D3a), two objects that include the same `.b` link with blink without a duplicate symbol, prototype → extern, strings in their function's section, stub/cells only with `main`, module without `main`, `de`/`ad`, determinism, `--obj --btap` error, a blink link of the result (no emulator).
 *   **Tests to modify**: None (flat output unchanged; the runtime is not touched)
 
+### T5 — Leading `_` in bc81asmc identifiers
+
+*   **Amended in**: A2
+*   **Goal**: the assembler accepts identifiers starting with `_` (labels, `.extern`, `.global`, references), so object `.basm` can name the linker symbols `__end`/`__heap` (G17).
+*   **Depends on**: —
+*   **Complexity**: Low
+*   **Files**: `src/bc81asmc/bc81asmc_grammar.py`, assembler tests, `docs/02-assembler.md`, note in A15.
+*   **Definition of Done**: `.extern __end` + `.mv dsdi, :__end` assemble with `--obj` (EXTRN + fix); flat outputs byte-identical (`code_size.py --check`).
+*   **Tests**: assembler unit tests: leading underscore in label/extern/global/reference.
+*   **Tests to modify**: None
+
 ### T3 — AC-1 e2e: linked helloworld and a two-module program
+
+*   **Amended in**: A1
 
 *   **Goal**: build with `bc --obj` + `blink.py` and run on the emulator (D7, D8).
 *   **Depends on**: T2
 *   **Complexity**: Medium
 *   **Files**: `src/tests/test_e2e_*.py` (new module), fixtures (B sources inline in the test or under `src/bc64/testdata/e2e/`), `src/tests/e2e_areas.py` (compiler area, not HAPPY).
-*   **Definition of Done**: both programs print the expected output and return to the shell; the module runs in tens of seconds.
+*   **Definition of Done**: both programs print the expected output and return to the shell; in the two-module program both modules `#include` the same `.b` libraries and call the same library function (D7, D3a); the module runs in tens of seconds.
 *   **Tests to modify**: None
 
 ### T4 — Docs
@@ -275,3 +300,6 @@ conservative reading; it is reversible later (#122+) without changing the `.o` c
 
 | Rev | Request | Decision | Plan changes |
 | :--- | :--- | :--- | :--- |
+| A1 | missing-requirement (owner): included `.b` library functions module-private, only main-file functions global | Accepted — verified: blink rejects only duplicate globals (`src/blink.py` duplicate-symbol check), so D3 as written made two modules sharing `std.b` unlinkable. Owner chose option A; option B (libraries as objects) moved to #126 | New D3a, §2.4 Symbols/Sections, Decision Lock row; T2 amended (DoD, tests) |
+| A2 | missing-task (T2): leading `_` identifiers in bc81asmc | Accepted — verified at `bc81asmc_grammar.py:40`; without it no module can reference `__end`/`__heap` | Added T5; T2 depends on T5 |
+| A1 | missing-test (owner): D7 program shares `.b` includes between both modules | Accepted — covers D3a end to end | D7 and T3 amended (DoD) |
