@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SCRIPTS)
@@ -236,6 +237,116 @@ class Modes(TempTree):
             self.assertNotEqual(code, 0, flag)
             self.assertIn("bdos/broken", err)
         self.assertFalse(os.path.exists(self.csv))
+
+
+class Modules(TempTree):
+    """The shared B modules (module/<name> rows): discovery, the probe difference, skipping."""
+
+    HEADER = "#define TINY_K 3\nbyte tiny_add(word a, word b)\nbyte tiny_one(byte a)\nbyte tiny_none()\n"
+    BODY = ("#include tiny.h\n"
+            "byte tiny_add(word a, word b)\n{\n    return a + b + TINY_K;\n}\n"
+            "byte tiny_one(byte a)\n{\n    return a + 7;\n}\n"
+            "byte tiny_none()\n{\n    return 42;\n}\n")
+
+    def setUp(self):
+        super().setUp()
+        patcher = unittest.mock.patch.object(code_size, "MODULES", (("tiny", ("std.b",), 0xe100),
+                                                                     ("absent", ("std.b",), 0xe100)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def add_module(self):
+        for name in ("std.b", "std.h"):
+            shutil.copyfile(os.path.join(ROOT, "src", "bdos", name), os.path.join(self.root, "src", "bdos", name))
+        self.write("src/bdos/tiny.h", self.HEADER)
+        self.write("src/bdos/tiny.b", self.BODY)
+
+    def test_discovery_lists_only_modules_with_both_files(self):
+        self.assertEqual(code_size.discover_modules(self.root), {})
+        self.add_module()
+        self.assertEqual(list(code_size.discover_modules(self.root)), ["module/tiny"])
+        os.remove(os.path.join(self.root, "src", "bdos", "tiny.h"))
+        self.assertEqual(code_size.discover_modules(self.root), {})
+
+    def test_prototypes_and_probe_calls_use_zero_arguments(self):
+        self.assertEqual(code_size.prototypes(self.HEADER),
+                         [("tiny_add", 2), ("tiny_one", 1), ("tiny_none", 0)])
+        with_calls = code_size.probe_source("tiny", ("std.b",), 0xe100, self.HEADER, True)
+        without = code_size.probe_source("tiny", ("std.b",), 0xe100, self.HEADER, False)
+        self.assertIn("tiny_add(0, 0);", with_calls)
+        self.assertIn("tiny_one(0);", with_calls)
+        self.assertIn("tiny_none();", with_calls)
+        self.assertNotIn("tiny_", without.replace("#include tiny.b", ""))
+        self.assertTrue(with_calls.startswith("#code 0x6000\n#heap 0xe100\n"))
+
+    def test_size_is_the_probe_difference_and_nothing_is_written_to_the_root(self):
+        self.add_module()
+        before = sorted(os.listdir(os.path.join(self.root, "src", "bdos")))
+        results, failures = code_size.measure_all(self.root)
+        self.assertEqual(failures, {})
+        self.assertEqual(list(results), ["module/tiny"])
+        found = results["module/tiny"]
+        self.assertEqual(found.start, 0x6000)
+        self.assertGreater(found.size, 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.root, "src", "bdos"))), before)
+        # a module with fewer functions is smaller: only its own code counts
+        self.write("src/bdos/tiny.h", "byte tiny_none()\n")
+        self.write("src/bdos/tiny.b", "#include tiny.h\nbyte tiny_none()\n{\n    return 42;\n}\n")
+        smaller, _ = code_size.measure_all(self.root)
+        self.assertLess(smaller["module/tiny"].size, found.size)
+        self.assertNotEqual(smaller["module/tiny"].sha, found.sha)
+
+    def test_dependency_functions_are_called_in_both_probes(self):
+        dependency = "byte dep_f(word a)\nbyte dep_g()\n"
+        with_calls = code_size.probe_source("tiny", ("std.b", "dep.b"), 0xe100, self.HEADER, True, (dependency,))
+        without = code_size.probe_source("tiny", ("std.b", "dep.b"), 0xe100, self.HEADER, False, (dependency,))
+        for text in (with_calls, without):
+            self.assertIn("dep_f(0);", text)
+            self.assertIn("dep_g();", text)
+        self.assertIn("tiny_add(0, 0);", with_calls)
+        self.assertNotIn("tiny_add(", without)
+
+    def test_module_size_excludes_the_code_of_its_dependency(self):
+        self.add_module()
+        self.write("src/bdos/user.h", "byte user_f(byte a)\n")
+        self.write("src/bdos/user.b",
+                   "#include dep.b\n#include user.h\nbyte user_f(byte a)\n{\n    return dep_f(a) + 1;\n}\n")
+        mods = (("dep", ("std.b",), 0xe100), ("user", ("std.b", "dep.b"), 0xe100))
+        sizes = []
+        for extra in ("", "byte dep_g(byte a)\n{\n    return a * 3 + 5;\n}\n"):
+            self.write("src/bdos/dep.h", "byte dep_f(byte a)\n" + ("byte dep_g(byte a)\n" if extra else ""))
+            self.write("src/bdos/dep.b", "#include dep.h\nbyte dep_f(byte a)\n{\n    return a + 9;\n}\n" + extra)
+            with unittest.mock.patch.object(code_size, "MODULES", mods):
+                results, failures = code_size.measure_all(self.root)
+            self.assertEqual(failures, {})
+            sizes.append((results["module/dep"].size, results["module/user"].size))
+        self.assertGreater(sizes[1][0], sizes[0][0])
+        self.assertGreater(sizes[0][1], 0)
+        self.assertEqual(sizes[0][1], sizes[1][1])
+
+    def test_record_and_check_treat_module_rows_like_programs(self):
+        self.add_module()
+        self.assertEqual(self.run_main("--record")[0], 0)
+        lines = self.csv_lines()
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[1].split(",")[1:3], ["module/tiny", "0x6000"])
+        self.assertEqual(self.run_main("--check")[0], 0)
+        self.write("src/bdos/tiny.b", self.BODY.replace("a + 7", "a + 8"))
+        code, _, err = self.run_main("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("module/tiny", err)
+        os.remove(os.path.join(self.root, "src", "bdos", "tiny.b"))
+        code, _, err = self.run_main("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("module/tiny: removed", err)
+
+    def test_a_root_without_the_modules_skips_them_silently(self):
+        self.write("src/bdos/good.b", program(1))
+        results, failures = code_size.measure_all(self.root)
+        self.assertEqual(list(results), ["bdos/good"])
+        self.assertEqual(failures, {})
+        self.assertEqual(self.run_main("--record")[0], 0)
+        self.assertEqual(len(self.csv_lines()), 2)
 
 
 if __name__ == "__main__":
