@@ -107,6 +107,72 @@ class ChangedOptionTests(unittest.TestCase):
         self.assertIn("emulator   PASS", out)
 
 
+class QuickChangedTests(unittest.TestCase):
+    """--tier quick with --changed over a map that has slow modules."""
+
+    run_main = ChangedOptionTests.run_main
+
+    def setUp(self):
+        ChangedOptionTests.setUp(self)
+        global SUITES
+        saved = SUITES
+        SUITES = [("e2e", "e2e", "src", ["tests.test_e2e_basm_lib_6", "tests.test_e2e_shared_modules",
+                                         "tests.test_e2e_basm_workflow", "tests.test_e2e_bcos"])]
+
+        def restore():
+            global SUITES
+            SUITES = saved
+        self.addCleanup(restore)
+
+    def test_quick_with_changed_trims_slow_modules_of_the_affected_areas(self):
+        code, e2e, _builds, out, _err = self.run_main(
+            ["--group", "e2e", "--tier", "quick", "--jobs", "1", "--changed", "HEAD"],
+            ["src/tests/test_e2e_basm_cli.py"])
+        self.assertEqual(code, 0)
+        (args,) = e2e
+        self.assertNotIn("tests.test_e2e_basm_lib_6", args)
+        self.assertNotIn("tests.test_e2e_shared_modules", args)
+        self.assertIn("tests.test_e2e_basm_workflow", args)
+        self.assertNotIn("tests.test_e2e_bcos", args)
+        self.assertIn("slow module", out)
+
+    def test_quick_with_changed_and_no_affected_area_prints_no_left_out_line(self):
+        _code, e2e, _builds, out, _err = self.run_main(
+            ["--group", "e2e", "--tier", "quick", "--changed", "HEAD"], ["README.md"])
+        self.assertEqual(e2e, [])
+        self.assertNotIn("slow module", out)
+
+    def quick_changed(self, paths):
+        code, e2e, _builds, out, _err = self.run_main(
+            ["--group", "e2e", "--tier", "quick", "--jobs", "1", "--changed", "HEAD"], paths)
+        self.assertEqual(code, 0)
+        (args,) = e2e
+        return args, out
+
+    def test_changed_pinned_source_runs_the_slow_module_whole(self):
+        args, out = self.quick_changed(["src/bdos/bdioa.basm", "src/bcc64/basm.b"])
+        self.assertIn("tests.test_e2e_basm_lib_6", args)
+        self.assertNotIn("tests.test_e2e_shared_modules", args)
+        self.assertIn("1 slow module", out)
+
+    def test_changed_own_test_file_runs_the_slow_module_whole(self):
+        args, out = self.quick_changed(["src/tests/test_e2e_shared_modules.py"])
+        self.assertIn("tests.test_e2e_shared_modules", args)
+        self.assertNotIn("tests.test_e2e_basm_lib_6", args)
+        self.assertIn("1 slow module", out)
+
+    def test_changed_basm_source_pins_no_slow_module(self):
+        args, out = self.quick_changed(["src/bcc64/basm.b"])
+        self.assertNotIn("tests.test_e2e_basm_lib_6", args)
+        self.assertNotIn("tests.test_e2e_shared_modules", args)
+        self.assertIn("2 slow module", out)
+
+    def test_every_slow_module_pinned_prints_no_left_out_line(self):
+        _args, out = self.quick_changed(["src/bcc64/basm.b", "src/bdos/bdioa.basm",
+                                         "src/tests/test_e2e_shared_modules.py"])
+        self.assertNotIn("slow module", out)
+
+
 class GitChangedPathsTests(unittest.TestCase):
     def test_merge_base_diff_uncommitted_and_untracked_not_ignored(self):
         with tempfile.TemporaryDirectory() as repo:

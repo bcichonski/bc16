@@ -89,6 +89,7 @@ python3 run_tests.py < /dev/null                         # all suites: emulator,
 python3 run_tests.py --group unit < /dev/null            # unit suites only: emulator, ftool, assembler, compiler, release
 python3 run_tests.py --group e2e < /dev/null             # e2e suite only (full tier, every area)
 python3 run_tests.py --group e2e --tier happy < /dev/null   # e2e happy-path tier only (what a PR runs)
+python3 run_tests.py --group e2e --tier quick < /dev/null   # e2e quick tier: non-slow modules whole, slow modules' happy ids only (dev loop)
 python3 run_tests.py --group e2e --changed origin/master < /dev/null  # e2e areas the change affects since origin/master (none: nothing runs)
 python3 run_tests.py --group e2e --area bdos < /dev/null    # e2e of one area: emulator, assembler, compiler, bcos, bdos, bcc64 (repeatable)
 python3 run_tests.py --group e2e --jobs 4 < /dev/null       # e2e modules in parallel (default: CPU count; --jobs 1 = one process)
@@ -141,7 +142,7 @@ The `tests` workflow (`.github/workflows/tests.yml`) runs on every push and PR t
   PRs do not run the full e2e suite (accepted risk, G13);
 - pushes to `master` (and the nightly 03:00 UTC and manual runs, which select every area): job `e2e-areas` runs `python3 src/tests/e2e_areas.py changed --base <before> --head <sha>` and outputs the JSON list of
   areas to run (all areas when the base is unknown); job `e2e` is a matrix over that list (after `unit` and `e2e-areas`, skipped when the
-  list is empty, `fail-fast: false`, timeout 10 minutes each) and runs `python run_tests.py --group e2e --area <area>`;
+  list is empty, `fail-fast: false`, timeout 60 minutes each) and runs `python run_tests.py --group e2e --area <area>`;
 - each master push has its own concurrency group, so it is never cancelled or replaced while pending (each push selects areas from its own diff); a newer PR run cancels an older run of the same PR;
 - in every e2e job a guard fails if `git status` is not clean afterwards (the build and the tests must change no tracked file;
   nothing is restored). On failure the job runs `run_tests.py --group e2e --no-build --update-golden` (happy: with `--tier happy`; area jobs:

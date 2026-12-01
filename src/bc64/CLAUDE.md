@@ -14,6 +14,8 @@ bc64 bc81asmc/bcOS/bcos_v1_2_0.b81 [d]                           # same via the 
 printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --disk-a os.bdd --output out.txt   # headless (keys from stdin); use a copy of os.bdd; ROM and os.bdd come from the build
 ```
 
+The trace costs time: the per-instruction debug context is built only with the trace on (the `d` argument), and a run without it is about 2.7× faster.
+
 `src/bc81asmc/tests/bc81asmc_opcode_agreement_tests.py` checks the CPU against the assembler for every opcode form.
 Known bugs are `expectedFailure` tests that name their issue; they show as expected failures,
 not failures. See `docs/01-emulator.md`, Known quirks.

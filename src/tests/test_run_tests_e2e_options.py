@@ -262,5 +262,82 @@ class ArgumentTests(unittest.TestCase):
             self.assertIn(option, run_tests.__doc__)
 
 
+class QuickTierTests(E2eOptionsBase):
+    SLOW_NO_HAPPY = "tests.test_e2e_basm_lib_6"
+    SLOW_WITH_HAPPY = "tests.test_e2e_shared_modules"
+    QUICK_MODULES = ["tests.test_e2e_bcos", "tests.test_e2e_return", "tests.test_e2e_unmapped_new",
+                     SLOW_NO_HAPPY, SLOW_WITH_HAPPY]
+    SUITES = [("e2e", "e2e", "src", QUICK_MODULES)]
+
+    def quick(self, *extra):
+        _code, calls, out = self.run_main(["--no-build", "--tier", "quick"] + list(extra))
+        return self.e2e_calls(calls), out
+
+    def test_quick_is_an_accepted_tier(self):
+        self.assertIn("quick", run_tests.TIERS)
+
+    def test_quick_drops_slow_module_without_happy_ids(self):
+        (args,), _out = self.quick("--jobs", "1")
+        self.assertFalse(any(a.startswith(self.SLOW_NO_HAPPY) for a in args))
+
+    def test_quick_keeps_only_happy_ids_of_slow_module(self):
+        (args,), _out = self.quick("--jobs", "1")
+        self.assertNotIn(self.SLOW_WITH_HAPPY, args)
+        for happy in AREAS.happy_ids(self.SLOW_WITH_HAPPY):
+            self.assertIn("tests." + happy, args)
+
+    def test_quick_runs_fast_and_unmapped_modules_whole(self):
+        (args,), _out = self.quick("--jobs", "1")
+        for module in ("tests.test_e2e_bcos", "tests.test_e2e_return", "tests.test_e2e_unmapped_new"):
+            self.assertIn(module, args)
+
+    def test_quick_combines_with_area(self):
+        (args,), _out = self.quick("--jobs", "1", "--area", "bcos")
+        self.assertEqual(args, ["tests.test_e2e_bcos"])
+
+    def test_quick_with_jobs_runs_one_call_per_module(self):
+        calls, _out = self.quick("--jobs", "4")
+        self.assertEqual(sorted(calls), sorted([
+            ["tests.test_e2e_bcos"], ["tests.test_e2e_return"], ["tests.test_e2e_unmapped_new"],
+            ["tests." + i for i in AREAS.happy_ids(self.SLOW_WITH_HAPPY)]]))
+
+    def test_happy_subset_of_quick_subset_of_full_over_the_real_map(self):
+        modules = ["tests." + m for m in AREAS.MODULE_AREA] + ["tests.test_e2e_unmapped_new"]
+
+        def ids(tier):
+            return {i for _m, unit in run_tests.select_e2e(modules, tier) for i in unit}
+
+        def covered(small, big):
+            # every id of small is in big, or lies inside a module or class that big runs whole
+            return all(any(i == b or i.startswith(b + ".") for b in big) for i in small)
+
+        self.assertTrue(covered(ids("happy"), ids("quick")))
+        self.assertTrue(covered(ids("quick"), ids("full")))
+
+    def test_left_out_line_for_quick_only(self):
+        _quick, out = self.quick("--jobs", "1")
+        self.assertIn("slow module", out)
+        for tier in ("full", "happy"):
+            _code, _calls, text = self.run_main(["--no-build", "--tier", tier, "--jobs", "1"])
+            self.assertNotIn("slow module", text)
+
+    def test_no_left_out_line_when_no_slow_module_is_selected(self):
+        _quick, out = self.quick("--jobs", "1", "--area", "bcos")
+        self.assertNotIn("slow module", out)
+
+
+    def test_pins_do_not_apply_without_changed(self):
+        (args,), _out = self.quick("--jobs", "1")
+        self.assertFalse(any(a.startswith(self.SLOW_NO_HAPPY) for a in args))
+        (args,), _out = self.quick("--jobs", "1", "--area", "bcc64")
+        self.assertFalse(any(a.startswith(self.SLOW_NO_HAPPY) for a in args))
+
+    def test_select_e2e_runs_a_pinned_slow_module_whole(self):
+        units = run_tests.select_e2e([self.SLOW_NO_HAPPY, self.SLOW_WITH_HAPPY], "quick",
+                                     pinned=["test_e2e_basm_lib_6"])
+        self.assertIn((self.SLOW_NO_HAPPY, [self.SLOW_NO_HAPPY]), units)
+        self.assertNotIn((self.SLOW_WITH_HAPPY, [self.SLOW_WITH_HAPPY]), units)
+
+
 if __name__ == "__main__":
     unittest.main()

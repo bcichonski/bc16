@@ -5,7 +5,7 @@ Suites: emulator, ftool, assembler, compiler, release (group "unit") and e2e (gr
 
 Usage (from any directory):
     python3 run_tests.py [--group unit|e2e|all] [--no-build] [--update-golden]
-                         [--tier full|happy] [--area NAME ...] [--jobs N] [--changed REF]
+                         [--tier full|quick|happy] [--area NAME ...] [--jobs N] [--changed REF]
 
 Each suite runs as a subprocess with the interpreter that started this script and
 with its own working directory, because the suites use flat imports.
@@ -22,6 +22,9 @@ suites, and never this process's own environment), so the e2e tests rewrite thei
 comparing against them. It still builds first unless --no-build is given.
 The e2e suite can be narrowed and parallelised (unit suites are never affected):
 --tier happy runs only the happy-path tests listed in src/tests/e2e_areas.py (HAPPY);
+--tier quick runs every e2e module except the slow ones (SLOW in the same file), of which it runs
+only the happy-path tests (with --changed, a slow module whose source pin or test file changed runs
+whole); it prints how many slow modules it left out. Quick includes happy.
 --tier full (the default) runs every e2e test.
 --area NAME (repeatable; emulator, assembler, compiler, bcos, bdos, bcc64) runs only the e2e modules of
 those areas (the map is src/tests/e2e_areas.py); without it every e2e module runs, including one
@@ -71,7 +74,7 @@ def load_e2e_areas(path=E2E_AREAS_PATH):
 
 
 E2E_AREAS = load_e2e_areas()
-TIERS = ("full", "happy")
+TIERS = ("full", "quick", "happy")
 
 
 def missing_disc_source(manifest_path=MANIFEST):
@@ -246,18 +249,25 @@ def run_suite(name, rel_cwd, args, env=None):
     return passed, summarise(output, completed.returncode), output, completed.returncode
 
 
-def select_e2e(modules, tier="full", areas=None, area_map=E2E_AREAS):
+def select_e2e(modules, tier="full", areas=None, area_map=E2E_AREAS, pinned=()):
     """Return the e2e run units [(module, unittest ids)] for a tier and an optional area filter.
 
     areas (None = no filter) keeps the modules of those areas only; without it every module is
     kept, unmapped ones too. tier "happy" replaces each module by its happy-path ids (modules
-    without any are dropped); tier "full" runs each module whole.
+    without any are dropped); tier "quick" runs each module whole except those in SLOW, which
+    run their happy-path ids only (dropped when they have none) unless pinned (a changed source
+    pin or test file, see area_map.pinned_modules), which run whole; tier "full" runs each module whole.
     """
     units = []
     for module in modules:
         if areas and area_map.area_of_module(module) not in areas:
             continue
         if tier == "happy":
+            ids = ["tests." + test_id for test_id in area_map.happy_ids(module)]
+            if ids:
+                units.append((module, ids))
+        elif (tier == "quick" and area_map.is_slow(module)
+              and module.removeprefix("tests.") not in pinned):
             ids = ["tests." + test_id for test_id in area_map.happy_ids(module)]
             if ids:
                 units.append((module, ids))
@@ -407,7 +417,8 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
                         help="rewrite the e2e goldens: sets BC64_UPDATE_GOLDEN=1 for the e2e suite only "
                              "(still builds first unless --no-build); implies --jobs 1")
     parser.add_argument("--tier", choices=TIERS, default="full",
-                        help="e2e tier: full = every e2e test (default), happy = only the happy-path "
+                        help="e2e tier: full = every e2e test (default), quick = full without the slow "
+                             "modules (their happy-path tests only), happy = only the happy-path "
                              "tests listed in src/tests/e2e_areas.py")
     parser.add_argument("--area", action="append", choices=E2E_AREAS.AREAS, metavar="NAME",
                         help="run only the e2e modules of this area (repeatable; one of %s); "
@@ -456,8 +467,17 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
                 unaffected.add(index)
                 units = []
             else:
-                units = select_e2e(args, options.tier, areas)
+                pinned = E2E_AREAS.pinned_modules(changed_list) if changed_list is not None else ()
+                units = select_e2e(args, options.tier, areas, pinned=pinned)
             e2e_units[index] = units
+            if options.tier == "quick" and index not in unaffected:
+                left_out = sum(1 for m in args if E2E_AREAS.is_slow(m)
+                               and m.removeprefix("tests.") not in pinned
+                               and (not areas or E2E_AREAS.area_of_module(m) in areas))
+                if left_out:
+                    print("%-10s quick tier: %d slow module(s) left out or cut to happy tests; "
+                          "--tier full runs them" % ("e2e", left_out))
+                    sys.stdout.flush()
             selected[index] = (name, group, rel_cwd, [i for _m, ids in units for i in ids])
 
     all_passed = True

@@ -38,14 +38,18 @@ Tests follow a pyramid. Most of the functionality is covered by **unit tests**: 
 system on the headless emulator and cover only what a booted system shows: bcOS, the bdos shell, the discs, the programs and the toolchain
 working together. They are slow (every module boots the emulator), so there are few of them.
 
-E2E has two tiers:
+E2E has three tiers:
 
 - **happy path**: the main flows, one or more per area (the list is `HAPPY` in `src/tests/e2e_areas.py`). It runs on every pull request, in the
   `e2e-happy` CI job (timeout 5 minutes).
+- **quick**: the full tier without the slow modules, for the development loop. Every module not in `SLOW` (in `src/tests/e2e_areas.py`: the
+  modules that take 120 s or more in a 12-job run on the emulator) runs whole; a slow module runs only its happy-path ids, and is left out when
+  it has none. With `--changed`, a slow module runs whole when a source it pins (`SLOW_PINS`) or its own test file changed. So happy ⊆ quick ⊆ full.
+  On 12 CPUs, quick on a change that affects every area takes about 2–3 minutes (full about 8 minutes).
 - **full**: every e2e test, edge cases included. It runs only on a push (merge) to `master`, not on pull requests. A pull request can
   therefore merge with an edge-case failure that only the master run shows. The full tier is split into areas named after the doc pages:
   `emulator`, `assembler`, `compiler`, `bcos`, `bdos` and `bcc64` (`docs/01-emulator.md` to `docs/06-bcc64.md`). CI runs one job per affected area, in
-  parallel (`e2e (<area>)`, timeout 10 minutes each). The assembler has no e2e module of its own yet; it is covered by unit tests and by
+  parallel (`e2e (<area>)`, timeout 60 minutes each). The assembler has no e2e module of its own yet; it is covered by unit tests and by
   every other area.
 Master also runs the full tier of every area nightly (03:00 UTC) and on manual dispatch. A red master run must be fixed right away: a later push that touches other areas runs only its own areas and can turn the badge green while the failure remains.
 
@@ -70,6 +74,7 @@ tier only when it needs the booted system.
 python3 run_tests.py < /dev/null                          # everything: unit suites and the full e2e tier (builds first)
 python3 run_tests.py --group unit < /dev/null             # unit suites only
 python3 run_tests.py --group e2e --tier happy < /dev/null # the happy-path e2e tier, what a pull request runs
+python3 run_tests.py --group e2e --tier quick < /dev/null # the quick tier: no slow modules, their happy-path ids only
 python3 run_tests.py --group e2e --area bdos < /dev/null  # the full e2e tests of one area (repeat --area for more)
 python3 run_tests.py --jobs 4 < /dev/null                 # e2e modules in parallel; default: the number of CPUs, --jobs 1 = one process
 python3 run_tests.py --group e2e --changed origin/master < /dev/null  # only the e2e areas the change affects since origin/master (none: nothing runs)
