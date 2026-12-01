@@ -83,7 +83,7 @@
       }
     },
     "verification": {
-      "status": "in_progress",
+      "status": "blocked",
       "round": 3,
       "max_rounds": 3,
       "history": [
@@ -119,11 +119,30 @@
             "SPEC test-conflict lib session timeout"
           ],
           "action": "amend"
+        },
+        {
+          "round": 3,
+          "snapshot": {
+            "bc16": "e5ead15093feeeea1288a318b48c40ac0410331f"
+          },
+          "gates": {
+            "bc16": {
+              "verify": "full run_tests ALL PASSED (e2e 165 OK, 1 expected failure #32/#62)",
+              "test_guard": "VIOLATION e2e_areas.py config only (accepted)"
+            }
+          },
+          "verdict": "FINDINGS",
+          "findings": [
+            "CODE T10 \u2014 e2e_basm_lib.py prints timings to stderr (G11)",
+            "CODE T10 \u2014 test_e2e_basm_obj_runtime.py prints timings to stderr (G11)"
+          ],
+          "action": "bail_out"
         }
-      ]
+      ],
+      "reason": "verification round cap (3) reached: round 3 returned 2 CODE findings (timing prints in two e2e tests, G11); they were fixed in rework (commit after 227a451) but a 4th verifier round is not allowed, and the round-3 review covered only those prints, not the A3\u2013A5 changes"
     },
     "finalize": {
-      "status": "pending",
+      "status": "in_progress",
       "pr_urls": []
     },
     "pr_monitor": {
