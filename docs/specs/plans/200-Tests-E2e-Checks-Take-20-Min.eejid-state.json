@@ -1,0 +1,57 @@
+{
+  "ticket": "200",
+  "checkout_path": "/c/workspace/bc16-200",
+  "branch": "ai/feature/200-tests-e2e-checks-take-20-min",
+  "tools": {
+    "github_mcp": true,
+    "gh": true,
+    "ci_logs": "gh",
+    "ci_rerun": "gh"
+  },
+  "phases": {
+    "review_story": {
+      "status": "done"
+    },
+    "spec_plan": {
+      "status": "blocked",
+      "plan_file": "/c/workspace/bc16-200/docs/specs/plans/200-Tests-E2e-Checks-Take-20-Min.md",
+      "revision": "A0",
+      "amendments": [],
+      "reason": "OQ-1: owner chooses the option (proposal P1 slow tier + CI area timeout 60 min). Owner asked mid-run: send a PR with the proposal, resume on next grind."
+    },
+    "implementation": {
+      "status": "pending",
+      "base_refs": {}
+    },
+    "verification": {
+      "status": "pending",
+      "round": 0,
+      "max_rounds": 3,
+      "history": []
+    },
+    "finalize": {
+      "status": "in_progress",
+      "pr_urls": []
+    },
+    "pr_monitor": {
+      "status": "pending",
+      "repos": {}
+    }
+  },
+  "github": {
+    "repo": "bcichonski/bc16",
+    "story_issue": 200,
+    "story_points_estimated": true,
+    "story_moved_to_development": false,
+    "estimates_posted": false,
+    "estimates": [],
+    "sub_issues": [],
+    "pending_writes": []
+  },
+  "notes": [
+    "MCP issue_read get fails schema validation (data/issue additional properties); issue reads use gh. PAT 403 on checks API per memory: CI via gh run list/view.",
+    "Review: issue lists options P1-P5 as owner to choose; AC are measurable (per-wave <=5 min, no coverage lost). Plan picks the most conservative combination that meets AC and flags the choice for the owner in the PR.",
+    "Retention: 6 older plans; oldest 119-Basm-Assembler-Running-on-the-Bc64.md has no CHANGELOG entry, deletion skipped (run the changelog generator).",
+    "Master CI: e2e (bcc64) cancelled at 20-min timeout in run 46672136824 (merge of #199)."
+  ]
+}
