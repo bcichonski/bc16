@@ -1,9 +1,10 @@
 // rdr.h - RDR, the shared line reader of the BC64 toolchain in src/bcc64 (BASM, BCC, BLINK; issue 118). The bdos libraries come from src/bdos.
 //
-// Include after std.b and bdosh.b (they bring stdio.b and the bdio wrappers):
+// Flat build (bc): include after std.b and bdosh.b (they bring stdio.b and the bdio wrappers):
 //   #include std.b
 //   #include bdosh.b
 //   #include rdr.b
+// Object build (bc --obj): #include X.b reads X.h and links X.o; rdr.b itself names the libraries it needs.
 // RDR reads TextEd files (records "<number> <text>" ended by 0x13) and plain line files (lines ended by 0x0a,
 // 0x0d or 0x13; 0x0d 0x0a is one line end) record by record, with an include stack of RDR_MAXDEPTH levels
 // (the main file counts as level 1, so 3 read handles).

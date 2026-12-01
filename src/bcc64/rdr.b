@@ -1,4 +1,11 @@
 #include rdr.h
+#include std.h
+#include bdosh.h
+#include bdioh.h
+#include stdio.h
+#link std
+#link bdosh
+#link stdio
 
 word rdr_level(word Pctx, byte index)
 {

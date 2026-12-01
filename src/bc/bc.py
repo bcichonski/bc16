@@ -272,7 +272,7 @@ def apply_defines(line, defines):
     out.append(substitute_tokens(line[code_start:], defines))
     return ''.join(out)
 
-def preprocess(input, verbose, defaultdir):
+def preprocess(input, verbose, defaultdir, obj=False):
     bc_log.set_verbose(verbose)
     bc_log.trace('Preprocessing file')
 
@@ -317,7 +317,18 @@ def preprocess(input, verbose, defaultdir):
             continue
 
         if(newline.startswith('#include')):
-            fname = newline[9:]
+            fname = newline[9:].strip()
+            if obj and fname.endswith('.b'):
+                # object mode (C13): a library is linked, not pasted: read NAME.h and link NAME.o
+                stem = fname[:-2]
+                header = stem + '.h'
+                if not os.path.isfile(os.path.join(defaultdir, header)):
+                    bc_log.error('object mode: #include {0} needs {1}'.format(fname, header))
+                    sys.exit(1)
+                if IDENTIFIER.fullmatch(stem) is not None and stem not in linkNames:
+                    linkNames.append(stem)
+                bc_log.trace('Link {} (from #include {})'.format(stem, fname))
+                fname = header
             bc_log.trace('Including file {}'.format(fname))
             content = read_input_file(os.path.join(defaultdir, fname))
             j = 1
@@ -401,7 +412,7 @@ def main():
     bc_log.configure(verbose, infile)
     bc_log.trace('Reading input file {}'.format(infile))
     input = read_input_file(infile)
-    input = preprocess(input, verbose, os.path.dirname(infile))
+    input = preprocess(input, verbose, os.path.dirname(infile), args.obj)
     if(verbose):
         infilegen = Path(infile).with_suffix(".genb")
         bc_log.trace('Saving generated input file to {0}'.format(infilegen))

@@ -5,7 +5,7 @@ import unittest
 import e2e_harness as h
 
 LIMIT = 100000000
-SECTORS = os.path.join(h.SRC, "bdos", "calc.sectors")
+SECTORS = os.path.join(h.SRC, "bdos", "calc.prg")
 
 
 def run(scenario):

@@ -1,9 +1,10 @@
 // bofw.h - BOFW, the shared BOF v1 object writer of the BC64 toolchain in src/bcc64 (BASM, BCC, BLINK; issue 118). The bdos libraries come from src/bdos.
 //
-// Include after std.b and bdosh.b (they bring stdio.b and the bdio wrappers):
+// Flat build (bc): include after std.b and bdosh.b (they bring stdio.b and the bdio wrappers):
 //   #include std.b
 //   #include bdosh.b
 //   #include bofw.b
+// Object build (bc --obj): #include X.b reads X.h and links X.o; bofw.b itself names the libraries it needs.
 // BOFW writes one BOF v1 module (design decision G15, host reference src/bof.py BofWriter) through one buffered
 // write handle. Every call writes one record kind and the bytes are identical to BofWriter driven by the same calls.
 //

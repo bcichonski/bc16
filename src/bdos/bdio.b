@@ -1,5 +1,12 @@
+#include bdio.h
 #include bdioh.b
+#include std.h
+#include strings.h
+#include stdio.h
 #link bdioa
+#link std
+#link strings
+#link stdio
 
 byte bdio_getstate()
 

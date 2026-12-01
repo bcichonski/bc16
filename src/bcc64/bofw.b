@@ -1,4 +1,11 @@
 #include bofw.h
+#include std.h
+#include bdosh.h
+#include bdioh.h
+#include stdio.h
+#link std
+#link bdosh
+#link stdio
 
 word bofw_fixaddr(word Pctx, word index)
 {

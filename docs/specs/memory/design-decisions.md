@@ -196,7 +196,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   and ["Linker algorithm (BLINK)"](../../analysis/07-self-hosted-compiler.md#linker-algorithm-blink); the decisions that depart from
   it or fill a gap are below.
 - **Usage:**
-  - **command line:** `cd src && python3 blink.py NAME [--lib DIR]`. `NAME` is a module name or a path, with or without `.o`; the
+  - **command line:** `cd src && python3 blink.py NAME [--lib DIR] [--map FILE]`. `NAME` is a module name or a path, with or without `.o`; the
     main object is `NAME.o` (lower case). The output is `NAME.prg` beside the main object: a raw image loaded at `#code`;
   - **module list:** `RUNTIME` first, then `NAME`, then each `de` (NEED) name not yet listed, in discovery order. A module `M` is
     `m.o`, searched in the main object's folder, then in the library folder (`src/bc/`, where `./buildos` writes `runtime.o`,
@@ -216,7 +216,12 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - **errors and output:** every error is printed on stderr as `blink: error: <message>`, and the exit status is `1`. A failed link
     creates no file and leaves an old `NAME.prg` as it was: the image is written through a temp file, only after every check
     passed. A successful link prints `blink: NAME -> NAME.prg, N bytes, K sections kept, D dropped` and exits `0`;
-  - **determinism:** the same objects give byte-identical output.
+  - **determinism:** the same objects give byte-identical output;
+  - **map (#126):** `--map FILE` also writes the global symbols of the link in the `bc81asmc --map` text format: the first line
+    `; bc81asmc map NAME.prg (linked by blink)`, then `; org 0xHHHH end 0xHHHH` (`#code` and `__end`), then one
+    `0xHHHH label NAME` line per global symbol (`__end`, and `__heap` when defined), sorted by address, then name. It is
+    written only by a clean link, through a temp file, so an error creates no map and leaves an old one as it was.
+    `scripts/check_memory_map.py` reads it; a linked `bdos.map` has no `sys_codeend`, so it is checked by `__end < 0x5d00`.
 - **Trade-offs:** requiring `F_main` also for an assembly-only program is the conservative reading of the issue, and `__heap`
   without a `#heap` is undefined rather than an error: both are assumptions to revisit with #121. There is no `disc full` check
   (no disc on the host; BLINK has it, phase 3), no library archive (`LIBB.L`, later) and no dependence on #188: the linker reads
@@ -922,7 +927,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - the contracts, the limits (80-character lines, 255-byte code units, 3 include levels) and the file-kind rule are in `docs/06-bcc64.md`, "Shared tool modules (RDR, PRE, BOFW)".
 - **Trade-offs:** the three modules are only as small as their callers allow: every program that includes one pays for every function it contains (until dead-code elimination, C9, keeps only what is called). The caller owns the memory and must size the contexts. Three include levels are less than the host B sources nest, which is enough for BASM's `.h` includes but not for the compiler passes, which will need more. A plain file whose first line looks like a texted record is read as texted. A BOF file is sector padded after `END`, and readers ignore the padding (G15; owner decision on #118).
 
-### C13. Object mode (`bc --obj`) writes a BOF v1 object through `bc81asmc --obj`, with `F_name` globals and private library copies (#121)
+### C13. Object mode (`bc --obj`) writes a BOF v1 object through `bc81asmc --obj`, with `F_name` globals; `#include X.b` reads `X.h` and links `X.o` (#121, #126)
 - **Purpose:** let a B program be linked with other modules (G15, G17, `blink.py`) instead of being one image, starting with
   one object per source file.
 - **Rationale:** `bc` already emits assembly text, and `bc81asmc --obj` (A14) is the one BOF writer (`bof.py`). So object
@@ -931,9 +936,13 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Usage:**
   - `bc --obj file.b` writes `file.obj.basm` beside the source and runs `bc81asmc --obj` on it, which writes `file.o`; the
     module name is the source stem. `--obj` with `--btap` is a usage error;
-  - each function defined in the main source file is `F_name`, exported with `.global`. Functions from an `#include`d `.b`
-    file are module-private copies with local labels, so a library included by two objects links without duplicate symbols
-    (the shared-library split is #126);
+  - each function defined in the main source file is `F_name`, exported with `.global`. **Include rule (#126):** with `--obj`,
+    `#include X.b` (in the main file or in any header it includes) reads `X.h` from the folder of `X.b` instead and adds `X`
+    to the `#link` list (first-seen order, no repeats, interleaved with explicit `#link` lines in the order met), so the
+    object gets a `de X` record. A missing `X.h` is an error: `object mode: #include X.b needs X.h`, exit 1, no `.o`; there is
+    no fallback to pasting the body. `#include X.h` is textual, the main file is never rewritten (so `bc --obj X.b` compiles a
+    library and exports its functions), and flat mode still pastes the `.b`. This replaces #121's private copies (its D3a): no
+    library function is compiled into a program module, each exists once in `X.o`;
   - a prototype without a body, and any other referenced label, is `.extern`; a referenced runtime `.def` constant (such as
     `os_metacall`) is copied as a `.def`;
   - one section per function, `.sect F_name`, holding the code and then its strings. The compiler does no dead-code
@@ -945,10 +954,10 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - a module that defines `main` must have a `#heap` line (A3): without it the default heap address would lie inside bdos
     when the program is linked at 0x6000, so `bc --obj` reports `object mode: a module with main needs #heap` and exits 1
     with no `.o`. A module without `main` is allowed and needs no `#heap`; the linker reports a missing `F_main`.
-- **Trade-offs:** each object carries its own copy of every library function it includes, so a program linked from several
-  objects that share a library holds several copies until #126. The compiler emits the whole of each object, and only the
-  linker's dead-code elimination removes unused code.
-- **Replaces:** nothing yet. C5 still describes the flat host build; G16 describes the ABI that object mode follows.
+- **Trade-offs:** a library must have a header, and a program that uses a library's functions declares them through the header
+  and the link (a `.b` library may not rely on the program's include order, see D14). The compiler emits the whole of each object, and only the linker's dead-code elimination removes unused code.
+- **Replaces:** #121's module-private library copies (D3a) since #126. C5 still describes the flat host build; G16 describes the ABI
+  that object mode follows.
 
 ### C14. Flat `bc` pastes the used sections of `#link`ed `.basm` modules (#122)
 - **Purpose:** move the assembly routines of the B libraries (the 30 functions whose body is only `asm "…"` text and
@@ -1306,6 +1315,41 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   17,966 to 18,114 bytes; `helloworld` and `texted` grew by 14 bytes (the `putnl` call). The slot address `0x007a` exists
   in `bdioa.basm` and in `bdosh.h`.
 - **Related:** C14, C17, G16, D12 (the same `bdio` area).
+
+### D14. Libraries are objects; every disc program and `BDOS.SYS` is linked by `blink.py` (#126)
+- **Purpose:** build the discs from linked images, not from flat compiles, so each library function exists once per image and the
+  pipeline uses the object format and linker that BLINK (phase 3) will copy.
+- **Rationale:** since #121 `bc --obj` writes objects and since #117 `blink.py` links them, but the build still pasted every library
+  into every program. With C13's include rule a library is compiled once, so the libraries must compile alone, and the programs
+  need nothing but the headers. Dependencies live in the library source, not in the header: BASM (PRE) reads `stdio.h`, `bdioh.h`
+  and `bdosh.h` (`bdosha.basm` includes `bdosh.h`), so those headers must stay free of `#include`/`#link` lines.
+- **Usage:**
+  - **library layout (bdos):** `X.h` (defines and prototypes), `X.b`, and `Xa.basm` for assembly routines; the objects are
+    `std stdio strings stdmem bdostools bdosargs bdosh bdioh bdio random`. `bdioh` is a library too (`bdioh.b` has
+    `bdio_tracksector_add` and `bdio_printexecres`); `bdio.h` is new and holds the prototypes of `bdio.b` (the bdio defines stay in
+    `bdioh.h`; `bdio` is in the shared libs of `src/tests/e2e_areas.py`, so `bdio.b` and `bdio.h` trigger every e2e area);
+  - **dependency lines:** a library `X.b` starts with `#include X.h`, then `#include Y.h` and `#link Y` for each library it
+    uses (and `#link Xa` for its module). In `X.o` they are `de` records, which blink follows transitively, so a program names
+    only its own libraries. In flat mode the lines are harmless (C14: no `Y.basm` for a B library);
+  - **programs:** a program includes the `.b` of what it calls (flat builds paste, object builds link) and, for the bdioh
+    defines and stdio functions it uses, adds `#include bdioh.h`, `#include stdio.h` and `#link stdio` itself: a flat
+    `#include bdosh.b` used to bring them in through `bdioh.b` -> `stdio.b`, an object build sees only `bdosh.h`;
+  - **build:** `./buildos` assembles `runtime.basm` and every `*a.basm` with `bc81asmc --obj`, compiles every library with
+    `bc --obj`, then `./bcl bdos`. `./bcl path/name` is `bc --obj path/name.b` then `blink.py path/name --map path/name.map`.
+    `buildtools` and `buildapps` run `./bcl` for each program; `buildasm` stages the sources and the library objects in
+    `build/asm`, builds the bcc64 libraries (`rdr pre bofw basmi`) with `bc --obj`, `basma` and `basm2a` with
+    `bc81asmc --obj`, and links `basm` and `basm2`. blink finds the library objects in the main object's folder and
+    `runtime.o` in `src/bc/`, so no `--lib` is given;
+  - **discs:** the manifests name the `.prg` files (`BDOS.SYS` is `bdos/bdos.prg`, `BASM.PRG` is `build/asm/basm.prg`);
+    `makedisc` converts only the boot sector. `*.prg` is ignored by git;
+  - **flat mode stays** (`./bcc`) for the ROM, the boot loader, `debug`, `fddtest`, `src/bc/code/*` and the e2e probe programs;
+  - `scripts/code_size.py` also measures the linked images as `prg/<stem>` rows, next to the flat rows.
+- **Trade-offs:** the build has two compile paths (flat and object) and more steps (about a dozen library objects before any
+  program); a library's dependency list is kept by hand, and a missing `#link` shows only at link time (a module-not-found or
+  undefined symbol error). Every linked image is 6 bytes shorter than its flat compile, so
+  a program that crosses a sector boundary (CHA.PRG) is one sector shorter and the files after it move. A program needs
+  `#include bdioh.h`/`stdio.h` lines the flat build did not need.
+- **Related:** C13 (the include rule), C14, G15, G17 (the `--map` file), D8, D13.
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).

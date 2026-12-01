@@ -1,4 +1,6 @@
 #!/bin/bash
+# Builds the disc utilities (ls cp format rm cha cat): ./bcl compiles each with bc --obj and links it with
+# blink.py into bdos/NAME.prg (the disc source, see disc.bddmanifest). Needs the objects from buildos.
 trap "exit 1" TERM
 export TOP_PID=$$
 
@@ -11,27 +13,27 @@ check_exit_code()
 }
 
 echo building ls...
-./bcc ./bdos/ls
+./bcl ./bdos/ls
 check_exit_code $?
 
 echo building cp...
-./bcc ./bdos/cp
+./bcl ./bdos/cp
 check_exit_code $?
 
 echo building format...
-./bcc ./bdos/format
+./bcl ./bdos/format
 check_exit_code $?
 
 echo building rm...
-./bcc ./bdos/rm
+./bcl ./bdos/rm
 check_exit_code $?
 
 echo building cha...
-./bcc ./bdos/cha
+./bcl ./bdos/cha
 check_exit_code $?
 
 echo building cat...
-./bcc ./bdos/cat
+./bcl ./bdos/cat
 check_exit_code $?
 
 echo done!

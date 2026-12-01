@@ -6,6 +6,7 @@
 #include strings.b
 #include bdostools.b
 #include bdosargs.b
+#include bdioh.h
 
 #define MODE_SET 0x10
 #define MODE_UNSET 0x20
