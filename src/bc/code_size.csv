@@ -181,3 +181,4 @@ date,program,start,bytes,basm_sha
 2026-12-01,bdos/bdos,0x0f00,18114,f80fa67c4146
 2026-12-01,bdos/helloworld,0x6000,514,389706ec983d
 2026-12-01,bdos/texted,0x6000,12875,956c5d72598b
+2026-12-01,bdos/bdos,0x0f00,19164,4707517f7390

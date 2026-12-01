@@ -1282,8 +1282,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   output, the program start, the slot install, `kil`), and fix the frame the dispatcher used.
 - **Rationale:** `bdio_call` is entered by bcOS (`os_metacall`, slot `0x37`), not by a B call (G16 "entry from outside B").
   So the entry is an assembly stub and the work is plain B. Before, the B `bdio_call` put its locals at the current
-  `sys_stackhead`, which during a program run is the frame base of `bdio_execute`: a bdio call of the program overwrote
-  `bdio_execute`'s locals. Starting the program through a B call moves `sys_stackhead` past those locals first.
+  `sys_stackhead`, which during a program run is the frame base of `execute` (the shell): a bdio call of the program
+  overwrote `execute`'s locals. Starting the program through a B call moves `sys_stackhead` past those locals first.
 - **Usage:**
   - the stub `bdio_call:` is inside `.sect F_bdio_install` of `bdioa.basm`, after the `ret` of `F_bdio_install`, so the
     section that installs the stub brings it along (every section stays a global `F_name` section). It stores A (byte,
@@ -1292,8 +1292,10 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     `sys_stackhead` (G16). It needs C17, since a module calls a B function;
   - `bdio_dispatch(byte regA, word regCSCI, word regDSDI)` in `bdio.b` is the former `bdio_call` body; branches, call
     numbers and results are unchanged. A new bdio call is a branch there;
-  - `bdio_execute` starts a loaded program with the B call `bdio_run(BDIO_USERMEM)` (`F_bdio_run`, a leaf that calls the
-    address), so the dispatcher's frame lies above the frame of `bdio_execute`;
+  - `bdio_load(Pfnameext)` (shell-only, `bdio.b`) finds, loads and checks a program and returns `BDIO_FEXEC_OK`; it does
+    not run it. The shell's `execute` reselects the original drive, calls `putnl()`, then starts the loaded program with
+    the B call `bdio_run(BDIO_USERMEM)` (`F_bdio_run`, a leaf that calls the address), so the dispatcher's frame lies
+    above the frame of `execute`;
   - `bdio_install()` writes the address of `bdio_call` into slot `0x37` (`0x007a`); `main` calls it. The slot address is a
     `.def bdio_slotaddr, 0x007a` in `bdioa.basm`, since the BASM library test (`test_e2e_basm_lib_6`) copies only `bdioh.h`;
   - `bdos_halt()` (`F_bdos_halt` in `bdosa.basm`) is `kil`; `bdio_fddout(byte value)` writes `value` to `FDD_PORT`, and
@@ -1306,6 +1308,24 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   17,966 to 18,114 bytes; `helloworld` and `texted` grew by 14 bytes (the `putnl` call). The slot address `0x007a` exists
   in `bdioa.basm` and in `bdosh.h`.
 - **Related:** C14, C17, G16, D12 (the same `bdio` area).
+
+### D14. The shell searches the active drive, then the other drive; a drive prefix on the program name searches only that drive (#128)
+- **Purpose:** run the utilities on A after `b:`, and a program on B after `a:`, without copying them, and keep the active drive the one the user chose.
+- **Rationale:** the system utilities and the BC64 toolchain live on A, while the work disc is in B. The search order is fixed, not configured. Rejected: a configurable search path variable (no use case, and it costs bdos bytes); leaving drive A active while the program runs (the program would start on A, and `ls` would list A instead of B).
+- **Usage:**
+  - a plain name is searched on the active drive, then on the other drive (A when B is active, B when A is active; A1), and the second search happens only on "not found" (`E0`); from A, B is searched only after B was selected successfully in this session (A2, below); if the other drive has no disc, the result is the plain `E0 file not found`; other errors are reported with no fallback, so a same-named program on the active drive always wins;
+  - `X:NAME` searches drive X only, with no fallback; a bare `a:` or `b:` still changes the active drive;
+  - the shell reselects the active drive before the program runs, so the program starts with it and the prompt keeps it;
+  - from A, B is searched only after B was selected successfully in this session (a bare `b:` or a `b:NAME`; A2). The
+    shell keeps that as a local of `main`, passed to `execute`, not in a scratch cell. Before that, a name that is not on
+    A gives the plain `E0 file not found`, and B is not touched. From B, A is always searched;
+  - the rule is documented in `docs/05-bdos.md` ("Shell").
+- **Rejected alternatives (A2):** selecting an empty drive makes the machine ask `Disk B name:` (`FloppyDriveV1.check`);
+  in headless runs that eats the next typed line and can create a blank disc, and at the console it asks for a disc on
+  every mistyped name. Rejected: a new FDD "has disc" command (new hardware ABI, out of scope), a headless-only emulator
+  change (emulator semantics, out of scope), and always selecting B (it prompts on every typo and breaks A-only sessions).
+- **Trade-offs:** `b:xyz` used to change the drive and ignore `xyz`; it now runs `XYZ.PRG` from B. A same-named program on the active drive that cannot run (for example, no X attribute) hides the one on the other drive; the user runs that copy with its prefix (`a:NAME` or `b:NAME`). From A, a program only on B is not found until B was
+  selected in the session.
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).
