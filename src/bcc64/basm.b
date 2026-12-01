@@ -1,4 +1,5 @@
 #include basm.h
+#link basma
 
 #code 0x6000
 #heap 0xe000
@@ -49,60 +50,6 @@ byte basm_say(word Ppre, word Ptext, word Pword, word len)
     memcpy(Pword, BASM_MSG + n, len);
     poke8(BASM_MSG + n + len, 0);
     return basm_error(Ppre, BASM_MSG);
-}
-
-word basm_scan(word Plist, word Pword)
-{
-    //the position of the NUL-terminated Pword in the blank-separated Plist, or 0xff (assembly: it is the hot loop)
-    Pword;
-    asm "psh cs";
-    asm "psh ci";
-    asm "mov a, 0x00";
-    asm "psh a";
-    Plist;
-    asm "basm_scan_entry:";
-    asm "pop a";
-    asm "pop di";
-    asm "pop ds";
-    asm "psh ds";
-    asm "psh di";
-    asm "psh a";
-    asm "basm_scan_cmp:";
-    asm "mov a, #dsdi";
-    asm "jmr z, :basm_scan_end";
-    asm "mov f, #csci";
-    asm "sub f";
-    asm "jmr nz, :basm_scan_skip";
-    asm "inc csci";
-    asm "inc dsdi";
-    asm "xor a";
-    asm "jmr z, :basm_scan_cmp";
-    asm "basm_scan_end:";
-    asm "mov a, #csci";
-    asm "jmr z, :basm_scan_found";
-    asm "sub 0x20";
-    asm "jmr z, :basm_scan_found";
-    asm "basm_scan_skip:";
-    asm "mov a, #csci";
-    asm "jmr z, :basm_scan_none";
-    asm "inc csci";
-    asm "sub 0x20";
-    asm "jmr nz, :basm_scan_skip";
-    asm "pop a";
-    asm "inc a";
-    asm "psh a";
-    asm "xor a";
-    asm "jmr z, :basm_scan_entry";
-    asm "basm_scan_none:";
-    asm "pop a";
-    asm "mov a, 0xff";
-    asm "psh a";
-    asm "basm_scan_found:";
-    asm "pop a";
-    asm "pop di";
-    asm "pop ds";
-    asm "mov cs, 0x00";
-    asm "mov ci, a";
 }
 
 word basm_find(word Plist, word Pword, word len)
@@ -371,57 +318,6 @@ byte basm_match(byte mn, byte nops)
         P <- P + 4;
     }
     return 0xff;
-}
-
-byte basm_strip(word P)
-{
-    //cuts the ; comment (not inside '...') and the blanks before it (assembly: it reads every character of a line)
-    P;
-    asm "mov ds, cs";
-    asm "mov di, ci";
-    asm "mov a, 0x00";
-    asm "psh a";
-    asm "basm_strip_loop:";
-    asm "mov a, #csci";
-    asm "jmr z, :basm_strip_cut";
-    asm "sub 0x27";
-    asm "jmr nz, :basm_strip_semi";
-    asm "pop a";
-    asm "xor 0x01";
-    asm "psh a";
-    asm "xor a";
-    asm "jmr z, :basm_strip_keep";
-    asm "basm_strip_semi:";
-    asm "mov a, #csci";
-    asm "sub 0x3b";
-    asm "jmr nz, :basm_strip_blank";
-    asm "pop a";
-    asm "psh a";
-    asm "or a";
-    asm "jmr z, :basm_strip_cut";
-    asm "xor a";
-    asm "jmr z, :basm_strip_keep";
-    asm "basm_strip_blank:";
-    asm "mov a, #csci";
-    asm "sub 0x20";
-    asm "jmr z, :basm_strip_next";
-    asm "mov a, #csci";
-    asm "sub 0x09";
-    asm "jmr z, :basm_strip_next";
-    asm "basm_strip_keep:";
-    asm "inc csci";
-    asm "mov ds, cs";
-    asm "mov di, ci";
-    asm "xor a";
-    asm "jmr z, :basm_strip_loop";
-    asm "basm_strip_next:";
-    asm "inc csci";
-    asm "xor a";
-    asm "jmr z, :basm_strip_loop";
-    asm "basm_strip_cut:";
-    asm "pop a";
-    asm "xor a";
-    asm "mov #dsdi, a";
 }
 
 byte basm_header(word Ppre, word P)

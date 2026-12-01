@@ -15,7 +15,7 @@ Sources are in `src/bdos/`:
 |---|---|
 | `boot.basm` | boot loader (assembly, loaded at `0x0e00`) |
 | `bdos.b` | the shell (`main`) plus start-up |
-| `bdio.b` | the disk/file I/O layer and the `bdio_call` dispatcher |
+| `bdio.b` | the disk/file I/O layer and the `bdio_dispatch` dispatcher (the entry stub `bdio_call` is in `bdioa.basm`) |
 | `bdioh.h`, `bdioh.b` | `bdioh.h` holds the constants, memory addresses, error codes and call numbers and the prototypes of `bdioh.b`; `bdioh.b` holds `bdio_tracksector_add` and `bdio_printexecres` |
 | `bdosh.b` | wrappers that user programs include to call bdio |
 | `bdostools.b` | `bdio_fnormalize` (converts `name.ext` to the catalog form) |
@@ -54,8 +54,10 @@ one `.sect F_name` with `.global F_name`. A program gets them through `#link NAM
 | `stringsa.basm` | `strpeek8`, `strpoke8`, `strnlen8`, `strcpy`, `strncpy`, `upchar`, `strnextword` | `strings.h` |
 | `stdmema.basm` | `mhead`, `mseeknode`, `mstackptr` | `mhead`: `stdmem.h`; the two helpers: `stdmem.b` |
 | `bdosha.basm` | `bdio_call` (the program-side wrapper; loads `BCOSMETA_BDOSCALLNO`) | `bdosh.h` |
-| `bdioa.basm` | `bdio_getstate` (loads `FDD_PORT`), `bdio_rngbyte` (loads `BDIO_RNG_PORT`), `bdio_get_procstackhead`, `bdio_get_sysstackhead` | `bdio.b` |
-| `bdosa.basm` | `eject` | `bdos.b` |
+| `bdioa.basm` | `bdio_getstate` (loads `FDD_PORT`), `bdio_rngbyte` (loads `BDIO_RNG_PORT`), `bdio_get_procstackhead`, `bdio_get_sysstackhead`, `bdio_fddout` (writes a byte to `FDD_PORT`), `bdio_run` (calls a program address), `bdio_install` (writes the slot `0x37`; the `bdio_call` entry stub is in the same section) | `bdio.b` |
+| `bdosa.basm` | `eject`, `bdos_halt` (`kil`) | `bdos.b` |
+| `basma.basm` | `basm_scan`, `basm_strip` (`src/bcc64`, BASM) | `basm.h` |
+| `basm2a.basm` | `basm2_look` (`src/bcc64`, BASM2) | `basm2.h` |
 | `fddtesta.basm` | `getFddPing` | `fddtest.b` |
 
 `bdio.b`, `bdos.b` and `fddtest.b` have no header, so their prototypes stay in the `.b`. Creating those headers is #126.
@@ -98,7 +100,7 @@ the assembler takes no char immediates.
    then jumps to `0x0f00`. On error it prints `err.` and halts. The boot sector ends with
    the disc signature `BD 05 01 01`.
 3. bdos start-up:
-   1. writes the address of `bdio_call` into bcOS `os_metatab[0x37]` (`0x007a`), so programs
+   1. `bdio_install()` writes the address of the `bdio_call` stub into bcOS `os_metatab[0x37]` (`0x007a`), so programs
       can call bdio through `os_metacall`;
    2. prints `bDOS 1.1 shell`, `<free> bytes free`, `reading disc...`;
    3. selects drive A and reads its catalog.
@@ -268,6 +270,11 @@ handle is open is not supported; no caller does it, and it is not guarded.
 
 User programs call bdio through the bcOS meta-call: `F = 0x37`, `A` = function,
 `CSCI` = param1, `DSDI` = param2, then `cal :os_metacall`. The result comes back in `CSCI`.
+bcOS jumps to the stub `bdio_call` (`bdioa.basm`, entered by bcOS, not by a B call). The stub stores `A` (byte), `CSCI`
+and `DSDI` (words) at `sys_stackhead` +0, +1 and +3 without moving `sys_stackhead`, and calls the B function
+`bdio_dispatch(byte regA, word regCSCI, word regDSDI)` in `bdio.b`, which has one branch per call number (decision
+[D13](specs/memory/design-decisions.md)). The shell starts a program with the B call `bdio_run`, so the dispatcher's
+frame lies above the frame of `bdio_execute`.
 In B, `#include bdosh.b` and use the wrappers:
 
 | No. | Wrapper (bdosh.b) | Parameters | Returns |
@@ -300,7 +307,7 @@ In B, `#include bdosh.b` and use the wrappers:
   current/total sequence, catalog track/sector, buffer counter, access mode (`0x0d`
   direct / `0x0b` buffered).
 - **Shell-only functions:** `bdio_ffindfile`, `bdio_getfreesect`, `bdio_execute` and
-  `bdio_freemem` are used by the shell and are not reachable through `bdio_call`.
+  `bdio_freemem` are used by the shell and are not reachable through `bdio_dispatch`.
 
 ### Buffered I/O
 

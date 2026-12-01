@@ -17,6 +17,8 @@ echo staging assembler sources in build/asm...
 rm -rf build/asm
 mkdir -p build/asm
 cp bdos/*.b bdos/*.h bcc64/*.b bcc64/*.h build/asm/
+# the hand-written assembly modules of bcc64 (#link basma, #link basm2a); the generated basm.basm/basm2.basm are not
+cp bcc64/basma.basm bcc64/basm2a.basm build/asm/
 check_exit_code $?
 
 echo building basm...

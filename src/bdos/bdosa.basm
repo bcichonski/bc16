@@ -1,5 +1,5 @@
-; bdosa.basm - assembly routines of bdos.b (eject of bdos.b), one .sect per
-;   routine.
+; bdosa.basm - assembly routines of bdos.b (eject, bdos_halt of bdos.b), one
+;   .sect per routine.
 ; Written from the compiled bodies of the former B functions with asm text, so
 ;   the bytes are the same.
 ; bc (flat build) pastes the sections a program uses (#link bdosa); bc --obj +
@@ -7,6 +7,7 @@
 ; The B side keeps only the prototype. No blank lines: the assembler rejects
 ;   them.
 .global F_eject
+.global F_bdos_halt
 .def os_metacall, 0x0008
 .sect F_eject
 F_eject:
@@ -14,4 +15,8 @@ F_eject:
                 psh a
                 pop f
                 cal :os_metacall
+                ret
+.sect F_bdos_halt
+F_bdos_halt:
+                kil
                 ret

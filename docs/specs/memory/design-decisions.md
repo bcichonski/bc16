@@ -968,8 +968,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     same `F_name`. A malformed module is an error that names the file;
   - after the C9 closure, the kept module fragments join the kept runtime fragments in one closure, and are emitted after
     them, in link order then file order;
-  - modules are named `<lib>a.basm`: `stda`, `stdioa`, `stringsa`, `stdmema`, `bdosha`, `bdioa`, `bdosa`, `fddtesta`. Each
-    name is 8 characters or fewer, and `std.b` can later become `std.o` without a clash (D2);
+  - modules are named `<lib>a.basm`: `stda`, `stdioa`, `stringsa`, `stdmema`, `bdosha`, `bdioa`, `bdosa`, `fddtesta` in
+    `src/bdos`, and `basma`, `basm2a` in `src/bcc64` (#125: the hot loops of BASM and BASM2). Each name is 8 characters or
+    fewer, and `std.b` can later become `std.o` without a clash (D2);
   - the `#link` line goes in the `.b` that holds the function's body, not in a header, so two `.b` files that include
     one header cannot define the same routine twice (D3). Prototypes stay in the `.h` files (std, stdio, strings, stdmem,
     bdosh), and in the `.b` for bdio, bdos and fddtest, which have no header (D6);
@@ -982,6 +983,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Bridge:** this is a bridge until #126 links every program with blink. Then the flat paste of modules is no longer needed,
   and the `#link` lines move into the headers as part of that split (D3).
 - `printf` joined `stdioa` in #123 (`F_printf`), reading its arguments by the G16 variadic rule.
+- The other direction, a module calling a B function, is C17 (#125); the bdio entry stub of `bdioa` is its user (D13).
 - **Related:** G16 (the ABI and the `F_name` symbols the routines follow), C13 (object mode), C9 (the dead-code closure),
   C11 (`runtime.basm`, the pattern this copies).
 ---
@@ -1046,6 +1048,24 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   263 bytes of code room, so any growth must be measured, and it may need to move to `basm2` or to a shared module. With
   several errors, `basm2` may report a different first one than `bc81asmc`. PRE replaces define names inside multi-character
   strings and after `:`, which the host does not do. Byte identity holds only for the sources that `bc81asmc --obj` accepts.
+
+### C17. Flat `bc`: a `#link`ed module calls a B function as `F_name`, and that function is kept (#125)
+- **Purpose:** let an assembly module of C14 call back into B (the bdio entry stub calls the dispatcher, D13), so that the
+  last `asm "…"` text of bdos and the BC64 toolchain can move into `.basm` modules.
+- **Rationale:** C14 covers only the direction B to assembly. A module that needs a B function has to name it, and a flat
+  build numbers the labels of B functions (`FNAME00xx`), which a hand-written module cannot know. The `F_name` of G16 is the
+  name a module already uses, so the compiler gives a B function that name when a module asks for it.
+- **Usage:**
+  - in a flat build, a B function `name` with a body gets the label `F_name` when a loaded `#link` module references
+    `F_name` and no loaded module defines it (`.extern F_name` in the module). Other functions keep their numbered labels;
+    the numbering of the other labels does not change;
+  - the dead-code closure (C9) keeps that function when a kept module section references it. A module section that nothing
+    reaches does not keep it;
+  - `bc --obj` is not affected: every B function is already `F_name` there (C13).
+- **Trade-offs:** a B function called from a module has a fixed name, so renaming it means changing the module. The B
+  signature (argument sizes and offsets, G16) is copied by hand into the module's stub.
+- **Bridge:** like C14, until #126 links every program with blink, which resolves `F_name` itself.
+- **Related:** C14 (modules), C9 (closure), G16 (the ABI), D13 (the first user).
 
 ---
 
@@ -1257,6 +1277,36 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - one error value, `0xf3`, covers both places (one value per meaning, #38); `0xf4`–`0xfe` stay free.
 - **Trade-offs:** the largest-gap rule can leave several small gaps that no file can use, so a disc can report `disc full` while some free sectors remain; a file that outgrew its gap keeps the sectors that fit and must be removed by hand. `DEFRAG` (moving files together) is a follow-up. Creating a file while the write handle is open is not supported (not guarded).
 
+### D13. The bdio entry is a stub in `bdioa.basm` that calls the B function `bdio_dispatch`; programs start through `bdio_run` (#125)
+- **Purpose:** remove the last text `asm "…"` from `src/bdos` and `src/bcc64` (the `bdio_call` prologue, the FDD port
+  output, the program start, the slot install, `kil`), and fix the frame the dispatcher used.
+- **Rationale:** `bdio_call` is entered by bcOS (`os_metacall`, slot `0x37`), not by a B call (G16 "entry from outside B").
+  So the entry is an assembly stub and the work is plain B. Before, the B `bdio_call` put its locals at the current
+  `sys_stackhead`, which during a program run is the frame base of `bdio_execute`: a bdio call of the program overwrote
+  `bdio_execute`'s locals. Starting the program through a B call moves `sys_stackhead` past those locals first.
+- **Usage:**
+  - the stub `bdio_call:` is inside `.sect F_bdio_install` of `bdioa.basm`, after the `ret` of `F_bdio_install`, so the
+    section that installs the stub brings it along (every section stays a global `F_name` section). It stores A (byte,
+    offset 0), CSCI (word, offset 1) and DSDI (word, offset 3) at the current `sys_stackhead` with the runtime store
+    helpers, calls `F_bdio_dispatch` and returns with the result in CSCI. It has no frame of its own, so it does not move
+    `sys_stackhead` (G16). It needs C17, since a module calls a B function;
+  - `bdio_dispatch(byte regA, word regCSCI, word regDSDI)` in `bdio.b` is the former `bdio_call` body; branches, call
+    numbers and results are unchanged. A new bdio call is a branch there;
+  - `bdio_execute` starts a loaded program with the B call `bdio_run(BDIO_USERMEM)` (`F_bdio_run`, a leaf that calls the
+    address), so the dispatcher's frame lies above the frame of `bdio_execute`;
+  - `bdio_install()` writes the address of `bdio_call` into slot `0x37` (`0x007a`); `main` calls it. The slot address is a
+    `.def bdio_slotaddr, 0x007a` in `bdioa.basm`, since the BASM library test (`test_e2e_basm_lib_6`) copies only `bdioh.h`;
+  - `bdos_halt()` (`F_bdos_halt` in `bdosa.basm`) is `kil`; `bdio_fddout(byte value)` writes `value` to `FDD_PORT`, and
+    `bdio_configure`, `bdio_iosec` and `bdio_setdrive` send their bytes through it in the order the asm did;
+  - `putdecwnl` calls `putnl()` instead of a text `cal :print_newline`;
+  - `src/tests/test_no_text_asm.py` fails if a `.b` or `.h` under `src/bdos` or `src/bcc64` has a text `asm "…"`. Raw-byte
+    `asm item, …;` (C10) is allowed.
+- **Trade-offs:** each bdio call costs two extra calls (stub to dispatcher) and the store helpers; the argument layout of
+  `bdio_dispatch` is copied by hand into the stub, so a change of its parameters must change the stub. `BDOS.SYS` grew from
+  17,966 to 18,114 bytes; `helloworld` and `texted` grew by 14 bytes (the `putnl` call). The slot address `0x007a` exists
+  in `bdioa.basm` and in `bdosh.h`.
+- **Related:** C14, C17, G16, D12 (the same `bdio` area).
+
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).
 - **Rationale:** compiler output churned every PR that touched the compiler, and the ignore list had drifted from what was tracked (37 tracked-but-ignored files).
@@ -1397,7 +1447,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - **calling B from assembly:** move `sys_stackhead` forward past the routine's own frame (`stackheadrll8`, as in generated code),
     store the arguments, `cal`, move it back. A leaf routine that keeps nothing on the software stack doesn't touch `sys_stackhead`;
   - **entry from outside B:** code entered by something other than a B call is an assembly stub that builds a frame and calls B:
-    bcOS calling `bdio_call` through slot `0x37`, and the program entry in `runtime.basm`, which refers to `F_main`;
+    bcOS calling `bdio_call` through slot `0x37` (D13), and the program entry in `runtime.basm`, which refers to `F_main`;
   - **symbol names:** a B function `name` is the global symbol `F_name` (one namespace, so the prefix keeps B's `peek16` apart from
     the runtime's `peek16`). `G_name` is reserved for B globals. Every other label (jump and string labels of a B function, assembly
     labels like `poke16` or `sys_stackhead`) is local to its module and isn't callable from B by name. An assembly routine callable

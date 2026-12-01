@@ -30,8 +30,9 @@ MODULES = {
     "stringsa": ("strpeek8", "strpoke8", "strnlen8", "strcpy", "strncpy", "upchar", "strnextword"),
     "stdmema": ("mhead", "mseeknode", "mstackptr"),
     "bdosha": ("bdio_call",),
-    "bdioa": ("bdio_getstate", "bdio_rngbyte", "bdio_get_procstackhead", "bdio_get_sysstackhead"),
-    "bdosa": ("eject",),
+    "bdioa": ("bdio_getstate", "bdio_rngbyte", "bdio_get_procstackhead", "bdio_get_sysstackhead",
+              "bdio_fddout", "bdio_run", "bdio_install"),
+    "bdosa": ("eject", "bdos_halt"),
     "fddtesta": ("getFddPing",),
 }
 ALL_FUNCTIONS = [name for names in MODULES.values() for name in names]
@@ -71,8 +72,9 @@ def b_sources():
 class BdosModulesTests(unittest.TestCase):
     def test_there_are_30_routines(self):
         # 30 routines of #122 + printf (#123) + the 2 allocator helpers of stdmema (mseeknode, mstackptr, #124)
-        self.assertEqual(len(ALL_FUNCTIONS), 33)
-        self.assertEqual(len(set(ALL_FUNCTIONS)), 33)
+        # + bdio_fddout, bdio_run, bdio_install, bdos_halt (#125)
+        self.assertEqual(len(ALL_FUNCTIONS), 37)
+        self.assertEqual(len(set(ALL_FUNCTIONS)), 37)
 
     def test_stdmem_b_has_no_asm(self):
         # #124: the allocator is B only; stores go through poke16, register values come back from

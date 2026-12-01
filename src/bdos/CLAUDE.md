@@ -23,14 +23,17 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
 
 - **Boot:** `boot.basm` (`.org 0x0e00`) reads sectors `0x20..0xbf` to `0x0f00` and jumps
   there.
-- **`bdos.b`:** the shell `main`. It writes `bdio_call` into bcOS slot `0x37`, then reads a
+- **`bdos.b`:** the shell `main`. It calls `bdio_install()`, which writes the `bdio_call` stub into bcOS slot `0x37`, then reads a
   command line into `0x0dd2` and runs `NAME.PRG` from the disk at `0x6000`. It `#include`s
   `bdio.b`, the actual I/O layer.
 - **User programs** reach bdio only through `bdosh.b`. Its wrappers set `F=0x37`,
-  `A=call`, `CSCI=param1`, `DSDI=param2` and call `os_metacall`. `bdio_call` in `bdio.b`
-  dispatches on `A`.
+  `A=call`, `CSCI=param1`, `DSDI=param2` and call `os_metacall`. The stub `bdio_call`
+  (in `bdioa.basm`, D13) passes `A`, `CSCI` and `DSDI` to the B function `bdio_dispatch` in `bdio.b`, which dispatches on `A`.
+  `bdio_execute` starts programs with the B call `bdio_run`, so the dispatcher's frame lies above its own.
 - **`bdioh.b`** holds every shared constant: FDD commands, catalog and descriptor offsets,
   error codes, bdio call numbers and **fixed memory addresses**.
+- **No text `asm "…"`:** `src/bdos` and `src/bcc64` have none (`src/tests/test_no_text_asm.py`). Assembly goes into a
+  `*a.basm` module; a module calls a B function as `F_name` (C17). Raw-byte `asm item, …;` is allowed.
 - **Libraries:** `std.b`, `stdio.b`, `strings.b`, `stdmem.b`, `bdostools.b`, `random.b` (opt-in `random(max)`;
   include after `bdosh.b`, it includes nothing itself), `bdosargs.b` (opt-in argument helpers of the utilities:
   `getdrive`, `getswitch`, `argfile`, `printusage`, …; include after `bdostools.b`, it includes nothing itself).
@@ -38,7 +41,7 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
 - **Library modules (`*a.basm`, #122):** the assembly routines of the libraries, one `.sect F_name` + `.global F_name`
   per routine, written from the compiled bodies of the B functions they replace: `stda.basm` (`std.b`), `stdioa.basm`
   (`stdio.b`, incl. `printf`), `stringsa.basm` (`strings.b`), `stdmema.basm` (`stdmem.b`), `bdosha.basm` (`bdosh.b`), `bdioa.basm`
-  (`bdio.b`), `bdosa.basm` (`bdos.b`), `fddtesta.basm` (`fddtest.b`). The `.b` keeps a prototype and one `#link NAME`
+  (`bdio.b`: FDD port output, program start, slot install and the `bdio_call` stub), `bdosa.basm` (`bdos.b`, incl. `bdos_halt`), `fddtesta.basm` (`fddtest.b`). The `.b` keeps a prototype and one `#link NAME`
   line. The routine list is in `docs/05-bdos.md` ("Library modules"). `./buildos` builds each module to `*.o`.
 - **Programs:** `ls`, `cp`, `rm`, `cat`, `cha`, `format` and `helloworld` are on `os.bdd` (`helloworld` is on `utils.bdd` too).
   `texted`, `theodore` and `calc` are on `utils.bdd` (run `b:` first). `calc` is a bdos program (`#code 0x6000`, a heap,
@@ -48,7 +51,7 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
 
 - **New bdio call:**
   1. add the number in `bdioh.b`;
-  2. add a branch in `bdio_call` (`bdio.b`);
+  2. add a branch in `bdio_dispatch` (`bdio.b`);
   3. add a wrapper in `bdosh.b`;
   4. document it in `docs/05-bdos.md`.
 

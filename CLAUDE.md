@@ -170,8 +170,8 @@ without the other and the system breaks silently.
 - **bcOS system calls:** called via `F` = function number, then `cal :os_metacall`
   (`0x0008`). The `os_metatab` indices are an ABI used by the compiler runtime, bdos and
   apps.
-- **The bdio hook:** bdos writes `bdio_call` into bcOS table slot `0x37` (`0x007a`) at
-  start-up.
+- **The bdio hook:** bdos writes the stub `bdio_call` (`bdioa.basm`, D13) into bcOS table slot `0x37` (`0x007a`) at
+  start-up (`bdio_install()`); the stub calls the B function `bdio_dispatch` in `bdio.b`.
 - **Memory map:**
   - bcOS: `0x0000–0x0d6b`
   - bdio variables: from `0x0d80`

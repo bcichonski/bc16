@@ -1,5 +1,6 @@
-; bdioa.basm - assembly routines of bdio.b (port reads and stack head getters
-;   of bdio.b), one .sect per routine.
+; bdioa.basm - assembly routines of bdio.b (FDD port, stack head getters,
+;   program run, slot 0x37 install + the bdio_call entry stub), one .sect
+;   per routine.
 ; Written from the compiled bodies of the former B functions with asm text, so
 ;   the bytes are the same.
 ; bc (flat build) pastes the sections a program uses (#link bdioa); bc --obj +
@@ -11,8 +12,17 @@
 .global F_bdio_rngbyte
 .global F_bdio_get_procstackhead
 .global F_bdio_get_sysstackhead
+.global F_bdio_fddout
+.global F_bdio_run
+.global F_bdio_install
 .extern peek16
+.extern poke16
 .extern sys_stackhead
+.extern stackvar8gt8
+.extern stackvar8gt16
+.extern stackvar8st8
+.extern stackvar8st16
+.extern F_bdio_dispatch
 .sect F_bdio_getstate
 F_bdio_getstate:
                 mov cs, 0x00
@@ -36,4 +46,47 @@ F_bdio_get_procstackhead:
 F_bdio_get_sysstackhead:
                 .mv dsdi, :sys_stackhead
                 cal :peek16
+                ret
+.sect F_bdio_fddout
+F_bdio_fddout:
+                mov a, 0x00
+                cal :stackvar8gt8
+                mov a, ci
+                mov di, FDD_PORT
+                out #di, a
+                ret
+.sect F_bdio_run
+F_bdio_run:
+                mov a, 0x00
+                cal :stackvar8gt16
+                cal csci
+                ret
+; bdio_install writes bdio_call into bcOS slot 0x37 (BCOSMETA_BDOSCALLADDR
+;   0x007a, bdosh.h). bdio_call is in this section, so it comes along.
+.sect F_bdio_install
+F_bdio_install:
+                .mv csci, :bdio_call
+                .def bdio_slotaddr, 0x007a
+                .mv dsdi, :bdio_slotaddr
+                cal :poke16
+                ret
+; bdio_call: entered by bcOS (os_metacall, F=0x37), not by a B call. A, CSCI
+;   and DSDI become the arguments of bdio_dispatch(byte regA, word regCSCI,
+;   word regDSDI) at sys_stackhead +0/+1/+3; no frame of its own (G16), so
+;   sys_stackhead stays. The result comes back in CSCI.
+bdio_call:      psh a
+                psh cs
+                psh ci
+                mov cs, ds
+                mov ci, di
+                mov a, 0x03
+                cal :stackvar8st16
+                pop ci
+                pop cs
+                mov a, 0x01
+                cal :stackvar8st16
+                pop ci
+                mov a, 0x00
+                cal :stackvar8st8
+                cal :F_bdio_dispatch
                 ret

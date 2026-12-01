@@ -190,7 +190,9 @@ def measure_all(root, ids=None):
         module_folder = os.path.join(root, MODULE_DIR)
         if os.path.isdir(module_folder) and os.path.isdir(os.path.join(tmp, "bdos")):
             for name in os.listdir(module_folder):
-                if name.endswith((".b", ".h")):
+                if name.endswith((".b", ".h")) or (
+                        # hand-written .basm modules of BASM/BASM2 (#link basma, #link basm2a), as above
+                        name.endswith(".basm") and not os.path.isfile(os.path.join(module_folder, name[:-5] + ".b"))):
                     shutil.copyfile(os.path.join(module_folder, name), os.path.join(tmp, "bdos", name))
 
         def build(source):
