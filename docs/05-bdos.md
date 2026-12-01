@@ -43,7 +43,7 @@ data) are committed. `os.bdd`, `utils.bdd` and the ROM are build outputs too and
 ## Libraries as objects
 
 Since #126 (decisions [C13](specs/memory/design-decisions.md#c13-object-mode-bc---obj-writes-a-bof-v1-object-through-bc81asmc---obj-with-f_name-globals-include-xb-reads-xh-and-links-xo-121-126)
-and [D14](specs/memory/design-decisions.md#d14-libraries-are-objects-every-disc-program-and-bdossys-is-linked-by-blinkpy-126))
+and [D15](specs/memory/design-decisions.md#d15-libraries-are-objects-every-disc-program-and-bdossys-is-linked-by-blinkpy-126))
 a library is a header, a source and, when it has assembly routines, a module: `X.h` (defines and prototypes), `X.b` and `Xa.basm`.
 `./buildos` builds each one into an object once, and every program links it:
 

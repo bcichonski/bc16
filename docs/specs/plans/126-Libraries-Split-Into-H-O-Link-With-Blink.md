@@ -417,7 +417,7 @@ build-using tasks must not overlap in this worktree.
     dependency lines, how programs are built and put on the discs), `docs/06-bcc64.md` and `src/bcc64/CLAUDE.md`
     (`buildasm`), `src/bdos/CLAUDE.md`, `docs/02-assembler.md`/blink docs if they describe blink's CLI, and
     `docs/specs/memory/design-decisions.md`: C13 amended in place (title, usage, trade-offs: no more private copies),
-    new **D14** (library layout and build: D3–D6, D8), G17 (the `--map` file).
+    new **D15** (renumbered: #128 took D14 in open PR #202) (library layout and build: D3–D6, D8), G17 (the `--map` file).
 *   **Definition of Done**: every statement matches the code (commands copied from the scripts); no doc says programs
     are built with `bcc` or that `.sectors` go on the discs; C13 no longer says "private library copies"; D14 exists; no
     edits to unrelated decisions; markdown links resolve.

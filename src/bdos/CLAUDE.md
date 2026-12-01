@@ -35,7 +35,7 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
   error codes, bdio call numbers and **fixed memory addresses**.
 - **No text `asm "…"`:** `src/bdos` and `src/bcc64` have none (`src/tests/test_no_text_asm.py`). Assembly goes into a
   `*a.basm` module; a module calls a B function as `F_name` (C17). Raw-byte `asm item, …;` is allowed.
-- **Libraries (#126, D14):** `std.b`, `stdio.b`, `strings.b`, `stdmem.b`, `bdostools.b`, `bdioh.b`, `bdio.b`, `random.b` (opt-in `random(max)`;
+- **Libraries (#126, D15):** `std.b`, `stdio.b`, `strings.b`, `stdmem.b`, `bdostools.b`, `bdioh.b`, `bdio.b`, `random.b` (opt-in `random(max)`;
   include after `bdosh.b` in a flat build), `bdosargs.b` (opt-in argument helpers of the utilities:
   `getdrive`, `getswitch`, `argfile`, `printusage`, …; include after `bdostools.b` in a flat build). Each library is a header `X.h`, a source
   `X.b` and, for assembly routines, `Xa.basm`, and `./buildos` builds every one to `X.o` with `bc --obj`. With `--obj` a program's `#include X.b`

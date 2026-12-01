@@ -203,7 +203,7 @@ without the other and the system breaks silently.
   checks the addresses above against those maps after a build.
 - **Object files (BOF v1):** `bc81asmc --obj file.basm` writes `file.o` and `bc81asmc --dump file.o` prints it (#115,
   A14, format in G15). `./buildos` builds `src/bc/runtime.o` from `src/bc/runtime.basm`, the 8 library module objects `src/bdos/<name>.o` from `src/bdos/<name>.basm` (#122) and, with `bc --obj`, one object per B library (`std.o`, `stdio.o`, …; #126). `src/blink.py` (#117) links objects: `blink.py` imports `bof.py`, `blink.py NAME --map FILE` also writes the symbol map, and `bc --obj file.b` (#121) writes `file.o` through
-  `bc81asmc --obj`, the module named after the source stem. With `--obj`, `#include X.b` reads `X.h` and adds `#link X` instead of pasting the body (C13); a library lists its own dependencies (D14).
+  `bc81asmc --obj`, the module named after the source stem. With `--obj`, `#include X.b` reads `X.h` and adds `#link X` instead of pasting the body (C13); a library lists its own dependencies (D15).
   `scripts/code_size.py` also measures the linked disc images as `prg/<stem>` rows.
   `bof.py` is the shared BOF v1 module (writer, reader, dump), so change the format there and in G15 together.
 - **Disk layout:** the boot loader range and the catalog location are requirements stated in

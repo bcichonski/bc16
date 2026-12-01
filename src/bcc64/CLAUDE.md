@@ -14,7 +14,7 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
 `rdr.b` (line reader), `pre.b` (preprocessor) and `bofw.b` (BOF v1 object writer) are include libraries; `basmi.b` is built the same way. Include them after
 `std.b` and `bdosh.b`, and include `rdr.b` before `pre.b`. In an object build each is a library object (`rdr.o`, `pre.o`, `bofw.o`, `basmi.o`).
 - Each `X.b` starts with `#include X.h`, and every `#define` and prototype is in the header (`src/tests/test_bcc64_headers.py`). Its dependency lines follow
-  (`#include Y.h` + `#link Y`, for example `rdr.b`: `std`, `bdosh`, `stdio`; `pre.b`: `std`, `rdr`, `bdosh`), so the library compiles alone (D14).
+  (`#include Y.h` + `#link Y`, for example `rdr.b`: `std`, `bdosh`, `stdio`; `pre.b`: `std`, `rdr`, `bdosh`), so the library compiles alone (D15).
 - They have no globals and no fixed addresses: the caller provides the context blocks (`X_CTX_LEN`).
 - Function names start with `rdr_`, `pre_` or `bofw_`, and must not clash with a bdos library function (the build fails on a duplicate).
 

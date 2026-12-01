@@ -955,7 +955,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     when the program is linked at 0x6000, so `bc --obj` reports `object mode: a module with main needs #heap` and exits 1
     with no `.o`. A module without `main` is allowed and needs no `#heap`; the linker reports a missing `F_main`.
 - **Trade-offs:** a library must have a header, and a program that uses a library's functions declares them through the header
-  and the link (a `.b` library may not rely on the program's include order, see D14). The compiler emits the whole of each object, and only the linker's dead-code elimination removes unused code.
+  and the link (a `.b` library may not rely on the program's include order, see D15). The compiler emits the whole of each object, and only the linker's dead-code elimination removes unused code.
 - **Replaces:** #121's module-private library copies (D3a) since #126. C5 still describes the flat host build; G16 describes the ABI
   that object mode follows.
 
@@ -1316,7 +1316,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   in `bdioa.basm` and in `bdosh.h`.
 - **Related:** C14, C17, G16, D12 (the same `bdio` area).
 
-### D14. Libraries are objects; every disc program and `BDOS.SYS` is linked by `blink.py` (#126)
+### D15. Libraries are objects; every disc program and `BDOS.SYS` is linked by `blink.py` (#126)
 - **Purpose:** build the discs from linked images, not from flat compiles, so each library function exists once per image and the
   pipeline uses the object format and linker that BLINK (phase 3) will copy.
 - **Rationale:** since #121 `bc --obj` writes objects and since #117 `blink.py` links them, but the build still pasted every library
