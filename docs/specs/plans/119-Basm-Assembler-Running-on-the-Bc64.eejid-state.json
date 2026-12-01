@@ -142,8 +142,15 @@
       "reason": "verification round cap (3) reached: round 3 returned 2 CODE findings (timing prints in two e2e tests, G11); they were fixed in rework (commit after 227a451) but a 4th verifier round is not allowed, and the round-3 review covered only those prints, not the A3\u2013A5 changes"
     },
     "finalize": {
-      "status": "in_progress",
-      "pr_urls": []
+      "status": "done",
+      "pr_urls": [
+        {
+          "repo": "bc16",
+          "pr_url": "https://github.com/bcichonski/bc16/pull/197",
+          "pr_pending": false
+        }
+      ],
+      "mode": "bail-out"
     },
     "pr_monitor": {
       "status": "pending",
@@ -161,7 +168,7 @@
         "kind": "BE",
         "repo": "bc16",
         "estimate_hours": 5.5,
-        "done_hours": 4
+        "done_hours": 5.0
       }
     ],
     "sub_issues": [],
