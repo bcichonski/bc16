@@ -986,7 +986,36 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   C11 (`runtime.basm`, the pattern this copies).
 ---
 
-### C15. The BC64 assembler is two programs, BASM and BASM2, joined by a binary `.BAI` file (#119)
+### C15. Library B code never reads registers left by a B expression; assembly helpers return one value (#124)
+- **Purpose:** keep `stdmem.b` free of `asm`, so that no B code depends on what the compiler's local-variable code leaves
+  in registers. Before #124, `malloc` read `dsdi` after `mseek` and stored through an address a local expression left
+  there; any change to the runtime helpers could break the allocator silently.
+- **Rationale:** a value from assembly comes back as the return value of a call, in `csci` (G4, G16), and B stores it.
+  No hidden state passes between helpers: a runtime scratch cell (`sys_seektmp`) or a data cell in the module would make
+  the helpers depend on call order and on runtime internals.
+- **Usage:**
+  - an assembly helper of a library module (C14) returns exactly one value in `csci` and keeps nothing between calls;
+    B code stores through `poke16` and never reads a register left by an expression;
+  - the allocator's helpers, in `stdmema.basm` with prototypes in `stdmem.b` (#124 D2):
+    - `mseeknode(size)` calls the runtime's `mseek(size)` and returns the **node**. Fit case: `mseek` gives `csci` = the
+      node, `dsdi` = its next, so the helper returns `csci`. End case: `mseek` gives `csci` = `dsdi` = terminal node + 4,
+      so the helper compares the two itself and returns `csci - 4`. No memory cell is kept;
+    - `mstackptr()` returns the hardware stack pointer as the calling B function sees it. The `cal` into the helper pushed
+      a 3-byte call frame, so the helper adds 3 to `sssi`. `mtotal` then equals the former inline `mov cs, ss` / `mov ci, si`;
+  - B derives `mseek`'s second result from the node: `malloc` reads `next = #(node + 2)`. next = 0 is the terminal node
+    (end case: the free address is node + 4, the new chunk ends the heap). Otherwise the gap after the node fits
+    (fit case: the node is the chunk's predecessor, the free address is next). The runtime's `mseek` comment disagrees with
+    its code; the rule follows the code.
+- **Trade-offs:** each allocation makes one more call than the inline code, so the programs that allocate grow (the
+  size record, `scripts/code_size.py`, shows it). `mseek`'s search is not repeated and the runtime is unchanged.
+- **Rejected (#124 D3):** `sys_seektmp`, the runtime's scratch cell (a hidden dependency on runtime internals); a documented
+  `mseek` output cell (still global state, and it changes the runtime ABI); a data cell in `stdmema` (hidden state, and it
+  breaks the C14 rule that a module has only `F_` sections); a second `mseek` call (doubles the search); the search
+  rewritten in B (bigger and slower, not asked for).
+- **Related:** C14 (the modules and their flat paste), C9 and C11 (the runtime `mseek`, `peek16`, `poke16`), G4 and G16
+  (register and ABI conventions), `docs/05-bdos.md` "Library modules".
+
+### C16. The BC64 assembler is two programs, BASM and BASM2, joined by a binary `.BAI` file (#119)
 - **Purpose:** an assembler that runs on the BC64 and writes the same object as `bc81asmc --obj` (A14), each program within
   the 32,640-byte limit of one PRG.
 - **Rationale:** the shared base (`std.b`, `bdosh.b`, RDR, PRE and BOFW) alone is 26,677 bytes, so one program with the

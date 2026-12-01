@@ -1,6 +1,6 @@
 # bcc64 (the BC64 toolchain written in B)
 
-Reference: `docs/06-bcc64.md`. Decisions C12 and C15 in `docs/specs/memory/design-decisions.md`.
+Reference: `docs/06-bcc64.md`. Decisions C12 and C16 in `docs/specs/memory/design-decisions.md`.
 
 This folder holds the B sources of the tools that will run on the BC64 itself: the assembler (#119: `basm`, which is BASM.PRG, pass 1, and `basm2`, which is BASM2.PRG, pass 2), and later the
 linker BLINK and the compiler BCC (`docs/analysis/08-self-hosted-roadmap.md`). They are **not part of bdos**. They are
