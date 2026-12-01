@@ -1329,8 +1329,12 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   run in parallel and only for what a change can affect.
 - **Usage:**
   - the pyramid and the tiers are described in `README.md`, "Testing"; an edge case goes into a unit test when possible, else into the full e2e tier;
-  - tiers: `happy` (explicit test ids, `HAPPY` in `src/tests/e2e_areas.py`, at least one per area that has modules) and `full` (every e2e test,
-    happy is a subset). `python3 run_tests.py --tier happy|full` (default `full`);
+  - tiers: `happy` (explicit test ids, `HAPPY` in `src/tests/e2e_areas.py`, at least one per area that has modules), `quick` (`full` without the
+    `SLOW` modules: every other module whole, a slow module only its `HAPPY` ids, dropped when it has none; with `--changed`, a slow module runs whole
+    when a source it pins (`SLOW_PINS`) or its own test file changed) and `full` (every e2e test; happy ⊆ quick ⊆ full).
+    `python3 run_tests.py --tier happy|quick|full` (default `full`). `SLOW` = the modules that take 120 s or more in a 12-job run on the fast
+    emulator, listed by hand (a new slow module is added to `SLOW` by hand). A slow module's source pins name only the repo paths that only that
+    module checks, so editing one of them runs its identity test even in quick;
   - areas are the doc pages: `emulator`, `assembler`, `compiler`, `bcos`, `bdos`, `bcc64` (apps and utilities are bdos; the BC64 toolchain in `src/bcc64/` is bcc64, #118). `MODULE_AREA` maps every e2e module
     to one area (a unit test fails for an unmapped one; the runner still runs an unmapped module in the full tier). `--area NAME` (repeatable)
     runs the modules of those areas; the assembler has no e2e module yet, so selecting only it reports FAIL "no e2e tests selected";
@@ -1342,13 +1346,16 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `--jobs N` (default: CPU count) runs the e2e modules as parallel `unittest` processes and merges them into one result with the same counts;
     `--jobs 1` and `--update-golden` run one process (goldens are shared between modules);
   - CI (`.github/workflows/tests.yml`): `unit` on push and PR; `e2e-happy` on PR only (timeout 5 minutes); on push to `master`, and on the nightly 03:00 UTC and manual runs (every area), `e2e-areas` selects
-    the areas and an `e2e (<area>)` matrix job runs each (timeout 10 minutes, `fail-fast: false`); a docs-only push runs no e2e job;
+    the areas and an `e2e (<area>)` matrix job runs each (timeout 60 minutes, `fail-fast: false`); a docs-only push runs no e2e job;
   - a new e2e test is added to the map, and to `HAPPY` only if it is a main flow;
-  - development loop (D10): while developing, run `--group unit`, `--group e2e --tier happy` and `--group e2e --changed origin/master` (the e2e
-    areas the change affects; none affected runs nothing); the full suite runs once, just before pushing the PR. Stated in `README.md`, "Testing".
+  - development loop (D10): while developing, run `--group unit` and `--group e2e --changed origin/master --tier quick` (the e2e areas the change
+    affects, quick tier; none affected runs nothing); `--group e2e --tier happy` remains the PR CI check and a smoke run. The full suite runs once,
+    just before pushing the PR. Stated in `README.md`, "Testing".
 - **Trade-offs:** PRs do not run the full e2e suite, so a PR can merge with an edge-case failure that only the master run catches; the owner
   accepted this (#175). The map must be kept in step with the tests (checked by unit tests). The chain reaction runs every area for most source
-  changes, so the saving is mostly on docs, bdos-only and test-only changes.
+  changes, so the saving is mostly on docs, bdos-only and test-only changes. The quick tier leaves the whole runs of the eight slow modules
+  (`basm_obj_runtime`, `basm_lib_1`, `basm_lib_2`, `basm_lib_3`, `basm_lib_4`, `basm_lib_6`, `basm_obj`, `shared_modules`) out until the pre-PR full run;
+  their happy ids stay in quick, and a change to a pinned source runs its module whole.
 
 ### G14. One ISA module is the only place the bc8183 encoding is written
 - **Purpose:** the CPU and the assembler cannot disagree on an opcode, because there is one copy of every number (#5).
