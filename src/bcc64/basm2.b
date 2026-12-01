@@ -1,4 +1,5 @@
 #include basm2.h
+#link basm2a
 
 #code 0x6000
 #heap 0xe000
@@ -64,51 +65,6 @@ byte basm2_fail(word line, word Ptext, word Pname, word n)
         putnl();
     }
     return BASM2_ERR;
-}
-
-word basm2_look(word Pkey, word Ptable)
-{
-    //the entry of Pkey (length, characters, NUL) in the name table, or the end of the table (assembly: the hot loop)
-    Pkey;
-    asm "psh cs";
-    asm "psh ci";
-    Ptable;
-    asm "basm2_look_entry:";
-    asm "pop di";
-    asm "pop ds";
-    asm "psh ds";
-    asm "psh di";
-    asm "mov a, #csci";
-    asm "jmr z, :basm2_look_end";
-    asm "psh cs";
-    asm "psh ci";
-    asm "basm2_look_cmp:";
-    asm "mov a, #dsdi";
-    asm "mov f, #csci";
-    asm "sub f";
-    asm "jmr nz, :basm2_look_skip";
-    asm "mov a, #dsdi";
-    asm "jmr z, :basm2_look_found";
-    asm "inc csci";
-    asm "inc dsdi";
-    asm "xor a";
-    asm "jmr z, :basm2_look_cmp";
-    asm "basm2_look_skip:";
-    asm "pop ci";
-    asm "pop cs";
-    asm "mov a, #csci";
-    asm "mov ds, 0x00";
-    asm "mov di, a";
-    asm "add csci, dsdi";
-    asm "add csci, 0x0011";
-    asm "xor a";
-    asm "jmr z, :basm2_look_entry";
-    asm "basm2_look_found:";
-    asm "pop ci";
-    asm "pop cs";
-    asm "basm2_look_end:";
-    asm "pop di";
-    asm "pop ds";
 }
 
 word basm2_name(word Pname)

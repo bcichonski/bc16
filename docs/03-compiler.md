@@ -407,13 +407,13 @@ $ echo $?
   label it defines.
 - **References:** every `:name` outside `;` comments counts (`cal :F…`, `clr`/`jmp`, `.mv rr, :label`,
   `.assert`). Labels in raw-byte `asm` items (`:name`, `hi(:name)`, `lo(:name)`) count the same way.
-  Labels defined inside `asm` strings count too: `bdos.b`'s `main` loads `:bdio_call`,
-  a label in an `asm` string of `bdio.b`'s `bdio_call()`, so that function is kept. Comments do not count.
+  Labels defined inside `asm` strings count too. `bdos.b`'s `main` calls `bdio_install()`, whose `.sect F_bdio_install`
+  in `bdioa.basm` defines `bdio_call` (the bdio entry stub, D13), so that section is kept. Comments do not count.
 - **Runtime:** `runtime.basm` is the assembly source of the runtime, one section per routine. `bc_stdlib.py`
   loads it as a list of fragments, one per section. A fragment's dependencies are not declared: they are the
   other fragments whose labels its text references. A fragment is emitted when kept code references one of
   its labels, plus the closure of its dependencies, in template order.
-- **Library modules:** the sections of the `#link`ed `.basm` modules (flat mode, C14) join the same closure. They are emitted after the runtime fragments, in link order then file order, and only when kept code reaches them.
+- **Library modules:** the sections of the `#link`ed `.basm` modules (flat mode, C14) join the same closure. They are emitted after the runtime fragments, in link order then file order, and only when kept code reaches them. A kept module section that references a B function `F_name` (C17) keeps that function too.
 - **Always kept:** the entry code, the runtime banner and head lines, `sys_heaphead`, `sys_stackhead`
   (it stays the last byte of the image), `sys_codeend` and its asserts. `sys_seektmp` is kept only when used
   (`mseek`). `sys_stdprntf` has no user since `printf` moved to `stdioa` (#123), so it is dropped.
@@ -478,7 +478,7 @@ The table below lists the routines:
 ## Library modules (`#link` in flat mode)
 
 The assembly routines of the B libraries are not in the `.b` files. They are in `.basm` modules in `src/bdos/`
-(#122, decision [C14](specs/memory/design-decisions.md#c14-flat-bc-pastes-the-used-sections-of-linked-basm-modules-122)),
+(and `src/bcc64/` since #125: `basma.basm`, `basm2a.basm`) (#122, decision [C14](specs/memory/design-decisions.md#c14-flat-bc-pastes-the-used-sections-of-linked-basm-modules-122)),
 one `.sect F_name` and `.global F_name` per routine. The `.b` keeps a prototype for each routine and one `#link NAME`
 line. The routines of each module are listed in [05-bdos.md](05-bdos.md#library-modules).
 
@@ -490,6 +490,11 @@ line. The routines of each module are listed in [05-bdos.md](05-bdos.md#library-
   output holds values. Only the sections that kept code reaches are emitted, with the runtime routines they call.
 - **Labels:** a function declared without a body whose `F_name` a loaded module exports is called as `F_name`. Module
   routines use no label number.
+- **Module to B call (C17, #125):** a module section can call a B function. The module names it `F_name` (`.extern F_name`,
+  `cal :F_name`). When a loaded module references an `F_name` that no loaded module defines, the B function `name` with
+  a body gets the label `F_name` instead of a numbered label, and the dead-code closure keeps it when a kept module section
+  reaches it. The numbering of the other labels does not change. `bdioa.basm`'s `bdio_call` stub calls `bdio_dispatch`
+  this way (D13).
 - **Errors** (`<file>: error: ...`, exit 1): a function that has a body and whose `F_name` a module also exports; two
   loaded modules that export the same `F_name`; a malformed module (a bad `.sect` or `.global` line, a duplicate section,
   no section, a `.global` that no section defines). The message names the module file.

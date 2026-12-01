@@ -1,6 +1,6 @@
 # bcc64 (the BC64 toolchain written in B)
 
-Reference: `docs/06-bcc64.md`. Decisions C12 and C16 in `docs/specs/memory/design-decisions.md`.
+Reference: `docs/06-bcc64.md`. Decisions C12, C16 and C17 in `docs/specs/memory/design-decisions.md`.
 
 This folder holds the B sources of the tools that will run on the BC64 itself: the assembler (#119: `basm`, which is BASM.PRG, pass 1, and `basm2`, which is BASM2.PRG, pass 2), and later the
 linker BLINK and the compiler BCC (`docs/analysis/08-self-hosted-roadmap.md`). They are **not part of bdos**. They are
@@ -27,6 +27,10 @@ ordinary bdos programs, and they include the bdos libraries (`std.b`, `bdosh.b`,
   must end below `#heap 0xe000`.
 - The form table of pass 1 (`basm_match`) and the encoding table of pass 2 (`basm2_form`) are both checked against
   `bc8183_isa.FORMS` by `src/tests/test_basmi_forms.py` and `src/tests/test_basm2_forms.py`. A change to the ISA forms needs both.
+- `basma.basm` (`basm_scan`, `basm_strip`) and `basm2a.basm` (`basm2_look`) are the assembly modules of the hot loops (#125, C14). The
+  `.h` keeps the prototypes, `basm.b` has `#link basma` and `basm2.b` has `#link basm2a`; flat `bc` finds the module next to the `.b`.
+  `src/buildasm` copies both into `build/asm/`. There is no text `asm "…"` in this folder (`src/tests/test_no_text_asm.py`).
+  A module section that calls a B function names it `F_name` (C17).
 - Function names start with `basm_`, `basm2_` or `basmi_`. `main` is the entry point of each program and is not a library function.
 
 ## Tests and size

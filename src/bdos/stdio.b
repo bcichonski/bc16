@@ -31,5 +31,5 @@ byte putdecw(word value)
 byte putdecwnl(word value)
 {
     putdecw(value);
-    asm "cal :print_newline";
+    putnl();
 }

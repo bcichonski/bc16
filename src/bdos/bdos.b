@@ -43,6 +43,8 @@ byte printhelp()
 
 byte eject()
 
+byte bdos_halt()
+
 byte changedrive(byte drivechar)
 {
     byte currentDrive;
@@ -109,10 +111,7 @@ byte main()
     byte drive;
     byte hardkill;
 
-    asm ".mv csci, :bdio_call";
-    asm ".def bdiocalladdr, BCOSMETA_BDOSCALLADDR";
-    asm ".mv dsdi, :bdiocalladdr";
-    asm "cal :poke16";
+    bdio_install();
 
     printf("%nbDOS 1.1 shell%n%w bytes free%nreading disc...", bdio_freemem());
 
@@ -189,7 +188,7 @@ byte main()
 
     if(hardkill)
     {
-        asm "kil";
+        bdos_halt();
     }
     
     eject();

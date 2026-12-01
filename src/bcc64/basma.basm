@@ -1,0 +1,118 @@
+; basma.basm - assembly routines of basm.b (BASM, pass 1), one .sect each.
+; Written from the compiled bodies of the former B functions with asm text, so
+;   the bytes are the same: each parameter load is the mov a, off + cal
+;   :stackvar8gt16 pair the compiler emitted, then the asm lines, then ret.
+; bc (flat build) pastes the sections a program uses (#link basma). The B side
+;   keeps only the prototypes (basm.h). No blank lines: the assembler rejects
+;   them.
+.global F_basm_scan
+.global F_basm_strip
+.extern stackvar8gt16
+.sect F_basm_scan
+; basm_scan(Plist, Pword) - the position of the NUL-terminated Pword in the
+;   blank-separated Plist, or 0xff (the hot loop)
+F_basm_scan:
+                mov a, 0x02
+                cal :stackvar8gt16
+                psh cs
+                psh ci
+                mov a, 0x00
+                psh a
+                mov a, 0x00
+                cal :stackvar8gt16
+                basm_scan_entry:
+                pop a
+                pop di
+                pop ds
+                psh ds
+                psh di
+                psh a
+                basm_scan_cmp:
+                mov a, #dsdi
+                jmr z, :basm_scan_end
+                mov f, #csci
+                sub f
+                jmr nz, :basm_scan_skip
+                inc csci
+                inc dsdi
+                xor a
+                jmr z, :basm_scan_cmp
+                basm_scan_end:
+                mov a, #csci
+                jmr z, :basm_scan_found
+                sub 0x20
+                jmr z, :basm_scan_found
+                basm_scan_skip:
+                mov a, #csci
+                jmr z, :basm_scan_none
+                inc csci
+                sub 0x20
+                jmr nz, :basm_scan_skip
+                pop a
+                inc a
+                psh a
+                xor a
+                jmr z, :basm_scan_entry
+                basm_scan_none:
+                pop a
+                mov a, 0xff
+                psh a
+                basm_scan_found:
+                pop a
+                pop di
+                pop ds
+                mov cs, 0x00
+                mov ci, a
+                ret
+.sect F_basm_strip
+; basm_strip(P) - cuts the ; comment (not inside quotes) and the blanks
+;   before it (it reads every character of a line)
+F_basm_strip:
+                mov a, 0x00
+                cal :stackvar8gt16
+                mov ds, cs
+                mov di, ci
+                mov a, 0x00
+                psh a
+                basm_strip_loop:
+                mov a, #csci
+                jmr z, :basm_strip_cut
+                sub 0x27
+                jmr nz, :basm_strip_semi
+                pop a
+                xor 0x01
+                psh a
+                xor a
+                jmr z, :basm_strip_keep
+                basm_strip_semi:
+                mov a, #csci
+                sub 0x3b
+                jmr nz, :basm_strip_blank
+                pop a
+                psh a
+                or a
+                jmr z, :basm_strip_cut
+                xor a
+                jmr z, :basm_strip_keep
+                basm_strip_blank:
+                mov a, #csci
+                sub 0x20
+                jmr z, :basm_strip_next
+                mov a, #csci
+                sub 0x09
+                jmr z, :basm_strip_next
+                basm_strip_keep:
+                inc csci
+                mov ds, cs
+                mov di, ci
+                xor a
+                jmr z, :basm_strip_loop
+                basm_strip_next:
+                inc csci
+                xor a
+                jmr z, :basm_strip_loop
+                basm_strip_cut:
+                pop a
+                xor a
+                mov #dsdi, a
+                ret

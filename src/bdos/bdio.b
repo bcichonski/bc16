@@ -3,6 +3,12 @@
 
 byte bdio_getstate()
 
+byte bdio_fddout(byte value)
+
+byte bdio_run(word Paddr)
+
+byte bdio_install()
+
 byte bdio_checkstate()
 {
     //checks the fdd state
@@ -26,18 +32,10 @@ byte bdio_configure(word Pmembuf)
     //sets fdd dma address to Pmembuf
     //returns fdd state
 
-    FDD_PORT;
-    asm "psh ci";
-    FDD_CMD_CONFIG;
-    asm "psh ci";
-    Pmembuf;
-    asm "pop a";
-    asm "pop di";
-    asm "out #di, a";
-    asm "mov a, cs";
-    asm "out #di, a";
-    asm "mov a, ci";
-    asm "out #di, a";
+    bdio_fddout(FDD_CMD_CONFIG);
+    bdio_fddout(Pmembuf >> 8);
+    //a byte argument keeps the low byte
+    bdio_fddout(Pmembuf);
 
     return bdio_checkstate();
 }
@@ -56,21 +54,9 @@ byte bdio_iosec(byte fddcmd, byte track, byte sector, word Pmembuf)
 
     if (result = FDD_RESULT_OK)
     {
-        sector;
-        asm "psh ci";
-        track;
-        asm "psh ci";
-        FDD_PORT;
-        asm "psh ci";
-        fddcmd;
-        asm "psh ci";
-        asm "pop a";
-        asm "pop di";
-        asm "out #di, a";
-        asm "pop a";
-        asm "out #di, a";
-        asm "pop a";
-        asm "out #di, a";
+        bdio_fddout(fddcmd);
+        bdio_fddout(track);
+        bdio_fddout(sector);
 
         result <- bdio_checkstate();
     }
@@ -567,12 +553,7 @@ byte bdio_setdrive(byte drive, byte silent)
     byte fdddrivecmd;
     fdddrivecmd <- FDD_CMD_SETDRVA + drive;
 
-    FDD_PORT;
-    asm "psh ci";
-    fdddrivecmd;
-    asm "pop cs";
-    asm "mov a, ci";
-    asm "out #cs, a";
+    bdio_fddout(fdddrivecmd);
 
     byte result;
 
@@ -1030,9 +1011,8 @@ byte bdio_execute(word Pfnameext)
                             putnl();
 
                             //finally! program loaded we can run it!
-                            //load usermem to csci
-                            BDIO_USERMEM;
-                            asm "cal csci";
+                            //a B call: the program's bdio calls get a frame above this one
+                            bdio_run(BDIO_USERMEM);
                             result <- BDIO_FEXEC_OK;
                         }
                     }
@@ -1308,32 +1288,10 @@ word bdio_random(word max)
     return value;
 }
 
-word bdio_call()
+word bdio_dispatch(byte regA, word regCSCI, word regDSDI)
 {
-    asm "bdio_call: psh a";
-    asm "psh cs";
-    asm "psh ci";
-    asm "psh ds";
-    asm "psh di";
-    word regA;
-    word regCSCI;
-    word regDSDI;
-    regDSDI;
-    asm "dec dsdi";
-    asm "pop ci";
-    asm "pop cs";
-    asm "cal :poke16";
-    regCSCI;
-    asm "dec dsdi";
-    asm "pop ci";
-    asm "pop cs";
-    asm "cal :poke16";
-    regA;
-    asm "dec dsdi";
-    asm "pop ci";
-    asm "mov cs, 0x00";
-    asm "cal :poke16";
-
+    //the bdio calls of user programs: the bdio_call stub of bdioa (bcOS slot 0x37)
+    //passes A, CSCI and DSDI and returns the result in CSCI
     word result;
     result <- BDIO_NULL;
     byte regCS;

@@ -136,6 +136,7 @@ class Context:
         self.link_names = []        # obj: #link names, first-seen order
         self.module_labels = {}     # flat: F_name exported by a #link'ed .basm module -> module path (C14)
         self.module_fragments = []  # flat: [(module path, Fragment)] of the loaded modules, link then file order
+        self._module_b_refs = None  # cache of module_b_references()
         self.data = ''
         self.basm = ''
         self.errors = []
@@ -266,12 +267,29 @@ class Context:
             return label
         if 'F_' + function_name in self.module_labels:
             return 'F_' + function_name  # flat (C14): the routine of a #link'ed .basm module
+        if 'F_' + function_name in self.module_b_references():
+            self.nextident += 1  # the numbering of the other labels stays as without this rule
+            return 'F_' + function_name  # flat (C17): a B function that a #link'ed module calls
         if len(function_name) > 10:
             function_name = function_name[:10]
         function_name = function_name.upper()
         self.nextident += 1
 
         return "F{0}{1:04x}".format(function_name, self.nextident)
+
+    def module_b_references(self):
+        '''Flat (C17): the F_ labels that the loaded module fragments reference and no module defines,
+        i.e. the B functions the modules call. Those functions are labelled F_name.'''
+        key = len(self.module_fragments)
+        if self._module_b_refs is None or self._module_b_refs[0] != key:
+            defined = set()
+            referenced = set()
+            for _, fragment in self.module_fragments:
+                fragment_defined, fragment_referenced = asm_labels(fragment.text)
+                defined |= fragment_defined
+                referenced |= fragment_referenced
+            self._module_b_refs = (key, {label for label in referenced - defined if label.startswith('F_')})
+        return self._module_b_refs[1]
 
     def get_function_data(self, function_name):
         return self.function_dict.get(function_name)
@@ -319,13 +337,27 @@ class Context:
             if index is None:
                 pending |= asm_labels(text)[1]
         kept = set()
-        while pending:
-            label = pending.pop()
-            index = owner.get(label)
-            if index is None or index in kept:
-                continue
-            kept.add(index)
-            pending |= chunk_refs[index]
+        module_kept = set()
+        while True:
+            while pending:
+                label = pending.pop()
+                index = owner.get(label)
+                if index is None or index in kept:
+                    continue
+                kept.add(index)
+                pending |= chunk_refs[index]
+            if not self.module_fragments:
+                break
+            # C17: a kept module fragment may call a B function (F_name): keep that function too
+            text = entry + ''.join(text for index, text in code_parts if index is None or index in kept)
+            text += ''.join(self.data[self.chunks[index]['data'][0]:self.chunks[index]['data'][1]] for index in kept)
+            stdlib = self.stdlib_closure(text)
+            for path, fragment in self.module_fragments:
+                if (path, fragment.name) in stdlib and (path, fragment.name) not in module_kept:
+                    module_kept.add((path, fragment.name))
+                    pending |= asm_labels(fragment.text)[1]
+            if not pending:
+                break
 
         self.basm = ''.join(text for index, text in code_parts if index is None or index in kept)
         data = []
@@ -348,9 +380,9 @@ class Context:
 ;>>>>>>>>>>DATA SEGMENT<<<<<<<<<<<<<""")
             self.emit(self.data)
 
-    def add_stdlib(self):
-        '''Appends the runtime: only the fragments referenced by the kept output plus the closure of
-        their declared dependencies, in template order; then the heap/stack head data and sys_codeend.'''
+    def stdlib_closure(self, text):
+        '''Keys ('runtime', name) / (module path, name) of the runtime and module fragments that the
+        text references, plus the closure of their dependencies.'''
         # one closure over the runtime fragments and the fragments of the #link'ed modules (C14);
         # keys: ('runtime', name) and (module path, name)
         owner = {}
@@ -367,13 +399,19 @@ class Context:
             key = (path, fragment.name)
             deps[key] = [owner[label] for label in sorted(asm_labels(fragment.text)[1])
                          if label in owner and owner[label] != key]
-        pending = [owner[label] for label in asm_labels(self.basm)[1] if label in owner]
+        pending = [owner[label] for label in asm_labels(text)[1] if label in owner]
         kept = set()
         while pending:
             key = pending.pop()
             if key not in kept:
                 kept.add(key)
                 pending.extend(deps[key])
+        return kept
+
+    def add_stdlib(self):
+        '''Appends the runtime: only the fragments referenced by the kept output plus the closure of
+        their declared dependencies, in template order; then the heap/stack head data and sys_codeend.'''
+        kept = self.stdlib_closure(self.basm)
         self.emit(runtime_banner)
         self.emit(runtime_head)
         for fragment in runtime_fragments:
