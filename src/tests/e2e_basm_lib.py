@@ -10,6 +10,7 @@ import e2e_harness as h
 from test_e2e_basm_obj import ASM_DISK, MAX_INSTRUCTIONS
 from test_e2e_basm_obj_addr import oracle, up_to_end
 
+SESSION_TIMEOUT = 3000
 BDOS = os.path.join(h.SRC, "bdos")
 
 
@@ -35,17 +36,33 @@ def assemble_modules(test, session_name, stems, headers):
         shutil.copyfile(h.UTILS_DISK, disk_b)
         for name, data in extra:
             h.disc_put(disk_b, name, data)
-        commands = []
         for name, source in sources.items():
             h.disc_put(disk_b, name + ".BAS", source)
-            commands += ["basm b:" + name.lower(), "basm2 b:" + name.lower()]
-        path = os.path.join(tmp, "session.txt")
-        with open(path, "wb") as handle:
-            handle.write(b"".join(c.encode() + b"\n" for c in commands) + b"exit\n")
-        start = time.time()
-        out = h.run_session(session_name, path, disks={"a": ASM_DISK, "b": disk_b},
-                            max_instructions=MAX_INSTRUCTIONS, inspect=inspect)
-        print("%s: %.0f s" % (session_name, time.time() - start), file=sys.stderr)
+
+        def session(tool, name, disk, after):
+            path = os.path.join(tmp, tool + ".txt")
+            with open(path, "wb") as handle:
+                handle.write(("%s b:%s\nexit\n" % (tool, name.lower())).encode())
+
+            def keep(paths):
+                shutil.copyfile(paths["b"], after)
+                inspect(paths)
+
+            start = time.time()
+            result = h.run_session(session_name, path, disks={"a": ASM_DISK, "b": disk},
+                                   max_instructions=MAX_INSTRUCTIONS, inspect=keep, timeout=SESSION_TIMEOUT)
+            print("%s %s %s: %.0f s" % (session_name, tool, name, time.time() - start), file=sys.stderr)
+            return result
+
+        # Two sessions per module (basm, then basm2 on the work disc basm left): the .BAI of each module is
+        # removed by basm2 before the next module, as in a single session, so the disc does not fill up.
+        out = b""
+        current = disk_b
+        for name in sources:
+            out += session("basm", name, current, os.path.join(tmp, "after1.bdd"))
+            out += session("basm2", name, os.path.join(tmp, "after1.bdd"), os.path.join(tmp, "after2.bdd"))
+            shutil.copyfile(os.path.join(tmp, "after2.bdd"), os.path.join(tmp, "next.bdd"))
+            current = os.path.join(tmp, "next.bdd")
     test.assertNotIn(b"error", out)
     for name, source in sources.items():
         with test.subTest(module=name):

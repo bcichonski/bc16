@@ -11,7 +11,7 @@ from e2e_basm_lib import assemble_modules
 
 class BasmLib2Tests(unittest.TestCase):
     def test_library_modules_are_identical_to_bc81asmc_obj(self):
-        assemble_modules(self, "basm_lib_2", ["stdioa"], [])
+        assemble_modules(self, "basm_lib_2", ["stdioa"], ["stdio.h"])
 
 
 if __name__ == "__main__":
