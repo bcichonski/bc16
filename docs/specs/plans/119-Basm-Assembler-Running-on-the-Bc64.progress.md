@@ -1,6 +1,6 @@
 # Progress — 119 BASM: assembler running on the BC64
 
-Plan revision: A3
+Plan revision: A4
 Wave snapshot: —
 
 | Task | Title | Depends on | Complexity | Status | Notes |
@@ -14,3 +14,4 @@ Wave snapshot: —
 | T7 | `ad` records and `_` identifiers in BASM/BASM2 (A3) | T6 | High | Done | added by A3; opus 19:56–20:36 UTC; .BAI ADDR kind 5; #code in a header = error (as the oracle); guard PASS; unit, happy 55, bcc64 22 OK; BASM.PRG 32,377 B (263 left), BASM2.PRG 28,751 B |
 | T8 | Byte identity of the library `.basm` modules (A3) | T7 | Medium | Done | added by A3; bdioa covered by test_e2e_basm_lib_6 (4 min 36 s) after the T2 rework; sonnet 20:36–20:59: 7 of 8 modules byte-identical (committed 5d56e1a); bdioa blocked: BDIOH.H:103 define table full (BASM_TABLELEN 0x800) |
 | T9 | Docs for A3 | T8 | Low | Done | added by A3; haiku 21:19–21:26 UTC; unit PASS |
+| T10 | Library e2e after #123 and under load (A4) | T9 | Medium | Not started | added by A4 |

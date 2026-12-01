@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A3`
+**Plan Revision**: `A4`
 
 > This plan captures **what** to build and **why** — domain, architecture, decisions, and verified facts.
 > It deliberately does **not** contain implementation code, pseudocode, line numbers, mock setups, or test bodies.
@@ -249,6 +249,7 @@ Builds share the worktree's `os.bdd`/intermediates: tasks that build or run e2e 
 | `T7` | `ad` records and `_` identifiers in BASM/BASM2 (A3) | `T6` | `High` |
 | `T8` | Byte identity of the library `.basm` modules (A3) | `T7` | `Medium` |
 | `T9` | Docs for A3 | `T8` | `Low` |
+| `T10` | Library e2e after #123 and under load (A4) | `T9` | `Medium` |
 
 ### T1 — Skeletons, intermediate format, build and `asm.bdd`
 
@@ -416,6 +417,26 @@ Builds share the worktree's `os.bdd`/intermediates: tasks that build or run e2e 
 *   **Tests to modify**: None.
 *   **Amended in**: A3
 
+
+### T10 — Library e2e after #123 and under load (A4)
+
+*   **Goal**: the library byte-identity e2e pass in the full parallel run again: `stdioa` now includes `stdio.h` (#123), and a
+    long library session must not hit the harness's fixed 600 s session timeout.
+*   **Depends on**: `T9`
+*   **Complexity**: `Medium`
+*   **Pointers**: `src/tests/e2e_basm_lib.py`, `src/tests/test_e2e_basm_lib_2.py`, `src/tests/test_e2e_basm_lib_6.py`,
+    `src/tests/e2e_harness.py` (`run_session`), `src/tests/test_e2e_basm_obj_runtime.py` (how it splits pass 1 and pass 2
+    into two sessions with a longer timeout).
+*   **Definition of Done**: `test_e2e_basm_lib_2` puts `stdio.h` on the work disc and passes; every library module's session
+    has enough time under a loaded parallel full run (run pass 1 and pass 2 as two sessions and/or a longer timeout, given to
+    the harness as an optional `run_session` parameter with the 600 s default unchanged, not by patching `subprocess.run`);
+    the byte-identity assertions unchanged.
+*   **Tests expected**: the library e2e modules pass alone and in `run_tests.py --no-build --group e2e --area bcc64`.
+*   **Tests to modify**: `src/tests/test_e2e_basm_lib_2.py :: BasmLib2Tests.test_library_modules_are_identical_to_bc81asmc_obj`
+    — add `stdio.h` to its headers (#123 changed its input); `src/tests/e2e_basm_lib.py` — session split/timeout only, no
+    assertion weakened (A4). `src/tests/e2e_harness.py` may gain an optional parameter (default behaviour unchanged).
+*   **Amended in**: A4
+
 ---
 
 ## 5. Verification
@@ -464,3 +485,6 @@ lines accepted.
 | A3 | wrong-fact: identifiers may start with `_` (#121) | accepted — same reason | T7 |
 | A3 | uncovered-AC: library `.basm` modules (#122) are AC 1's sample modules | accepted — doc 07 names them as BASM's inputs | new T8 |
 | A3 | wrong-fact: decision id C13 taken by #121 | accepted — renumbered C15 | §3, §3.1; T9 |
+
+| A4 | test-conflict: `test_e2e_basm_lib_2` lacks `stdio.h` since #123 | accepted — the module's input changed on master | new T10 |
+| A4 | test-conflict: library session hits the 600 s harness timeout under load | accepted — time limit, not an assertion; the runtime test needed the same | new T10 |
