@@ -35,12 +35,22 @@ compiler's grammar notes.
 ## Build pipeline and global conventions
 
 ```
-.b ──bc──► .basm ──bc81asmc──► .btap ──ftool btap2bin──► .b81 (ROM) / .sector(s) ──ftool mkdisc──► src/os.bdd, src/utils.bdd
+disc programs and BDOS.SYS (./bcl):  .b ──bc --obj──► .o ──blink.py──► .prg ──ftool mkdisc──► src/os.bdd, src/utils.bdd, src/asm.bdd
+ROM and boot loader (./bcc, flat):   .b ──bc──► .basm ──bc81asmc──► .btap ──ftool btap2bin──► .b81 (ROM) / boot.sector
 ```
+
+- **Two ways to build a `.b`.** `./bcl path/name` (no `.b`) is the disc pipeline: `bc --obj path/name.b` writes `path/name.o`, then
+  `blink.py path/name --map path/name.map` links it with `src/bc/runtime.o` and the library objects into `path/name.prg` (the file that
+  goes on the disc) and a symbol map. `./buildos` builds `runtime.o`, the `*a.basm` module objects and one object per bdos library
+  (`std stdio strings stdmem bdostools bdosargs bdosh bdioh bdio random`) first, and links `BDOS.SYS` (`bdos/bdos.prg`);
+  `buildtools` and `buildapps` run `./bcl` for each program; `buildasm` also builds the bcc64 library objects and links `build/asm/basm.prg`
+  and `build/asm/basm2.prg`. In object mode `#include X.b` reads `X.h` and links `X.o` (C13), so a library is compiled and linked once.
+  `./bcc path/name` is the flat build (everything pasted into one `.basm`, assembled to `.btap`): the ROM, the boot loader, `debug`, `fddtest`
+  and `src/bc/code/*`. `./makedisc` only converts the boot sector (`btap2bin`); the manifests name the `.prg` files.
 
 - **Only sources are committed** (design decisions G12 and #92). A `.basm` with a
   `.b` of the same name in the same folder is compiler output: it is ignored and never committed.
-  Also ignored: `.genb`, `.btap`, `.lst`, `.map`, `.o`, `.sector(s)`, `.b81` and `.bdd` files (see `.gitignore`). Committed:
+  Also ignored: `.genb`, `.btap`, `.lst`, `.map`, `.o`, `.prg`, `.sector(s)`, `.b81` and `.bdd` files (see `.gitignore`). Committed:
   the hand-written sources (`.b`, the library headers `bdos/*.h`, `bcos.basm`, `bdos/boot.basm`, `bc/runtime.basm`, the library modules `bdos/*a.basm` (#122), `examples/*.basm`, `testb.sectors` as
   sample data) and `src/disc.bddmanifest`, `src/utils.bddmanifest`, `src/asm.bddmanifest`. The ROM `bcos_v1_2_0.b81`, `src/os.bdd`,
   `src/utils.bdd` and `src/asm.bdd` are build outputs too: ignored, never committed (the only tracked binary is `bdos/testb.sectors`). Every `.basm` that `bc`
@@ -51,10 +61,10 @@ compiler's grammar notes.
   when the ROM or `os.bdd` is missing. `./makedisc` builds `os.bdd`, `utils.bdd` and `asm.bdd`, all three. `run_tests.py` builds it for the e2e suite itself (see Testing), and
   with `--no-build` it reports the e2e suite as FAIL and prints this command when an output is missing.
   People who only want to run the machine use the bc64 Release zip, which holds the built ROM, `os.bdd` and `utils.bdd`. `debug`,
-  `fddtest` and `src/bc/code/*` are not part of the pipeline: build them on demand with `./bcc`.
-- **Shell scripts:** all of them live in `src/` and must be run from there (`bcc`,
+  `fddtest` and `src/bc/code/*` are not part of the pipeline: build them on demand with `./bcc` (flat).
+- **Shell scripts:** all of them live in `src/` and must be run from there (`bcc`, `bcl`,
   `buildos`, `buildtools`, `buildapps`, `buildasm`, `makedisc`, `run`, `run_tests`, `ftool`; `run_tests` only wraps the root `run_tests.py`). The ones that call
-  Python (`bcc`, `buildos`, `ftool`, `run`) pick the interpreter themselves: `winpty python` when
+  Python (`bcc`, `bcl`, `buildos`, `buildasm`, `ftool`, `run`) pick the interpreter themselves: `winpty python` when
   `winpty` is on `PATH` (Git Bash), otherwise `python3`, otherwise `python`. They are
   executable and pinned to LF endings via `.gitattributes`.
 - **Python imports are flat** (`from bc64 import …`, `from bc_ast import *`), so the
@@ -188,11 +198,13 @@ without the other and the system breaks silently.
   line of every program. The map is asserted at build time: `boot.basm` and the compiler (image end
   below `#heap`, `bdos.b` via `#codelimit`); bcOS follows in #30.
   `bc81asmc` writes a `.lst` (listing) and a `.map` (symbol map) next to each `.btap` in the build (`--lst`/`--map`, #9,
-  format in `docs/02-assembler.md`). `python3 scripts/check_memory_map.py` checks the addresses above against those
-  maps after a build.
+  format in `docs/02-assembler.md`): `bcos.map`, `boot.map`. `BDOS.SYS` and every disc program are linked, so their `.map` comes from
+  `blink.py --map` (same format, G17); `bdos.map` has no `sys_codeend`, it is checked by `__end`. `python3 scripts/check_memory_map.py`
+  checks the addresses above against those maps after a build.
 - **Object files (BOF v1):** `bc81asmc --obj file.basm` writes `file.o` and `bc81asmc --dump file.o` prints it (#115,
-  A14, format in G15). `./buildos` builds `src/bc/runtime.o` from `src/bc/runtime.basm` and the 8 library module objects `src/bdos/<name>.o` from `src/bdos/<name>.basm` (#122). `src/blink.py` (#117) links objects: `blink.py` imports `bof.py`, and `bc --obj file.b` (#121) writes `file.o` through
-  `bc81asmc --obj`, the module named after the source stem.
+  A14, format in G15). `./buildos` builds `src/bc/runtime.o` from `src/bc/runtime.basm`, the 8 library module objects `src/bdos/<name>.o` from `src/bdos/<name>.basm` (#122) and, with `bc --obj`, one object per B library (`std.o`, `stdio.o`, …; #126). `src/blink.py` (#117) links objects: `blink.py` imports `bof.py`, `blink.py NAME --map FILE` also writes the symbol map, and `bc --obj file.b` (#121) writes `file.o` through
+  `bc81asmc --obj`, the module named after the source stem. With `--obj`, `#include X.b` reads `X.h` and adds `#link X` instead of pasting the body (C13); a library lists its own dependencies (D15).
+  `scripts/code_size.py` also measures the linked disc images as `prg/<stem>` rows.
   `bof.py` is the shared BOF v1 module (writer, reader, dump), so change the format there and in G15 together.
 - **Disk layout:** the boot loader range and the catalog location are requirements stated in
   `src/disc.bddmanifest`, and `ftool mkdisc` checks them. A file over its `max=` also fails the build.

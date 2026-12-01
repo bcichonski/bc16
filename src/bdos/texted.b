@@ -6,6 +6,9 @@
 #include stdmem.b
 #include strings.b
 #include bdostools.b
+#include bdioh.h
+#include stdio.h
+#link stdio
 
 #define MAXLINELENGTH 80
 #define MAXLINENUMBER 0xffff

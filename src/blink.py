@@ -32,6 +32,12 @@ sign-magnitude (G5) within +-127 / +-32767. A jump out of range is an error nami
 link, pass 2 included, found no error (D5): on error nothing is created and an old file is left
 as it was.
 
+`--map FILE` also writes the global symbols of the link as a symbol map in the `bc81asmc --map`
+text format (`map_text`, `write_map`): `; bc81asmc map NAME.prg (linked by blink)`, then
+`; org 0xHHHH end 0xHHHH` (org = `#code`, end = `__end`), then one `0xHHHH label NAME` line per
+global (`__end` and `__heap` included when defined), sorted by address, then name. It is written
+only on a clean link, through a temp file, like the `.prg`.
+
 SECTABS sections (D4) are resolved like the others (so their range errors are reported), but a
 `.prg` is one raw image loaded at `#code` and cannot hold bytes at another address: a kept
 SECTABS section with bytes is an error, an empty one (labels or `.def`s only) is fine.
@@ -567,11 +573,38 @@ def write_output(link):
     return path
 
 
+def map_text(link):
+    """The symbol map of a clean link in the `bc81asmc --map` format (D9)."""
+    lines = ['; bc81asmc map %s.prg (linked by blink)' % link.name.lower(),
+             '; org 0x%04x end 0x%04x' % (link.code, link.end)]
+    for name, value in sorted(link.symbols.items(), key=lambda item: (item[1], item[0])):
+        lines.append('0x%04x label %s' % (value, name))
+    return '\n'.join(lines) + '\n'
+
+
+def write_map(link, path):
+    """Write `map_text(link)` to `path` through a temp file. Only for a clean link."""
+    if not link.ok or link.image is None:
+        raise ValueError('the link has errors: nothing is written')
+    tmp = path + '.tmp'
+    try:
+        with open(tmp, 'w', encoding='utf8', newline='') as fh:
+            fh.write(map_text(link))
+        os.replace(tmp, path)
+    except OSError:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    return path
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='blink.py', description='blink - the bc16 reference linker for BOF v1 objects')
     parser.add_argument('name', help='the main module: NAME or path/name (the object is name.o)')
     parser.add_argument('--lib', metavar='DIR', default=None,
                         help='the library folder (default: src/bc/, the folder of runtime.o)')
+    parser.add_argument('--map', metavar='FILE', default=None,
+                        help='also write the symbol map (bc81asmc --map format) to FILE on a clean link')
     args = parser.parse_args(argv)
     link = link_program(args.name, args.lib)
     if not link.ok:
@@ -583,6 +616,12 @@ def main(argv=None):
     except OSError as e:
         sys.stderr.write(ERROR_PREFIX + 'cannot write %s: %s\n' % (link.output_path, e))
         return 1
+    if args.map is not None:
+        try:
+            write_map(link, args.map)
+        except OSError as e:
+            sys.stderr.write(ERROR_PREFIX + 'cannot write %s: %s\n' % (args.map, e))
+            return 1
     print(link.report())
     return 0
 

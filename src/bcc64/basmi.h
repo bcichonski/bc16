@@ -1,9 +1,10 @@
 // basmi.h - BASMI, the .BAI intermediate file of BASM, shared by the two passes (issue 119). The bdos libraries come from src/bdos.
 //
-// Include after std.b and bdosh.b (they bring stdio.b and the bdio wrappers):
+// Flat build (bc): include after std.b and bdosh.b (they bring stdio.b and the bdio wrappers):
 //   #include std.b
 //   #include bdosh.b
 //   #include basmi.b
+// Object build (bc --obj): #include X.b reads X.h and links X.o; basmi.b itself names the libraries it needs.
 // Pass 1 (BASM.PRG) writes NAME.BAI, pass 2 (BASM2.PRG) reads it. This module holds the format and the helpers for both
 // sides, so the passes never touch the bytes of a record themselves. It needs neither RDR nor PRE.
 //

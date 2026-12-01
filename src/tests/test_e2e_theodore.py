@@ -7,7 +7,7 @@ import e2e_harness as h
 LIMIT = 50000000
 SEED = 1          # secret stop 40 with this seed (found by a spike run)
 OTHER_SEED = 2    # secret stop 14
-SECTORS = os.path.join(h.SRC, "bdos", "theodore.sectors")
+SECTORS = os.path.join(h.SRC, "bdos", "theodore.prg")
 
 
 def run(scenario, seed=SEED, inspect=None):

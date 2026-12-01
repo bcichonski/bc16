@@ -4,6 +4,8 @@
 #include std.b
 #include stdmem.b
 #include bdosh.b
+#include stdio.h
+#link stdio
 
 // calc v1.1: a four-function calculator for bdos (CALC.PRG on utils.bdd).
 // Numbers are unsigned 16-bit words (1..5 decimal digits, up to 65535); results wrap modulo 65536.

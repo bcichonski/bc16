@@ -70,6 +70,8 @@ class BcObjE2ETests(unittest.TestCase):
             for module in MODULES:
                 shutil.copy(os.path.join(BDOS, module + ".basm"), os.path.join(tmp, module + ".basm"))
                 self.run_tool(tmp, ASMC, "--obj", module + ".basm")
+            for name in ("std", "stdio"):  # libraries are linked, not pasted (C13)
+                self.run_tool(tmp, BC, "--obj", name + ".b")
             for name in ("helloworld", "twomod", "other"):
                 self.run_tool(tmp, BC, "--obj", name + ".b")
             self.run_tool(tmp, BLINK, "helloworld", "--lib", tmp)

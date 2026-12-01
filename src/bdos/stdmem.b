@@ -1,5 +1,7 @@
 #include stdmem.h
+#include std.h
 #link stdmema
+#link std
 
 //heap begins at value stored in SYS_HEAPHEAD (usually 0x3000)
 //it consists memory chunks wrapped in records

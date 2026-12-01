@@ -1,0 +1,25 @@
+#!/bin/bash
+# Compile and link one program: ./bcl path/name (without .b).
+# bc --obj path/name.b writes path/name.o (an #include X.b reads X.h and links X.o, see C13),
+# then blink.py links it with its library objects into path/name.prg and writes path/name.map.
+# Pick the Python interpreter: winpty python on Git Bash (Windows), else python3, else python.
+if command -v winpty >/dev/null 2>&1; then
+    PY="winpty python"
+elif command -v python3 >/dev/null 2>&1; then
+    PY="python3"
+else
+    PY="python"
+fi
+
+$PY ./bc/bc.py --obj $1.b
+retVal=$?
+if [ $retVal -ne 0 ]; then
+    echo "Error"
+    exit $retVal
+fi
+$PY ./blink.py $1 --map $1.map
+retVal=$?
+if [ $retVal -ne 0 ]; then
+    echo "Error"
+    exit $retVal
+fi

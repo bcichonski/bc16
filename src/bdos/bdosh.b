@@ -1,6 +1,8 @@
 #include bdosh.h
 #include bdioh.b
+#include std.h
 #link bdosha
+#link std
 
 byte bdio_setdrive(byte drive, byte silent)
 {

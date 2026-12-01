@@ -141,7 +141,7 @@ SLOW_PINS = {
 NONE = ()
 ALL = AREAS
 _SHARED_BDOS_LIBS = ("std", "stdio", "stdmem", "strings", "bdosh", "bdioh",
-                     "bdosargs", "bdostools", "random")
+                     "bdosargs", "bdostools", "random", "bdio")
 _E2E_INFRA = ("src/tests/e2e_harness.py", "src/tests/e2e_areas.py", "src/tests/__init__.py")
 
 RULES = (
@@ -152,14 +152,16 @@ RULES = (
     (("run_tests.py", "pyproject.toml", ".github/workflows/tests.yml",
       "src/bc64/testdata/*",
       "src/buildos", "src/buildtools", "src/buildapps", "src/buildasm", "src/makedisc", "src/bcc",
+      # the object-mode build: compile + link script, the linker and the object format (#126)
+      "src/bcl", "src/blink.py", "src/bof.py",
       "src/ftool", "src/ftool*.py",
       "src/bc64.py", "src/bc64/*", "src/bc81asmc/*", "src/bc/*")
      + tuple("src/bdos/%s.%s" % (name, ext) for name in _SHARED_BDOS_LIBS for ext in ("b", "h"))
      # the library routines in assembly (#122) are shared library code too
      + tuple("src/bdos/%sa.basm" % name for name in ("std", "stdio", "strings", "stdmem", "bdosh")), ALL),
     (("src/bcc64/*", "src/asm.bddmanifest"), ("bcc64",)),
-    # the bcc64 modules run on the booted system and do their file I/O through bdio
-    (("src/bdos/bdos.b", "src/bdos/bdio.b", "src/bdos/boot.basm"), ("bdos", "compiler", "bcc64")),
+    # the bcc64 modules run on the booted system (bdio itself is shared library code, see ALL above)
+    (("src/bdos/bdos.b", "src/bdos/boot.basm"), ("bdos", "compiler", "bcc64")),
     (("src/bdos/*", "src/disc.bddmanifest", "src/utils.bddmanifest"), ("bdos", "compiler")),
 )
 

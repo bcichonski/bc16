@@ -1,5 +1,7 @@
 #include strings.h
+#include std.h
 #link stringsa
+#link std
 
 byte strncmp(word Pstring1, word Pstring2, word maxlen)
 {

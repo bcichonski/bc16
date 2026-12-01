@@ -135,6 +135,9 @@ class BdosModulesTests(unittest.TestCase):
                     shutil.copy(os.path.join(BDOS, stem + ".basm"), tmp)
                 res = run_py(tmp, ASMC, "--obj", stem + ".basm")
                 self.assertEqual(res.returncode, 0, "%s: %s%s" % (stem, res.stdout, res.stderr))
+            for stem in ("std", "stdio", "strings", "stdmem"):  # libraries are linked, not pasted (C13)
+                res = run_py(tmp, BC, "--obj", stem + ".b")
+                self.assertEqual(res.returncode, 0, "%s: %s%s" % (stem, res.stdout, res.stderr))
             with open(os.path.join(tmp, "modprog.b"), "w", newline="\n") as handle:
                 handle.write(PROGRAM)
             res = run_py(tmp, BC, "--obj", "modprog.b")
