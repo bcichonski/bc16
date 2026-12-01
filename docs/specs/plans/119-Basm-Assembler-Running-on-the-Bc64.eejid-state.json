@@ -15,7 +15,7 @@
     "spec_plan": {
       "status": "done",
       "plan_file": "/c/workspace/bc16-119/docs/specs/plans/119-Basm-Assembler-Running-on-the-Bc64.md",
-      "revision": "A4",
+      "revision": "A5",
       "amendments": [
         {
           "id": "A1",
@@ -63,18 +63,28 @@
           ],
           "result": "2 accepted; A4 \u2014 FINAL \u2014 added: T10",
           "status": "done"
+        },
+        {
+          "id": "A5",
+          "source": "verification",
+          "requested_by": "verifier",
+          "requests": [
+            "wrong-fact decision id C15 -> C16 (#124)"
+          ],
+          "result": "accepted; A5 \u2014 FINAL \u2014 no task change",
+          "status": "done"
         }
       ]
     },
     "implementation": {
-      "status": "in_progress",
+      "status": "done",
       "base_refs": {
-        "bc16": "836367ac38625e55dd69f0b979d147bc01880c60"
+        "bc16": "77c6437a53b78fe1ada6277db4d40ba19fc69158"
       }
     },
     "verification": {
-      "status": "pending",
-      "round": 2,
+      "status": "in_progress",
+      "round": 3,
       "max_rounds": 3,
       "history": [
         {

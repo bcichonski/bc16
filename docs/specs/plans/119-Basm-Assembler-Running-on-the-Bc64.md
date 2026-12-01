@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A4`
+**Plan Revision**: `A5`
 
 > This plan captures **what** to build and **why** — domain, architecture, decisions, and verified facts.
 > It deliberately does **not** contain implementation code, pseudocode, line numbers, mock setups, or test bodies.
@@ -182,7 +182,7 @@ using `#heap`, and records the actual numbers (AC 4).
     table; `BASM2.PRG` = `.BAI` reader + encoder + name table + BOFW. *Why*: measured on 2026-11-30, the libraries plus
     RDR+PRE+BOFW are already 26,677 of 32,640 bytes; split this way each pass starts from ~18.7 KB (RDR+PRE program) and
     ~13.5 KB (BOFW program). It is the issue's named fallback and matches the doc 07 pass model (`bcc`, `bcc2`, `bcc3`
-    with the same argument). Overlays are rejected: blink has no overlay support. Recorded as decision **C15** (#121 and #122 took C13 and C14 on master; A3).
+    with the same argument). Overlays are rejected: blink has no overlay support. Recorded as decision **C16** (#121, #122 and #124 took C13–C15 on master; A3, A5).
 *   **D2 — Choosing the form is pass 1's job; bytes are pass 2's.** All syntax errors (unknown mnemonic, bad operand,
     include not found) surface in pass 1, so the user fixes the source before running pass 2; pass 2 needs no text
     parser. The form table lives only in pass 1, the encoding (opcode byte(s) per form id + where each operand goes)
@@ -224,7 +224,7 @@ using `#heap`, and records the actual numbers (AC 4).
 | Max source line | 80 characters (RDR), expanded 120 (PRE) | C12 | modules |
 | Include depth | 3 (RDR) | C12 | modules |
 | Byte identity reference | `bc81asmc --obj` | issue, A14 | e2e tests |
-| Design decision id | **C15** | next free C id after #121 (C13) and #122 (C14) merged (A3) | design-decisions.md |
+| Design decision id | **C16** | next free C id after #121 (C13), #122 (C14) and #124 (C15) merged (A3, A5) | design-decisions.md |
 | e2e area | `bcc64` | C12 | e2e_areas.py |
 
 ### 3.2 Open Questions
@@ -488,3 +488,4 @@ lines accepted.
 
 | A4 | test-conflict: `test_e2e_basm_lib_2` lacks `stdio.h` since #123 | accepted — the module's input changed on master | new T10 |
 | A4 | test-conflict: library session hits the 600 s harness timeout under load | accepted — time limit, not an assertion; the runtime test needed the same | new T10 |
+| A5 | wrong-fact: decision id C15 taken by #124 | accepted — renumbered C16; stdmema.basm comments rewrapped at merge | §3, §3.1 |

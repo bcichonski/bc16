@@ -18,3 +18,6 @@ wrong-fact — decision id: #121 took C13 and #122 C14 on master; this story's d
 ## A4 — 2026-12-01 — requested by verifier (round 2 full suite, after merging origin/master #123 PR #195)
 test-conflict — allow changing `src/tests/test_e2e_basm_lib_2.py :: BasmLib2Tests.test_library_modules_are_identical_to_bc81asmc_obj` to put `stdio.h` on the work disc — since #123 `src/bdos/stdioa.basm` has `#include stdio.h`; the test copies no header, so basm reports `STDIOA.BAS:15: error: file not found: STDIO.H` (full2.log).
 test-conflict — allow changing the shared helper `src/tests/e2e_basm_lib.py` so a library module's session does not hit the harness's fixed 600 s session timeout — `test_e2e_basm_lib_6` (bdioa, 4 min 36 s alone) raised subprocess.TimeoutExpired after 600 s in the parallel full run (full2.log); runtime.basm's test already needed a longer session timeout.
+
+## A5 — 2026-12-01 — requested by verifier (merge of origin/master #124 PR #196)
+wrong-fact — decision id: #124 took C15 on master; this story's decision is now C16 (renumbered at merge). stdmema.basm's new header comments (#124) rewrapped to 80 characters at merge, as A3 did for the other modules.

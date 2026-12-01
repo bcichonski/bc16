@@ -1,6 +1,6 @@
 # Progress — 119 BASM: assembler running on the BC64
 
-Plan revision: A4
+Plan revision: A5
 Wave snapshot: —
 
 | Task | Title | Depends on | Complexity | Status | Notes |
