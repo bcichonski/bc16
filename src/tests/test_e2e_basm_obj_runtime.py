@@ -9,9 +9,7 @@ is the work disc of pass 2. The object must equal the bc81asmc --obj one up to E
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -34,11 +32,9 @@ class BasmObjRuntimeTests(unittest.TestCase):
         path = os.path.join(tmp, "session.txt")
         with open(path, "wb") as handle:
             handle.write(command.encode() + b"\nexit\n")
-        start = time.time()
         with mock.patch.object(h.subprocess, "run", run_long):
             out = h.run_session("basm_runtime", path, disks={"a": ASM_DISK, "b": disk_b},
                                 max_instructions=MAX_INSTRUCTIONS, inspect=inspect)
-        print("%s: %.0f s" % (command, time.time() - start), file=sys.stderr)
         return out
 
     def test_runtime_basm_is_identical_to_bc81asmc_obj(self):

@@ -1,9 +1,7 @@
 """Shared helper of the test_e2e_basm_lib_* modules: assemble library modules src/bdos/*a.basm on the BC64 (#119 T8)."""
 import os
 import shutil
-import sys
 import tempfile
-import time
 
 import bof
 import e2e_harness as h
@@ -48,10 +46,8 @@ def assemble_modules(test, session_name, stems, headers):
                 shutil.copyfile(paths["b"], after)
                 inspect(paths)
 
-            start = time.time()
             result = h.run_session(session_name, path, disks={"a": ASM_DISK, "b": disk},
                                    max_instructions=MAX_INSTRUCTIONS, inspect=keep, timeout=SESSION_TIMEOUT)
-            print("%s %s %s: %.0f s" % (session_name, tool, name, time.time() - start), file=sys.stderr)
             return result
 
         # Two sessions per module (basm, then basm2 on the work disc basm left): the .BAI of each module is
