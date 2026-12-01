@@ -1,5 +1,6 @@
-// printf directive characters ('%', 'n', 'x', 'w', 's'), used by F_printf in stdioa.basm. Hex, not 'c':
-// bc pastes a module's #define values into the flat .basm as written, and the assembler takes no char immediates.
+// printf directive characters ('%', 'n', 'x', 'w', 's'), used by F_printf in
+// stdioa.basm. Hex, not 'c': bc pastes a module's #define values into the flat
+// .basm as written, and the assembler takes no char immediates.
 #define PRINTF_FORMATCHAR 0x25
 #define PRINTF_NEWLINECHAR 0x6e
 #define PRINTF_HEX8 0x78

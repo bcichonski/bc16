@@ -1,7 +1,11 @@
-; stda.basm - assembly routines of std.h (peek/poke/mfill/memcpy: memory access primitives of std.b), one .sect per routine.
-; Written from the compiled bodies of the former B functions with asm text, so the bytes are the same.
-; bc (flat build) pastes the sections a program uses (#link stda); bc --obj + blink links STDA.o.
-; The B side keeps only the prototype. No blank lines: the assembler rejects them.
+; stda.basm - assembly routines of std.h (peek/poke/mfill/memcpy: memory
+;   access primitives of std.b), one .sect per routine.
+; Written from the compiled bodies of the former B functions with asm text, so
+;   the bytes are the same.
+; bc (flat build) pastes the sections a program uses (#link stda); bc --obj +
+;   blink links STDA.o.
+; The B side keeps only the prototype. No blank lines: the assembler rejects
+;   them.
 .global F_peek8
 .global F_peek16
 .global F_poke8

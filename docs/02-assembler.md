@@ -639,6 +639,13 @@ A file that is not BOF v1 (wrong first tag, version other than `01`, a truncated
 gives one line on stderr, `FILE: error: at byte offset N: <message>`, and exit status `1`. A file that cannot be read
 gives `FILE: error: cannot read the file: <reason>`, also exit status `1`.
 
+## The assembler on the BC64 (BASM)
+
+`basm` and `basm2` on the assembler disc (`asm.bdd`) assemble a `.BAS` source on the BC64 itself and write the same `.o` as
+`bc81asmc --obj` for a source that this assembler accepts. Commands, errors and limits are in [05-bdos.md](05-bdos.md), the
+design and the sizes in [06-bcc64.md](06-bcc64.md). The differences from this page: every reference to a label is a fix
+(A14), `.assert` is skipped with a warning, blank lines are accepted, and only the first error is reported.
+
 ## Known quirks
 
 - `CLC_A_IMM` has a leftover branch for 16-bit opcodes that the grammar never reaches.

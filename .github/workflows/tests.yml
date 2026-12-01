@@ -181,7 +181,7 @@ jobs:
     needs: [unit, e2e-areas]
     name: e2e (${{ matrix.area }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

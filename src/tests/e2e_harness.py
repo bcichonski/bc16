@@ -67,13 +67,14 @@ def _tail(data, limit=TAIL):
 
 
 def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_floppy=False,
-                max_instructions=DEFAULT_MAX_INSTRUCTIONS, inspect=None, seed=None):
+                max_instructions=DEFAULT_MAX_INSTRUCTIONS, inspect=None, seed=None, timeout=600):
     """Boot the emulator headless with the keys of the session file; return the printer bytes.
 
     disks: {"a": path, "b": path}; each image is copied to a temp dir and the copy is used.
     tape_dir: pass a temp tape directory (--tape-dir). no_floppy: pass --no-floppy (no disks).
     inspect: optional callable(paths) run before cleanup; paths has "tmp", "a", "b", "tape".
     seed: optional int passed as --random-seed (reproducible port 0x05 random numbers).
+    timeout: seconds after which the emulator subprocess is stopped (default 600).
     Raises AssertionError on an instruction-limit stop (exit 3) or any other non-zero exit,
     and when a source image changed or a cpudebug.log appeared.
     """
@@ -97,7 +98,7 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
             paths["tape"] = os.path.join(tmp, "tapes")
             os.makedirs(paths["tape"])
             cmd += ["--tape-dir", paths["tape"]]
-        result = subprocess.run(cmd, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
+        result = subprocess.run(cmd, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
         actual = read_bytes(output) if os.path.exists(output) else b""
         if result.returncode == EXIT_INSTRUCTION_LIMIT:
             raise AssertionError(

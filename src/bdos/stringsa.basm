@@ -1,7 +1,11 @@
-; stringsa.basm - assembly routines of strings.h (string routines of strings.b), one .sect per routine.
-; Written from the compiled bodies of the former B functions with asm text, so the bytes are the same.
-; bc (flat build) pastes the sections a program uses (#link stringsa); bc --obj + blink links STRINGSA.o.
-; The B side keeps only the prototype. No blank lines: the assembler rejects them.
+; stringsa.basm - assembly routines of strings.h (string routines of
+;   strings.b), one .sect per routine.
+; Written from the compiled bodies of the former B functions with asm text, so
+;   the bytes are the same.
+; bc (flat build) pastes the sections a program uses (#link stringsa); bc
+;   --obj + blink links STRINGSA.o.
+; The B side keeps only the prototype. No blank lines: the assembler rejects
+;   them.
 .global F_strpeek8
 .global F_strpoke8
 .global F_strnlen8

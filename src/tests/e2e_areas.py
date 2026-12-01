@@ -58,6 +58,25 @@ MODULE_AREA = {
     "test_e2e_theodore": "bdos",
 "test_e2e_stdmem": "bdos",
     "test_e2e_shared_modules": "bcc64",
+    "test_e2e_basm_cli": "bcc64",
+    "test_e2e_basm_parse": "bcc64",
+    "test_e2e_basm_errors": "bcc64",
+    "test_e2e_basm_obj": "bcc64",
+    "test_e2e_basm_obj_forms": "bcc64",
+    "test_e2e_basm_obj_forms_all": "bcc64",
+    "test_e2e_basm_obj_fixkinds": "bcc64",
+    "test_e2e_basm_obj_runtime": "bcc64",
+    "test_e2e_basm_obj_addr": "bcc64",
+    "test_e2e_basm_lib_1": "bcc64",
+    "test_e2e_basm_lib_2": "bcc64",
+    "test_e2e_basm_lib_3": "bcc64",
+    "test_e2e_basm_lib_4": "bcc64",
+    "test_e2e_basm_lib_5": "bcc64",
+    "test_e2e_basm_lib_6": "bcc64",
+    "test_e2e_basm2_errors": "bcc64",
+    "test_e2e_basm2_order": "bcc64",
+    "test_e2e_basm_workflow": "bcc64",
+    "test_e2e_basm_user_errors": "bcc64",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
@@ -79,6 +98,7 @@ HAPPY = (
     "test_e2e_bcos.BcosMonitorTests.test_boot_and_unknown_command",
     "test_e2e_bcos.BcosMonitorTests.test_dump_write_print",
     "test_e2e_shared_modules.SharedModulesTests.test_ac1_texted_plain_includes_defines_to_object_file",
+    "test_e2e_basm_workflow.BasmWorkflowTests.test_texted_basm_basm2_blink_run",
     "test_e2e_rom",
     "test_e2e_toolchain",
     "test_e2e_return",
@@ -105,13 +125,13 @@ RULES = (
     (_E2E_INFRA, ALL),
     (("run_tests.py", "pyproject.toml", ".github/workflows/tests.yml",
       "src/bc64/testdata/*",
-      "src/buildos", "src/buildtools", "src/buildapps", "src/makedisc", "src/bcc",
+      "src/buildos", "src/buildtools", "src/buildapps", "src/buildasm", "src/makedisc", "src/bcc",
       "src/ftool", "src/ftool*.py",
       "src/bc64.py", "src/bc64/*", "src/bc81asmc/*", "src/bc/*")
      + tuple("src/bdos/%s.%s" % (name, ext) for name in _SHARED_BDOS_LIBS for ext in ("b", "h"))
      # the library routines in assembly (#122) are shared library code too
      + tuple("src/bdos/%sa.basm" % name for name in ("std", "stdio", "strings", "stdmem", "bdosh")), ALL),
-    (("src/bcc64/*",), ("bcc64",)),
+    (("src/bcc64/*", "src/asm.bddmanifest"), ("bcc64",)),
     # the bcc64 modules run on the booted system and do their file I/O through bdio
     (("src/bdos/bdos.b", "src/bdos/bdio.b", "src/bdos/boot.basm"), ("bdos", "compiler", "bcc64")),
     (("src/bdos/*", "src/disc.bddmanifest", "src/utils.bddmanifest"), ("bdos", "compiler")),
