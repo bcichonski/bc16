@@ -603,8 +603,10 @@ The numbers are the size of the image in bytes, and the sections kept and droppe
 
 ### Errors
 
-An error prints `blink: error: text` and the link stops. All errors but disc full and a failed write in the second pass are
-found before `NAME.PRG` is created, so a failed link writes nothing. In the texts below `%` stands for a module name,
+An error prints `blink: error: text` and the link stops. Most errors are
+found before `NAME.PRG` is created, so a failed link writes nothing. Only the three errors about the new file (disc full
+for the image, a short write in the second pass, a failed close) come after it is created, and in each of them `blink` deletes
+that new `NAME.PRG`, so a failed link never leaves a file on the disc. In the texts below `%` stands for a module name,
 `Y` for another module, `X` for a symbol, `A`, `E`, `H` and `N`/`M` for numbers (addresses are hexadecimal).
 
 | Message | Meaning |
@@ -628,7 +630,8 @@ found before `NAME.PRG` is created, so a failed link writes nothing. In the text
 | `NAME.PRG exists, delete it first` | an old `NAME.PRG` is on the drive; it is not touched |
 | `disc full: NAME.PRG needs N sectors, the largest free gap is M` | the image does not fit the gap that bdio chose for the new file; `blink` deletes the empty `NAME.PRG` it created |
 | `cannot create NAME.PRG` | the catalog or the disc refused the file |
-| `cannot write NAME.PRG` | a write failed in the second pass; the new `NAME.PRG` is deleted |
+| `disc full: cannot write NAME.PRG` | a sector write in the second pass came up short; the partly written new `NAME.PRG` is deleted |
+| `cannot write NAME.PRG` | closing the output failed (`bdio_fclose`); the new `NAME.PRG` is deleted |
 | `too many modules` (also `sections`, `symbols`, `labels`, `references`, `relative jumps`, `names`) | a table is full (the sizes are in [06-bcc64.md](06-bcc64.md)); nothing is written |
 
 The only file that `blink` ever deletes is a `NAME.PRG` that it created itself.
