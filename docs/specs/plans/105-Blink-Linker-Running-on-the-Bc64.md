@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A2`
+**Plan Revision**: `A3`
 
 > This plan captures **what** to build and **why**. The implementation agent discovers the **how** against live code.
 
@@ -391,9 +391,13 @@ Dev loop per task: `python3 run_tests.py --group unit` and
     *   If a link exposes a BLINK defect, it is fixed in `blink.b`.
     *   Tests silent (G11); unit + quick e2e green.
 *   **Tests expected**: the three identity cases above, in area `bcc64`; the `BDOS.SYS` one in `SLOW`.
+*   **Amended in**: `A3`
 *   **Tests to modify**:
     *   `src/tests/e2e_areas.py :: MODULE_AREA, HAPPY, SLOW` — register the new module(s) (required for any new e2e
         module).
+    *   `src/tests/test_areas.py :: SlowTests.test_slow_holds_the_eight_retimed_modules` — the expected `SLOW` count
+        becomes 9: the `BDOS.SYS` link module (~133 s alone, above the ≥ 120 s SLOW rule) joins `SLOW` by Decision 8d (A3).
+        Only the count changes; the rest of the test stays.
 
 ### T4 — Docs, decision C19, code-size row
 
@@ -460,6 +464,7 @@ existing `.PRG` is kept".
 
 | Amendment | Request | Decision | Plan changes |
 | :--- | :--- | :--- | :--- |
+| A3 | test-conflict (T3): `test_areas.py::test_slow_holds_the_eight_retimed_modules` pins `len(SLOW) == 8`; the BDOS.SYS link module joins SLOW | Accepted — Decision 8d deliberately puts the ~133 s module in SLOW (the SLOW rule in `e2e_areas.py` is ≥ 120 s); running it whole in the quick tier would slow the owner's dev loop (#200). No AC weakened | T3 amended: Tests to modify adds that test (count 8 → 9 only) |
 | A2 | contradiction (owner, mid-run): "we can error where there is old .PRG with the same name, we expect it to be removed first" | Accepted — owner decision. It replaces A0 Decision 5's private copy of bdio's #41 free-gap rule (a duplicated rule that could drift); AC-4's "an existing `.PRG` is kept" still holds (it is never touched); "no partial `.PRG`" holds (the empty file is deleted on disc full); the disc-full AC still uses the largest free gap (bdio's choice) | §1.1, Source Conflict Log, §2.4 checks 7–8 and Writing, Decision 5, §3.1 rows, §3.2 note; T2 amended (goal, DoD, tests: existing-PRG case, disc-full case); T4 docs note |
 | A1 | test-conflict (T1): `test_bcc64_headers.py::test_modules_exist` pins the bcc64 header list; `blink.h` is required | Accepted — verified: the test asserts exactly `basm, basm2, basmi, bofw, pre, rdr`; Decision 1 requires `blink.h`, and `test_defines_live_only_in_headers` (C12) forbids defines in `.b`. By design, no AC weakened | T1 amended: Tests to modify adds `test_modules_exist` (add `blink`) and, only if `blinka.basm` is created, `test_bcc64_modules.py :: MODULES` (same reason, Decision 1 fallback) |
 | A1 | wrong-fact: bdio prints `.` every 8 sectors read/written, so BLINK output has dots before the report | Accepted — verified in `src/bdos/bdio.b` `bdio_fbin_internal` (`(currSeq & 0x07) = 0x07` → `puts(".")`) | §2.4 "Writing": dots documented; e2e tests match report/error lines by pattern |
