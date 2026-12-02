@@ -15,6 +15,12 @@ Manifest format (one file per line, `#` starts a comment, blank lines are ignore
     max=N                     the file must be at most N sectors (N <= 255); reserves an
                               N-sector slot, so the next file without at= starts after it.
                               Without max the slot is the file's own size.
+    kind=text                 the source is a host text file; it is stored as a TextEd file,
+                              encoded exactly like `ftool importtext` (ftool_text.encode_text:
+                              numbered records, 80 characters per line at most, tab/printable
+                              ASCII only) and catalogued with the encoded size. An encoding error
+                              is a MkdiscError naming the manifest line. Not with a role=; no
+                              other kind value exists. Without kind the source is copied as is.
 
 The first three lines are the role=boot, role=catalog and role=system files, in that
 order (catalog entries 0, 1, 2); no other line has a role. The roles keep their hardware
@@ -28,6 +34,9 @@ rules, and a manifest that contradicts them is refused:
 
 Every other file is catalogued with its real size. Files without at= follow back to
 back after the previous slot.
+
+After a successful write `ftool mkdisc` prints the output file and its free sectors
+(`free_sectors`: the sectors 0..1023 outside every catalogued slot, gaps included).
 
 Everything is validated before anything is written: on any error `MkdiscError`
 is raised and the output file is neither created nor modified.
@@ -72,7 +81,9 @@ ROLE_CATALOG = 'catalog'
 ROLE_SYSTEM = 'system'
 ROLES = (ROLE_BOOT, ROLE_CATALOG, ROLE_SYSTEM)  # must be the first three lines, in this order
 NO_SOURCE = '-'
-OPTION_KEYS = ('role', 'at', 'max')
+KIND_TEXT = 'text'
+KINDS = (KIND_TEXT,)
+OPTION_KEYS = ('role', 'at', 'max', 'kind')
 
 _NAME_RE = re.compile(r'^([A-Z0-9]{1,8})(?:\.([A-Z0-9]{0,3}))?$')
 _PLACE_RE = re.compile(r'^(\d+)/(\d+)$')
@@ -83,7 +94,7 @@ class MkdiscError(Exception):
 
 
 class ManifestLine:
-    def __init__(self, lineno, name, ext, source, attribs, role, start, max_sectors):
+    def __init__(self, lineno, name, ext, source, attribs, role, start, max_sectors, kind=None):
         self.lineno = lineno
         self.name = name        # upper-case, unpadded
         self.ext = ext          # upper-case, unpadded, may be ''
@@ -92,6 +103,7 @@ class ManifestLine:
         self.role = role        # 'boot', 'catalog', 'system' or None
         self.start = start      # at=: linear start sector or None
         self.max_sectors = max_sectors  # max= or None
+        self.kind = kind        # kind=: 'text' or None (raw)
 
     @property
     def disc_name(self):
@@ -175,6 +187,10 @@ def _parse_options(tokens, where):
             if value not in ROLES:
                 raise MkdiscError('{}: bad value "{}" for role (allowed: {})'.format(where, value, ', '.join(ROLES)))
             options[key] = value
+        elif key == 'kind':
+            if value not in KINDS:
+                raise MkdiscError('{}: bad value "{}" for kind (allowed: {})'.format(where, value, ', '.join(KINDS)))
+            options[key] = value
         elif key == 'at':
             options[key] = _parse_at(value, where)
         else:
@@ -227,6 +243,8 @@ def parse_manifest(manifest_path):
         attribs = _parse_attribs(columns[2], where)
         options = _parse_options(columns[3:], where)
         role = options.get('role')
+        if role and 'kind' in options:
+            raise MkdiscError('{}: kind={} cannot be combined with role={}'.format(where, options['kind'], role))
 
         if (name, ext) == CATALOG_NAME and role != ROLE_CATALOG:
             raise MkdiscError('{}: DISC.CAT is the catalog: it needs role=catalog'.format(where))
@@ -244,7 +262,7 @@ def parse_manifest(manifest_path):
             raise MkdiscError('{}: the source "-" is for (and only for) role=catalog'.format(where))
 
         line = ManifestLine(lineno, name, ext, None if role == ROLE_CATALOG else os.path.join(base, columns[1]),
-                            attribs, role, options.get('at'), options.get('max'))
+                            attribs, role, options.get('at'), options.get('max'), options.get('kind'))
         if role:
             _check_role(line, where)
         lines.append(line)
@@ -265,6 +283,12 @@ def _read_source(line, manifest_path):
     if not data:
         raise MkdiscError('{}: source file {} is empty (a 0-sector entry would end the catalog)'.format(
             where, line.source))
+    if line.kind == KIND_TEXT:
+        import ftool_text  # local: ftool_text imports this module
+        try:
+            data, _ = ftool_text.encode_text(data)
+        except ftool_text.TextError as e:
+            raise MkdiscError('{}: text file {}: {}'.format(where, line.source, e))
     return data, where
 
 
@@ -331,6 +355,27 @@ def plan_disc(manifest_path):
         next_free = end
 
     return entries
+
+
+def free_sectors(entries):
+    """Number of sectors of 0..1023 outside every catalogued slot (gaps count)."""
+    taken = bytearray(DISC_SECTORS)
+    for entry in entries:
+        for sector in range(entry.start, min(entry.end, DISC_SECTORS)):
+            taken[sector] = 1
+    return DISC_SECTORS - sum(taken)
+
+
+def free_sectors_of_image(image):
+    """free_sectors of a built image, read from its catalog (the first zero-length entry ends it)."""
+    entries = []
+    base = CATALOG_START * SECTOR_SIZE
+    for number in range(CATALOG_ENTRIES):
+        raw = image[base + number * ENTRY_SIZE:base + (number + 1) * ENTRY_SIZE]
+        if raw[3] == 0:
+            break
+        entries.append(CatalogEntry(number, raw[1] * SECTORS + raw[2], raw[3], raw[4], '', '', None))
+    return free_sectors(entries)
 
 
 def encode_catalog(entries):

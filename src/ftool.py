@@ -110,10 +110,11 @@ def importsector(fsectorname, fname, track, sector):
 def mkdisc(fmanifest, fname):
     env.log('make disc {} from manifest {}'.format(fname, fmanifest))
     try:
-        ftool_mkdisc.mkdisc(fmanifest, fname)
+        image = ftool_mkdisc.mkdisc(fmanifest, fname)
     except ftool_mkdisc.MkdiscError as e:
         print('mkdisc: error: {}'.format(e), file=sys.stderr)
         sys.exit(1)
+    env.log('mkdisc: {}: {} free sectors'.format(fname, ftool_mkdisc.free_sectors_of_image(image)))
 
 def importtext(fdisc, ftext, name):
     env.log('import text {} to {} as {}'.format(ftext, fdisc, name))

@@ -1,0 +1,44 @@
+# Compiler disc manifest, built by `./ftool mkdisc bcc.bddmanifest bcc.bdd` (see ftool_mkdisc.py).
+# A bootable disc for drive A while building on drive B (work.bdd or a copy): the same boot, catalog and system
+# files as disc.bddmanifest, then the utilities and the editor, the runtime and library objects (.O) and the library
+# headers (.H, TextEd files) that a compiler or assembler needs. The files are read-only (R): drive A is not written.
+# Not on it: bdio, bdioa, bdosa (BDOS-internal) and fddtesta (fddtest only). The object set is closed: every module
+# a library object needs is also on the disc. Columns and options are explained in disc.bddmanifest.
+
+# The boot ROM loads track 0 sector 0 (128 bytes, signature BD 05 01 01).
+BOOTSECT.BIN  bdos/boot.sector          SR   role=boot at=0/0 max=1
+# bdio's catalog v1 is fixed: 0/1 for 31 sectors (248 entries).
+DISC.CAT      -                         SR   role=catalog at=0/1 max=31
+# The boot loader reads sectors 0x20..0xbf (2/0..11/15, 160 sectors) to 0x0f00.
+BDOS.SYS      bdos/bdos.prg             SR   role=system at=2/0 max=160
+# The first sector after the loader range.
+LS.PRG        bdos/ls.prg               SRX  at=12/0
+CP.PRG        bdos/cp.prg               SRX
+RM.PRG        bdos/rm.prg               SRX
+TEXTED.PRG    bdos/texted.prg           RX
+# The runtime and the library objects (a program's #include X.b reads X.h and links X.o).
+RUNTIME.O     bc/runtime.o              R
+STD.O         bdos/std.o              R
+STDA.O        bdos/stda.o             R
+STDIO.O       bdos/stdio.o            R
+STDIOA.O      bdos/stdioa.o           R
+STRINGS.O     bdos/strings.o          R
+STRINGSA.O    bdos/stringsa.o         R
+STDMEM.O      bdos/stdmem.o           R
+STDMEMA.O     bdos/stdmema.o          R
+BDOSTLS.O     bdos/bdostls.o          R
+BDOSARGS.O    bdos/bdosargs.o         R
+BDOSH.O       bdos/bdosh.o            R
+BDOSHA.O      bdos/bdosha.o           R
+BDIOH.O       bdos/bdioh.o            R
+RANDOM.O      bdos/random.o           R
+# The library headers, as TextEd files (no plain text on a disc).
+STD.H         bdos/std.h              R    kind=text
+STDIO.H       bdos/stdio.h            R    kind=text
+STRINGS.H     bdos/strings.h          R    kind=text
+STDMEM.H      bdos/stdmem.h           R    kind=text
+BDOSTLS.H     bdos/bdostls.h          R    kind=text
+BDOSARGS.H    bdos/bdosargs.h         R    kind=text
+BDOSH.H       bdos/bdosh.h            R    kind=text
+BDIOH.H       bdos/bdioh.h            R    kind=text
+RANDOM.H      bdos/random.h           R    kind=text

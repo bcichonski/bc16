@@ -1,4 +1,4 @@
-#include bdostools.h
+#include bdostls.h
 #include std.h
 #include strings.h
 #include bdioh.h

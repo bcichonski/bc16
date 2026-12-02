@@ -1,6 +1,6 @@
 """Static check of the disc manifests (build config): every program on a disc is a blink-linked .prg (#126).
 
-BDOS.SYS and every .PRG file of disc.bddmanifest, utils.bddmanifest and asm.bddmanifest must name a `.prg`
+BDOS.SYS and every .PRG file of disc.bddmanifest, utils.bddmanifest and basm.bddmanifest must name a `.prg`
 image as its source, and that image must come from a B program: a `.b` with a `main` function of the same
 stem beside it (`build/asm/` is the staging folder of `src/bcc64/`, see buildasm). Nothing else on a disc is
 a `.prg`. Silent; reads the manifests through ftool_mkdisc's parser, builds nothing.
@@ -12,7 +12,7 @@ import unittest
 import ftool_mkdisc
 
 SRC = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-MANIFESTS = ("disc.bddmanifest", "utils.bddmanifest", "asm.bddmanifest")
+MANIFESTS = ("disc.bddmanifest", "utils.bddmanifest", "basm.bddmanifest")
 # folders whose .prg images are linked from sources kept elsewhere (buildasm stages src/bcc64 there)
 STAGED = {"build/asm": "bcc64"}
 MAIN = re.compile(r"^\s*\w+\s+main\s*\(", re.M)

@@ -1,6 +1,6 @@
 """E2E: pass 2 of the assembler, BASM2.PRG, writes the object that bc81asmc --obj writes (#119 T3, area bcc64).
 
-Each source is assembled on the BC64 by basm + basm2 (asm.bdd in A, a copy of utils.bdd as the work disc B) and on the
+Each source is assembled on the BC64 by basm + basm2 (basm.bdd in A, a copy of utils.bdd as the work disc B) and on the
 host by bc81asmc --obj. The two .o files must be identical up to and including the END record: BOFW writes whole
 sectors, so the BC64 file ends with zero padding after END. The sources cover the name classes (globals, externs, local
 labels, local and exported .defs, a global used in its own module), sections (.sect and the implicit module section),
@@ -17,7 +17,7 @@ import unittest
 import e2e_harness as h
 import bof
 
-ASM_DISK = os.path.join(h.SRC, "asm.bdd")
+ASM_DISK = os.path.join(h.SRC, "basm.bdd")
 ASMC = os.path.join(h.SRC, "bc81asmc", "bc81asmc.py")
 MAX_INSTRUCTIONS = 900000000
 

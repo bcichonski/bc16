@@ -17,7 +17,7 @@ bcc bdos/helloworld                             # build a program: helloworld.b 
 cd .. && python run_tests.py                    # run all the tests
 ```
 
-Only sources are committed. The ROM (`bcos_v1_2_0.b81`), the discs (`src/os.bdd`, `src/utils.bdd`) and everything else the build
+Only sources are committed. The ROM (`bcos_v1_2_0.b81`), the discs (`src/os.bdd`, `src/utils.bdd`, `src/bcc.bdd`, `src/basm.bdd`, `src/work.bdd`) and everything else the build
 produces (`.basm`, `.btap`, `.sector(s)`, and `.genb` from `bc.py --verbose`) are ignored by git. A fresh clone must
 build first, before `./run` or the tests (`./run` tells you so if something is missing):
 
@@ -26,7 +26,7 @@ cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc
 ```
 
 `python run_tests.py` builds the pipeline itself before the end-to-end tests (`--no-build` skips that). If you only
-want to run the machine, use the `bc64` zip from the Release page: it has the built ROM, `os.bdd` and `utils.bdd`. Run it with disk A `os.bdd`, and answer `utils.bdd` at the `Disk B name:` prompt for the default two-disc session.
+want to run the machine, use the `bc64` zip from the Release page: it has the built ROM and the discs `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`. Run it with disk A `os.bdd`, and answer `utils.bdd` at the `Disk B name:` prompt for the default two-disc session.
 
 `debug`, `fddtest` and the programs in `src/bc/code/` aren't part of the pipeline. Build them on demand with
 `./bcc <name>` (for example `./bcc bdos/debug`).
@@ -99,7 +99,7 @@ Every machine generation is a tagged GitHub Release with a zip. The tags are:
 
 What the zips contain:
 
-- **bc64** (`bc64-vX.Y.zip`, root folder `bc64-vX.Y/`): the tracked files of the emulator, the built ROM, `src/os.bdd` and `src/utils.bdd`, the
+- **bc64** (`bc64-vX.Y.zip`, root folder `bc64-vX.Y/`): the tracked files of the emulator, the built ROM and the discs `src/os.bdd`, `src/utils.bdd`, `src/bcc.bdd`, `src/basm.bdd` and `src/work.bdd`, the
   toolchain (`bc`, `bc81asmc`, `bdos`, `ftool`, the shell scripts), `README.md`, `LICENSE`, `pyproject.toml` and the
   reference docs `docs/0*-*.md`. Tests, test data, CI files and planning docs are left out. Unpack it, then
   `cd bc64-vX.Y/src && ./run` starts the machine. At the prompts enter `os.bdd` for disk A and `utils.bdd` for disk B.
@@ -158,8 +158,20 @@ Unpack the zip, then `cd bc64-v0.1/src && ./run` (Python 3.10 or later is needed
 
 ### What is on the discs
 - `os.bdd` (drive A): bcOS 1.2 boot and bdos (`BDOS.SYS`), the system utilities `ls`, `cp`, `rm`, `format`, `cha` and `cat`,
-  the `hellowrd` sample and the sample file `TEST.B`.
-- `utils.bdd` (drive B, also bootable on its own): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`.
+  the `hellowrd` sample and the sample file `TEST.B`. 529 sectors are free.
+- `utils.bdd` (drive B, also bootable on its own): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 677 sectors are free.
+- `bcc.bdd` (drive A, bootable): the compiler disc. Boot, bdos (`BDOS.SYS`), the utilities `ls`, `cp` and `rm`, the editor `texted`, the runtime
+  `RUNTIME.O`, the library objects (`.O`) `std`, `stdio`, `strings`, `stdmem`, `bdostls`, `bdosargs`, `bdosh`, `bdioh` and `random`,
+  and their headers (`.H`, TextEd files). 392 sectors are free. With a work disc in drive B, the tools on A work on the files on B.
+  BCC and BLINK are not on it yet; they join it when they are built on the BC64.
+- `basm.bdd` (drive A, bootable): boot, bdos (`BDOS.SYS`), the assembler `basm` (`BASM.PRG`, pass 1, and `BASM2.PRG`, pass 2) and
+  the nine library headers (`.H`, TextEd files), so `#include stdio.h` in a source on drive B finds the header on drive A.
+  270 sectors are free.
+- `work.bdd` (drive B, bootable): an empty disc for your own files. It holds only the system files (boot, catalog, `BDOS.SYS`), so
+  the tools work on it; 832 sectors (192 to 1023) are free.
+
+`bcc.bdd`, `basm.bdd` and `work.bdd` are built from source with `./makedisc` (see the build above), and the bc64 zip ships all of
+the discs built: the ROM, `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`.
 
 ### Toolchain
 The zip also holds the B compiler (`bc`, `bcc`), the assembler (`bc81asmc`), `ftool` (disc images) and the build scripts.

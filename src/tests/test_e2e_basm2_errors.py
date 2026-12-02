@@ -3,7 +3,7 @@
 Each source passes pass 1 (basm) and has one error that only pass 2 sees: here the names never defined (reported at
 the end, at the line of the first occurrence) and the name classes; more A14 order rules are in test_e2e_basm2_order.
 BASM2 prints "NAME.EXT:line: error: text" with the wording of bc81asmc --obj (checked here against the host too),
-stops, deletes the unfinished NAME.O and leaves NAME.BAI on the work disc B. asm.bdd is drive A.
+stops, deletes the unfinished NAME.O and leaves NAME.BAI on the work disc B. basm.bdd is drive A.
 """
 import os
 import shutil
@@ -14,7 +14,7 @@ import unittest
 
 import e2e_harness as h
 
-ASM_DISK = os.path.join(h.SRC, "asm.bdd")
+ASM_DISK = os.path.join(h.SRC, "basm.bdd")
 ASMC = os.path.join(h.SRC, "bc81asmc", "bc81asmc.py")
 MAX_INSTRUCTIONS = 900000000
 

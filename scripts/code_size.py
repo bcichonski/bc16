@@ -32,7 +32,7 @@ written to. The size is len(context.bytes) of the assembler, i.e. the codelen of
 
 Besides the flat programs, every disc program is measured as linked (#126): ids prg/<stem> (prg/bdos,
 prg/ls, prg/basm ...) come from the .prg sources the manifests src/disc.bddmanifest,
-src/utils.bddmanifest and src/asm.bddmanifest name (a root without them has no prg/ ids). The
+src/utils.bddmanifest and src/basm.bddmanifest name (a root without them has no prg/ ids). The
 images are built in the temp copy of src/ by the real scripts (./buildos && ./buildtools &&
 ./buildapps, run through bash on LF copies of the scripts), never in the repo tree. For a prg/
 row start is the #code of the blink map (the org line), bytes is the length of the linked image
@@ -81,7 +81,7 @@ MODULE_DIR = os.path.join("src", "bcc64")
 PROTO_RE = re.compile(r"^\s*(?:byte|word)\s+(\w+)\s*\(([^)]*)\)\s*$", re.MULTILINE)
 
 # Manifests (relative to src/) naming the linked .prg images of the disc programs, and the scripts that build them
-PRG_MANIFESTS = ("disc.bddmanifest", "utils.bddmanifest", "asm.bddmanifest")
+PRG_MANIFESTS = ("disc.bddmanifest", "utils.bddmanifest", "basm.bddmanifest")
 PRG_BUILD = "./buildos && ./buildtools && ./buildapps"
 # not copied into the temp src/: tests and build outputs (the scripts rebuild them)
 PRG_COPY_IGNORE = shutil.ignore_patterns("__pycache__", "tests", "build", "node_modules", "*.o", "*.prg", "*.map",

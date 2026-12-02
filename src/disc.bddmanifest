@@ -7,6 +7,8 @@
 #   OPTIONS - role=boot|catalog|system  the first three lines, in this order
 #             at=T/S                    exact start (decimal); default: right after the previous file's slot
 #             max=N                     the file may have at most N sectors and reserves an N-sector slot
+#             kind=text                 SOURCE is a host text file; it is stored as a TextEd file (as `ftool importtext`
+#                                       does), catalogued with the encoded size; not with role=
 # Files without options follow back to back; the first one starts after BDOS.SYS's slot, at 12/0.
 
 # The boot ROM loads track 0 sector 0 (128 bytes, signature BD 05 01 01).

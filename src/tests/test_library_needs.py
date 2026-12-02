@@ -19,7 +19,7 @@ if SRC not in sys.path:
 
 import bof
 
-BDOS_LIBS = ("std", "stdio", "strings", "stdmem", "bdostools", "bdosargs", "bdosh", "bdioh", "bdio", "random")
+BDOS_LIBS = ("std", "stdio", "strings", "stdmem", "bdostls", "bdosargs", "bdosh", "bdioh", "bdio", "random")
 BCC64_LIBS = ("rdr", "pre", "bofw", "basmi")
 PROTOTYPE = re.compile(r"^(?:byte|word)[ \t]+(\w+)[ \t]*\(", re.M)
 

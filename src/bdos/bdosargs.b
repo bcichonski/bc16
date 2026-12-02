@@ -2,13 +2,13 @@
 #include std.h
 #include strings.h
 #include bdosh.h
-#include bdostools.h
+#include bdostls.h
 #include bdioh.h
 #include stdio.h
 #link std
 #link strings
 #link bdosh
-#link bdostools
+#link bdostls
 #link stdio
 
 // bdosargs.b - shared command-line argument helpers of the bdos utilities (issue 43, D10).
@@ -17,7 +17,7 @@
 //   #include std.b
 //   #include bdosh.b
 //   #include strings.b
-//   #include bdostools.b
+//   #include bdostls.b
 //   #include bdosargs.b
 // Object build (bc --obj): #include bdosargs.b reads bdosargs.h and links bdosargs.o; bdosargs.b names its own dependencies.
 // The compiler links every function of every include (no dead-code elimination, #16),

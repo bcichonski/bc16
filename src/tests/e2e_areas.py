@@ -46,6 +46,8 @@ MODULE_AREA = {
     "test_e2e_compile_cycles": "bdos",
     "test_e2e_disc": "bdos",
     "test_e2e_utils_disc": "bdos",
+    "test_e2e_bcc_disc": "bdos",
+    "test_e2e_bcc_work": "bdos",
     "test_e2e_search_path": "bdos",
     "test_e2e_layout_shift": "bdos",
     "test_e2e_random": "bdos",
@@ -78,6 +80,7 @@ MODULE_AREA = {
     "test_e2e_basm2_order": "bcc64",
     "test_e2e_basm_workflow": "bcc64",
     "test_e2e_basm_user_errors": "bcc64",
+    "test_e2e_basm_disc_headers": "bcc64",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
@@ -92,6 +95,8 @@ HAPPY = (
     "test_e2e_disc.DiscSessionTests.test_ls_all_lists_every_file",
     "test_e2e_utils_disc.UtilsDiscStructureTests.test_utils_bdd_matches_manifest",
     "test_e2e_utils_disc.UtilsDiscSessionTests.test_hellowrd_runs_from_b_and_returns_to_b_prompt",
+    "test_e2e_bcc_disc.BccDiscStructureTests.test_bcc_bdd_matches_manifest",
+    "test_e2e_bcc_work.BccWorkSessionTests.test_texted_cp_ls_rm_from_a_work_on_b",
     "test_e2e_search_path.SearchPathTests.test_ls_from_b_runs_from_a_and_lists_b",
     "test_e2e_calc.CalcTests.test_each_operation",
     "test_e2e_theodore.TheodoreTests.test_seeded_game_north_south_found_bye",
@@ -143,7 +148,7 @@ SLOW_PINS = {
 NONE = ()
 ALL = AREAS
 _SHARED_BDOS_LIBS = ("std", "stdio", "stdmem", "strings", "bdosh", "bdioh",
-                     "bdosargs", "bdostools", "random", "bdio")
+                     "bdosargs", "bdostls", "random", "bdio")
 _E2E_INFRA = ("src/tests/e2e_harness.py", "src/tests/e2e_areas.py", "src/tests/__init__.py")
 
 RULES = (
@@ -161,10 +166,11 @@ RULES = (
      + tuple("src/bdos/%s.%s" % (name, ext) for name in _SHARED_BDOS_LIBS for ext in ("b", "h"))
      # the library routines in assembly (#122) are shared library code too
      + tuple("src/bdos/%sa.basm" % name for name in ("std", "stdio", "strings", "stdmem", "bdosh")), ALL),
-    (("src/bcc64/*", "src/asm.bddmanifest"), ("bcc64",)),
+    (("src/bcc64/*", "src/basm.bddmanifest"), ("bcc64",)),
     # the bcc64 modules run on the booted system (bdio itself is shared library code, see ALL above)
     (("src/bdos/bdos.b", "src/bdos/boot.basm"), ("bdos", "compiler", "bcc64")),
-    (("src/bdos/*", "src/disc.bddmanifest", "src/utils.bddmanifest"), ("bdos", "compiler")),
+    (("src/bdos/*", "src/disc.bddmanifest", "src/utils.bddmanifest",
+     "src/bcc.bddmanifest", "src/work.bddmanifest"), ("bdos", "compiler")),
 )
 
 

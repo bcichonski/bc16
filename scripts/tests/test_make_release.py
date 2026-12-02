@@ -99,7 +99,10 @@ class Bc64ZipTests(ZipChecks, unittest.TestCase):
     # Stand-in build outputs: the ROM and both discs are untracked, so the tests never need a real build.
     BUILT = {"src/bc81asmc/bcOS/bcos_v1_2_0.b81": b"stand-in ROM\r\n\x00\xff",
              "src/os.bdd": b"stand-in os.bdd\x00\x01\r\n",
-             "src/utils.bdd": b"stand-in utils.bdd\x00\x02\r\n"}
+             "src/utils.bdd": b"stand-in utils.bdd\x00\x02\r\n",
+             "src/bcc.bdd": b"stand-in bcc.bdd\x00\x03\r\n",
+             "src/basm.bdd": b"stand-in basm.bdd\x00\x04\r\n",
+             "src/work.bdd": b"stand-in work.bdd\x00\x05\r\n"}
 
     @classmethod
     def write_built(cls, work, files):
@@ -204,6 +207,38 @@ class Bc64UtilsDiscTests(unittest.TestCase):
         self.assertTrue(makedisc, "release.yml does not run ./makedisc")
         self.assertTrue(package, "release.yml does not run make_release.py bc64")
         self.assertLess(makedisc[0], package[0])
+
+
+class Bc64DiscsZipTests(ZipChecks, unittest.TestCase):
+    """The release zip ships the compiler disc src/bcc.bdd, the assembler disc src/basm.bdd and
+    the work disc src/work.bdd as built outputs (Decision 6, Decision 7)."""
+
+    zip_root = "bc64-discs-unittest"
+    DISCS = ("src/bcc.bdd", "src/basm.bdd", "src/work.bdd")
+
+    @classmethod
+    def build(cls, out_dir):
+        work = os.path.join(out_dir, "work")
+        Bc64ZipTests.write_built(work, Bc64ZipTests.BUILT)
+        return make_release.make_bc64(ROOT, cls.zip_root, out_dir, built_root=work)
+
+    def test_zip_holds_the_three_discs_with_the_stand_in_bytes(self):
+        for name in self.DISCS:
+            self.assertIn(name, self.names)
+            self.assertEqual(self.read(name), Bc64ZipTests.BUILT[name], name)
+            self.assertEqual(mode_of(self.info(name)), 0o644, name)
+            self.assertEqual(self.names.count(name), 1, name)
+
+    def test_missing_disc_is_refused_with_the_path_and_the_build_hint(self):
+        for name in self.DISCS:
+            with tempfile.TemporaryDirectory() as work:
+                Bc64ZipTests.write_built(work, {n: d for n, d in Bc64ZipTests.BUILT.items()
+                                                if n != name})
+                with self.assertRaises(make_release.ReleaseError) as caught:
+                    make_release.make_bc64(ROOT, "bc64-no-disc", os.path.join(work, "out"),
+                                           built_root=work)
+                self.assertIn(name, str(caught.exception))
+                self.assertIn(make_release.BUILD_COMMAND, str(caught.exception))
 
 
 class LegacyZipMixin:

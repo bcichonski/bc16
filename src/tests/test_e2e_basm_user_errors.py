@@ -1,5 +1,5 @@
 """E2E: the four errors of the issue (#119 T5, AC 3, area bcc64): unknown mnemonic, bad operand, undefined label, include
-not found, from a texted source and plain sources in one asm.bdd session (A=asm.bdd, B=work disc). Each prints
+not found, from a texted source and plain sources in one basm.bdd session (A=basm.bdd, B=work disc). Each prints
 NAME.EXT:line: error: ... (texted: the line number of the record) and no .O is left on the work disc."""
 import os
 import shutil
@@ -8,7 +8,7 @@ import unittest
 
 import e2e_harness as h
 
-ASM_DISK = os.path.join(h.SRC, "asm.bdd")
+ASM_DISK = os.path.join(h.SRC, "basm.bdd")
 MAX_INSTRUCTIONS = 900000000
 
 

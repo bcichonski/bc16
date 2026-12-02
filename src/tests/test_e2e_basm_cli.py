@@ -1,6 +1,6 @@
 """E2E: the command line, the files and the plumbing of the assembler passes BASM and BASM2 (#119, area bcc64).
 
-asm.bdd is drive A (BASM.PRG, BASM2.PRG) and a copy of utils.bdd is the work disc B. The programs are the built
+basm.bdd is drive A (BASM.PRG, BASM2.PRG) and a copy of utils.bdd is the work disc B. The programs are the built
 src/bcc64/basm*.b, so a build (./buildapps, ./makedisc) comes first. The sources here are trivial: pass 1 only reads
 them through PRE (the statement parser is T2, the encoder T3), so the tests cover usage, errors, the .BAI records and the
 empty-module .O.
@@ -13,7 +13,7 @@ import unittest
 import e2e_harness as h
 import bof
 
-ASM_DISK = os.path.join(h.SRC, "asm.bdd")
+ASM_DISK = os.path.join(h.SRC, "basm.bdd")
 MAX_INSTRUCTIONS = 400000000
 BAI_FILE, BAI_NEED, BAI_STMT, BAI_END = 1, 2, 3, 4
 
@@ -38,7 +38,7 @@ def names(image):
 
 class BasmCliTests(unittest.TestCase):
     def session(self, commands, files, inspect):
-        """Runs the commands on A (asm.bdd) with the files on B; returns the printer output."""
+        """Runs the commands on A (basm.bdd) with the files on B; returns the printer output."""
         with tempfile.TemporaryDirectory() as tmp:
             disk_b = os.path.join(tmp, "b.bdd")
             shutil.copyfile(h.UTILS_DISK, disk_b)
