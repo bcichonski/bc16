@@ -963,12 +963,13 @@ word bdio_freemem()
     return (Pprocstackhead - BDIO_USERMEM);
 }
 
-byte bdio_execute(word Pfnameext)
+byte bdio_load(word Pfnameext)
 {
-    //looks for file of given name on disk
+    //looks for file of given name on the active drive
     //if exists check if it has exec attribute
     //if so loads the file into memory (it has to be sufficient!)
-    //end executes it
+    //returns BDIO_FEXEC_OK when loaded; the caller runs it with bdio_run(BDIO_USERMEM)
+    //(split from running so the shell can reselect the drive in between)
 
     byte result;
     byte fhandle;
@@ -1015,11 +1016,6 @@ byte bdio_execute(word Pfnameext)
                         {
                             bdio_fclose(fhandle);
                             fclosed <- TRUE;
-                            putnl();
-
-                            //finally! program loaded we can run it!
-                            //a B call: the program's bdio calls get a frame above this one
-                            bdio_run(BDIO_USERMEM);
                             result <- BDIO_FEXEC_OK;
                         }
                     }

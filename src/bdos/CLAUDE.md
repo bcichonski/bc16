@@ -25,12 +25,13 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
 - **Boot:** `boot.basm` (`.org 0x0e00`) reads sectors `0x20..0xbf` to `0x0f00` and jumps
   there.
 - **`bdos.b`:** the shell `main`. It calls `bdio_install()`, which writes the `bdio_call` stub into bcOS slot `0x37`, then reads a
-  command line into `0x0dd2` and runs `NAME.PRG` from the disk at `0x6000`. It `#include`s
+  command line into `0x0dd2` and runs `NAME.PRG` at `0x6000`, from the active drive, else from the other
+  drive (from X for `X:NAME`). It `#include`s
   `bdio.b`, the actual I/O layer (`bdio.h` and `bdio.o` in the object build).
 - **User programs** reach bdio only through `bdosh.b`. Its wrappers set `F=0x37`,
   `A=call`, `CSCI=param1`, `DSDI=param2` and call `os_metacall`. The stub `bdio_call`
   (in `bdioa.basm`, D13) passes `A`, `CSCI` and `DSDI` to the B function `bdio_dispatch` in `bdio.b`, which dispatches on `A`.
-  `bdio_execute` starts programs with the B call `bdio_run`, so the dispatcher's frame lies above its own.
+  The shell's `execute` starts programs with the B call `bdio_run`, so the dispatcher's frame lies above `execute`'s.
 - **`bdioh.b`** holds every shared constant: FDD commands, catalog and descriptor offsets,
   error codes, bdio call numbers and **fixed memory addresses**.
 - **No text `asm "…"`:** `src/bdos` and `src/bcc64` have none (`src/tests/test_no_text_asm.py`). Assembly goes into a
@@ -60,7 +61,7 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
   3. add a wrapper in `bdosh.b`;
   4. document it in `docs/05-bdos.md`.
 
-  Shell-only functions (`bdio_execute`, `bdio_ffindfile`, …) are deliberately left out of
+  Shell-only functions (`bdio_load`, `bdio_ffindfile`, …) are deliberately left out of
   the dispatcher.
 - **Memory map:**
   - `bdos.b` is `#code 0x0f00` and must end below the file buffers at `BDIO_FDESCBUF_ADDR`

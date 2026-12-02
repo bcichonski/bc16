@@ -216,11 +216,13 @@ The default session has the system disc in A and the utilities disc in B. In hea
 2. `b:` makes B the active drive, and the prompt becomes `B>`.
 3. `texted`, `calc`, `theodore` and `hellowrd` run from B, and each returns to the `B>` prompt. TextEd's `s` and
    `l` save and load files on B, so a file saved in one session is loaded from B in the next one.
-4. After `b:`, `ls` and the other utilities are **not found** (`error: E0 file not found`). The shell looks a
-   `.PRG` up only on the active drive, and the system utilities are on A. This is by design: there is no shell
-   change for running programs across drives. Go back with `a:`.
-5. From A, file names take a drive prefix, so the utilities work on B: `ls b:` lists drive B, and
-   `cat -c b:note.txt` prints a file on B.
+4. After `b:`, `ls` and the other utilities run from A, and the prompt stays `B>`. The shell looks a `.PRG` up
+   on the active drive first, then on the other drive (A when B is active, B when A is active), so `ls` lists
+   drive B. A `LS.PRG` on B runs instead of A's. From A, a program only on B (e.g. `calc`) runs from `A>`, and the
+   prompt stays `A>`. With no disc in B, a name that is not on A makes the machine ask `Disk B name:`.
+5. File names take a drive prefix, so a utility can work on the other drive: from A, `ls b:` lists drive B, and
+   `cat -c b:note.txt` prints a file on B. A drive prefix on the program name (`b:ls`) runs the program from B
+   only.
 
 ### Catalog entry (16 bytes, 8 per sector, up to 248 entries)
 
@@ -298,8 +300,8 @@ User programs call bdio through the bcOS meta-call: `F = 0x37`, `A` = function,
 bcOS jumps to the stub `bdio_call` (`bdioa.basm`, entered by bcOS, not by a B call). The stub stores `A` (byte), `CSCI`
 and `DSDI` (words) at `sys_stackhead` +0, +1 and +3 without moving `sys_stackhead`, and calls the B function
 `bdio_dispatch(byte regA, word regCSCI, word regDSDI)` in `bdio.b`, which has one branch per call number (decision
-[D13](specs/memory/design-decisions.md)). The shell starts a program with the B call `bdio_run`, so the dispatcher's
-frame lies above the frame of `bdio_execute`.
+[D13](specs/memory/design-decisions.md)). The shell's `execute` starts a program with the B call `bdio_run`, so the
+dispatcher's frame lies above the frame of `execute`.
 In B, `#include bdosh.b` and use the wrappers:
 
 | No. | Wrapper (bdosh.b) | Parameters | Returns |
@@ -331,7 +333,7 @@ In B, `#include bdosh.b` and use the wrappers:
   (`0x20|n`). Each descriptor is 10 bytes: number, catalog entry, current track/sector,
   current/total sequence, catalog track/sector, buffer counter, access mode (`0x0d`
   direct / `0x0b` buffered).
-- **Shell-only functions:** `bdio_ffindfile`, `bdio_getfreesect`, `bdio_execute` and
+- **Shell-only functions:** `bdio_ffindfile`, `bdio_getfreesect`, `bdio_load` and
   `bdio_freemem` are used by the shell and are not reachable through `bdio_dispatch`.
 
 ### Buffered I/O
@@ -401,9 +403,17 @@ The prompt shows the active drive, e.g. `A>`.
 | `a:` / `b:` | change the active drive (reads its catalog) |
 | `bcos` | leave bdos and go back to the bcOS prompt |
 | `exit` | stop the whole system (CPU halt) |
-| *anything else* | run a program: `NAME args…` |
+| *anything else* | run a program: `NAME args…`, or `X:NAME args…` (from drive X only) |
 
-A program is looked up on the active drive only (see the default session above).
+A program is looked up on the active drive first. Only when it is not found there (`E0`), the shell looks on
+the other drive: A when B is active, and B when A is active. A program that exists only on B (e.g. `calc`) runs
+from `A>`, and the prompt stays `A>`. With no disc in B, a name that is not on A makes the machine ask for a disc
+name (`Disk B name:`), as `b:` does; headless runs mount a disc in B (the e2e harness mounts a blank one). Other errors, such as `E7` (no X attribute), are reported with no fallback, so a program on the active
+drive always wins over one of the same name on the other drive. A drive prefix on the program name, `X:NAME args…`,
+runs the program from drive X only, with no fallback: `b:hellowrd` never looks on A. A bare `a:` or `b:` still
+changes the active drive. A program always starts with the active drive unchanged: when it was loaded from the
+other drive, the shell reselects the active drive before the program runs, and the prompt keeps that drive's
+letter. If the program is not found on any drive it searched, the shell prints `error: E0 file not found`.
 
 To run a program, the shell takes the first word, upper-cases it, pads it to 8 characters
 and adds `PRG`. It then:
@@ -733,6 +743,9 @@ run `b:` then `texted`, so the save and load happen on B.
 
 The calculator and theodore tests (`src/tests/test_e2e_calc.py`, `src/tests/test_e2e_theodore.py`) use the same
 setup: `os.bdd` in A, a temp copy of `utils.bdd` in B, and `b:` before the program.
+
+The shell search path (the active drive, then the other drive; `X:NAME` from drive X only) is tested in
+`src/tests/test_e2e_search_path.py`, with `os.bdd` in A and a temp copy of `utils.bdd` in B.
 
 The utilities disc is tested in
 `src/tests/test_e2e_utils_disc.py`: its structure against `utils.bddmanifest`, that its `BOOTSECT.BIN` and

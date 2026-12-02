@@ -66,11 +66,19 @@ def _tail(data, limit=TAIL):
     return text[-limit:]
 
 
+def write_blank_disc(path):
+    """Write an all-zero disc image (an empty catalog) to path."""
+    with open(path, "wb") as handle:
+        handle.write(bytes(ftool_mkdisc.IMAGE_SIZE))
+
+
 def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_floppy=False,
                 max_instructions=DEFAULT_MAX_INSTRUCTIONS, inspect=None, seed=None, timeout=600):
     """Boot the emulator headless with the keys of the session file; return the printer bytes.
 
-    disks: {"a": path, "b": path}; each image is copied to a temp dir and the copy is used.
+    disks: {"a": path, "b": path}; each image is copied to a temp dir and the copy is used. Without
+    a "b" (and without no_floppy) a blank disc is mounted in B, so the shell's search of the other
+    drive (D14) never stops at the "Disk B name:" prompt.
     tape_dir: pass a temp tape directory (--tape-dir). no_floppy: pass --no-floppy (no disks).
     inspect: optional callable(paths) run before cleanup; paths has "tmp", "a", "b", "tape".
     seed: optional int passed as --random-seed (reproducible port 0x05 random numbers).
@@ -94,6 +102,10 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
             shutil.copyfile(disks[name], copy)
             paths[name] = copy
             cmd += ["--disk-" + name, copy]
+        if not no_floppy and "b" not in disks:
+            paths["b"] = os.path.join(tmp, "disk_b.bdd")
+            write_blank_disc(paths["b"])
+            cmd += ["--disk-b", paths["b"]]
         if tape_dir:
             paths["tape"] = os.path.join(tmp, "tapes")
             os.makedirs(paths["tape"])
