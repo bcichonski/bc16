@@ -1108,8 +1108,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Usage:**
   - `blink [d:]name` (`src/bcc64/blink.b`, `blink.h`; `BLINK.PRG` on `bcc.bdd`). Objects are searched on the drive of `NAME.O`,
     then on A. One program, no overlays, and no RDR, PRE or BOFW;
-  - layout order: the entry section (`F_main`'s), then the module and section order of `blink.py`; SECTABS sections
-    are roots, and one with bytes is an error;
+  - layout order: `RUNTIME`'s entry section (its first section) at `#code`, then the section that defines `F_main`, then the
+    other kept SECTSTAT sections in module-list order, then section order; SECTABS sections stay at their addresses, are
+    roots, and one with bytes is an error;
   - the checks run before the write: pass 1, the mark, the layout, the image-size and `#heap`/`#codelimit` checks, and the
     relative jumps. A relative fix whose target is in its own section is checked at the end of that section; the fixes to
     other sections are stored and checked after the layout;
