@@ -41,7 +41,7 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   line (stdout) and errors/warnings (stderr). `bc.py` and `bc_ast.py` never call `print` directly.
 - `bc.py preprocess()` handles `#include` (resolved relative to the **main** file's
   directory), `#define` (token replace: name = first token, value = rest of line; whole identifiers
-  in code and in the `asm` string only, never other strings, char literals or `//` comments;
+  in code only, never other strings, char literals or `//` comments (with `--asm-extensions`, also in the `asm "..."` text);
   a redefinition with a different value warns, last wins; a malformed define is an error), `#code` / `#heap` (module globals for the code and heap addresses), `#codelimit`
   (reset on every `preprocess()`, so it does not leak between compiles), `#link NAME` (one identifier;
   recorded in `linkNames`, reset per compile, traced with `--verbose`, dropped from the source; a flat build
@@ -50,7 +50,8 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   appends assembly text to `Context.basm`. `PROGRAM.emit` prepends the entry point; then the
   data segment and the asm runtime (`runtime.basm`, loaded by `bc_stdlib.py`) are appended. The per-program
   tail (`sys_heaphead`, `sys_stackhead`) is a format template in `bc_stdlib.py` with `{0}`-`{3}` placeholders.
-- `asm "..."` is `STATEMENT_ASM` (text copied verbatim); `asm item, item, ...;` is `STATEMENT_ASM_RAW`: items are
+- `asm "..."` is `STATEMENT_ASM` (text copied verbatim), a host-only extension: without `--asm-extensions` (`Context.asm_extensions`,
+  off by default) it is an error through `Context.add_error` (C18). `asm item, item, ...;` is `STATEMENT_ASM_RAW`: items are
   validated in the node (number 0-255, `:name`, `hi(:name)`, `lo(:name)`; errors via `Context.add_error`) and it
   emits one `.db` line. `#define` names reach the items through the normal substitution.
 - **Link step** (C9, `Context.link_functions` and `Context.add_stdlib`, run by `PROGRAM.emit` before the

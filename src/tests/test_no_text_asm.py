@@ -1,4 +1,4 @@
-"""No B source of bdos or the BC64 toolchain holds a text asm statement (#125).
+"""No B source of bdos, the BC64 toolchain or the bc sample programs (bc/code) holds a text asm statement (#125, #127).
 
 The assembly lives in the .basm modules (C14, C17, D13). A raw-byte statement `asm item, ...;` (#120) is allowed and
 so is the word asm in a comment.
@@ -9,7 +9,7 @@ import re
 import unittest
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-FOLDERS = [os.path.join(SRC, "bdos"), os.path.join(SRC, "bcc64")]
+FOLDERS = [os.path.join(SRC, "bdos"), os.path.join(SRC, "bcc64"), os.path.join(SRC, "bc", "code")]
 TEXT_ASM = re.compile(r'(?:^|[;{}])[ \t]*asm[ \t]*"')
 
 
@@ -33,7 +33,7 @@ class NoTextAsmTests(unittest.TestCase):
     def test_sources_exist(self):
         self.assertTrue(sources())
 
-    def test_no_text_asm_statement_in_bdos_or_bcc64(self):
+    def test_no_text_asm_statement_in_bdos_bcc64_or_bc_code(self):
         found = []
         for path in sources():
             for number, line in enumerate(code_lines(path), 1):

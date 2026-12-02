@@ -665,6 +665,10 @@ asm 0x18, hi(:bdio_call), 0x14, lo(:bdio_call);  // .mv csci, :bdio_call
   `.basm` module. The bytes come from the assembler's output, not from memory: the encodings
   above were checked with `bc81asmc` (`cal :x` = `a8 hh ll`, `mov cs, n` = `18 n`,
   `mov ci, n` = `14 n`, `out #cs, a` = `d8 81`).
+- **Decided (2026-11-30, owner, #127):** the host `bc` keeps `asm "…"` only as a host-only extension behind the
+  `--asm-extensions` flag. It cannot be used in any shared code between the host and BC64, so it does not
+  become part of B 1.4 ([C18](../specs/memory/design-decisions.md)). The issue body's "drop it (recommended)"
+  was replaced by this comment. Without the flag, `asm "…"` is a compile error.
 
 <a id="moving-todays-asm"></a>
 ### Moving today's `asm`
@@ -1157,8 +1161,9 @@ phase 1, #16 and #41 into phase 0). The issue for each step is in
      reader also accepts plain lines)?
   2. Keep today's precedence quirks in B 1.4 (recommended)?
   3. Is self-hosting (phase 6) a goal, or is compiling user programs and libraries enough?
-  4. Does the host `bc` drop `asm "…"` once the libraries are moved (recommended), or keep
-     it as a host-only extension?
+  4. ~~Does the host `bc` drop `asm "…"` once the libraries are moved (recommended), or keep
+     it as a host-only extension?~~ **Decided (2026-11-30, #127):** keep it as a host-only extension
+     behind `--asm-extensions`, not usable in shared code ([C18](../specs/memory/design-decisions.md)).
 
 ## Appendix: measurements
 
