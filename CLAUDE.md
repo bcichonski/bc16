@@ -43,8 +43,8 @@ ROM and boot loader (./bcc, flat):   .b ──bc──► .basm ──bc81asmc�
   `blink.py path/name --map path/name.map` links it with `src/bc/runtime.o` and the library objects into `path/name.prg` (the file that
   goes on the disc) and a symbol map. `./buildos` builds `runtime.o`, the `*a.basm` module objects and one object per bdos library
   (`std stdio strings stdmem bdostls bdosargs bdosh bdioh bdio random`) first, and links `BDOS.SYS` (`bdos/bdos.prg`);
-  `buildtools` and `buildapps` run `./bcl` for each program; `buildasm` also builds the bcc64 library objects and links `build/asm/basm.prg`
-  and `build/asm/basm2.prg`. In object mode `#include X.b` reads `X.h` and links `X.o` (C13), so a library is compiled and linked once.
+  `buildtools` and `buildapps` run `./bcl` for each program; `buildasm` also builds the bcc64 library objects and links `build/asm/basm.prg`,
+  `build/asm/basm2.prg` and `build/asm/blink.prg` (BLINK, #105). In object mode `#include X.b` reads `X.h` and links `X.o` (C13), so a library is compiled and linked once.
   `./bcc path/name` is the flat build (everything pasted into one `.basm`, assembled to `.btap`): the ROM, the boot loader, `debug`, `fddtest`
   and `src/bc/code/*`. `./makedisc` only converts the boot sector (`btap2bin`); the manifests name the `.prg` files.
 

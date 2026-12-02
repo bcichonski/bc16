@@ -497,8 +497,9 @@ Use `-h` for help in each tool. File arguments accept a drive prefix: `[d:]name.
 | `calc` | `calc` | On `utils.bdd`, so run `b:` first. Calculator v1.1, a bdos program (v1.1 adds input validation and the error messages): `h` help, `q` quit, and `+`, `-`, `*`, `/` on two operands (asked for with `1>` and `2>`, the result is printed after `res>`). An operand is a decimal number from 0 to 65535; anything else prints `error: bad number` and the operation stops there. Results are unsigned 16-bit and wrap modulo 65536 (`3-5` gives 65534), and `/` truncates (`100/7` gives 14). Dividing by 0 prints `error: division by zero`. Any other command prints `error: unknown command, type h for help` |
 | `basm` | `basm [d:]name` | assembler pass 1 (`BASM.PRG`, on `basm.bdd`): reads `NAME.BAS`, writes `NAME.BAI` on the same drive. Silent on success. See "The assembler" below |
 | `basm2` | `basm2 [d:]name` | assembler pass 2 (`BASM2.PRG`, on `basm.bdd`): reads `NAME.BAI`, writes the object `NAME.O` on the same drive and deletes `NAME.BAI`. Silent on success |
+| `blink` | `blink [d:]name` | linker (`BLINK.PRG`, on `bcc.bdd`): links `NAME.O`, `RUNTIME.O` and the modules they need into `NAME.PRG`. Prints one report line. See "The linker" below |
 
-`fddtest` and `debug` are in the sources but are not built onto the disc. `basm` and `basm2` are on the assembler disc, not on the system or the utilities disc.
+`fddtest` and `debug` are in the sources but are not built onto the disc. `basm` and `basm2` are on the assembler disc and `blink` on the compiler disc, not on the system or the utilities disc.
 
 ### TextEd file format
 
@@ -570,10 +571,72 @@ is printed.
 - A known quirk: a define name is replaced inside a multi-character `'...'` string and after a `:`. Do not use a define name in
   those places.
 
+## The linker: `blink`
+
+The linker runs on the BC64 as one program, `BLINK.PRG`, on the compiler disc `bcc.bdd`. It links the same objects as
+`src/blink.py` and writes the same bytes. The design, the memory map and the measured sizes are in [06-bcc64.md](06-bcc64.md).
+
+### Command
+
+```
+blink [d:]name     NAME.O + RUNTIME.O + the modules they need -> NAME.PRG on the drive of NAME.O
+```
+
+- `name` is the file name without its extension (an extension given is ignored). `d:` selects the drive; the default is the
+  active drive. With no argument `blink` prints its usage.
+- Input: `NAME.O`, `RUNTIME.O` and every module reached through the `NEED` records (module `X` is the file `X.O`). Each one is
+  searched on the drive of `NAME.O` first, then on drive A. So with `bcc.bdd` in A, `blink b:prog` reads `PROG.O` on B and
+  takes `RUNTIME.O` and the library objects from A (or from B, if B has them).
+- Output: `NAME.PRG` on the drive of `NAME.O`, with the attributes `R`, `W` and `X`. Only the sections that the entry
+  (`F_main`) reaches are kept, in the layout order of `blink.py`.
+- **An existing `NAME.PRG` is an error: delete it first** (`rm [d:]name.prg`). `blink` never touches it.
+- Module names are at most 8 characters.
+- While the file is written, bdio prints a dot for every 8 sectors, so dots come before the report line.
+
+### Report
+
+```
+blink: PROG -> PROG.PRG, 1234 bytes, 20 sections kept, 112 dropped
+```
+
+The numbers are the size of the image in bytes, and the sections kept and dropped, as `blink.py` counts them.
+
+### Errors
+
+An error prints `blink: error: text` and the link stops. All errors but disc full and a failed write in the second pass are
+found before `NAME.PRG` is created, so a failed link writes nothing. In the texts below `%` stands for a module name,
+`Y` for another module, `X` for a symbol, `A`, `E`, `H` and `N`/`M` for numbers (addresses are hexadecimal).
+
+| Message | Meaning |
+|---|---|
+| `module % not found (%.O, needed by the command line)` | `NAME.O` or `RUNTIME.O` is on neither drive |
+| `module % not found (%.O, needed by module Y)` | a `NEED` record names a module that is on neither drive |
+| `cannot read %.O` | the object cannot be read |
+| `module %: bad object %.O` | the file is not a valid BOF v1 object |
+| `module % has no sections: there is no entry` | the objects have no sections at all |
+| `undefined symbol F_main` | no module defines `F_main` |
+| `symbol F_main of module Y is not in a section` | `F_main` is an absolute symbol |
+| `undefined symbol X (used by module %)` | a kept section uses a symbol that no module defines |
+| `duplicate symbol X: defined twice in module %` | a symbol is defined twice in one module |
+| `duplicate symbol X: defined by module Y and module %` | a symbol is defined by two modules |
+| `conflicting #heap: E in module Y, H in module %` | two `ad` records give different addresses (also `#code` and `#codelimit`) |
+| `image end E reaches #heap H` | the image ends at or above the `#heap` (also `#codelimit`) |
+| `image end 1E is beyond the address space` | the image passes `0xffff` (the end is written with a leading 1) |
+| `program too big: N bytes, at most 32640` | the image is over the limit of one PRG |
+| `section N of module % at A has M bytes: a .PRG holds only the image` | a section at an absolute address (`SECTABS`) has bytes |
+| `relative jump to X out of range (used by module %)` | a relative jump (`jr`, `jmr`) cannot reach its target. X is a symbol, or `MODULE label n` |
+| `NAME.PRG exists, delete it first` | an old `NAME.PRG` is on the drive; it is not touched |
+| `disc full: NAME.PRG needs N sectors, the largest free gap is M` | the image does not fit the gap that bdio chose for the new file; `blink` deletes the empty `NAME.PRG` it created |
+| `cannot create NAME.PRG` | the catalog or the disc refused the file |
+| `cannot write NAME.PRG` | a write failed in the second pass; the new `NAME.PRG` is deleted |
+| `too many modules` (also `sections`, `symbols`, `labels`, `references`, `relative jumps`, `names`) | a table is full (the sizes are in [06-bcc64.md](06-bcc64.md)); nothing is written |
+
+The only file that `blink` ever deletes is a `NAME.PRG` that it created itself.
+
 ### The compiler disc (`bcc.bdd`)
 
 `bcc.bdd` is built by `./makedisc` from `src/bcc.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the other
-discs, then the utilities `LS`, `CP`, `RM` and `TEXTED`, the runtime and library objects, and the library headers. The library
+discs, then the utilities `LS`, `CP`, `RM` and `TEXTED`, the linker `BLINK`, the runtime and library objects, and the library headers. The library
 files are read-only (`R`), so a build on drive A cannot change them. Its table is below.
 
 | File | Source | Attributes | Start (track/sector) | Length (sectors) |
@@ -585,38 +648,39 @@ files are read-only (`R`), so a build on drive A cannot change them. Its table i
 | `CP.PRG` | `bdos/cp.prg` | SRX | 14/9 | 46 |
 | `RM.PRG` | `bdos/rm.prg` | SRX | 17/7 | 51 |
 | `TEXTED.PRG` | `bdos/texted.prg` | RX | 20/10 | 101 |
-| `RUNTIME.O` | `bc/runtime.o` | R | 26/15 | 14 |
-| `STD.O` | `bdos/std.o` | R | 27/13 | 4 |
-| `STDA.O` | `bdos/stda.o` | R | 28/1 | 3 |
-| `STDIO.O` | `bdos/stdio.o` | R | 28/4 | 5 |
-| `STDIOA.O` | `bdos/stdioa.o` | R | 28/9 | 7 |
-| `STRINGS.O` | `bdos/strings.o` | R | 29/0 | 17 |
-| `STRINGSA.O` | `bdos/stringsa.o` | R | 30/1 | 4 |
-| `STDMEM.O` | `bdos/stdmem.o` | R | 30/5 | 13 |
-| `STDMEMA.O` | `bdos/stdmema.o` | R | 31/2 | 2 |
-| `BDOSTLS.O` | `bdos/bdostls.o` | R | 31/4 | 6 |
-| `BDOSARGS.O` | `bdos/bdosargs.o` | R | 31/10 | 15 |
-| `BDOSH.O` | `bdos/bdosh.o` | R | 32/9 | 14 |
-| `BDOSHA.O` | `bdos/bdosha.o` | R | 33/7 | 1 |
-| `BDIOH.O` | `bdos/bdioh.o` | R | 33/8 | 10 |
-| `RANDOM.O` | `bdos/random.o` | R | 34/2 | 2 |
-| `STD.H` | `bdos/std.h` | R | 34/4 | 3 |
-| `STDIO.H` | `bdos/stdio.h` | R | 34/7 | 6 |
-| `STRINGS.H` | `bdos/strings.h` | R | 34/13 | 5 |
-| `STDMEM.H` | `bdos/stdmem.h` | R | 35/2 | 2 |
-| `BDOSTLS.H` | `bdos/bdostls.h` | R | 35/4 | 1 |
-| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 35/5 | 3 |
-| `BDOSH.H` | `bdos/bdosh.h` | R | 35/8 | 8 |
-| `BDIOH.H` | `bdos/bdioh.h` | R | 36/0 | 55 |
-| `RANDOM.H` | `bdos/random.h` | R | 39/7 | 1 |
+| `BLINK.PRG` | `build/asm/blink.prg` | RX | 26/15 | 213 |
+| `RUNTIME.O` | `bc/runtime.o` | R | 40/4 | 14 |
+| `STD.O` | `bdos/std.o` | R | 41/2 | 4 |
+| `STDA.O` | `bdos/stda.o` | R | 41/6 | 3 |
+| `STDIO.O` | `bdos/stdio.o` | R | 41/9 | 5 |
+| `STDIOA.O` | `bdos/stdioa.o` | R | 41/14 | 7 |
+| `STRINGS.O` | `bdos/strings.o` | R | 42/5 | 17 |
+| `STRINGSA.O` | `bdos/stringsa.o` | R | 43/6 | 4 |
+| `STDMEM.O` | `bdos/stdmem.o` | R | 43/10 | 13 |
+| `STDMEMA.O` | `bdos/stdmema.o` | R | 44/7 | 2 |
+| `BDOSTLS.O` | `bdos/bdostls.o` | R | 44/9 | 6 |
+| `BDOSARGS.O` | `bdos/bdosargs.o` | R | 44/15 | 15 |
+| `BDOSH.O` | `bdos/bdosh.o` | R | 45/14 | 14 |
+| `BDOSHA.O` | `bdos/bdosha.o` | R | 46/12 | 1 |
+| `BDIOH.O` | `bdos/bdioh.o` | R | 46/13 | 10 |
+| `RANDOM.O` | `bdos/random.o` | R | 47/7 | 2 |
+| `STD.H` | `bdos/std.h` | R | 47/9 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 47/12 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 48/2 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 48/7 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 48/9 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 48/10 | 3 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 48/13 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 49/5 | 55 |
+| `RANDOM.H` | `bdos/random.h` | R | 52/12 | 1 |
 
 The positions and lengths are those of a build at the time of writing; `ls -a` shows the actual values. The 192 reserved
-sectors (boot, catalog, `BDOS.SYS`) and the 440 sectors of the files after them leave **392 free sectors** of the 832
+sectors (boot, catalog, `BDOS.SYS`) and the 653 sectors of the files after them leave **179 free sectors** of the 832
 allocatable ones. `./makedisc` prints the free sectors after each build (`mkdisc: bcc.bdd: N free sectors`).
 
 The object set is closed: every module that a library object needs (its `NEED` records, its `#link`s) is also on the disc. Not on it:
 `bdio`, `bdioa` and `bdosa` (BDOS-internal) and `fddtesta` (fddtest only). Each library header is a TextEd file (`kind=text`).
-BLINK and BCC are not on it yet: #105 and #106–#108 add their programs to `bcc.bddmanifest`.
+`BLINK.PRG` (`build/asm/blink.prg`, attributes `RX`, 27,217 bytes) is on it, built by `./buildasm` like the assembler programs (#105). BCC is not on it yet: #106–#108 add it to `bcc.bddmanifest`.
 
 ### The work disc (`work.bdd`)
 
