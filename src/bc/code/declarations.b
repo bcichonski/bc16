@@ -13,6 +13,6 @@ byte main()
         var2 <- var2 - 1;
     }
     var1 <- "string";
-    asm "nop";
-    asm "xor a";
+    asm 0x00;
+    asm 0x58, 0x14;
 }

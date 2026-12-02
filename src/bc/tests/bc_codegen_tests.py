@@ -12,8 +12,8 @@ from bc_grammar import program
 def compile_source(source, defaultdir='.'):
     '''Preprocess, parse and compile source in-process; compiler printing is captured.'''
     with contextlib.redirect_stdout(io.StringIO()):
-        text = bc.preprocess(source, False, defaultdir)
-        return bc.compile(program.parse(text), False)
+        text = bc.preprocess(source, False, defaultdir, asm_extensions=True)
+        return bc.compile(program.parse(text), False, asm_extensions=True)
 
 
 def function_lines(basm, name):

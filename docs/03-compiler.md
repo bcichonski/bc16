@@ -1,7 +1,7 @@
 # bc: compiler for the B language
 
 `src/bc/` compiles **B**, a small C-like language, into bc81asmc assembly (`.basm`) for the
-bc8183 CPU. The current version is **v1.3.1 (240927)**. It is written in Python with
+bc8183 CPU. The current version is **v1.4 (B 1.4)**. It is written in Python with
 [parsy](https://pypi.org/project/parsy/). bdos, all of its utilities and the user apps are
 written in B.
 
@@ -62,6 +62,25 @@ python bc81asmc/bc81asmc.py bdos/helloworld.basm  # -> bdos/helloworld.btap
 - Python dependency: `parsy`, the only one. The compiler runs on Python >= 3.10 on Linux,
   macOS and Windows (CI tests 3.14). Output files are written as UTF-8.
 
+### Host-only extension: `--asm-extensions`
+
+`bc --asm-extensions` also accepts the text form `asm "…";`. It is not part of B 1.4. It exists for the host's
+own tests and ad-hoc runs, and it is never used in shared code.
+
+- The text between the quotes is copied verbatim into the `.basm`. `#define` names inside it are replaced
+  (see [Preprocessor](#preprocessor)).
+- The flag is off by default, in the CLI and in the in-process `preprocess()` and `compile()` API. It is
+  explicit on every run and works with `--obj` too.
+- No build script passes it (`bcc`, `bcl`, `buildos`, `buildtools`, `buildapps`, `buildasm`, `makedisc`), and
+  neither does `scripts/code_size.py`. Every library, disc program and measured sample therefore compiles without it.
+- Without the flag, every `asm "…"` statement, in the main file or in an `#include`d file, is a compile error.
+  The message quotes the statement's text, names the raw form and a `.basm` module, and exits with code 1 without
+  writing a `.basm`:
+
+  ```
+  file.b: error: asm "mov a, #csci" is not part of B 1.4: use the raw form 'asm item, ...;' (numbers, :name, hi(:name), lo(:name)) or a .basm module (#link); the text form is a host-only extension behind --asm-extensions
+  ```
+
 ## Preprocessor
 
 The preprocessor works line by line, before parsing:
@@ -69,7 +88,7 @@ The preprocessor works line by line, before parsing:
 | Directive | Effect |
 |---|---|
 | `#include file.b` | flat: paste the file in (path relative to the **main** source file's directory). With `--obj`, `#include X.b` reads `X.h` from the same folder and adds `#link X` instead, see [Object mode](#object-mode-bc---obj). Any other include (`X.h`) is pasted in both modes |
-| `#define NAME value` | token replacement. `NAME` is the first token, `value` is the rest of the line. Whole identifier tokens equal to `NAME` are replaced in code and in the string directly after `asm`; other strings, char literals and `//` comments are untouched. A redefinition with a different value warns and the last value wins; a malformed define is an error |
+| `#define NAME value` | token replacement. `NAME` is the first token, `value` is the rest of the line. Whole identifier tokens equal to `NAME` are replaced in code. Strings, char literals and `//` comments are untouched; with `--asm-extensions` the text of `asm "…"` is replaced too (host only, see [Host-only extension](#host-only-extension---asm-extensions)). A redefinition with a different value warns and the last value wins; a malformed define is an error |
 | `#link NAME` | records `NAME` (one B identifier) as an object the program needs. Without `--obj` the line is dropped and `NAME.basm`, if one exists (main source's folder, then `src/bdos`), is pasted in: its used sections, see [Library modules](#library-modules-link-in-flat-mode). With `--obj` it becomes a `de` record. Names are kept per compile, in order, duplicates once. A malformed line is an error: `malformed #link (expected: #link NAME): <line>` |
 | `#code 0xHHHH` | address of the code (`.org`). Default `0x1000`; bdos programs use `0x6000` |
 | `#heap 0xHHHH` | start of the heap used by `malloc`. Default `0x3000` |
@@ -128,7 +147,6 @@ Function calls are written `name(arg, arg, …)`. The argument list can span sev
 | if / else | `if (e) { … } else { … }`. `else` may be followed by a single statement, so `else if (…) {…}` works |
 | while | `while (e) { … }` |
 | return | `return expression;` |
-| inline asm | `asm "mov a, #csci";`: the text is copied verbatim into the output |
 | raw-byte asm | `asm item, item, …;`: one `.db` line of bytes and label references, see [Raw-byte asm](#raw-byte-asm) |
 | comment | `// …` |
 
@@ -139,7 +157,8 @@ through `#addr` and the `peek8/peek16/poke8/poke16` library functions.
 
 `asm item, item, …;` puts raw bytes in the output, for code the compiler cannot write yet. The design is in
 [07 "Raw `asm` in B"](analysis/07-self-hosted-compiler.md#raw-asm-in-b). The statement is not `asm "…"`: a string
-after `asm` keeps its old meaning until #127.
+after `asm` is an error unless the host-only `--asm-extensions` is given, see
+[Host-only extension](#host-only-extension---asm-extensions).
 
 | Item | Bytes | Output |
 |---|---|---|
@@ -197,7 +216,7 @@ byte sum(word count)***         // variadic: extra args become word params P1, P
 - Assembly labels are `F<NAME up to 10 chars><id>`. Data labels are `DATAxxxx` and jump
   labels `LABELxxxx`. Since #104, a jump or function label is written alone on its own line,
   with no `nop`, so it costs no bytes. Label-only lines need the assembler support added by
-  #103. Hand-written `asm "label:"` lines in the library modules (`src/bdos/*a.basm`, #122) follow the same rule.
+  #103. Label-only lines in the library modules (`src/bdos/*a.basm`, #122) follow the same rule.
 
 ## Calling convention (ABI)
 

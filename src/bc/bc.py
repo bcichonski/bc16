@@ -32,9 +32,9 @@ def read_input_file(fname):
     with open(fname, 'r', encoding='utf8') as file_handle:
         return file_handle.read()
 
-def compile(ast, verbose, obj=False):
+def compile(ast, verbose, obj=False, asm_extensions=False):
     bc_log.set_verbose(verbose)
-    context = Context(codeSegment, heapSegment, False, codeLimit, obj)
+    context = Context(codeSegment, heapSegment, False, codeLimit, obj, asm_extensions)
     if not obj:
         context.module_labels, context.module_fragments = load_modules(linkNames)
     if obj:
@@ -239,7 +239,7 @@ def substitute_tokens(text, defines):
     out.append(text[pos:])
     return ''.join(out)
 
-def apply_defines(line, defines):
+def apply_defines(line, defines, asm_extensions=False):
     """Applies #define substitution to one source line.
 
     Code gets whole-token replacement. String literals are left alone, except the one directly
@@ -263,7 +263,7 @@ def apply_defines(line, defines):
             end = line.find('"', pos + 1)
             end = length if end < 0 else end + 1
             literal = line[pos:end]
-            if ENDS_WITH_ASM.search(''.join(out).rstrip()):
+            if asm_extensions and ENDS_WITH_ASM.search(''.join(out).rstrip()):
                 literal = substitute_tokens(literal, defines)
             out.append(literal)
             pos = code_start = end
@@ -272,7 +272,7 @@ def apply_defines(line, defines):
     out.append(substitute_tokens(line[code_start:], defines))
     return ''.join(out)
 
-def preprocess(input, verbose, defaultdir, obj=False):
+def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
     bc_log.set_verbose(verbose)
     bc_log.trace('Preprocessing file')
 
@@ -369,7 +369,7 @@ def preprocess(input, verbose, defaultdir, obj=False):
             i += 1
             continue
 
-        newline = apply_defines(newline, defines)
+        newline = apply_defines(newline, defines, asm_extensions)
 
         if(len(newline) > 0):
             newlines.append(newline)
@@ -395,7 +395,7 @@ def report_parse_error(input, ex, verbose):
         traceback.print_exc()
 
 def main():
-    parser = argparse.ArgumentParser(description='bc - b language compiler for bc8183 cpu v 1.3.1 (240927)')
+    parser = argparse.ArgumentParser(description='bc - b language compiler for bc8183 cpu v 1.4 (B 1.4)')
     parser.add_argument('infile', type=str,
         help='input file name')
     parser.add_argument('--verbose', action='store_true',
@@ -404,6 +404,8 @@ def main():
         help='Save btap file [OBSOLETE]')
     parser.add_argument('--obj', action='store_true',
         help='Write a BOF v1 object FILE.o (through FILE.obj.basm and bc81asmc --obj) for blink.py')
+    parser.add_argument('--asm-extensions', action='store_true',
+        help='Host-only extension: accept the text form asm "..." (an error otherwise; not for shared code)')
     args = parser.parse_args()
     if args.obj and args.btap:
         parser.error('--obj cannot be combined with --btap')
@@ -412,7 +414,7 @@ def main():
     bc_log.configure(verbose, infile)
     bc_log.trace('Reading input file {}'.format(infile))
     input = read_input_file(infile)
-    input = preprocess(input, verbose, os.path.dirname(infile), args.obj)
+    input = preprocess(input, verbose, os.path.dirname(infile), args.obj, args.asm_extensions)
     if(verbose):
         infilegen = Path(infile).with_suffix(".genb")
         bc_log.trace('Saving generated input file to {0}'.format(infilegen))
@@ -425,7 +427,7 @@ def main():
         sys.exit(1)
 
     bc_log.trace('Generating code')
-    output = compile(ast, verbose, args.obj)
+    output = compile(ast, verbose, args.obj, args.asm_extensions)
     source = Path(infile)
     outfile = source.with_name(source.stem + '.obj.basm') if args.obj else source.with_suffix(".basm")
     bc_log.trace('Saving output file {}'.format(outfile))

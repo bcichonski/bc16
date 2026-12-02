@@ -127,10 +127,12 @@ class Scope:
         return sum
 
 class Context:
-    def __init__(self, codeaddr = 0x0000, heapaddr = 0x3000, hardkill = True, codelimit = None, obj = False):
+    def __init__(self, codeaddr = 0x0000, heapaddr = 0x3000, hardkill = True, codelimit = None, obj = False, asm_extensions = False):
         # obj: object mode (`bc --obj`, C13): F_name labels, one section per function, no link step,
         # no runtime paste; see object_basm()
         self.obj = obj
+        # asm_extensions: accept the text form asm "..." (`bc --asm-extensions`, host only); an error otherwise
+        self.asm_extensions = asm_extensions
         self.main_functions = None  # obj: names of the functions defined in the main source file (None: all)
         self.addr_directives = []   # obj: [(kind 'code'/'heap'/'codelimit', address)] in source order
         self.link_names = []        # obj: #link names, first-seen order
@@ -945,6 +947,11 @@ class STATEMENT_ASM(Instruction):
         return "ASM[{0}]".format(self.expr)
 
     def emit(self, context):
+        if not context.asm_extensions:
+            context.add_error("asm \"{0}\" is not part of B 1.4: use the raw form 'asm item, ...;' "
+                              "(numbers, :name, hi(:name), lo(:name)) or a .basm module (#link); "
+                              "the text form is a host-only extension behind --asm-extensions".format(self.expr))
+            return
         context.emit("""
                 {0}""".format(self.expr))
 

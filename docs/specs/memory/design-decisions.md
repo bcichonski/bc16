@@ -878,7 +878,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `#link NAME` is accepted and recorded per compile; it changes no output;
   - the `--obj` side is #121, not this decision: `:name` becomes an `ABS16` fixup, `hi(:name)` / `lo(:name)`
     become `HI8` / `LO8`, and each `#link` name becomes a `de` (NEED) record;
-  - `asm "…"` stays until #127.
+  - `asm "…"` is a host-only extension behind `bc --asm-extensions` (C18, #127).
 - **Trade-offs:** `'a'` is not an item, so a char byte is written as a number. A `#define` named like a label
   used as `:name` replaces it too (D3, the same as in strings today). `hi`/`lo` in `.db` need the assembler
   to know them (A12).
@@ -1074,6 +1074,30 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   signature (argument sizes and offsets, G16) is copied by hand into the module's stub.
 - **Bridge:** like C14, until #126 links every program with blink, which resolves `F_name` itself.
 - **Related:** C14 (modules), C9 (closure), G16 (the ABI), D13 (the first user).
+
+### C18. The text form `asm "…"` is a host-only extension behind `bc --asm-extensions` (#127)
+- **Purpose:** B 1.4 has only the raw-byte `asm item, …;` (C10) and `.basm` modules (C14). The host keeps the text
+  form for its own tests and ad-hoc runs, without it being part of the language that BC64 must compile.
+- **Rationale:** the byte-identical host-vs-BC64 tests cannot cover the whole language while the host accepts
+  text `asm`, and the `#define` replacement inside asm text is a special case (#19) that BC64 PRE does not have
+  (D-4 of #118). The owner decided on 2026-11-30 (#127 comment) to keep the form as a host-only extension, not
+  usable in shared code.
+- **Usage:**
+  - `bc --asm-extensions` accepts `asm "…";` and copies the text verbatim, with `#define` names replaced inside it.
+    The option is explicit state: a keyword of `preprocess()` and `compile()` and a `Context` field, default off
+    (no module global);
+  - without the flag, `asm "…"` is a compile error (`C6`): the message quotes the statement's text, names the raw form,
+    `#link` / `.basm` and `--asm-extensions`, and no `.basm` is written;
+  - shared code never passes the flag: no build script (`bcc`, `bcl`, `buildos`, `buildtools`, `buildapps`,
+    `buildasm`, `makedisc`) and not `scripts/code_size.py`. Every library, disc program and measured sample is B 1.4;
+  - the BC64 PRE has no asm-string exception either (D-4 of #118), so a `#define` name is never replaced in an
+    `asm` string in shared code.
+- **Trade-offs:** the host accepts a form that BC64 will reject, so a program that uses it only compiles on the host.
+  The rule is kept by the build and by `test_no_text_asm`, not by the compiler's grammar.
+- **Alternatives rejected:**
+  - *drop `asm "…"` entirely* (the issue body's recommendation): replaced by the owner's comment of 2026-11-30;
+  - *main-file-only scope* (the flag covers only the main source, not `#include`d files): not chosen. Assumption A1
+    (main level flag = a compile-wide option), for the owner to confirm in the PR.
 
 ---
 

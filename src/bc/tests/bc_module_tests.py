@@ -38,8 +38,8 @@ def compile_in(source, folder, verbose=False):
     '''Compile like bc.py does for a main file in `folder`; returns (basm, stdout).'''
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        text = bc.preprocess(source, verbose, folder)
-        basm = bc.compile(program.parse(text), verbose)
+        text = bc.preprocess(source, verbose, folder, asm_extensions=True)
+        basm = bc.compile(program.parse(text), verbose, asm_extensions=True)
     return basm, out.getvalue()
 
 

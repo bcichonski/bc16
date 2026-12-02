@@ -1,21 +1,21 @@
 byte putb(byte value)
 {
     value;
-    asm "mov a, ci";
-    asm "cal :printhex8";
+    asm 0x21, 0x40;
+    asm 0xa8, :printhex8;
     return 0;
 }
 
 byte putw(word value)
 {
     value;
-    asm "cal :printhex16";
+    asm 0xa8, :printhex16;
     return 0;
 }
 
 byte putnl()
 {
-    asm "cal :print_newline";
+    asm 0xa8, :print_newline;
     return 0;
 }
 
@@ -23,8 +23,8 @@ byte puts(word Pstr)
 {
     //result of this expression is value of Pstr in csci registers
     Pstr;
-    asm "mov ds, cs";
-    asm "mov di, ci";
-    asm "cal :printstr";
+    asm 0x29, 0x80;
+    asm 0x25, 0x40;
+    asm 0xa8, :printstr;
     return 0;
 }
