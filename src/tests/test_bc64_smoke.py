@@ -54,8 +54,11 @@ class SmokeSessionTests(unittest.TestCase):
             disk = os.path.join(tmp, "os.bdd")
             output = os.path.join(tmp, "out.txt")
             shutil.copyfile(disk_image, disk)
+            disk_b = os.path.join(tmp, "blank.bdd")
+            h.write_blank_disc(disk_b)
             result = subprocess.run(
-                [sys.executable, BC64_PY, ROM, "--disk-a", disk, "--input", session, "--output", output,
+                [sys.executable, BC64_PY, ROM, "--disk-a", disk, "--disk-b", disk_b, "--input", session,
+                 "--output", output,
                  "--max-instructions", MAX_INSTRUCTIONS],
                 cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
             self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))

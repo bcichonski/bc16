@@ -42,6 +42,7 @@ key assumptions
 - bdos then has an internal program called shell that uses bdio to:
   - keep track on ACTIVE DRIVE within that drive (for both drives)
   - is able to locate the executive program file of given name, load it to memory and execute it
+    (the active drive first, then the other drive; `X:NAME` searches drive X only; D14)
   - it can also pass command line arguments to that program
   - to make shell as simple as possible all system command including: FORMAT, PWD, LS, CP, MV and others are executives
 - files have attributes:
@@ -77,7 +78,8 @@ bdosargs.b: getdriveletter, getdrive, changeDriveIfNeeded, getswitch, argfile, p
 ### internal, used by the shell only (not available via bdio_call)
 bdio_ffindfile(Pfnameext) - find a sector in which catalog entry for given name and extension is located
 bdio_getfreesect() - returns next free sector to allocate
-bdio_execute(Pfnameext) - loads and executes given executable file
+bdio_load(Pfnameext) - loads and checks given executable file, does not run it (the shell's `execute` runs it
+  with `bdio_run(BDIO_USERMEM)` after reselecting the drive)
 bdio_freemem() - returns how much free memory we have
 bcos 0x37 (os_metatab entry at 0x007a): bdio_call() - allows to call every bdio subroutine from user program - injected into os_call bcos mechanism
   F = 0x37, A = call number, CSCI = param1, DSDI = param2, then cal :os_metacall

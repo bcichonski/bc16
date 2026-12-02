@@ -1,0 +1,58 @@
+; stdmema.basm - assembly routines of stdmem.h (mhead of stdmem.b) and the
+;   allocator helpers of stdmem.b (mseeknode, mstackptr: prototypes in
+;   stdmem.b, not library API), one .sect per routine.
+; mhead was written from the compiled body of the former B function with asm
+;   text, so the bytes are the same.
+; Each routine hands back one value in csci; stdmem.b never reads a register
+;   left by a B expression.
+; bc (flat build) pastes the sections a program uses (#link stdmema); bc --obj
+;   + blink links STDMEMA.o.
+; The B side keeps only the prototype. No blank lines: the assembler rejects
+;   them.
+.global F_mhead
+.global F_mseeknode
+.global F_mstackptr
+.extern mseek
+.extern peek16
+.extern stackvar8gt16
+.extern sys_heaphead
+.sect F_mhead
+F_mhead:
+                .mv dsdi, :sys_heaphead
+                cal :peek16
+                ret
+.sect F_mseeknode
+; mseeknode(size) - the heap node mseek(size) stops at: csci = the node whose
+;   gap fits (mseek's csci), or the terminal node when the heap end is reached
+;   (mseek gives csci = dsdi = terminal node + 4, so csci - 4)
+F_mseeknode:
+                mov a, 0x00
+                cal :stackvar8gt16
+                cal :mseek
+                psh cs
+                psh ci
+                sub csci, dsdi
+                mov a, cs
+                or ci
+                jrx z, :F_mseeknode_end
+                pop ci
+                pop cs
+                ret
+F_mseeknode_end:
+                pop ci
+                pop cs
+                mov ds, 0x00
+                mov di, 0x04
+                sub csci, dsdi
+                ret
+.sect F_mstackptr
+; mstackptr() - the hardware stack pointer sssi as the calling B function sees
+;   it: the cal into this routine pushed a 3-byte call frame (return address +
+;   frame type, the stack grows down), so add 3
+F_mstackptr:
+                mov cs, ss
+                mov ci, si
+                mov ds, 0x00
+                mov di, 0x03
+                add csci, dsdi
+                ret

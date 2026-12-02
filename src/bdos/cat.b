@@ -6,6 +6,9 @@
 #include strings.b
 #include bdostools.b
 #include bdosargs.b
+#include bdioh.h
+#include stdio.h
+#link stdio
 
 #define MODE_CHAR 0x10
 #define MODE_BIN 0x20

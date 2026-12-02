@@ -1,26 +1,51 @@
 # bcc64 (the BC64 toolchain written in B)
 
-Reference: `docs/06-bcc64.md`. Decision C12 in `docs/specs/memory/design-decisions.md`.
+Reference: `docs/06-bcc64.md`. Decisions C12, C16 and C17 in `docs/specs/memory/design-decisions.md`.
 
-This folder holds the B sources of the tools that will run on the BC64 itself: the assembler BASM (#119), and later the
+This folder holds the B sources of the tools that will run on the BC64 itself: the assembler (#119: `basm`, which is BASM.PRG, pass 1, and `basm2`, which is BASM2.PRG, pass 2), and later the
 linker BLINK and the compiler BCC (`docs/analysis/08-self-hosted-roadmap.md`). They are **not part of bdos**. They are
 ordinary bdos programs, and they include the bdos libraries (`std.b`, `bdosh.b`, …) from `src/bdos/`. Nothing in
-`src/bdos/` may include a file from here.
+`src/bdos/` may include a file from here. Since #126 they are linked with blink: `./buildasm` copies the bdos sources and the library
+objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/asm/`, builds `rdr pre bofw basmi` with `bc --obj` and
+`basma basm2a` with `bc81asmc --obj` there, and `./bcl` links `basm` and `basm2` into `build/asm/basm.prg` and `basm2.prg` (the sources of `asm.bddmanifest`).
 
 ## Shared modules
 
-`rdr.b` (line reader), `pre.b` (preprocessor) and `bofw.b` (BOF v1 object writer) are include libraries. Include them after
-`std.b` and `bdosh.b`, and include `rdr.b` before `pre.b`.
-- Each `X.b` starts with `#include X.h`, and every `#define` and prototype is in the header (`src/tests/test_bcc64_headers.py`).
+`rdr.b` (line reader), `pre.b` (preprocessor) and `bofw.b` (BOF v1 object writer) are include libraries; `basmi.b` is built the same way. Include them after
+`std.b` and `bdosh.b`, and include `rdr.b` before `pre.b`. In an object build each is a library object (`rdr.o`, `pre.o`, `bofw.o`, `basmi.o`).
+- Each `X.b` starts with `#include X.h`, and every `#define` and prototype is in the header (`src/tests/test_bcc64_headers.py`). Its dependency lines follow
+  (`#include Y.h` + `#link Y`, for example `rdr.b`: `std`, `bdosh`, `stdio`; `pre.b`: `std`, `rdr`, `bdosh`), so the library compiles alone (D15).
 - They have no globals and no fixed addresses: the caller provides the context blocks (`X_CTX_LEN`).
 - Function names start with `rdr_`, `pre_` or `bofw_`, and must not clash with a bdos library function (the build fails on a duplicate).
 
+## The assembler programs
+
+- `basm.b` and `basm.h`: BASM.PRG (pass 1). Include `std.b`, `bdosh.b`, `rdr.b`, `pre.b` and `basmi.b`. Reads `NAME.BAS`,
+  writes `NAME.BAI`.
+- `basm2.b` and `basm2.h`: BASM2.PRG (pass 2). Include `std.b`, `bdosh.b`, `bofw.b` and `basmi.b`. Reads `NAME.BAI`, writes
+  the object `NAME.O`, then deletes `NAME.BAI`.
+- `basmi.b` and `basmi.h`: the `.BAI` format, the only code the two passes share. Its `BAI_*` defines are the record kinds and
+  the form ids of `bc8183_isa.FORMS`.
+- Each program's memory map is in its header as `#define`s. Keep the header comment and the addresses together, and the code
+  must end below `#heap 0xe000`.
+- The form table of pass 1 (`basm_match`) and the encoding table of pass 2 (`basm2_form`) are both checked against
+  `bc8183_isa.FORMS` by `src/tests/test_basmi_forms.py` and `src/tests/test_basm2_forms.py`. A change to the ISA forms needs both.
+- `basma.basm` (`basm_scan`, `basm_strip`) and `basm2a.basm` (`basm2_look`) are the assembly modules of the hot loops (#125, C14). The
+  `.h` keeps the prototypes, `basm.b` has `#link basma` and `basm2.b` has `#link basm2a`; flat `bc` finds the module next to the `.b`.
+  `src/buildasm` copies both into `build/asm/` and assembles them with `bc81asmc --obj`. There is no text `asm "…"` in this folder (`src/tests/test_no_text_asm.py`).
+  A module section that calls a B function names it `F_name` (C17).
+- Function names start with `basm_`, `basm2_` or `basmi_`. `main` is the entry point of each program and is not a library function.
+
 ## Tests and size
 
-- The e2e tests are the area `bcc64`: `src/tests/test_e2e_shared_modules.py`, with programs and goldens in
+- The e2e tests are the area `bcc64`: `src/tests/test_e2e_shared_modules.py` and `src/tests/test_e2e_basm*.py` (BASM, BASM2 and
+  the `.o` identity with `bc81asmc --obj`), with programs and goldens in
   `src/bc64/testdata/e2e/shared_modules_*`. A test copies `src/bdos/*.b|h` and `src/bcc64/*.b|h` into one temp folder and
   compiles there.
 - Code size: `python3 scripts/code_size.py` measures each module (`module/rdr`, `module/pre`, `module/bofw` rows in
   `src/bc/code_size.csv`).
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
   Measure before adding.
+- **BASM.PRG has 269 bytes of room left** (the linked image is 32,371 of 32,640 bytes; the flat compile, the `bcc64/basm` row of `src/bc/code_size.csv`, is 6 bytes
+  longer; BASM2.PRG has 3,895 left, 28,745 bytes). Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
+

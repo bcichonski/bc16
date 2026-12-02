@@ -19,8 +19,8 @@ Usage (from any directory):
                                             Nothing is appended when nothing changed.
     --csv FILE and --root DIR (the folder holding src/) override the defaults; for tests.
 
-A program is a .b file directly in src/bdos/ or src/bc/code/ that defines main (the other files
-are include libraries). Ids look like bdos/ls and code/funrec. The shared B modules in MODULES (src/bcc64: module/rdr, module/pre,
+A program is a .b file directly in src/bdos/, src/bc/code/ or src/bcc64/ that defines main (the other files
+are include libraries). Ids look like bdos/ls, code/funrec and bcc64/basm. The shared B modules in MODULES (src/bcc64: module/rdr, module/pre,
 module/bofw) are measured too, as rows like the programs'. A module's bytes are those of a probe
 program (#code 0x6000, the module's includes, a main that calls every function prototyped in the
 module's .h with zero arguments behind a condition that is false at run time) minus the same
@@ -30,9 +30,17 @@ the calls. A --root without a module's .b and .h skips the module. Every program
 fresh bc.py process and assembled in a temp copy of the sources, so the repo tree is never
 written to. The size is len(context.bytes) of the assembler, i.e. the codelen of the .btap.
 
+Besides the flat programs, every disc program is measured as linked (#126): ids prg/<stem> (prg/bdos,
+prg/ls, prg/basm ...) come from the .prg sources the manifests src/disc.bddmanifest,
+src/utils.bddmanifest and src/asm.bddmanifest name (a root without them has no prg/ ids). The
+images are built in the temp copy of src/ by the real scripts (./buildos && ./buildtools &&
+./buildapps, run through bash on LF copies of the scripts), never in the repo tree. For a prg/
+row start is the #code of the blink map (the org line), bytes is the length of the linked image
+and basm_sha is the first 12 hex digits of the SHA-256 of the image itself.
+
 The CSV is an append-only log, header date,program,start,bytes,basm_sha. basm_sha is the first
-12 hex digits of the SHA-256 of the LF-normalised .basm, so a code change of the same size is
-caught too. For each program the last row is its expected state. Standard library only
+12 hex digits of the SHA-256 of the LF-normalised .basm (of the .prg image for a prg/ row), so a
+code change of the same size is caught too. For each program the last row is its expected state. Standard library only
 (Python >= 3.10); bc and the assembler need parsy.
 """
 
@@ -61,12 +69,23 @@ RECORD_COMMAND = "python3 scripts/code_size.py --record"
 SOURCE_DIRS = (("bdos", os.path.join("src", "bdos")),
                ("code", os.path.join("src", "bc", "code")))
 
+# Programs of the BC64 toolchain in src/bcc64 (BASM, BASM2): ids bcc64/basm and bcc64/basm2. They include the bdos
+# libraries, so they are built in the temp folder that holds the bdos sources and the bcc64 sources together.
+PROGRAM_DIRS = (("bcc64", os.path.join("src", "bcc64")),)
+
 # Shared B modules of the BC64 toolchain: (name in src/bcc64, includes the probe needs before the module, #heap of the probe)
 MODULES = (("rdr", ("std.b", "bdosh.b"), 0xe100),
            ("pre", ("std.b", "bdosh.b", "rdr.b"), 0xe100),
            ("bofw", ("std.b", "bdosh.b"), 0xe100))
 MODULE_DIR = os.path.join("src", "bcc64")
 PROTO_RE = re.compile(r"^\s*(?:byte|word)\s+(\w+)\s*\(([^)]*)\)\s*$", re.MULTILINE)
+
+# Manifests (relative to src/) naming the linked .prg images of the disc programs, and the scripts that build them
+PRG_MANIFESTS = ("disc.bddmanifest", "utils.bddmanifest", "asm.bddmanifest")
+PRG_BUILD = "./buildos && ./buildtools && ./buildapps"
+# not copied into the temp src/: tests and build outputs (the scripts rebuild them)
+PRG_COPY_IGNORE = shutil.ignore_patterns("__pycache__", "tests", "build", "node_modules", "*.o", "*.prg", "*.map",
+                                         "*.btap", "*.lst", "*.bdd", "*.dmp")
 MAIN_RE = re.compile(r"^\s*\w+\s+main\s*\(", re.MULTILINE)
 
 
@@ -80,7 +99,7 @@ class Measurement:
 def discover(root):
     """Return {program id: path of its .b} for every .b with a main, sorted by id."""
     found = {}
-    for prefix, rel in SOURCE_DIRS:
+    for prefix, rel in SOURCE_DIRS + PROGRAM_DIRS:
         folder = os.path.join(root, rel)
         if not os.path.isdir(folder):
             continue
@@ -92,6 +111,52 @@ def discover(root):
                 if MAIN_RE.search(handle.read()):
                     found["%s/%s" % (prefix, name[:-2])] = path
     return dict(sorted(found.items()))
+
+
+def discover_prg(root):
+    """Return {prg/<stem>: path of the .prg relative to src/} from the .prg sources of the manifests."""
+    found = {}
+    for manifest in PRG_MANIFESTS:
+        path = os.path.join(root, "src", manifest)
+        if not os.path.isfile(path):
+            continue
+        with open(path, "r", encoding="utf8") as handle:
+            for line in handle:
+                columns = line.split("#", 1)[0].split()
+                if len(columns) >= 2 and columns[1].endswith(".prg"):
+                    found.setdefault("prg/" + os.path.basename(columns[1])[:-4], columns[1])
+    return dict(sorted(found.items()))
+
+
+def measure_image(prg_path):
+    """Measure a linked image: start = org of its blink map, bytes = image length, sha = hash of the image."""
+    with open(prg_path, "rb") as handle:
+        image = handle.read()
+    with open(prg_path[:-4] + ".map", "r", encoding="utf8") as handle:
+        match = re.search(r"^;\s*org\s+0x([0-9a-fA-F]+)", handle.read(), re.MULTILINE)
+    if match is None:
+        raise ValueError("no org line in the map of " + os.path.basename(prg_path))
+    return Measurement(int(match.group(1), 16), len(image), hashlib.sha256(image).hexdigest()[:12])
+
+
+def build_linked(root, tmp):
+    """Build the linked images in a temp copy of root/src (tmp/src); return (that src folder, error or None)."""
+    src = os.path.join(tmp, "src")
+    shutil.copytree(os.path.join(root, "src"), src, ignore=PRG_COPY_IGNORE)
+    for name in os.listdir(src):  # the worktree may show CRLF scripts: bash needs LF, and the exec bit
+        path = os.path.join(src, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as handle:
+                data = handle.read()
+            if data.startswith(b"#!"):
+                with open(path, "wb") as handle:
+                    handle.write(data.replace(b"\r\n", b"\n"))
+                os.chmod(path, 0o755)
+    completed = subprocess.run(["bash", "-c", PRG_BUILD], cwd=src, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    if completed.returncode != 0:
+        return src, "link build failed: " + (completed.stderr.strip() or completed.stdout.strip())[-500:]
+    return src, None
 
 
 def discover_modules(root):
@@ -178,13 +243,17 @@ def measure_all(root, ids=None):
                 continue
             os.makedirs(os.path.join(tmp, prefix))
             for name in os.listdir(folder):
-                if name.endswith((".b", ".h")):
+                if name.endswith((".b", ".h")) or (
+                        # hand-written .basm library modules (#link NAME); a .basm next to a .b is compiler output
+                        name.endswith(".basm") and not os.path.isfile(os.path.join(folder, name[:-5] + ".b"))):
                     shutil.copyfile(os.path.join(folder, name), os.path.join(tmp, prefix, name))
         # the module probes are built in tmp/bdos, next to the bdos libraries they include
         module_folder = os.path.join(root, MODULE_DIR)
         if os.path.isdir(module_folder) and os.path.isdir(os.path.join(tmp, "bdos")):
             for name in os.listdir(module_folder):
-                if name.endswith((".b", ".h")):
+                if name.endswith((".b", ".h")) or (
+                        # hand-written .basm modules of BASM/BASM2 (#link basma, #link basm2a), as above
+                        name.endswith(".basm") and not os.path.isfile(os.path.join(module_folder, name[:-5] + ".b"))):
                     shutil.copyfile(os.path.join(module_folder, name), os.path.join(tmp, "bdos", name))
 
         def build(source):
@@ -205,6 +274,8 @@ def measure_all(root, ids=None):
 
         for program in programs:
             source = os.path.join(tmp, *program.split("/")) + ".b"
+            if program.split("/")[0] in dict(PROGRAM_DIRS):
+                source = os.path.join(tmp, "bdos", program.split("/")[1] + ".b")
             text, start, size, error = build(source)
             if error:
                 failures[program] = error
@@ -235,6 +306,19 @@ def measure_all(root, ids=None):
                 continue
             text, start, size, _ = measured[True]
             results[module] = Measurement(start, size - measured[False][2], basm_sha(text))
+        images = discover_prg(root)
+        if ids is not None:
+            images = {key: value for key, value in images.items() if key in ids}
+        if images:
+            src, error = build_linked(root, tmp)
+            for image, rel in images.items():
+                if error:
+                    failures[image] = error
+                    continue
+                try:
+                    results[image] = measure_image(os.path.join(src, *rel.split("/")))
+                except (OSError, ValueError) as problem:
+                    failures[image] = "linked image not measured: %s" % problem
     return results, failures
 
 
@@ -366,7 +450,7 @@ def main(argv=None):
     for program, message in failures.items():
         sys.stderr.write("%s: %s\n" % (program, message))
     latest = read_log(csv_path)
-    changes = compare(results, latest, set(discover(args.root)) | set(discover_modules(args.root)))
+    changes = compare(results, latest, set(discover(args.root)) | set(discover_modules(args.root)) | set(discover_prg(args.root)))
 
     if args.record:
         if failures:

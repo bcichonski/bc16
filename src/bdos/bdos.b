@@ -1,5 +1,6 @@
 #code 0x0f00
 #heap 0x5fd0
+#link bdosa
 // Code must end below BDIO_FDESCBUF_ADDR (0x5d00); checked at assembly time
 #codelimit 0x5d00
 
@@ -7,6 +8,8 @@
 #include strings.b
 #include bdio.b
 #include bdosh.h
+#include bdioh.h
+#include stdio.h
 
 #define FNAMETEMP_ADDR 0x5fe0
 #define FNAMETEMP_SIZE 0x0b
@@ -41,12 +44,8 @@ byte printhelp()
 }
 
 byte eject()
-{
-    asm "mov a, 0x2d";
-    asm "psh a";
-    asm "pop f";
-    asm "cal :os_metacall";
-}
+
+byte bdos_halt()
 
 byte changedrive(byte drivechar)
 {
@@ -73,11 +72,19 @@ byte changedrive(byte drivechar)
     return result;
 }
 
-byte execute(word Pfnameext)
+byte execute(word Pfnameext, byte origdrive, byte curdrive, byte otherdrive)
 {
+    // runs "NAME args" or "X:NAME args" (D14); the drive to search first (curdrive) is
+    // already selected by the caller, origdrive is the active drive of the user
+    // when NAME is not found there and otherdrive is a drive (not 0xff) it is searched too
+    // the program is loaded from the found drive, then origdrive is
+    // reselected and only then the program runs, so it sees the original drive
+
     byte result;
     byte len;
     word tokenpos;
+    word Pname;
+    byte restored;
 
     len <- strnlen8(Pfnameext);
     result <- BDIO_FEXEC_OK;
@@ -85,12 +92,18 @@ byte execute(word Pfnameext)
     if(len > 0) 
     {
         upstring(Pfnameext);
+
+        Pname <- Pfnameext;
+        if(peek8(Pfnameext + 1) = ':')
+        {
+            Pname <- Pfnameext + 2;
+        }
         
-        tokenpos <- strnextword(Pfnameext);
+        tokenpos <- strnextword(Pname);
 
-        len <- tokenpos - Pfnameext;
+        len <- tokenpos - Pname;
 
-        strncpy(Pfnameext, FNAMETEMP_ADDR, len);
+        strncpy(Pname, FNAMETEMP_ADDR, len);
 
         while(len < 8)
         {
@@ -101,10 +114,54 @@ byte execute(word Pfnameext)
         strncpy("PRG", FNAMETEMP_ADDR + len, 3);
         poke8(FNAMETEMP_ADDR + FNAMETEMP_SIZE, NULLCHAR);
 
-        result <- bdio_execute(FNAMETEMP_ADDR);
+        result <- bdio_load(FNAMETEMP_ADDR);
+
+        if((result = BDIO_FOPEN_FNAME_NOTFOUND) && (otherdrive != 0xff))
+        {
+            curdrive <- otherdrive;
+            if(bdio_setdrive(otherdrive, FALSE) = FDD_RESULT_OK)
+            {
+                result <- bdio_load(FNAMETEMP_ADDR);
+            }
+        }
+
+        if(curdrive != origdrive)
+        {
+            restored <- bdio_setdrive(origdrive, FALSE);
+            if(result = BDIO_FEXEC_OK)
+            {
+                result <- restored;
+            }
+        }
+
+        if(result = BDIO_FEXEC_OK)
+        {
+            putnl();
+            bdio_run(BDIO_USERMEM);
+        }
     }
 
     return result;
+}
+
+byte prefixdrive(word Pline)
+{
+    // the drive of an "X:NAME" command line (A, or B for any other letter);
+    // 0xff for a plain NAME
+
+    byte drive;
+
+    drive <- 0xff;
+    if(peek8(Pline + 1) = ':')
+    {
+        drive <- BDIO_DRIVEB;
+        if(upchar(peek8(Pline)) = 'A')
+        {
+            drive <- BDIO_DRIVEA;
+        }
+    }
+
+    return drive;
 }
 
 byte main()
@@ -114,10 +171,7 @@ byte main()
     byte drive;
     byte hardkill;
 
-    asm ".mv csci, :bdio_call";
-    asm ".def bdiocalladdr, BCOSMETA_BDOSCALLADDR";
-    asm ".mv dsdi, :bdiocalladdr";
-    asm "cal :poke16";
+    bdio_install();
 
     printf("%nbDOS 1.1 shell%n%w bytes free%nreading disc...", bdio_freemem());
 
@@ -169,7 +223,15 @@ byte main()
                 handled <- TRUE;
             }
 
+            // "a:" / "b:" (nothing after the colon but spaces) changes the drive;
+            // "X:NAME" is a program name and goes to execute
             res <- peek8(BDIO_CMDPROMPTADDR + 1) = ':';
+            if(res)
+            {
+                res <- peek8(BDIO_CMDPROMPTADDR + 2);
+                res <- (res = NULLCHAR) || (res = 0x20);
+            }
+
             if(res)
             {
                 res <- upchar(peek8(BDIO_CMDPROMPTADDR));
@@ -180,7 +242,46 @@ byte main()
 
             if(!handled)
             {
-                res <- execute(BDIO_CMDPROMPTADDR);
+                // plain NAME: the active drive, then the other one. X:NAME: only drive X (D14)
+                byte origdrive;
+                byte seldrive;
+                byte otherdrive;
+                byte pdrive;
+
+                origdrive <- drive;
+                pdrive <- prefixdrive(BDIO_CMDPROMPTADDR);
+                seldrive <- origdrive;
+                otherdrive <- 0xff;
+                res <- FDD_RESULT_OK;
+
+                if(pdrive != 0xff)
+                {
+                    seldrive <- pdrive;
+                    if(pdrive != origdrive)
+                    {
+                        res <- bdio_setdrive(pdrive, FALSE);
+                    }
+                }
+                else
+                {
+                    if(origdrive = BDIO_DRIVEB)
+                    {
+                        otherdrive <- BDIO_DRIVEA;
+                    }
+                    else
+                    {
+                        otherdrive <- BDIO_DRIVEB;
+                    }
+                }
+
+                if(res = FDD_RESULT_OK)
+                {
+                    res <- execute(BDIO_CMDPROMPTADDR, origdrive, seldrive, otherdrive);
+                }
+                else
+                {
+                    bdio_setdrive(origdrive, FALSE);
+                }
                 
                 if(res != BDIO_FEXEC_OK)
                 {
@@ -194,7 +295,7 @@ byte main()
 
     if(hardkill)
     {
-        asm "kil";
+        bdos_halt();
     }
     
     eject();

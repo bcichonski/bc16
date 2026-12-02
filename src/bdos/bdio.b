@@ -1,13 +1,20 @@
+#include bdio.h
 #include bdioh.b
+#include std.h
+#include strings.h
+#include stdio.h
+#link bdioa
+#link std
+#link strings
+#link stdio
 
 byte bdio_getstate()
-{
-    //reads the fdd state
 
-    FDD_PORT;
-    asm "in a, #ci";
-    asm "mov ci, a";
-}
+byte bdio_fddout(byte value)
+
+byte bdio_run(word Paddr)
+
+byte bdio_install()
 
 byte bdio_checkstate()
 {
@@ -32,33 +39,17 @@ byte bdio_configure(word Pmembuf)
     //sets fdd dma address to Pmembuf
     //returns fdd state
 
-    FDD_PORT;
-    asm "psh ci";
-    FDD_CMD_CONFIG;
-    asm "psh ci";
-    Pmembuf;
-    asm "pop a";
-    asm "pop di";
-    asm "out #di, a";
-    asm "mov a, cs";
-    asm "out #di, a";
-    asm "mov a, ci";
-    asm "out #di, a";
+    bdio_fddout(FDD_CMD_CONFIG);
+    bdio_fddout(Pmembuf >> 8);
+    //a byte argument keeps the low byte
+    bdio_fddout(Pmembuf);
 
     return bdio_checkstate();
 }
 
 word bdio_get_procstackhead()
-{
-    asm "mov cs, ss";
-    asm "mov ci, si";
-}
 
 word bdio_get_sysstackhead()
-{
-    asm ".mv dsdi, :sys_stackhead";
-    asm "cal :peek16";
-}
 
 byte bdio_iosec(byte fddcmd, byte track, byte sector, word Pmembuf) 
 {
@@ -70,21 +61,9 @@ byte bdio_iosec(byte fddcmd, byte track, byte sector, word Pmembuf)
 
     if (result = FDD_RESULT_OK)
     {
-        sector;
-        asm "psh ci";
-        track;
-        asm "psh ci";
-        FDD_PORT;
-        asm "psh ci";
-        fddcmd;
-        asm "psh ci";
-        asm "pop a";
-        asm "pop di";
-        asm "out #di, a";
-        asm "pop a";
-        asm "out #di, a";
-        asm "pop a";
-        asm "out #di, a";
+        bdio_fddout(fddcmd);
+        bdio_fddout(track);
+        bdio_fddout(sector);
 
         result <- bdio_checkstate();
     }
@@ -581,12 +560,7 @@ byte bdio_setdrive(byte drive, byte silent)
     byte fdddrivecmd;
     fdddrivecmd <- FDD_CMD_SETDRVA + drive;
 
-    FDD_PORT;
-    asm "psh ci";
-    fdddrivecmd;
-    asm "pop cs";
-    asm "mov a, ci";
-    asm "out #cs, a";
+    bdio_fddout(fdddrivecmd);
 
     byte result;
 
@@ -989,12 +963,13 @@ word bdio_freemem()
     return (Pprocstackhead - BDIO_USERMEM);
 }
 
-byte bdio_execute(word Pfnameext)
+byte bdio_load(word Pfnameext)
 {
-    //looks for file of given name on disk
+    //looks for file of given name on the active drive
     //if exists check if it has exec attribute
     //if so loads the file into memory (it has to be sufficient!)
-    //end executes it
+    //returns BDIO_FEXEC_OK when loaded; the caller runs it with bdio_run(BDIO_USERMEM)
+    //(split from running so the shell can reselect the drive in between)
 
     byte result;
     byte fhandle;
@@ -1041,12 +1016,6 @@ byte bdio_execute(word Pfnameext)
                         {
                             bdio_fclose(fhandle);
                             fclosed <- TRUE;
-                            putnl();
-
-                            //finally! program loaded we can run it!
-                            //load usermem to csci
-                            BDIO_USERMEM;
-                            asm "cal csci";
                             result <- BDIO_FEXEC_OK;
                         }
                     }
@@ -1303,13 +1272,6 @@ word bdio_fbinbufwrite(byte fhandle, word Pmembuf, word length)
 }
 
 byte bdio_rngbyte()
-{
-    //reads one random byte from the rng port
-
-    BDIO_RNG_PORT;
-    asm "in a, #ci";
-    asm "mov ci, a";
-}
 
 word bdio_random(word max)
 {
@@ -1329,32 +1291,10 @@ word bdio_random(word max)
     return value;
 }
 
-word bdio_call()
+word bdio_dispatch(byte regA, word regCSCI, word regDSDI)
 {
-    asm "bdio_call: psh a";
-    asm "psh cs";
-    asm "psh ci";
-    asm "psh ds";
-    asm "psh di";
-    word regA;
-    word regCSCI;
-    word regDSDI;
-    regDSDI;
-    asm "dec dsdi";
-    asm "pop ci";
-    asm "pop cs";
-    asm "cal :poke16";
-    regCSCI;
-    asm "dec dsdi";
-    asm "pop ci";
-    asm "pop cs";
-    asm "cal :poke16";
-    regA;
-    asm "dec dsdi";
-    asm "pop ci";
-    asm "mov cs, 0x00";
-    asm "cal :poke16";
-
+    //the bdio calls of user programs: the bdio_call stub of bdioa (bcOS slot 0x37)
+    //passes A, CSCI and DSDI and returns the result in CSCI
     word result;
     result <- BDIO_NULL;
     byte regCS;

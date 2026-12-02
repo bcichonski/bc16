@@ -1,5 +1,6 @@
 """Tests of src/tests/e2e_areas.py, the e2e area map (silent; static checks only)."""
 import ast
+import fnmatch
 import importlib.util
 import json
 import os
@@ -121,6 +122,15 @@ class TriggerTests(unittest.TestCase):
         self.check(["src/tests/test_e2e_calc.py", "src/tests/test_e2e_rom.py"], ["bdos", "bcos"])
         self.check([], [])
 
+    def test_object_build_tooling_triggers_everything_by_an_explicit_rule(self):
+        # #126: every disc program is linked by blink.py through bcl, so they are shared build tooling
+        for path in ["src/bcl", "src/blink.py", "src/bof.py", "src/bdos/bdio.h", "src/bdos/bdio.b"]:
+            self.check([path], areas.AREAS)
+            ruled = [a for patterns, a in areas.RULES
+                     if any(fnmatch.fnmatchcase(path, p) for p in patterns)]
+            self.assertTrue(ruled, path)
+            self.assertEqual(set(ruled[0]), set(areas.AREAS), path)
+
 
 class CliTests(unittest.TestCase):
     def run_cli(self, *args, cwd=REPO):
@@ -159,6 +169,36 @@ class CliTests(unittest.TestCase):
         if probe.returncode != 0:
             self.skipTest("not a git clone")
         self.assertEqual(json.loads(self.run_cli("changed", "--base", "HEAD", "--head", "HEAD")), [])
+
+
+class SlowTests(unittest.TestCase):
+    def test_every_slow_entry_is_a_mapped_module_listed_once(self):
+        self.assertEqual(len(areas.SLOW), len(set(areas.SLOW)))
+        self.assertTrue(set(areas.SLOW) <= set(areas.MODULE_AREA))
+
+    def test_slow_holds_the_eight_retimed_modules(self):
+        self.assertEqual(len(areas.SLOW), 8)
+        self.assertFalse(areas.is_slow("test_e2e_basm_errors"))
+
+    def test_every_pin_key_is_slow_and_every_pinned_path_exists(self):
+        self.assertTrue(set(areas.SLOW_PINS) <= set(areas.SLOW))
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        for paths in areas.SLOW_PINS.values():
+            for path in paths:
+                self.assertTrue(os.path.isfile(os.path.join(root, path)), path)
+
+    def test_pinned_modules_from_source_and_own_test_file(self):
+        self.assertEqual(areas.pinned_modules(["src/bc/runtime.basm"]), ["test_e2e_basm_obj_runtime"])
+        self.assertEqual(areas.pinned_modules(["src/tests/test_e2e_basm_obj.py"]), ["test_e2e_basm_obj"])
+        self.assertEqual(areas.pinned_modules(["src/tests/test_e2e_shared_modules.py"]),
+                         ["test_e2e_shared_modules"])
+        self.assertEqual(areas.pinned_modules(["src/bcc64/basm.b", "README.md"]), [])
+
+    def test_is_slow_accepts_tests_prefix(self):
+        self.assertTrue(areas.is_slow("tests.test_e2e_basm_lib_6"))
+        self.assertTrue(areas.is_slow("test_e2e_basm_lib_6"))
+        self.assertFalse(areas.is_slow("test_e2e_bcos"))
+        self.assertFalse(areas.is_slow("test_e2e_unmapped_new"))
 
 
 if __name__ == "__main__":

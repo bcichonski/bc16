@@ -1,4 +1,6 @@
 #!/bin/bash
+# Builds the ROM, the boot loader, the runtime and library objects and BDOS.SYS (bdos/bdos.prg, linked by
+# blink.py through ./bcl). buildtools, buildapps and buildasm link against the objects built here.
 # Pick the Python interpreter: winpty python on Git Bash (Windows), else python3, else python.
 if command -v winpty >/dev/null 2>&1; then
     PY="winpty python"
@@ -34,8 +36,81 @@ echo building runtime object...
 $PY ./bc81asmc/bc81asmc.py --obj ./bc/runtime.basm
 check_exit_code $?
 
+echo building stda object...
+$PY ./bc81asmc/bc81asmc.py --obj ./bdos/stda.basm
+check_exit_code $?
+
+echo building stdioa object...
+$PY ./bc81asmc/bc81asmc.py --obj ./bdos/stdioa.basm
+check_exit_code $?
+
+echo building stringsa object...
+$PY ./bc81asmc/bc81asmc.py --obj ./bdos/stringsa.basm
+check_exit_code $?
+
+echo building stdmema object...
+$PY ./bc81asmc/bc81asmc.py --obj ./bdos/stdmema.basm
+check_exit_code $?
+
+echo building bdosha object...
+$PY ./bc81asmc/bc81asmc.py --obj ./bdos/bdosha.basm
+check_exit_code $?
+
+echo building bdioa object...
+$PY ./bc81asmc/bc81asmc.py --obj ./bdos/bdioa.basm
+check_exit_code $?
+
+echo building bdosa object...
+$PY ./bc81asmc/bc81asmc.py --obj ./bdos/bdosa.basm
+check_exit_code $?
+
+echo building fddtesta object...
+$PY ./bc81asmc/bc81asmc.py --obj ./bdos/fddtesta.basm
+check_exit_code $?
+
+# the bdos libraries are objects of their own: a program's #include X.b reads X.h and links X.o (C13)
+echo building std object...
+$PY ./bc/bc.py --obj ./bdos/std.b
+check_exit_code $?
+
+echo building stdio object...
+$PY ./bc/bc.py --obj ./bdos/stdio.b
+check_exit_code $?
+
+echo building strings object...
+$PY ./bc/bc.py --obj ./bdos/strings.b
+check_exit_code $?
+
+echo building stdmem object...
+$PY ./bc/bc.py --obj ./bdos/stdmem.b
+check_exit_code $?
+
+echo building bdostools object...
+$PY ./bc/bc.py --obj ./bdos/bdostools.b
+check_exit_code $?
+
+echo building bdosargs object...
+$PY ./bc/bc.py --obj ./bdos/bdosargs.b
+check_exit_code $?
+
+echo building bdosh object...
+$PY ./bc/bc.py --obj ./bdos/bdosh.b
+check_exit_code $?
+
+echo building bdioh object...
+$PY ./bc/bc.py --obj ./bdos/bdioh.b
+check_exit_code $?
+
+echo building bdio object...
+$PY ./bc/bc.py --obj ./bdos/bdio.b
+check_exit_code $?
+
+echo building random object...
+$PY ./bc/bc.py --obj ./bdos/random.b
+check_exit_code $?
+
 echo building bdos...
-./bcc ./bdos/bdos
+./bcl ./bdos/bdos
 check_exit_code $?
 
 echo done!

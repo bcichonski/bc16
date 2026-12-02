@@ -1,4 +1,9 @@
 #include bdostools.h
+#include std.h
+#include strings.h
+#include bdioh.h
+#link std
+#link strings
 
 byte bdio_fnormalize(word Pfilenameext, word Pbdiofilename)
 {

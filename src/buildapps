@@ -1,4 +1,7 @@
 #!/bin/bash
+# Builds the apps (helloworld texted theodore calc): ./bcl compiles each with bc --obj and links it with
+# blink.py into bdos/NAME.prg (the disc source, see utils.bddmanifest), then the assembler programs
+# (buildasm). Needs the objects from buildos.
 trap "exit 1" TERM
 export TOP_PID=$$
 
@@ -11,19 +14,23 @@ check_exit_code()
 }
 
 echo building hello world program...
-./bcc ./bdos/helloworld
+./bcl ./bdos/helloworld
 check_exit_code $?
 
 echo building texted...
-./bcc ./bdos/texted
+./bcl ./bdos/texted
 check_exit_code $?
 
 echo building theodore...
-./bcc ./bdos/theodore
+./bcl ./bdos/theodore
 check_exit_code $?
 
 echo building calc...
-./bcc ./bdos/calc
+./bcl ./bdos/calc
+check_exit_code $?
+
+echo building assembler programs...
+./buildasm
 check_exit_code $?
 
 echo done!

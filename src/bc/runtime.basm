@@ -1,8 +1,12 @@
-; runtime.basm - the assembly runtime of the B compiler (bc), one `.sect` per routine.
-; bc (bc_stdlib.py) reads this file and pastes the sections that the program uses; the same file
-; assembles with `bc81asmc --obj` into RUNTIME.O (module RUNTIME), one section per routine.
+; runtime.basm - the assembly runtime of the B compiler (bc), one `.sect` per
+;   routine.
+; bc (bc_stdlib.py) reads this file and pastes the sections that the program
+;   uses; the same file
+; assembles with `bc81asmc --obj` into RUNTIME.O (module RUNTIME), one section
+;   per routine.
 ; Edit routines here, not in Python. No blank lines: the assembler rejects them.
-; Names fixed by G16: sys_stackhead / sys_heaphead are defined per program (the tail that bc generates).
+; Names fixed by G16: sys_stackhead / sys_heaphead are defined per program (the
+;   tail that bc generates).
 .extern sys_stackhead
 .extern sys_heaphead
 .global fatal
@@ -133,7 +137,8 @@ peek16_ok:     ret
 ;=============
 ; READSTR(#dsdi, ci) - reads characters to the buffer
 ; IN:   dsdi - buffer address for chars
-;         ci - length of the buffer (since last char has to be 0x00 we can enter one less)
+;         ci - length of the buffer (since last char has to be 0x00 we can enter
+;         one less)
 ; OUT:  dsdi - preserved
 ;         ci - preserved
 ;         cs - how many chars can we could still add
@@ -205,7 +210,8 @@ str_len8:       mov a, 0x18
                 ret
 .sect parsehex4
 ;=============
-; PARSEHEX4(#dsdi) - parses single char to hex number chars 0-9 and a-z and A-Z are supported
+; PARSEHEX4(#dsdi) - parses single char to hex number chars 0-9 and a-z and A-Z
+;   are supported
 ; IN:   dsdi - buffer address for char-hex
 ; OUT:     a - 0 if ok, 0xff if parse error
 ;         ci - hexval of a char
@@ -298,7 +304,8 @@ eq16:           mov a, 0x23
                 ret
 .sect stackoffscalc
 ;=============
-; STACKOFFSCALC(csci,a) - modifies SYS_STACKHEAD by csci and stores new value back in csci
+; STACKOFFSCALC(csci,a) - modifies SYS_STACKHEAD by csci and stores new value
+;   back in csci
 ; IN: csci - value to increase
 ;        a - 0x00 - add
 ;            0x01 - sub
@@ -323,7 +330,8 @@ stoffclc_end:  .mv dsdi, :sys_stackhead
                ret
 .sect stackoffsclc8
 ;=============
-; STACKOFFSCLC8(a) - modifies SYS_STACKHEAD by a and stores new value back in csci, if a > 128 then this is to be substracted
+; STACKOFFSCLC8(a) - modifies SYS_STACKHEAD by a and stores new value back in
+;   csci, if a > 128 then this is to be substracted
 ; IN:    a - value to increase
 ;        a - 0x00 - add
 ;            0x80 - sub
@@ -381,7 +389,8 @@ stackheadrll8: psh cs
                ret
 .sect stackvarget8
 ;=============
-; STACKVARGET8(dsdi, a) - loads value of the variable of given offset dsdi from SYS_STACKHEAD to csci
+; STACKVARGET8(dsdi, a) - loads value of the variable of given offset dsdi from
+;   SYS_STACKHEAD to csci
 ; IN: dsdi - offset from SYS_STACKHEAD
 ;        a - 0x00 - add
 ;            0x01 - sub
@@ -398,7 +407,8 @@ stackvarget8:  mov cs, ds
                ret
 .sect stackvarget16
 ;=============
-; STACKVARGET16(dsdi, a) - loads value of the variable of given offset dsdi from SYS_STACKHEAD to csci
+; STACKVARGET16(dsdi, a) - loads value of the variable of given offset dsdi from
+;   SYS_STACKHEAD to csci
 ; IN: dsdi - offset from SYS_STACKHEAD
 ;        a - 0x00 - add
 ;            0x01 - sub
@@ -414,7 +424,8 @@ stackvarget16: mov cs, ds
                ret
 .sect stackvarset8
 ;=============
-; STACKVARSET8(ci,dsdi, a) - loads value of the variable of given offset from SYS_STACKHEAD to csci
+; STACKVARSET8(ci,dsdi, a) - loads value of the variable of given offset from
+;   SYS_STACKHEAD to csci
 ; IN: ci - value
 ;     dsdi - offset from SYS_STACKHEAD
 ;        a - 0x00 - add
@@ -431,7 +442,8 @@ stackvarset8:  psh ci
                ret
 .sect stackvarset16
 ;=============
-; STACKVARSET16(csci,dsdi, a) - loads value of the variable of given offset from SYS_STACKHEAD to csci
+; STACKVARSET16(csci,dsdi, a) - loads value of the variable of given offset from
+;   SYS_STACKHEAD to csci
 ; IN: csci - value
 ;     dsdi - offset from SYS_STACKHEAD
 ;        a - 0x00 - add
@@ -452,7 +464,8 @@ stackvarset16: psh cs
                ret
 .sect stackvar8gt8
 ;=============
-; STACKVAR8GT8(a) - loads value of the variable of given offset a from SYS_STACKHEAD to csci
+; STACKVAR8GT8(a) - loads value of the variable of given offset a from
+;   SYS_STACKHEAD to csci
 ; IN:    a - offset from SYS_STACKHEAD
 ;        a - 0x00 - add
 ;            0x80 - sub
@@ -467,7 +480,8 @@ stackvar8gt8:  clr :stackoffsclc8
                ret
 .sect stackvar8gt16
 ;=============
-; STACKVAR8GT16(a) - loads value of the variable of given offset a from SYS_STACKHEAD to csci
+; STACKVAR8GT16(a) - loads value of the variable of given offset a from
+;   SYS_STACKHEAD to csci
 ; IN:    a - offset from SYS_STACKHEAD
 ;        a - 0x00 - add
 ;            0x80 - sub
@@ -481,7 +495,8 @@ stackvar8gt16: clr :stackoffsclc8
                ret
 .sect stackvar8st8
 ;=============
-; STACKVAR8ST8(ci, a) - loads value of the variable of given offset from SYS_STACKHEAD to csci
+; STACKVAR8ST8(ci, a) - loads value of the variable of given offset from
+;   SYS_STACKHEAD to csci
 ; IN: ci - value
 ;        a - offset from SYS_STACKHEAD
 ;        a - 0x00 - add
@@ -496,7 +511,8 @@ stackvar8st8:  psh ci
                ret
 .sect stackvar8st16
 ;=============
-; STACKVAR8ST16(csci,a) - loads value of the variable of given offset from SYS_STACKHEAD to csci
+; STACKVAR8ST16(csci,a) - loads value of the variable of given offset from
+;   SYS_STACKHEAD to csci
 ; IN: csci - value
 ;        a - offset from SYS_STACKHEAD
 ;        a - 0x00 - add
@@ -578,7 +594,8 @@ mseek_ret:  pop di
             ret
 .sect mfill
 ;=============
-; MFILL(csci,dsdi, a) - fills memory starting from dsdi for csci bytes of value a
+; MFILL(csci,dsdi, a) - fills memory starting from dsdi for csci bytes of value
+;   a
 ; IN: csci - length
 ;     dsdi - address of memory
 ;        a - value to fill
@@ -593,7 +610,8 @@ mfill:      psh a
             ret
 .sect mem_cpy
 ;=============
-; MEM_CPY(csci,dsdi, af)  - copy block of memory from csci to dsdi for at most af bytes
+; MEM_CPY(csci,dsdi, af) - copy block of memory from csci to dsdi for at most af
+;   bytes
 ; IN: dsdi - source  
 ;     csci - desc
 ;       af - length
@@ -618,7 +636,8 @@ mem_cpy:    psh cs
             ret
 .sect strncpy
 ;=============
-; strncpy(csci,dsdi, a)  - copy string from dsdi to csci for at most a bytes, or end of string
+; strncpy(csci,dsdi, a) - copy string from dsdi to csci for at most a bytes, or
+;   end of string
 ; IN: dsdi - source  
 ;     csci - desc
 ;        a - length

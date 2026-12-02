@@ -31,6 +31,7 @@ MODULE_AREA = {
     "test_e2e_toolchain": "compiler",
     "test_e2e_return": "compiler",
     "test_e2e_blink": "compiler",
+    "test_e2e_bc_obj": "compiler",
     "test_e2e_bcos": "bcos",
     "test_e2e_rom": "bcos",
     "test_bc64_smoke": "bdos",
@@ -45,8 +46,10 @@ MODULE_AREA = {
     "test_e2e_compile_cycles": "bdos",
     "test_e2e_disc": "bdos",
     "test_e2e_utils_disc": "bdos",
+    "test_e2e_search_path": "bdos",
     "test_e2e_layout_shift": "bdos",
     "test_e2e_random": "bdos",
+    "test_e2e_printf": "bdos",
     "test_e2e_ftool_text": "bdos",
     "test_e2e_texted": "bdos",
     "test_e2e_texted_commands": "bdos",
@@ -54,7 +57,27 @@ MODULE_AREA = {
     "test_e2e_texted_flows": "bdos",
     "test_e2e_calc": "bdos",
     "test_e2e_theodore": "bdos",
+"test_e2e_stdmem": "bdos",
     "test_e2e_shared_modules": "bcc64",
+    "test_e2e_basm_cli": "bcc64",
+    "test_e2e_basm_parse": "bcc64",
+    "test_e2e_basm_errors": "bcc64",
+    "test_e2e_basm_obj": "bcc64",
+    "test_e2e_basm_obj_forms": "bcc64",
+    "test_e2e_basm_obj_forms_all": "bcc64",
+    "test_e2e_basm_obj_fixkinds": "bcc64",
+    "test_e2e_basm_obj_runtime": "bcc64",
+    "test_e2e_basm_obj_addr": "bcc64",
+    "test_e2e_basm_lib_1": "bcc64",
+    "test_e2e_basm_lib_2": "bcc64",
+    "test_e2e_basm_lib_3": "bcc64",
+    "test_e2e_basm_lib_4": "bcc64",
+    "test_e2e_basm_lib_5": "bcc64",
+    "test_e2e_basm_lib_6": "bcc64",
+    "test_e2e_basm2_errors": "bcc64",
+    "test_e2e_basm2_order": "bcc64",
+    "test_e2e_basm_workflow": "bcc64",
+    "test_e2e_basm_user_errors": "bcc64",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
@@ -69,6 +92,7 @@ HAPPY = (
     "test_e2e_disc.DiscSessionTests.test_ls_all_lists_every_file",
     "test_e2e_utils_disc.UtilsDiscStructureTests.test_utils_bdd_matches_manifest",
     "test_e2e_utils_disc.UtilsDiscSessionTests.test_hellowrd_runs_from_b_and_returns_to_b_prompt",
+    "test_e2e_search_path.SearchPathTests.test_ls_from_b_runs_from_a_and_lists_b",
     "test_e2e_calc.CalcTests.test_each_operation",
     "test_e2e_theodore.TheodoreTests.test_seeded_game_north_south_found_bye",
     "test_e2e_texted.TextedRoundTripTests.test_save_restart_load_prints_same_lines",
@@ -76,6 +100,7 @@ HAPPY = (
     "test_e2e_bcos.BcosMonitorTests.test_boot_and_unknown_command",
     "test_e2e_bcos.BcosMonitorTests.test_dump_write_print",
     "test_e2e_shared_modules.SharedModulesTests.test_ac1_texted_plain_includes_defines_to_object_file",
+    "test_e2e_basm_workflow.BasmWorkflowTests.test_texted_basm_basm2_blink_run",
     "test_e2e_rom",
     "test_e2e_toolchain",
     "test_e2e_return",
@@ -87,12 +112,38 @@ HAPPY = (
     "test_e2e_harness.SlowDecoratorTests",
 )
 
+# Slow modules (module names, as in MODULE_AREA): 120 s or more in a 12-job run (every e2e module
+# alone, 12 at a time, on the fast emulator). The quick tier runs only their HAPPY ids (a slow module
+# without any is left out); full runs them whole. A new module is not slow until it is listed here
+# by hand.
+SLOW = (
+    "test_e2e_basm_obj_runtime",
+    "test_e2e_basm_lib_6",
+    "test_e2e_basm_lib_2",
+    "test_e2e_basm_lib_4",
+    "test_e2e_basm_obj",
+    "test_e2e_basm_lib_3",
+    "test_e2e_basm_lib_1",
+    "test_e2e_shared_modules",
+)
+
+# Source pins: the repo paths only one slow module checks. With --changed, the quick tier runs a
+# slow module whole when a changed path is one of its pins or is its own test file.
+SLOW_PINS = {
+    "test_e2e_basm_obj_runtime": ("src/bc/runtime.basm",),
+    "test_e2e_basm_lib_1": ("src/bdos/stda.basm",),
+    "test_e2e_basm_lib_2": ("src/bdos/stdioa.basm",),
+    "test_e2e_basm_lib_3": ("src/bdos/stringsa.basm",),
+    "test_e2e_basm_lib_4": ("src/bdos/stdmema.basm", "src/bdos/bdosa.basm", "src/bdos/fddtesta.basm"),
+    "test_e2e_basm_lib_6": ("src/bdos/bdioa.basm", "src/bdos/bdioh.h"),
+}
+
 # Trigger rules, first match wins per path. Each rule: (fnmatch patterns, areas);
 # "*" in fnmatch also matches "/", so "dir/*" covers a whole subtree.
 NONE = ()
 ALL = AREAS
 _SHARED_BDOS_LIBS = ("std", "stdio", "stdmem", "strings", "bdosh", "bdioh",
-                     "bdosargs", "bdostools", "random")
+                     "bdosargs", "bdostools", "random", "bdio")
 _E2E_INFRA = ("src/tests/e2e_harness.py", "src/tests/e2e_areas.py", "src/tests/__init__.py")
 
 RULES = (
@@ -102,13 +153,17 @@ RULES = (
     (_E2E_INFRA, ALL),
     (("run_tests.py", "pyproject.toml", ".github/workflows/tests.yml",
       "src/bc64/testdata/*",
-      "src/buildos", "src/buildtools", "src/buildapps", "src/makedisc", "src/bcc",
+      "src/buildos", "src/buildtools", "src/buildapps", "src/buildasm", "src/makedisc", "src/bcc",
+      # the object-mode build: compile + link script, the linker and the object format (#126)
+      "src/bcl", "src/blink.py", "src/bof.py",
       "src/ftool", "src/ftool*.py",
       "src/bc64.py", "src/bc64/*", "src/bc81asmc/*", "src/bc/*")
-     + tuple("src/bdos/%s.%s" % (name, ext) for name in _SHARED_BDOS_LIBS for ext in ("b", "h")), ALL),
-    (("src/bcc64/*",), ("bcc64",)),
-    # the bcc64 modules run on the booted system and do their file I/O through bdio
-    (("src/bdos/bdos.b", "src/bdos/bdio.b", "src/bdos/boot.basm"), ("bdos", "compiler", "bcc64")),
+     + tuple("src/bdos/%s.%s" % (name, ext) for name in _SHARED_BDOS_LIBS for ext in ("b", "h"))
+     # the library routines in assembly (#122) are shared library code too
+     + tuple("src/bdos/%sa.basm" % name for name in ("std", "stdio", "strings", "stdmem", "bdosh")), ALL),
+    (("src/bcc64/*", "src/asm.bddmanifest"), ("bcc64",)),
+    # the bcc64 modules run on the booted system (bdio itself is shared library code, see ALL above)
+    (("src/bdos/bdos.b", "src/bdos/boot.basm"), ("bdos", "compiler", "bcc64")),
     (("src/bdos/*", "src/disc.bddmanifest", "src/utils.bddmanifest"), ("bdos", "compiler")),
 )
 
@@ -137,6 +192,18 @@ def modules_of_areas(areas, modules):
 def areas_with_modules(modules):
     """Sorted areas that own at least one of the modules."""
     return sorted({area_of_module(m) for m in modules} - {None})
+
+
+def is_slow(module):
+    """True if the module (name, 'tests.' prefix optional) is listed in SLOW."""
+    return (module[len("tests."):] if module.startswith("tests.") else module) in SLOW
+
+
+def pinned_modules(paths):
+    """Slow modules whose pins or own test file (src/tests/<module>.py) are among the changed paths."""
+    paths = set(paths)
+    return sorted(m for m in SLOW
+                  if "src/tests/%s.py" % m in paths or paths & set(SLOW_PINS.get(m, ())))
 
 
 def happy_ids(module):

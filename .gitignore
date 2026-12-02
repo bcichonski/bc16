@@ -107,7 +107,21 @@ ENV/
 src/bdos/*.basm
 # hand-written boot loader source
 !src/bdos/boot.basm
+!src/bdos/stda.basm
+!src/bdos/stdioa.basm
+!src/bdos/stringsa.basm
+!src/bdos/stdmema.basm
+!src/bdos/bdosha.basm
+!src/bdos/bdioa.basm
+!src/bdos/bdosa.basm
+!src/bdos/fddtesta.basm
+# bcc64: basm.basm/basm2.basm next to the sources are compiler output, only the modules are tracked
+src/bcc64/*.basm
+!src/bcc64/basma.basm
+!src/bcc64/basm2a.basm
 src/bc/code/*.basm
+# object-mode compiler output (bc --obj writes X.obj.basm, then X.o)
+*.obj.basm
 # assembler and ftool intermediates
 *.btap
 *.lst
@@ -118,6 +132,8 @@ src/bc/code/*.basm
 !src/bdos/testb.sectors
 # object files (BOF, G15) are build outputs: src/bc/runtime.o is built by buildos
 *.o
+# linked program images (blink.py writes NAME.prg; bcl, buildos, buildtools, buildapps, buildasm)
+*.prg
 # ROMs and discs are build outputs (run_tests.py builds them)
 *.b81
 *.bdd

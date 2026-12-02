@@ -1,10 +1,11 @@
 // pre.h - PRE, the shared preprocessor of the BC64 toolchain in src/bcc64 (BASM, BCC, BLINK; issue 118). The bdos libraries come from src/bdos.
 //
-// Include after std.b, bdosh.b and rdr.b (PRE reads its lines through RDR):
+// Flat build (bc): include after std.b, bdosh.b and rdr.b (PRE reads its lines through RDR):
 //   #include std.b
 //   #include bdosh.b
 //   #include rdr.b
 //   #include pre.b
+// Object build (bc --obj): #include X.b reads X.h and links X.o; pre.b itself names the libraries it needs.
 // PRE reads a source file through RDR, follows #include, keeps a #define table, replaces defined names and hands
 // #link, #code, #heap and #codelimit to the caller as events.
 //

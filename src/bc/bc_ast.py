@@ -14,6 +14,27 @@ class UndeclaredVariableError(CompilerError):
 
 STACKHEAD = "sys_stackhead"
 HEAPHEAD = "sys_heaphead"
+END_SYMBOL = "__end"    # defined by blink: the address after the last placed byte
+HEAP_SYMBOL = "__heap"  # defined by blink from the #heap address (only when a module has #heap)
+MAX_SYMBOL_NAME = 255   # BOF v1 name limit (bof.MAX_CONTENT)
+_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+_DEF_VALUE = re.compile(r'^\s*\.def\s+([A-Za-z_][A-Za-z0-9_]*)\s*,\s*(\S+)')
+
+def object_refs(text):
+    '''(defined, referenced) labels of generated assembly, quoted literals excluded (a string
+    such as "a:b" is not a reference).'''
+    return asm_labels('\n'.join(_QUOTED.sub("''", strip_asm_comment(line)) for line in text.splitlines()))
+
+def _runtime_defs():
+    '''The `.def NAME, VALUE` constants of the runtime (e.g. os_metacall): local in RUNTIME.O, so an
+    object module that references one gets its own copy of the line.'''
+    defs = {}
+    for fragment in runtime_fragments:
+        for line in fragment.text.splitlines():
+            match = _DEF_VALUE.match(strip_asm_comment(line))
+            if match is not None:
+                defs.setdefault(match.group(1), match.group(2))
+    return defs
 
 def hi(b):
     return (b >> 8) & 0xff
@@ -106,7 +127,16 @@ class Scope:
         return sum
 
 class Context:
-    def __init__(self, codeaddr = 0x0000, heapaddr = 0x3000, hardkill = True, codelimit = None):
+    def __init__(self, codeaddr = 0x0000, heapaddr = 0x3000, hardkill = True, codelimit = None, obj = False):
+        # obj: object mode (`bc --obj`, C13): F_name labels, one section per function, no link step,
+        # no runtime paste; see object_basm()
+        self.obj = obj
+        self.main_functions = None  # obj: names of the functions defined in the main source file (None: all)
+        self.addr_directives = []   # obj: [(kind 'code'/'heap'/'codelimit', address)] in source order
+        self.link_names = []        # obj: #link names, first-seen order
+        self.module_labels = {}     # flat: F_name exported by a #link'ed .basm module -> module path (C14)
+        self.module_fragments = []  # flat: [(module path, Fragment)] of the loaded modules, link then file order
+        self._module_b_refs = None  # cache of module_b_references()
         self.data = ''
         self.basm = ''
         self.errors = []
@@ -229,12 +259,37 @@ class Context:
                     pop cs""".format(self.load_csci(scopeoffset), scopeoffset, depth))
 
     def get_function_call_label(self, function_name):
+        if self.obj:
+            label = 'F_{0}'.format(function_name)  # G16: full name, case kept, no number
+            if len(label) > MAX_SYMBOL_NAME:
+                self.add_error('Function {0}: the symbol {1} is longer than {2} characters'.format(
+                    function_name, 'F_' + function_name[:10] + '...', MAX_SYMBOL_NAME))
+            return label
+        if 'F_' + function_name in self.module_labels:
+            return 'F_' + function_name  # flat (C14): the routine of a #link'ed .basm module
+        if 'F_' + function_name in self.module_b_references():
+            self.nextident += 1  # the numbering of the other labels stays as without this rule
+            return 'F_' + function_name  # flat (C17): a B function that a #link'ed module calls
         if len(function_name) > 10:
             function_name = function_name[:10]
         function_name = function_name.upper()
         self.nextident += 1
 
         return "F{0}{1:04x}".format(function_name, self.nextident)
+
+    def module_b_references(self):
+        '''Flat (C17): the F_ labels that the loaded module fragments reference and no module defines,
+        i.e. the B functions the modules call. Those functions are labelled F_name.'''
+        key = len(self.module_fragments)
+        if self._module_b_refs is None or self._module_b_refs[0] != key:
+            defined = set()
+            referenced = set()
+            for _, fragment in self.module_fragments:
+                fragment_defined, fragment_referenced = asm_labels(fragment.text)
+                defined |= fragment_defined
+                referenced |= fragment_referenced
+            self._module_b_refs = (key, {label for label in referenced - defined if label.startswith('F_')})
+        return self._module_b_refs[1]
 
     def get_function_data(self, function_name):
         return self.function_dict.get(function_name)
@@ -282,13 +337,27 @@ class Context:
             if index is None:
                 pending |= asm_labels(text)[1]
         kept = set()
-        while pending:
-            label = pending.pop()
-            index = owner.get(label)
-            if index is None or index in kept:
-                continue
-            kept.add(index)
-            pending |= chunk_refs[index]
+        module_kept = set()
+        while True:
+            while pending:
+                label = pending.pop()
+                index = owner.get(label)
+                if index is None or index in kept:
+                    continue
+                kept.add(index)
+                pending |= chunk_refs[index]
+            if not self.module_fragments:
+                break
+            # C17: a kept module fragment may call a B function (F_name): keep that function too
+            text = entry + ''.join(text for index, text in code_parts if index is None or index in kept)
+            text += ''.join(self.data[self.chunks[index]['data'][0]:self.chunks[index]['data'][1]] for index in kept)
+            stdlib = self.stdlib_closure(text)
+            for path, fragment in self.module_fragments:
+                if (path, fragment.name) in stdlib and (path, fragment.name) not in module_kept:
+                    module_kept.add((path, fragment.name))
+                    pending |= asm_labels(fragment.text)[1]
+            if not pending:
+                break
 
         self.basm = ''.join(text for index, text in code_parts if index is None or index in kept)
         data = []
@@ -311,35 +380,116 @@ class Context:
 ;>>>>>>>>>>DATA SEGMENT<<<<<<<<<<<<<""")
             self.emit(self.data)
 
+    def stdlib_closure(self, text):
+        '''Keys ('runtime', name) / (module path, name) of the runtime and module fragments that the
+        text references, plus the closure of their dependencies.'''
+        # one closure over the runtime fragments and the fragments of the #link'ed modules (C14);
+        # keys: ('runtime', name) and (module path, name)
+        owner = {}
+        deps = {}
+        for fragment in runtime_fragments:
+            key = ('runtime', fragment.name)
+            deps[key] = [('runtime', dep) for dep in fragment.deps]
+            for label in asm_labels(fragment.text)[0]:
+                owner.setdefault(label, key)
+        for path, fragment in self.module_fragments:
+            for label in asm_labels(fragment.text)[0]:
+                owner.setdefault(label, (path, fragment.name))
+        for path, fragment in self.module_fragments:
+            key = (path, fragment.name)
+            deps[key] = [owner[label] for label in sorted(asm_labels(fragment.text)[1])
+                         if label in owner and owner[label] != key]
+        pending = [owner[label] for label in asm_labels(text)[1] if label in owner]
+        kept = set()
+        while pending:
+            key = pending.pop()
+            if key not in kept:
+                kept.add(key)
+                pending.extend(deps[key])
+        return kept
+
     def add_stdlib(self):
         '''Appends the runtime: only the fragments referenced by the kept output plus the closure of
         their declared dependencies, in template order; then the heap/stack head data and sys_codeend.'''
-        owner = {}
-        fragments = {}
-        for fragment in runtime_fragments:
-            fragments[fragment.name] = fragment
-            for label in asm_labels(fragment.text)[0]:
-                owner.setdefault(label, fragment.name)
-        pending = [owner[label] for label in asm_labels(self.basm)[1] if label in owner]
-        kept = set()
-        while pending:
-            name = pending.pop()
-            if name not in kept:
-                kept.add(name)
-                pending.extend(fragments[name].deps)
+        kept = self.stdlib_closure(self.basm)
         self.emit(runtime_banner)
         self.emit(runtime_head)
         for fragment in runtime_fragments:
-            if fragment.name in kept:
+            if ('runtime', fragment.name) in kept:
                 self.emit(fragment.text)
             else:
                 bc_log.trace('Dropped unused runtime routine {0}'.format(fragment.name))
+        for path, fragment in self.module_fragments:
+            if (path, fragment.name) in kept:
+                self.emit(fragment.text)
+            else:
+                bc_log.trace('Dropped unused module routine {0} ({1})'.format(fragment.name, path))
         self.emit(runtime_tail.format(STACKHEAD, HEAPHEAD, hi(self.heap_segment_addr), lo(self.heap_segment_addr)))
         # End-of-image label on the first assert line (costs no bytes), then the optional #codelimit assert
         self.emit('sys_codeend: .assert :sys_codeend < 0x{0:04x}\n'.format(self.heap_segment_addr))
         if self.code_limit_addr is not None:
             self.emit('.assert :sys_codeend < 0x{0:04x}\n'.format(self.code_limit_addr))
-        
+
+    def object_entry(self, main_label):
+        '''Object mode (C13, D4/D5): the entry stub and the program cells at the head of F_main's
+        section. RUNTIME's entry falls through into it (blink places F_main's section right after
+        the entry); the cells come after the stub's ret, so they are never executed. A module with main needs
+        #heap (A3): without it the default heap would lie inside bdos, so it is an error and no object is written.'''
+        if not any(kind == 'heap' for kind, _ in self.addr_directives):
+            self.add_error('object mode: a module with main needs #heap (the default heap would lie inside bdos)')
+        heap, heap_text = '.mv csci, :{0}'.format(HEAP_SYMBOL), HEAP_SYMBOL
+        return """;MAIN ENTRYPOINT (falls through from runtime_entry)
+;&STACKHEAD <- {0}
+                .mv csci, :{0}
+                .mv dsdi, :{1}
+                cal :poke16
+;&HEAPHEAD <- {3}
+                {4}
+                .mv dsdi, :{2}
+                cal :poke16
+                cal :{5}
+                ret
+{1}: .db 0x00, 0x00
+{2}: .db 0x00, 0x00
+""".format(END_SYMBOL, STACKHEAD, HEAPHEAD, heap_text, heap, main_label)
+
+    def object_basm(self):
+        '''Object mode (C13): the whole object-mode .basm (without the generated header) after every
+        function was emitted. Declarations first (A14): #code/#heap/#codelimit and #link lines,
+        .global for the functions of the main source file (functions of #included .b files keep
+        local labels, D3a) and for the program cells, .extern for prototypes without a body and for
+        every other label the code references, .def copies of referenced runtime constants. Then one
+        `.sect F_name` per function in source order: its code, then its strings.'''
+        sections = []
+        globals_ = []
+        for chunk in self.chunks:
+            name = chunk['name']
+            label = self.function_dict[name]['label']
+            code = self.basm[chunk['code'][0]:chunk['code'][1]].lstrip('\n')
+            data = self.data[chunk['data'][0]:chunk['data'][1]]
+            head = ''
+            if name == 'main':
+                head = self.object_entry(label)
+                globals_ += [label, STACKHEAD, HEAPHEAD]
+            elif self.main_functions is None or name in self.main_functions:
+                globals_.append(label)
+            sections.append('.sect {0}\n{1}{2}{3}\n'.format(label, head, code, data))
+        text = ''.join(sections)
+        defined, referenced = object_refs(text)
+        externs = [data['label'] for data in self.function_dict.values() if not data['code']]
+        runtime_defs = _runtime_defs()
+        defs = []
+        for label in sorted(referenced - defined):
+            if label in runtime_defs:
+                defs.append('.def {0}, {1}\n'.format(label, runtime_defs[label]))
+            elif label not in externs:
+                externs.append(label)
+        decls = ['#{0} 0x{1:04x}\n'.format(kind, value) for kind, value in self.addr_directives]
+        decls += ['#link {0}\n'.format(name) for name in self.link_names]
+        decls += ['.global {0}\n'.format(label) for label in dict.fromkeys(globals_)]
+        decls += ['.extern {0}\n'.format(label) for label in externs]
+        return ''.join(decls) + ''.join(defs) + text
+
 class Instruction:
     def __str__(self):
         return "instruction"
@@ -935,6 +1085,11 @@ class FUNCTION_DECLARATION(Instruction):
             function_data = self.add_declaration(context)
 
         if self.code is not None:
+            module = context.module_labels.get('F_' + self.function_name) if not context.obj else None
+            if module is not None:
+                context.add_error('Function {0} has a body, but its routine F_{0} is also defined by module {1}'.format(
+                    self.function_name, module))
+                return
             self.add_code(function_data, context)
             function_data['code'] = True
 
@@ -999,12 +1154,17 @@ class PROGRAM(Instruction):
     def emit(self, context):
         mainfunc = next((x for x in self.functions if x.function_name == 'main'), None)
 
-        if mainfunc is None:
+        if mainfunc is None and not context.obj:
             context.add_error('Main entry point not found')
             return
 
         for function in self.functions:
             function.emit(context)
+
+        if context.obj:
+            # no entry here and no link step: the stub goes into F_main's section (object_basm)
+            # and dead code is dropped by the linker (D3)
+            return
 
         function_data = context.get_function_data(mainfunc.function_name)
 

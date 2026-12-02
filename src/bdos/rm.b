@@ -6,6 +6,9 @@
 #include strings.b
 #include bdostools.b
 #include bdosargs.b
+#include bdioh.h
+#include stdio.h
+#link stdio
 
 #define FCATBUF_ADDR 0xf800
 #define INFILEBDIONAME_ADDR 0xf7f0

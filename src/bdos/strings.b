@@ -1,60 +1,7 @@
 #include strings.h
-
-byte strpeek8(word Paddr)
-{
-    Paddr;
-    asm "mov a, #csci";
-    asm "mov cs, 0x00";
-    asm "mov ci, a";
-}
-
-byte strpoke8(word Paddr, byte value) 
-{
-    value;
-    asm "mov a, ci";
-    asm "psh a";
-    Paddr;
-    asm "pop a";
-    asm "mov #csci, a";
-}
-
-byte strnlen8(word Pstring, byte maxLength) 
-{
-    Pstring;
-    asm "psh cs";
-    asm "psh ci";
-    maxLength;
-    asm "mov cs, ci";
-    asm "pop di";
-    asm "pop ds";
-    asm "cal :str_len8";
-    asm "mov cs, 0x00";
-}
-
-byte strcpy(word Pstring, word Ptarget)
-{
-    Pstring;
-    asm "psh cs";
-    asm "psh ci";
-    Ptarget;
-    asm "pop di";
-    asm "pop ds";
-    asm "cal :str_cpy";
-}
-
-byte strncpy(word Pstring, word Ptarget, byte len)
-{
-    Pstring;
-    asm "psh cs";
-    asm "psh ci";
-    len;
-    asm "psh ci";
-    Ptarget;
-    asm "pop a";
-    asm "pop di";
-    asm "pop ds";
-    asm "cal :strncpy";
-}
+#include std.h
+#link stringsa
+#link std
 
 byte strncmp(word Pstring1, word Pstring2, word maxlen)
 {
@@ -157,15 +104,6 @@ word strnposc(word Pstring, byte char, word maxlen)
     return i;
 }
 
-byte upchar(byte char)
-{
-    char;
-    asm "mov a, ci";
-    asm "cal :upchar";
-    asm "mov cs, 0x00";
-    asm "mov ci, a";
-}
-
 byte upstring(word Pstring)
 {
     byte strchar;
@@ -189,16 +127,6 @@ byte upstring(word Pstring)
 // the spaces after it. When there is no next word it returns the address of the terminating
 // NUL. It never returns 0. Callers detect a missing word by testing the first byte of the
 // result for NULLCHAR, not the pointer.
-word strnextword(word Pstring)
-{
-    Pstring;
-    asm "mov ds, cs";
-    asm "mov di, ci";
-    asm "cal :nextword";
-    asm "mov cs, ds";
-    asm "mov ci, di";
-}
-
 byte strndecw(word value, word Pbuf, byte maxlen)
 {
     byte digit;

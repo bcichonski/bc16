@@ -1,13 +1,18 @@
 import argparse
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import traceback
 from pathlib import Path
 import bc_log
 from bc_ast import *
 from bc_grammar import program
 from parsy import ParseError, line_info_at
+from bc_labels import strip_asm_comment
+from bc_stdlib import RuntimeSourceError, parse_module
 
 sys.setrecursionlimit(2000)
 
@@ -15,22 +20,39 @@ codeSegment = 0x1000
 heapSegment = 0x3000
 codeLimit = None
 linkNames = []  # #link names of the current compile, first-seen order (written by --obj, #121)
+addrDirectives = []  # #code/#heap/#codelimit of the current compile: (kind, address), source order, repeats kept
+mainFunctions = set()  # functions whose body is in the main source file, not in an #included file (--obj, D3a)
+linkDir = '.'  # folder of the main source of the current compile: first place a #link NAME.basm module is looked up
+# the library folder (src/bdos): second place a #link NAME.basm module is looked up (flat mode, C14)
+LIBRARY_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bdos')
+
+ASMC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bc81asmc', 'bc81asmc.py')
 
 def read_input_file(fname):
     with open(fname, 'r', encoding='utf8') as file_handle:
         return file_handle.read()
 
-def compile(ast, verbose):
+def compile(ast, verbose, obj=False):
     bc_log.set_verbose(verbose)
-    context = Context(codeSegment, heapSegment, False, codeLimit)
+    context = Context(codeSegment, heapSegment, False, codeLimit, obj)
+    if not obj:
+        context.module_labels, context.module_fragments = load_modules(linkNames)
+    if obj:
+        context.main_functions = set(mainFunctions)
+        context.addr_directives = list(addrDirectives)
+        context.link_names = list(linkNames)
     
     bc_log.trace("{}".format(ast))
     try:
         ast.emit(context)
 
-        context.add_preamble()
-        context.add_data_segment()
-        context.add_stdlib()
+        if obj:
+            output = context.object_basm()
+        else:
+            context.add_preamble()
+            context.add_data_segment()
+            context.add_stdlib()
+            output = context.basm
     except Exception as ex:
         if len(context.errors) > 0:
             # a consequence of an error that was already reported when it was recorded
@@ -48,7 +70,121 @@ def compile(ast, verbose):
         sys.exit(1)
     bc_log.trace('No errors')
     
-    return context.basm
+    return output
+
+def find_module(name):
+    """The path of NAME.basm for `#link NAME` (flat mode, C14): the main source's folder first, then the
+    library folder. None when there is none."""
+    for folder in (linkDir, LIBRARY_DIR):
+        path = os.path.join(folder, name + '.basm')
+        if os.path.isfile(path):
+            return path
+    return None
+
+def module_error(message):
+    bc_log.error(message)
+    sys.exit(1)
+
+def read_header_defines(path, module, defines, chain):
+    """Collects the #define lines of a header #included by a module (nested #includes too, from the
+    header's folder); every other line of a header (prototypes, comments) is skipped."""
+    real = os.path.realpath(path)
+    if real in chain:
+        module_error('{0}: #include cycle through {1}'.format(module, path))
+    try:
+        content = read_input_file(path)
+    except OSError:
+        module_error('{0}: cannot read #include {1}'.format(module, path))
+    for line in content.splitlines():
+        collect_module_directive(line.strip(), os.path.dirname(path), module, defines, chain + [real])
+
+def collect_module_directive(line, folder, module, defines, chain):
+    """Handles one `#include`/`#define` line of a module or of a header it includes. True when it was one."""
+    if re.match(r'#define(\s|$)', line):
+        parsed = parse_define(line)
+        if parsed is None:
+            module_error('{0}: malformed #define (expected: #define NAME value): {1}'.format(module, line))
+        defines[parsed[0]] = parsed[1]
+        return True
+    if re.match(r'#include(\s|$)', line):
+        fname = line[len('#include'):].strip()
+        if not fname:
+            module_error('{0}: malformed #include (expected: #include NAME): {1}'.format(module, line))
+        read_header_defines(os.path.join(folder, fname), module, defines, chain)
+        return True
+    return False
+
+def substitute_module_code(code, defines):
+    """#define substitution in the code part of one module line: whole identifiers (#19, A13), never
+    in quoted literals, `:label` references or `label:` definitions."""
+    out = []
+    pos = 0
+    for literal in re.finditer(r"'[^']*'|\"[^\"]*\"", code):
+        out.append(substitute_module_tokens(code[pos:literal.start()], defines))
+        out.append(literal.group(0))
+        pos = literal.end()
+    out.append(substitute_module_tokens(code[pos:], defines))
+    return ''.join(out)
+
+def substitute_module_tokens(text, defines):
+    out = []
+    pos = 0
+    for match in TOKEN.finditer(text):
+        token = match.group(0)
+        start, end = match.start(), match.end()
+        if token[0].isdigit() or token not in defines:
+            continue
+        if (start > 0 and text[start - 1] == ':') or text.startswith(':', end):
+            continue
+        out.append(text[pos:start])
+        out.append(defines[token])
+        pos = end
+    out.append(text[pos:])
+    return ''.join(out)
+
+def load_module(path):
+    """(exports, [Fragment]) of one library module: its #include/#define lines are dropped and their
+    names substituted in the rest of the text, then the text is split into sections (parse_module)."""
+    try:
+        source = read_input_file(path)
+    except OSError as ex:
+        module_error('{0}: cannot read module: {1}'.format(path, ex))
+    defines = {}
+    kept = []
+    for line in source.splitlines():
+        if not collect_module_directive(line.strip(), os.path.dirname(path), path, defines, [os.path.realpath(path)]):
+            kept.append(line)
+    lines = []
+    for line in kept:
+        stripped = line.strip()
+        if defines and not stripped.startswith(('.sect', '.global', '.extern')):
+            code = strip_asm_comment(line)
+            line = substitute_module_code(code, defines) + line[len(code):]
+        lines.append(line)
+    try:
+        return parse_module('\n'.join(lines) + '\n', path)
+    except RuntimeSourceError as ex:
+        module_error('malformed module: {0}'.format(ex))
+
+def load_modules(names):
+    """Flat mode (C14): loads the NAME.basm module of every #link NAME that has one. Returns
+    ({exported label: module path}, [(module path, Fragment)] in link order then file order). A #link
+    without a module has no effect. Two modules exporting one label is an error."""
+    labels = {}
+    fragments = []
+    for name in names:
+        path = find_module(name)
+        if path is None:
+            bc_log.trace('Link {0}: no {0}.basm module, no effect in flat mode'.format(name))
+            continue
+        bc_log.trace('Link {0}: module {1}'.format(name, path))
+        exports, module_fragments = load_module(path)
+        for label in exports:
+            if label in labels:
+                module_error('{0} is exported by two modules: {1} and {2}'.format(label, labels[label], path))
+            labels[label] = path
+        fragments += [(path, fragment) for fragment in module_fragments]
+    return labels, fragments
 
 def save_output_file(fname, code):
     with open(fname, 'w', encoding='utf8') as file_handle:
@@ -58,6 +194,29 @@ IDENTIFIER = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 # a token starting with a digit is a number, scanned whole, never an identifier
 TOKEN = re.compile(r'[A-Za-z_][A-Za-z0-9_]*|[0-9][A-Za-z0-9_]*')
 ENDS_WITH_ASM = re.compile(r'(?:^|[^A-Za-z0-9_])asm$')
+FUNCTION_HEAD = re.compile(r'(?:byte|word)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(')
+LITERAL = re.compile(r"'.'|\"[^\"]*\"")
+
+def find_main_functions(lines, origins):
+    """Names of the functions whose body ('{' after the head, at the top level) is on a line of the
+    main source file. `origins[i]` is True when preprocessed line i comes from the main file."""
+    found = set()
+    depth = 0
+    last = None  # (name, from the main file) of the last function head at the top level
+    for line, main in zip(lines, origins):
+        code = LITERAL.sub('', line).split('//', 1)[0]
+        if depth == 0:
+            match = FUNCTION_HEAD.match(code)
+            if match is not None:
+                last = (match.group(1), main)
+        for c in code:
+            if c == '{':
+                if depth == 0 and last is not None and last[1]:
+                    found.add(last[0])
+                depth += 1
+            elif c == '}':
+                depth = max(depth - 1, 0)
+    return found
 
 def parse_define(line):
     """'#define NAME value...' -> (name, value); None if the directive is malformed."""
@@ -113,17 +272,22 @@ def apply_defines(line, defines):
     out.append(substitute_tokens(line[code_start:], defines))
     return ''.join(out)
 
-def preprocess(input, verbose, defaultdir):
+def preprocess(input, verbose, defaultdir, obj=False):
     bc_log.set_verbose(verbose)
     bc_log.trace('Preprocessing file')
 
     global codeLimit
     codeLimit = None  # #codelimit is per compile, unlike #code/#heap
     linkNames.clear()  # so is the #link list
+    global linkDir
+    linkDir = defaultdir if defaultdir else '.'
+    addrDirectives.clear()
 
     lines = input.splitlines()
+    origins = [True] * len(lines)  # True: a line of the main file, False: of an #included file
 
     newlines = []
+    neworigins = []
     defines = {}
     i = 0
     while(i < len(lines)):
@@ -153,12 +317,24 @@ def preprocess(input, verbose, defaultdir):
             continue
 
         if(newline.startswith('#include')):
-            fname = newline[9:]
+            fname = newline[9:].strip()
+            if obj and fname.endswith('.b'):
+                # object mode (C13): a library is linked, not pasted: read NAME.h and link NAME.o
+                stem = fname[:-2]
+                header = stem + '.h'
+                if not os.path.isfile(os.path.join(defaultdir, header)):
+                    bc_log.error('object mode: #include {0} needs {1}'.format(fname, header))
+                    sys.exit(1)
+                if IDENTIFIER.fullmatch(stem) is not None and stem not in linkNames:
+                    linkNames.append(stem)
+                bc_log.trace('Link {} (from #include {})'.format(stem, fname))
+                fname = header
             bc_log.trace('Including file {}'.format(fname))
             content = read_input_file(os.path.join(defaultdir, fname))
             j = 1
             for contentline in content.splitlines():
                 lines.insert(i + j, contentline)
+                origins.insert(i + j, False)
                 j += 1
             i += 1
             continue
@@ -166,6 +342,7 @@ def preprocess(input, verbose, defaultdir):
         if(newline.startswith('#codelimit')):
             addr = newline[11:]
             codeLimit = int(addr, 16)
+            addrDirectives.append(('codelimit', codeLimit))
             bc_log.trace('Code limit was set to 0x{0:04x}'.format(codeLimit))
             i += 1
             continue
@@ -174,6 +351,7 @@ def preprocess(input, verbose, defaultdir):
             addr = newline[6:]
             global codeSegment
             codeSegment = int(addr, 16)
+            addrDirectives.append(('code', codeSegment))
             bc_log.trace('Code segment was set to 0x{0:04x}'.format(codeSegment))
             i += 1
             continue
@@ -182,6 +360,7 @@ def preprocess(input, verbose, defaultdir):
             addr = newline[6:]
             global heapSegment
             heapSegment = int(addr, 16)
+            addrDirectives.append(('heap', heapSegment))
             bc_log.trace('Heap segment was set to 0x{0:04x}'.format(heapSegment))
             i += 1
             continue
@@ -194,8 +373,11 @@ def preprocess(input, verbose, defaultdir):
 
         if(len(newline) > 0):
             newlines.append(newline)
+            neworigins.append(origins[i])
         i += 1
 
+    mainFunctions.clear()
+    mainFunctions.update(find_main_functions(newlines, neworigins))
     return """
 """.join(newlines)
 
@@ -220,13 +402,17 @@ def main():
         help='Be more verbose')
     parser.add_argument('--btap', action='store_true',
         help='Save btap file [OBSOLETE]')
+    parser.add_argument('--obj', action='store_true',
+        help='Write a BOF v1 object FILE.o (through FILE.obj.basm and bc81asmc --obj) for blink.py')
     args = parser.parse_args()
+    if args.obj and args.btap:
+        parser.error('--obj cannot be combined with --btap')
     infile = args.infile
     verbose = args.verbose
     bc_log.configure(verbose, infile)
     bc_log.trace('Reading input file {}'.format(infile))
     input = read_input_file(infile)
-    input = preprocess(input, verbose, os.path.dirname(infile))
+    input = preprocess(input, verbose, os.path.dirname(infile), args.obj)
     if(verbose):
         infilegen = Path(infile).with_suffix(".genb")
         bc_log.trace('Saving generated input file to {0}'.format(infilegen))
@@ -239,14 +425,35 @@ def main():
         sys.exit(1)
 
     bc_log.trace('Generating code')
-    output = compile(ast, verbose)
-    outfile = Path(infile).with_suffix(".basm")
+    output = compile(ast, verbose, args.obj)
+    source = Path(infile)
+    outfile = source.with_name(source.stem + '.obj.basm') if args.obj else source.with_suffix(".basm")
     bc_log.trace('Saving output file {}'.format(outfile))
-    header = "; generated by bc from {0} - do not edit\n".format(Path(infile).name)
+    header = "; generated by bc from {0} - do not edit\n".format(source.name)
     save_output_file(outfile, header + output)
+    if args.obj:
+        outfile = assemble_object(outfile, source.with_suffix('.o'))
     bc_log.trace('Done!')
     if not verbose:
         bc_log.info('bc: {0} -> {1}'.format(infile, outfile))
+
+def assemble_object(basm, objfile):
+    """Runs `bc81asmc --obj` on the object-mode `.basm` and writes `objfile`. The assembler names the
+    module after the file stem, so it assembles a copy named `STEM.basm` in a temp folder: the module is
+    the source stem (blink finds `NAME.o` by `#link NAME`), not `STEM.OBJ`. Exits 1 on an assembler error."""
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = os.path.join(tmp, objfile.stem + '.basm')
+        shutil.copyfile(basm, copy)
+        bc_log.trace('Assembling {0} -> {1}'.format(basm, objfile))
+        result = subprocess.run([sys.executable, ASMC, '--obj', copy], stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            message = (result.stderr or result.stdout).replace(copy, str(basm)).strip()
+            bc_log.error('bc81asmc --obj failed on {0}:\n{1}'.format(basm, message))
+            sys.exit(1)
+        bc_log.trace(result.stdout.rstrip())
+        shutil.copyfile(os.path.join(tmp, objfile.stem + '.o'), objfile)
+    return objfile
 
 if __name__ == "__main__":
     main()

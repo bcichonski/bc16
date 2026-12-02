@@ -62,17 +62,15 @@ class FlagsRegister(Register):
         super().__init__(max_value, self._getflagsval())
 
     def _getflagsval(self):
-        val = 0
-        pos = 0
-        for flag, reg in self.flags.items():
-            val |= reg.get() << pos
-            pos += 1
-        return val
+        # Bit n of F is the flag whose key is n (ZERO..OVERFLOW are 0..3, B4..B7 are 4..7).
+        return (self.zero.val | self.carry.val << 1 | self.negative.val << 2 | self.overflow.val << 3
+                | self.b4.val << 4 | self.b5.val << 5 | self.b6.val << 6 | self.b7.val << 7)
 
     def set_flag(self, flag, val):
-        self.flags[flag].set(int(val))
-        val = self._getflagsval()
-        self.set(val)
+        # F is rebuilt from the flag bits, so a value written with set() keeps only until the next set_flag.
+        reg = self.flags[flag]
+        reg.val = int(val) & reg.max_value
+        self.val = self._getflagsval() & self.max_value
 
     def get_flag(self, flag):
         return bool(self.flags[flag].get())
@@ -889,7 +887,8 @@ class Bc8183:
             self.print_debug(mesg)
             self.print_cpu_stack()
             raise
-        self.print_context()
+        if self.debug:
+            self.print_context()
 
     def filelog(self, messages):
         with open('cpudebug.log', 'a') as fhandle:
