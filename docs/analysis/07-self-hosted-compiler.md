@@ -56,6 +56,11 @@ compiling its own source on the BC64) is a later, optional step.
 
 12 bytes per line is the number used for every estimate below.
 
+> **Superseded (2026-12-02):** the B tools built since measured ~27–30 bytes per line (#118),
+> BLINK came out at 27,217 B against 8–11 KB, and BASM needed two programs (C16). The
+> estimates below are being redone with measured numbers in #209 (phase 3.1 of
+> [08-self-hosted-roadmap.md](08-self-hosted-roadmap.md)); until then, read them as 2–3× low.
+
 ## The proposed model, checked point by point
 
 **1. "`.b` text files on the disc, created with texted."** Feasible, but texted files are not
@@ -1109,7 +1114,8 @@ phase 1, #16 and #41 into phase 0). The issue for each step is in
 ## Risks and open questions
 
 - **The pass sizes are estimates.** BASM (phase 2) is the first real measurement of a B
-  tool's size, and it starts with a spike. The first step of phase 4 is a spike too: BCC (reader, lexer and `#define`
+  tool's size, and it starts with a spike. **Measured (2026-12-02):** BASM and BLINK are
+  2–3× over their estimates, so the passes are re-planned in #209 before phase 4. The first step of phase 4 is a spike too: BCC (reader, lexer and `#define`
   table) built and measured, before the parser is written. If it's far
   over 8 KB of own code, BCC2's estimate is wrong too: plan a fourth pass from the start.
 - **Byte-identical output** means BCC3 and BASM must copy every host code-generation and

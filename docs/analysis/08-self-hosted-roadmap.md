@@ -6,11 +6,12 @@ compiler running on the BC64. The design and the reasons are in
 each step is a GitHub issue. All new issues carry the `self-compiler` label.
 
 The order is: **fixes** (emulator, assembler, compiler, bdos) → **host assembler writes `.o`**
-→ **assembler on the BC64** → **linker on the BC64** → **compiler passes** → chaining.
+→ **assembler on the BC64** → **linker on the BC64** → **re-plan with measured sizes** (phase 3.1)
+→ **compiler passes** → chaining.
 
 The "Done" column marks finished steps with the PR that closed the issue (status on
-2026-12-02: phases 0–3 are done; phase 4 is next, starting with step 49 (#130); no step is
-in progress).
+2026-12-02: phases 0–3 are done; phase 3.1 is next, starting with step 48a (#209); no step
+is in progress).
 
 Work one step at a time, top to bottom. Steps inside the same phase and track can sometimes
 run in parallel (the "Track" column), but every step depends only on steps above it.
@@ -60,7 +61,8 @@ Optional in this phase: #61 (DMA address `0xf0xx` read as PING; ✅ #174), #5 (s
 and symbol map: helps read byte-identical diffs; ✅ #184).
 
 Not in this plan: #18 (precedence; today's quirks stay in B 1.4), #21–#26 (language
-features: each would have to be built twice), #17, #27, #28, #33.
+features: each would have to be built twice), #27, #28, #33. #17 was here too; it moved to
+phase 3.1 (step 48b) on 2026-12-02.
 
 **Exit:** the e2e suite passes; `rm` then create keeps other files intact and reuses the
 freed space; every program is smaller after #16 and the sizes are recorded.
@@ -141,6 +143,37 @@ of 832 (BLINK took 213), and the three BCC passes go on the same disc (each adds
 space too (smaller passes, or the passes on a disc of their own). B code is ~30 bytes per statement, so
 BCC passes need the size spike planned in #106 and will likely put hot loops in `.basm`
 modules, as BASM did (`basma`, `basm2a`, #125).
+Gap found after the exit: BLINK's link tables are sized for `BDOS.SYS` and can't link BASM2
+(#207). It and the findings above are handled in phase 3.1.
+
+## Phase 3.1: re-plan before the compiler
+
+Added 2026-12-02, after phase 3. BASM and BLINK were the first B tools of real size, and
+both came out 2–3× bigger than doc 07 planned: B code is ~27–30 bytes per line, not 12;
+BLINK is 27,217 B against 8–11 KB; BASM needed two programs and `BASM.PRG` has 269 B left.
+The compiler passes (#106–#108) still use the old estimates, and the compiler disc has no
+room for them. BLINK, the phase 3 deliverable, can't link BASM2 (#207), so the toolchain
+can't link itself on the BC64. This phase fixes the plan, and the gaps that get more
+expensive once BCC3 copies the code templates, before any pass is written.
+
+| Step | Done | Issue | Track | What | Why now |
+|---|:-:|---|---|---|---|
+| 48a |  | #209 | plan | re-baseline pass sizes with measured density; decide the pass count (≥ 2 KB headroom per program), the disc plan for a compile and a speed budget; update doc 07 and #106–#108 | the estimates are 2–3× low; BCC2 alone may reach the file limit |
+| 48b |  | #17 | compiler | spike, then decide, the code model: variable access without a runtime call. Was "not in this plan" | the only lever that shrinks all generated code; after #108 copies the templates it must be done twice |
+| 48c |  | #136 | compiler | decide what B `/` and `%` do on division by zero. Was "needed before step 31" and missed | changes the templates BCC3 copies |
+| 48d |  | #188 | assembler | decide: two-pass `--obj` now, or drop it | `.o` files are 1.7–1.9× the code (disc space for 48a); every new `.basm` module written under A14 makes it harder |
+| 48e |  | #207 | blink | BLINK links the largest tool (BASM2, BASM), byte-identical to `blink.py` | phase 3 exit was met with `BDOS.SYS` only; the passes will be at least as big |
+| 48f |  | #158, #166, #165, #159 | bdos | `format` wipes A when no drive is given; `format -q b:` fails; `cp` leaves the shell on the source drive; `ls` free count | phase 4 e2e runs use `format`, `cp` and `ls`; #158 loses data |
+
+48a comes first: 48b and 48d feed its numbers, and its decisions set the size and disc
+criteria of #106–#108. 48b–48f can run in parallel.
+
+Optional in this phase: #198 (`.assert` in BASM; needs room in `BASM.PRG`), #32/#62 (the bcOS
+tape round trip, the one expected failure since phase 0), #160.
+
+**Exit:** doc 07 has measured pass sizes, a pass count with headroom, a disc plan and a speed
+budget, and #106–#108 carry them in their criteria; #17, #136 and #188 are decided (done or
+explicitly not done); BLINK on the BC64 links BASM2 byte-identical to `blink.py`; #158 is fixed.
 
 ## Phase 4: the compiler on the BC64
 
@@ -167,7 +200,10 @@ modules, as BASM did (`basma`, `basm2a`, #125).
 
 | Where | Decision | Needed before |
 |---|---|---|
-| #136 | `div`/`mod` by zero: keep the destination and set `O` (decided in #4, E10; the owner confirms it), and whether the B `/` and `%` check `O` | step 31 |
+| #136 | `div`/`mod` by zero: keep the destination and set `O` (decided in #4, E10; the owner confirms it), and whether the B `/` and `%` check `O` | step 31 (missed; now step 48c, before #108) |
+| #209 | number of compiler passes, where they go on disc, headroom per program, speed budget | step 48a, before #106 |
+| #17 | code model: inline variable access instead of a runtime call per read/write | step 48b, before #106 |
+| #188 | two-pass `--obj` now, or drop it | step 48d |
 | ~~#113~~ | ~~`SECT` flags~~: decided in #113 (G15: SECTSTAT/SECTABS) | step 33 |
 | ~~#41~~ | ~~placement of a new file~~: decided in #41 (largest gap, `disc full`, D12); defrag later | step 25 |
 | #127 | **Decided (2026-11-30):** `asm "…"` stays as a host-only extension behind `--asm-extensions`, not usable in shared code ([C18](../specs/memory/design-decisions.md)) | step 45 |
