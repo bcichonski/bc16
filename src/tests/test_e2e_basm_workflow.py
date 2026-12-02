@@ -1,7 +1,7 @@
 """E2E: the whole assembler workflow on the BC64 (#119 T5, area bcc64).
 
 A small program is typed in texted and saved as HELLO.BAS on a work disc (session 1: A=os.bdd, B=a copy of
-utils.bdd), assembled with `basm b:hello` and `basm2 b:hello` (session 2: A=asm.bdd, B=the work disc), its HELLO.O is
+utils.bdd), assembled with `basm b:hello` and `basm2 b:hello` (session 2: A=basm.bdd, B=the work disc), its HELLO.O is
 read from the disc image, equals the object bc81asmc --obj writes up to END, is linked by blink.py against runtime.o on
 the host, and the HELLO.PRG runs on the BC64 (session 3).
 """
@@ -15,7 +15,7 @@ import unittest
 import e2e_harness as h
 import test_e2e_basm_obj as obj
 
-ASM_DISK = os.path.join(h.SRC, "asm.bdd")
+ASM_DISK = os.path.join(h.SRC, "basm.bdd")
 BLINK = os.path.join(h.SRC, "blink.py")
 RUNTIME = os.path.join(h.SRC, "bc", "runtime.basm")
 MAX_INSTRUCTIONS = 900000000
@@ -58,7 +58,7 @@ class BasmWorkflowTests(unittest.TestCase):
                                  max_instructions=MAX_INSTRUCTIONS, inspect=keep)
             h.assert_markers(out1, [b"texted>s hello.bas", b"%04d lines saved" % len(HELLO_LINES)])
 
-            # session 2: basm + basm2 from asm.bdd
+            # session 2: basm + basm2 from basm.bdd
             script = os.path.join(tmp, "s2.txt")
             with open(script, "wb") as handle:
                 handle.write(b"basm b:hello\nbasm2 b:hello\nexit\n")

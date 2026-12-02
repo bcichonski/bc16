@@ -18,7 +18,7 @@ Sources are in `src/bdos/`:
 | `bdio.h`, `bdio.b` | the disk/file I/O layer and the `bdio_dispatch` dispatcher (the entry stub `bdio_call` is in `bdioa.basm`); `bdio.h` holds its prototypes (no defines: they stay in `bdioh.h`) |
 | `bdioh.h`, `bdioh.b` | `bdioh.h` holds the constants, memory addresses, error codes and call numbers and the prototypes of `bdioh.b`; `bdioh.b` holds `bdio_tracksector_add` and `bdio_printexecres` |
 | `bdosh.b` | wrappers that user programs include to call bdio |
-| `bdostools.b` | `bdio_fnormalize` (converts `name.ext` to the catalog form) |
+| `bdostls.b` | `bdio_fnormalize` (converts `name.ext` to the catalog form) |
 | `bdosargs.b` | argument helpers of the utilities (`getdrive`, `getswitch`, `argfile`, `printusage`, …); opt-in, see "Argument library" |
 | `random.b` | `random(max)`: opt-in wrapper for `BDIO_RANDOM` (`0x1a`); it names `bdosh` as its dependency (`#include bdosh.h`, `#link bdosh`); a flat program still includes it after `bdosh.b` |
 | `ls.b`, `cp.b`, `rm.b`, `cat.b`, `cha.b`, `format.b` | system utilities |
@@ -28,7 +28,7 @@ Sources are in `src/bdos/`:
 | `bdos.md` | short design notes: disk format, bdio call list, memory map |
 
 **Headers.** Each shared library has a `.h` next to its `.b`: `bdioh.h`, `std.h`, `stdio.h`, `strings.h`, `stdmem.h`,
-`bdosh.h`, `bdostools.h`, `bdosargs.h` and `random.h`. A header holds the library's `#define`s (they live only
+`bdosh.h`, `bdostls.h`, `bdosargs.h` and `random.h`. A header holds the library's `#define`s (they live only
 there, never copied into the `.b`) and one prototype for every function the `.b` defines, in the same order and with
 the same signature. Each `.b` starts with `#include X.h`. `bdio.h` (#126) holds the prototypes of `bdio.b`; the bdio defines stay in `bdioh.h`.
 Programs still include the `.b` files, which a flat build pastes and an object build (`bc --obj`) turns into `X.h` plus a link to `X.o` (see
@@ -38,7 +38,7 @@ Programs still include the `.b` files, which a flat build pastes and an object b
 Building a program creates generated files next to it: `*.obj.basm`, `*.o` (objects), `*.prg` (the linked image that goes on the disc), `*.map`
 (its symbol map), and for the flat builds `*.genb`, `*.basm`, `*.btap`. They are ignored by git and must be rebuilt after a fresh
 clone (the pipeline command is below). Only `boot.basm` (hand-written) and `testb.sectors` (sample
-data) are committed. `os.bdd`, `utils.bdd` and the ROM are build outputs too and are not committed.
+data) are committed. `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd`, `work.bdd` and the ROM are build outputs too and are not committed.
 
 ## Libraries as objects
 
@@ -47,15 +47,15 @@ and [D15](specs/memory/design-decisions.md#d15-libraries-are-objects-every-disc-
 a library is a header, a source and, when it has assembly routines, a module: `X.h` (defines and prototypes), `X.b` and `Xa.basm`.
 `./buildos` builds each one into an object once, and every program links it:
 
-- **Objects.** `bc --obj X.b` writes `X.o` for `std stdio strings stdmem bdostools bdosargs bdosh bdioh bdio random` (`bdioh` is a library too: `bdioh.b`
+- **Objects.** `bc --obj X.b` writes `X.o` for `std stdio strings stdmem bdostls bdosargs bdosh bdioh bdio random` (`bdioh` is a library too: `bdioh.b`
   holds `bdio_tracksector_add` and `bdio_printexecres`; `bdioh.h` keeps the defines). `bc81asmc --obj` writes `Xa.o` for every `*a.basm` module and
   `src/bc/runtime.o`.
 - **Include rule.** With `--obj`, a program's `#include X.b` reads `X.h` and links `X.o` (a missing `X.h` is an error, see
   [03-compiler.md](03-compiler.md#object-mode-bc---obj)); the library bodies are never compiled into the program. `blink.py` keeps only the
   functions the program reaches, so each library function exists once in the image.
 - **Dependency lines.** A library names what it needs itself, at the top of `X.b`: `#include X.h`, then `#include Y.h` for each header whose
-  defines or prototypes it uses and `#link Y` for each library whose functions it calls (for example `bdostools.b` has `std.h` and `strings.h`
-  and `#link std`, `#link strings`; `bdosargs.b` also `bdosh.h`, `bdostools.h`, `stdio.h`). The headers stay declaration-only. The link of
+  defines or prototypes it uses and `#link Y` for each library whose functions it calls (for example `bdostls.b` has `std.h` and `strings.h`
+  and `#link std`, `#link strings`; `bdosargs.b` also `bdosh.h`, `bdostls.h`, `stdio.h`). The headers stay declaration-only. The link of
   `X.o` carries the `de Y` records, so blink loads the whole closure from the program's own `#link`/`#include X.b` lines. The `.b` of a library with
   assembly routines also has `#link Xa`.
 - **Programs.** A flat `#include bdosh.b` gave a program the bdioh defines, the stdio functions and `bdio_printexecres` through `bdosh.b` ->
@@ -328,7 +328,7 @@ In B, `#include bdosh.b` and use the wrappers:
   `random.b`, not `bdosh.b`, so programs that do not include it do not grow. `random.b` includes only headers
   (`bdosh.h`, `bdioh.h`) and links `bdosh`; in a flat build put `#include bdosh.b` before it.
 - **File names:** `Pname` is the 11-character catalog form `NAME    EXT` (space-padded, no
-  dot). `bdio_fnormalize` (bdostools.b) converts `name.ext` to that form.
+  dot). `bdio_fnormalize` (bdostls.b) converts `name.ext` to that form.
 - **Handles:** there is 1 write descriptor (handle `0x10|n`) and 3 read descriptors
   (`0x20|n`). Each descriptor is 10 bytes: number, catalog entry, current track/sector,
   current/total sequence, catalog track/sector, buffer counter, access mode (`0x0d`
@@ -431,25 +431,25 @@ so a program finds a missing argument by testing the first byte of the result fo
 
 The six utilities (`ls`, `cp`, `rm`, `cha`, `cat`, `format`) share their argument helpers in `src/bdos/bdosargs.b`
 (issue #43, D11). `bdosargs.b` includes the headers of what it uses and links those libraries itself (`#link std`, `strings`,
-`bdosh`, `bdostools`, `stdio`; see "Libraries as objects"). Each utility includes these files in this order (the first five
+`bdosh`, `bdostls`, `stdio`; see "Libraries as objects"). Each utility includes these files in this order (the first five
 lines are the flat order, the last three are the declarations an object build needs for `printf`/`BDIO_*`):
 
 ```
 #include std.b
 #include bdosh.b
 #include strings.b
-#include bdostools.b
+#include bdostls.b
 #include bdosargs.b
 #include bdioh.h
 #include stdio.h
 #link stdio
 ```
 
-In a flat build `bdostools.b` comes before `bdosargs.b` because `argfile` calls `bdio_fnormalize`. The command line is upper-cased
+In a flat build `bdostls.b` comes before `bdosargs.b` because `argfile` calls `bdio_fnormalize`. The command line is upper-cased
 (`upstring`) before any helper reads it.
 
 `texted` does not use the library. It takes no command-line arguments, and its `l` and `s` file names are interactive
-commands with no drive prefix, so it keeps `bdostools.b` alone (D11).
+commands with no drive prefix, so it keeps `bdostls.b` alone (D11).
 
 | Helper | Contract |
 |---|---|
@@ -495,8 +495,8 @@ Use `-h` for help in each tool. File arguments accept a drive prefix: `[d:]name.
 | `texted` | `texted` | TextEd v1.2 (on `utils.bdd`, so run `b:` first), a line editor: `i <n> <s>` insert lines from `n` in steps of `s`, `p <n> <m>` print, `d <n> <m>` delete, `l <file>` load (replaces the buffer; a missing file prints the bdio error and keeps it), `s <file>` save (a missing file name or number prints an error and does nothing), `m` memory stats, `h` help, `q` quit |
 | `theodore` | `theodore` | On `utils.bdd`, so run `b:` first. Looking for uncle Theodore v1.1, a guessing game: find uncle Theodore among train stops 0..99 with north/south hints; the start stop comes from the hardware random generator; 100 (or more) quits |
 | `calc` | `calc` | On `utils.bdd`, so run `b:` first. Calculator v1.1, a bdos program (v1.1 adds input validation and the error messages): `h` help, `q` quit, and `+`, `-`, `*`, `/` on two operands (asked for with `1>` and `2>`, the result is printed after `res>`). An operand is a decimal number from 0 to 65535; anything else prints `error: bad number` and the operation stops there. Results are unsigned 16-bit and wrap modulo 65536 (`3-5` gives 65534), and `/` truncates (`100/7` gives 14). Dividing by 0 prints `error: division by zero`. Any other command prints `error: unknown command, type h for help` |
-| `basm` | `basm [d:]name` | assembler pass 1 (`BASM.PRG`, on `asm.bdd`): reads `NAME.BAS`, writes `NAME.BAI` on the same drive. Silent on success. See "The assembler" below |
-| `basm2` | `basm2 [d:]name` | assembler pass 2 (`BASM2.PRG`, on `asm.bdd`): reads `NAME.BAI`, writes the object `NAME.O` on the same drive and deletes `NAME.BAI`. Silent on success |
+| `basm` | `basm [d:]name` | assembler pass 1 (`BASM.PRG`, on `basm.bdd`): reads `NAME.BAS`, writes `NAME.BAI` on the same drive. Silent on success. See "The assembler" below |
+| `basm2` | `basm2 [d:]name` | assembler pass 2 (`BASM2.PRG`, on `basm.bdd`): reads `NAME.BAI`, writes the object `NAME.O` on the same drive and deletes `NAME.BAI`. Silent on success |
 
 `fddtest` and `debug` are in the sources but are not built onto the disc. `basm` and `basm2` are on the assembler disc, not on the system or the utilities disc.
 
@@ -520,7 +520,7 @@ For host text files (`ftool importtext` and `ftool exporttext`), see "Host text 
 ## The assembler: `basm` and `basm2`
 
 The assembler runs on the BC64 in two programs, `BASM.PRG` (pass 1) and `BASM2.PRG` (pass 2). They are on the assembler disc
-`asm.bdd`. The design, the `.BAI` format and the measured sizes are in [06-bcc64.md](06-bcc64.md).
+`basm.bdd`. The design, the `.BAI` format and the measured sizes are in [06-bcc64.md](06-bcc64.md).
 
 ### Commands
 
@@ -570,16 +570,94 @@ is printed.
 - A known quirk: a define name is replaced inside a multi-character `'...'` string and after a `:`. Do not use a define name in
   those places.
 
-### The assembler disc
+### The compiler disc (`bcc.bdd`)
 
-`asm.bdd` is built by `./makedisc` from `src/asm.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the
+`bcc.bdd` is built by `./makedisc` from `src/bcc.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the other
+discs, then the utilities `LS`, `CP`, `RM` and `TEXTED`, the runtime and library objects, and the library headers. The library
+files are read-only (`R`), so a build on drive A cannot change them. Its table is below.
+
+| File | Source | Attributes | Start (track/sector) | Length (sectors) |
+|---|---|---|---|---|
+| `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
+| `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
+| `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
+| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 41 |
+| `CP.PRG` | `bdos/cp.prg` | SRX | 14/9 | 46 |
+| `RM.PRG` | `bdos/rm.prg` | SRX | 17/7 | 51 |
+| `TEXTED.PRG` | `bdos/texted.prg` | RX | 20/10 | 101 |
+| `RUNTIME.O` | `bc/runtime.o` | R | 26/15 | 14 |
+| `STD.O` | `bdos/std.o` | R | 27/13 | 4 |
+| `STDA.O` | `bdos/stda.o` | R | 28/1 | 3 |
+| `STDIO.O` | `bdos/stdio.o` | R | 28/4 | 5 |
+| `STDIOA.O` | `bdos/stdioa.o` | R | 28/9 | 7 |
+| `STRINGS.O` | `bdos/strings.o` | R | 29/0 | 17 |
+| `STRINGSA.O` | `bdos/stringsa.o` | R | 30/1 | 4 |
+| `STDMEM.O` | `bdos/stdmem.o` | R | 30/5 | 13 |
+| `STDMEMA.O` | `bdos/stdmema.o` | R | 31/2 | 2 |
+| `BDOSTLS.O` | `bdos/bdostls.o` | R | 31/4 | 6 |
+| `BDOSARGS.O` | `bdos/bdosargs.o` | R | 31/10 | 15 |
+| `BDOSH.O` | `bdos/bdosh.o` | R | 32/9 | 14 |
+| `BDOSHA.O` | `bdos/bdosha.o` | R | 33/7 | 1 |
+| `BDIOH.O` | `bdos/bdioh.o` | R | 33/8 | 10 |
+| `RANDOM.O` | `bdos/random.o` | R | 34/2 | 2 |
+| `STD.H` | `bdos/std.h` | R | 34/4 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 34/7 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 34/13 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 35/2 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 35/4 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 35/5 | 3 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 35/8 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 36/0 | 55 |
+| `RANDOM.H` | `bdos/random.h` | R | 39/7 | 1 |
+
+The positions and lengths are those of a build at the time of writing; `ls -a` shows the actual values. The 192 reserved
+sectors (boot, catalog, `BDOS.SYS`) and the 440 sectors of the files after them leave **392 free sectors** of the 832
+allocatable ones. `./makedisc` prints the free sectors after each build (`mkdisc: bcc.bdd: N free sectors`).
+
+The object set is closed: every module that a library object needs (its `NEED` records, its `#link`s) is also on the disc. Not on it:
+`bdio`, `bdioa` and `bdosa` (BDOS-internal) and `fddtesta` (fddtest only). Each library header is a TextEd file (`kind=text`).
+BLINK and BCC are not on it yet: #105 and #106–#108 add their programs to `bcc.bddmanifest`.
+
+### The work disc (`work.bdd`)
+
+`work.bdd` is the empty disc for drive B, built by `./makedisc` from `src/work.bddmanifest`. It has only the three system entries
+of the other discs: the boot sector, the catalog (`DISC.CAT`, which the bdos tools open as a file) and `BDOS.SYS`. It boots, and the
+sectors 192 to 1023 (832 sectors) are free. An all-zero image does not work: `ls`, `cat` and `rm` fail on it, and `cp` corrupts the catalog.
+
+### The assembler disc (`basm.bdd`)
+
+`basm.bdd` is built by `./makedisc` from `src/basm.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the
 other discs, then `BASM.PRG` at track 12, sector 0, and `BASM2.PRG` after it. The two programs are built by `./buildasm`,
 which `./buildapps` calls, into the ignored folder `src/build/asm/` (`./bcl` links `basm.prg` and `basm2.prg` there, with the bdos library
 objects copied in, the bcc64 libraries built with `bc --obj` and `basma`/`basm2a` assembled with `bc81asmc --obj`). The disc is not
-committed and not in the release zip. The linked images are 32,371 bytes for `BASM.PRG` (269 bytes below the 32,640-byte limit) and 28,745
+committed; it is in the bc64 release zip. The linked images are 32,371 bytes for `BASM.PRG` (269 bytes below the 32,640-byte limit) and 28,745
 bytes for `BASM2.PRG` (3,895 below); the flat compile is 6 bytes longer each.
 
-Boot `asm.bdd` in drive A and put the work disc in drive B. Both programs are on A, so they run from the `A>` prompt, and
+The disc holds the boot sector, the catalog and `BDOS.SYS` as on `os.bdd`, then the table below. The positions and
+lengths are those of a build at the time of writing. The 562 sectors of the programs and headers after the 192 reserved ones
+leave **270 free sectors** of the 832 allocatable ones.
+
+| File | Source | Attributes | Start (track/sector) | Length (sectors) |
+|---|---|---|---|---|
+| `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
+| `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
+| `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
+| `BASM.PRG` | `build/asm/basm.prg` | RX | 12/0 | 253 |
+| `BASM2.PRG` | `build/asm/basm2.prg` | RX | 27/13 | 225 |
+| `STD.H` | `bdos/std.h` | R | 41/14 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 42/1 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 42/7 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 42/12 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 42/14 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 42/15 | 3 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 43/2 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 43/10 | 55 |
+| `RANDOM.H` | `bdos/random.h` | R | 47/1 | 1 |
+
+The nine headers are TextEd files (`kind=text`), so `#include stdio.h` in a source on drive B resolves on drive A (see
+[06-bcc64.md](06-bcc64.md)).
+
+Boot `basm.bdd` in drive A and put the work disc in drive B. Both programs are on A, so they run from the `A>` prompt, and
 the drive prefix names the work disc:
 
 ```
@@ -595,12 +673,12 @@ From `src/` (the scripts pick the interpreter themselves: `winpty python` on Git
 ./buildos      # bcOS ROM + boot loader, runtime.o, the library objects, then BDOS.SYS (bdos/bdos.prg, linked by ./bcl)
 ./buildtools   # ls cp format rm cha cat (./bcl: bdos/NAME.o, NAME.prg, NAME.map)
 ./buildapps    # helloworld texted theodore calc (./bcl), and the assembler programs (buildasm)
-./makedisc     # convert the boot loader to a sector, then build a fresh os.bdd (src/disc.bddmanifest), utils.bdd (src/utils.bddmanifest) and asm.bdd (src/asm.bddmanifest) from the .prg files
+./makedisc     # convert the boot loader to a sector, then build a fresh os.bdd (src/disc.bddmanifest), utils.bdd (src/utils.bddmanifest), bcc.bdd (src/bcc.bddmanifest) and basm.bdd (src/basm.bddmanifest) from the .prg files, and work.bdd (src/work.bddmanifest)
 ./run          # start the emulator; enter "os.bdd" when asked for the disk name
 ```
 
 A fresh clone must build first. Run the whole pipeline once: `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`.
-It recreates every ignored file that `disc.bddmanifest`, `utils.bddmanifest` and `asm.bddmanifest` use, the ROM, `os.bdd`, `utils.bdd` and `asm.bdd`. `./run` prints this command
+It recreates every ignored file that `disc.bddmanifest`, `utils.bddmanifest`, `bcc.bddmanifest`, `basm.bddmanifest` and `work.bddmanifest` use, the ROM, `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`. `./run` prints this command
 when the ROM or `os.bdd` is missing. `python3 run_tests.py` runs it before the e2e tests.
 `debug`, `fddtest` and the programs in `src/bc/code/` are not part of the pipeline; build them on demand
 with `./bcc` (the flat build, for example `./bcc bdos/debug`).
@@ -622,7 +700,7 @@ generated `.sectors` file is involved. `makedisc` only converts the boot loader 
 | `importsector in.bin disk.bdd track sector` | write a file to the disk starting at that sector |
 | `exportsector disk.bdd out.bin track sector` | read one sector out |
 | `dumpsector disk.bdd track sector count` | hex dump sectors |
-| `mkdisc disc.bddmanifest out.bdd` | build a disc from a manifest: places the files, writes the catalog. Any error stops it before anything is written (see below). `makedisc` runs it for `disc.bddmanifest` (`os.bdd`), for `utils.bddmanifest` (`utils.bdd`) and for `asm.bddmanifest` (`asm.bdd`) |
+| `mkdisc disc.bddmanifest out.bdd` | build a disc from a manifest: places the files, writes the catalog. Any error stops it before anything is written (see below). `makedisc` runs it for `disc.bddmanifest` (`os.bdd`), for `utils.bddmanifest` (`utils.bdd`), `bcc.bddmanifest` (`bcc.bdd`), `basm.bddmanifest` (`basm.bdd`) and `work.bddmanifest` (`work.bdd`). After a successful write it prints the output and its free sectors |
 | `importtext DISC.bdd host.txt NAME.EXT` | add a host text file to an existing disc as the TextEd file `NAME.EXT` (line numbers 10, 20, 30 …). See "Host text files" |
 | `exporttext DISC.bdd NAME.EXT host.txt [--numbers]` | write the text of the TextEd file `NAME.EXT` to a host file, without line numbers; `--numbers` keeps the `<number> ` prefix of each record |
 
@@ -631,7 +709,8 @@ generated `.sectors` file is involved. `makedisc` only converts the boot loader 
 `src/disc.bddmanifest` lists the files of `os.bdd`, and it states the layout requirements of the system
 disc. `./makedisc` runs `ftool mkdisc disc.bddmanifest os.bdd`, which writes the catalog and every file.
 `src/utils.bddmanifest` is the manifest of `utils.bdd` and works the same way (`./makedisc` runs
-`ftool mkdisc utils.bddmanifest utils.bdd`). The catalog lengths are the source sizes, so a program that grows
+`ftool mkdisc utils.bddmanifest utils.bdd`). `src/bcc.bddmanifest` (`bcc.bdd`) and `src/basm.bddmanifest` (`basm.bdd`) work the same
+way, and their layouts are above. The catalog lengths are the source sizes, so a program that grows
 gets its new length, and the files after it move, unless it has a fixed slot (`max=`). A new system utility is
 one line in `disc.bddmanifest`; a new application or game is one line in `utils.bddmanifest`. A catalog length shorter than the real program loads a truncated program that never returns to the shell. That is what made `cp` hang before #37 (issue #73): it ate the keyboard input and created no copy.
 
@@ -653,6 +732,7 @@ NAME.EXT  SOURCE  ATTRIBS  [OPTIONS]
 | `role=boot\|catalog\|system` | the three special entries. They are the first three lines, in this order: `BOOTSECT.BIN` (boot), `DISC.CAT` (catalog), `BDOS.SYS` (system). No other line has a role |
 | `at=T/S` | exact start (decimal). It may not be before the end of the previous slot, and must be on the disc |
 | `max=N` | at most N sectors. It reserves an N-sector slot, so the next file without `at=` starts after it. Without `max`, the slot is the file's own size |
+| `kind=text` | the source is a host text file: mkdisc writes it as a TextEd file, numbered records as `ftool importtext` does (see "Host text files"). Not with `role=`; any other `kind` value is an error. Without `kind`, the file is copied as it is |
 
 The roles keep their hardware rules:
 
@@ -661,6 +741,9 @@ The roles keep their hardware rules:
 - `role=system` needs `at=2/0` and `max` up to 160 (the boot loader range). Its catalog length is `max`, and the file is zero-padded.
 
 Files without `at=` follow back to back after the previous slot.
+
+**Every text file on a disc is TextEd** (D16): a text source, such as a library header, goes on with `kind=text`, and no plain
+text is put on a disc. RDR still reads plain text on the host (host files and tests).
 
 Any error stops the build with a message on stderr (`mkdisc: error: ...`), exit status 1, and no output file:
 

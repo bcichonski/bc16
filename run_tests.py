@@ -60,7 +60,8 @@ MANIFEST = os.path.join(ROOT, "src", "disc.bddmanifest")
 BUILD_COMMAND = "./buildos && ./buildtools && ./buildapps && ./makedisc"
 PIPELINE = "cd src && " + BUILD_COMMAND
 # Built outputs the e2e suite needs besides the manifest sources, relative to src/.
-BUILT_OUTPUTS = ("bc81asmc/bcOS/bcos_v1_2_0.b81", "os.bdd", "utils.bdd")
+BUILT_OUTPUTS = ("bc81asmc/bcOS/bcos_v1_2_0.b81", "os.bdd", "utils.bdd",
+                  "bcc.bdd", "basm.bdd", "work.bdd")
 
 E2E_AREAS_PATH = os.path.join(ROOT, "src", "tests", "e2e_areas.py")
 

@@ -1,6 +1,6 @@
 """E2E: pass 1 of the assembler, BASM.PRG, turns every statement kind into its .BAI record (#119 T2, area bcc64).
 
-asm.bdd is drive A and a copy of utils.bdd the work disc B. The .BAI is read back from the disc image and decoded here
+basm.bdd is drive A and a copy of utils.bdd the work disc B. The .BAI is read back from the disc image and decoded here
 with a small reader of the format of src/bcc64/basmi.h: records (kind, length, payload); a STMT is line number,
 label, kind (a form id of bc8183_isa.FORMS below 0x80, a directive 0x80..0x86, 0xff label only), operand count and
 the operands (VALUE word, or REF / HI / LO / NAME / STR text). The all-forms source is generated from FORMS, so a
@@ -14,7 +14,7 @@ import unittest
 import e2e_harness as h
 import bc8183_isa as isa
 
-ASM_DISK = os.path.join(h.SRC, "asm.bdd")
+ASM_DISK = os.path.join(h.SRC, "basm.bdd")
 MAX_INSTRUCTIONS = 900000000
 
 K_FILE, K_NEED, K_STMT, K_END = 1, 2, 3, 4
@@ -113,7 +113,7 @@ def form_line(form):
 
 class BasmParseTests(unittest.TestCase):
     def session(self, files, commands):
-        """Runs the commands on A (asm.bdd) with the files on B; returns (printer output, {name: bytes} of B)."""
+        """Runs the commands on A (basm.bdd) with the files on B; returns (printer output, {name: bytes} of B)."""
         found = {}
 
         def inspect(paths):

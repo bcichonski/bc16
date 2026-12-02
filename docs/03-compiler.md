@@ -510,7 +510,7 @@ The table below lists the routines:
 | `stdmem.b` | `malloc`, `mfree`, `mcompact`, `mhead`, `mtotal` (`NULL`) |
 | `strings.b` | `strpeek8`, `strpoke8`, `strnlen8`, `strcpy`, `strncpy`, `strncmp` (`STRCMP_EQ/LT/GT`), `strnposc`, `strnextword`, `upchar`, `upstring`, `strndecw` |
 | `bdosh.b` + `bdioh.b` | bdos system-call wrappers and constants (see [05-bdos.md](05-bdos.md)) |
-| `bdostools.b` | `bdio_fnormalize`: `name.ext` → the space-padded 8+3 catalog form |
+| `bdostls.b` | `bdio_fnormalize`: `name.ext` → the space-padded 8+3 catalog form |
 | `random.b` | `random(max)`: random number via `BDIO_RANDOM`; include after `bdosh.b` |
 
 `printf` is a routine of the module `stdioa.basm` (#123), not of `stdio.b`. Its format codes are in

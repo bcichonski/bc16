@@ -7,7 +7,7 @@ linker BLINK and the compiler BCC (`docs/analysis/08-self-hosted-roadmap.md`). T
 ordinary bdos programs, and they include the bdos libraries (`std.b`, `bdosh.b`, …) from `src/bdos/`. Nothing in
 `src/bdos/` may include a file from here. Since #126 they are linked with blink: `./buildasm` copies the bdos sources and the library
 objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/asm/`, builds `rdr pre bofw basmi` with `bc --obj` and
-`basma basm2a` with `bc81asmc --obj` there, and `./bcl` links `basm` and `basm2` into `build/asm/basm.prg` and `basm2.prg` (the sources of `asm.bddmanifest`).
+`basma basm2a` with `bc81asmc --obj` there, and `./bcl` links `basm` and `basm2` into `build/asm/basm.prg` and `basm2.prg` (the sources of `basm.bddmanifest`).
 
 ## Shared modules
 

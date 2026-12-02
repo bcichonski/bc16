@@ -1047,9 +1047,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     the same holds for the library modules `src/bdos/*a.basm` and `bdioh.h` (#122, T8);
   - `#code`, `#heap` and `#codelimit` of the main file are `ad` records (A15): pass 2 writes them in source order with the
     `NEED` records, as `bc81asmc --obj` does. In an included header they are an error. Names may start with `_`;
-  - the programs are built by `src/buildasm` (called by `buildapps`) into the ignored `src/build/asm/`; the disc `asm.bdd`
-    (`src/asm.bddmanifest`) is built by `./makedisc`, is not committed and is not in the release zip, since the work disc
-    is the space-critical one and the release is a follow-up;
+  - the programs are built by `src/buildasm` (called by `buildapps`) into the ignored `src/build/asm/`; the disc `basm.bdd`
+    (`src/basm.bddmanifest`) is built by `./makedisc`, is not committed, and is in the bc64 release zip (D16);
   - the sizes and memory are in `docs/06-bcc64.md`, and the user commands in `docs/05-bdos.md`. The e2e tests are the
     area `bcc64` (`test_e2e_basm_*`, `test_e2e_basm2_*`).
 - **Trade-offs:** the user runs two commands and keeps a `.BAI` file between them. Every label reference is a fix (A14), so
@@ -1291,9 +1290,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ### D11. Utilities parse arguments with `bdosargs.b` (#43)
 - **Purpose:** one implementation of the drive prefix, option and file-argument parsing that the bdos utilities share, instead of a copy in each tool.
-- **Rationale:** each of the six utilities had its own `getdrive`, `changeDriveIfNeeded` and `-x` matching, and four of them repeated the `[d:]name.ext` sequence. The helpers are in a separate include (D7), not in `bdostools.b`, so `texted`, which parses no command line, does not grow for nothing. All six tools include `bdostools.b` and `bdosargs.b`, including `ls` and `format`, because `argfile` calls `bdio_fnormalize`.
+- **Rationale:** each of the six utilities had its own `getdrive`, `changeDriveIfNeeded` and `-x` matching, and four of them repeated the `[d:]name.ext` sequence. The helpers are in a separate include (D7), not in `bdostls.b`, so `texted`, which parses no command line, does not grow for nothing. All six tools include `bdostls.b` and `bdosargs.b`, including `ls` and `format`, because `argfile` calls `bdio_fnormalize`.
 - **Usage:**
-  - include order in each utility: `std.b`, `bdosh.b`, `strings.b`, `bdostools.b`, `bdosargs.b`; `bdosargs.b` contains no `#include`;
+  - include order in each utility: `std.b`, `bdosh.b`, `strings.b`, `bdostls.b`, `bdosargs.b`; `bdosargs.b` contains no `#include`;
   - the helpers are `getdriveletter`, `getdrive`, `changeDriveIfNeeded`, `getswitch`, `argfile` and `printusage`, with their contracts in `docs/05-bdos.md` ("Argument library"); `DRIVEPRESENT` is defined there;
   - a new utility parses its arguments with these helpers and does not keep its own copy. `texted` is not ported because it has no command-line arguments; porting its interactive `l`/`s` file names to `argfile` would add drive prefixes, i.e. change its command syntax.
 - **Trade-offs:** until #16 (no dead-code elimination) every tool pays for all the helpers, so the ported tools grew: `cat` +457, `cha` +536, `cp` +613, `rm` +495, `ls` +978 and `format` +956 bytes (`src/bc/code_size.csv`, rows of 2026-11-23). The library removes the duplicates but saves no bytes today; its gain is one place to fix parsing. `getswitch` returns only the matched letter, so each tool keeps its own option precedence.
@@ -1366,7 +1365,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   and `bdosh.h` (`bdosha.basm` includes `bdosh.h`), so those headers must stay free of `#include`/`#link` lines.
 - **Usage:**
   - **library layout (bdos):** `X.h` (defines and prototypes), `X.b`, and `Xa.basm` for assembly routines; the objects are
-    `std stdio strings stdmem bdostools bdosargs bdosh bdioh bdio random`. `bdioh` is a library too (`bdioh.b` has
+    `std stdio strings stdmem bdostls bdosargs bdosh bdioh bdio random`. `bdioh` is a library too (`bdioh.b` has
     `bdio_tracksector_add` and `bdio_printexecres`); `bdio.h` is new and holds the prototypes of `bdio.b` (the bdio defines stay in
     `bdioh.h`; `bdio` is in the shared libs of `src/tests/e2e_areas.py`, so `bdio.b` and `bdio.h` trigger every e2e area);
   - **dependency lines:** a library `X.b` starts with `#include X.h`, then `#include Y.h` and `#link Y` for each library it
@@ -1392,6 +1391,38 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   `#include bdioh.h`/`stdio.h` lines the flat build did not need.
 - **Related:** C13 (the include rule), C14, G15, G17 (the `--map` file), D8, D13.
 
+### D16. The compiler, assembler and work discs; every text file on a disc is TextEd; library stems are at most 8 characters (#129)
+- **Purpose:** ready-made discs for working on the BC64: a compiler disc for drive A (the tools, the runtime and the library objects
+  and headers), the assembler disc with the library headers, and an empty work disc for drive B. The bc64 release zip ships all five
+  built discs (see Usage).
+- **Rationale:** TextEd records are the official source format of the BC64 toolchain (owner, #129; the open item of
+  `docs/analysis/08-self-hosted-roadmap.md`). A disc holds no plain text, so one reader format serves every source on a disc. RDR's
+  plain-text reading stays for host files and tests; only what goes on a disc is fixed. A library stem is at most 8 characters because
+  `X.O` and `X.H` must be disc names: `bdostools` became `bdostls`. The discs are named after their tools (owner, #129): `bcc.bdd` is
+  the compiler disc, `basm.bdd` the assembler disc, and `work.bdd` the work disc.
+- **Usage:**
+  - `src/bcc.bddmanifest` builds `bcc.bdd` (bootable, drive A): the system files of `os.bdd`, `LS`, `CP`, `RM`, `TEXTED`, `RUNTIME.O`,
+    the library `.O` files and the library `.H` files. Library files are `R` (no `W`): drive A is read-only during builds. The object
+    set is closed: every module a library object needs is on the disc. `bdio`, `bdioa`, `bdosa` and `fddtesta` are not on it;
+  - `src/basm.bddmanifest` builds `basm.bdd` (bootable, drive A): the system files, `BASM.PRG`, `BASM2.PRG` and the nine library headers,
+    so `#include X.h` on drive B resolves on drive A (D14 and the PRE search order);
+  - `src/work.bddmanifest` builds `work.bdd` (drive B): only the three system entries (boot sector, `DISC.CAT`, `BDOS.SYS`), so it
+    boots and the bdos tools, which open the catalog as a file, work on it. It has no other file. An all-zero image does not work;
+  - manifest option `kind=text`: mkdisc encodes the host text file as a TextEd file, as `ftool importtext` does (D6, D10). Any encoding
+    error is a `MkdiscError` naming the manifest line, raised before anything is written. `kind` is not allowed with `role=`, and no other
+    `kind` value is accepted. Every text file on a disc is `kind=text`;
+  - `mkdisc` prints the free sectors of each disc it writes; `makedisc` builds all five images (`os.bdd`, `utils.bdd`, `bcc.bdd`,
+    `basm.bdd`, `work.bdd`) with no separate script;
+  - the bc64 release zip ships the five images as built outputs next to the ROM (`scripts/make_release.py` `BC64_BUILT_FILES`); a missing
+    one is refused with the build hint;
+  - BLINK and BCC are not on the compiler disc yet: each later story (#105, #106–#108) adds its program line to `bcc.bddmanifest`;
+  - the free sectors are recorded in `docs/05-bdos.md`, and the discs are described in the README release notes.
+- **Rejected alternatives:** plain-text headers on the disc (against the TextEd rule; a reader would then need both formats on the BC64);
+  a separate script for the new discs (`./makedisc` already builds the others).
+- **Trade-offs:** the compiler disc has about 392 free sectors, so every later tool story spends some of them; the library files are
+  read-only, so a build on drive A cannot change them.
+- **Related:** C13, C16, D6, D8, D10, D14, D15.
+
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).
 - **Rationale:** compiler output churned every PR that touched the compiler, and the ignore list had drifted from what was tracked (37 tracked-but-ignored files).
@@ -1401,7 +1432,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - every `.basm` written by `bc` starts with `; generated by bc from <name>.b - do not edit`;
   - CI guards it: `git ls-files -i -c --exclude-standard` must print nothing, no tracked `X.basm` may sit beside a tracked `X.b`, and the e2e job runs `run_tests.py --group e2e` (which builds) and fails if `git status` is not clean afterwards; nothing is restored;
   - `run_tests.py` (all and e2e) builds `buildos`, `buildtools`, `buildapps`, `makedisc` first; `--no-build` skips it, `--group unit` never builds; every e2e test boots a temp copy of the fresh `os.bdd`; the real-ROM tests are in `test_e2e_rom.py`;
-  - `release.yml` builds, checks the tree is clean, runs the tests with `--no-build` and zips the built ROM and `os.bdd`; people who only want to run the machine use the bc64 Release zip;
+  - `release.yml` builds, checks the tree is clean, runs the tests with `--no-build` and zips the built ROM and the discs (`scripts/make_release.py` `BC64_BUILT_FILES`); people who only want to run the machine use the bc64 Release zip;
   - after a fresh clone, build with `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc` before `./run` or the e2e tests (`./run` says so); `debug`, `fddtest` and `src/bc/code/*` are built on demand with `./bcc`.
 - **Trade-offs:** a fresh clone needs a build before it runs; a build failure fails the e2e job; the e2e tests are slower by the build time.
 

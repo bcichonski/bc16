@@ -1,0 +1,7 @@
+# Work disc manifest, built by `./ftool mkdisc work.bddmanifest work.bdd` (see ftool_mkdisc.py).
+# The empty work disc for drive B: bootable, no programs. It holds only the system lines of
+# disc.bddmanifest; the bdos tools need the catalog as a file, so an all-zero image does not work.
+
+BOOTSECT.BIN  bdos/boot.sector          SR   role=boot at=0/0 max=1
+DISC.CAT      -                         SR   role=catalog at=0/1 max=31
+BDOS.SYS      bdos/bdos.prg             SR   role=system at=2/0 max=160

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds the three discs from their manifests: os.bdd (disc.bddmanifest), utils.bdd (utils.bddmanifest) and
-# asm.bdd (asm.bddmanifest). The boot sector is converted from boot.btap here; BDOS.SYS and every program go on
+# Builds the discs: os.bdd (disc.bddmanifest), utils.bdd (utils.bddmanifest), bcc.bdd (bcc.bddmanifest) and
+# basm.bdd (basm.bddmanifest) from their manifests, and work.bdd (work.bddmanifest, the empty bootable work disc). The boot sector is converted from boot.btap here; BDOS.SYS and every program go on
 # the discs as the .prg images blink.py linked (buildos, buildtools, buildapps, buildasm).
 trap "exit 1" TERM
 export TOP_PID=$$
@@ -26,8 +26,16 @@ echo building utils disc from utils.bddmanifest
 ./ftool mkdisc utils.bddmanifest utils.bdd
 check_exit_code $?
 
-echo building assembler disc from asm.bddmanifest
-./ftool mkdisc asm.bddmanifest asm.bdd
+echo building compiler disc from bcc.bddmanifest
+./ftool mkdisc bcc.bddmanifest bcc.bdd
+check_exit_code $?
+
+echo building assembler disc from basm.bddmanifest
+./ftool mkdisc basm.bddmanifest basm.bdd
+check_exit_code $?
+
+echo building empty work disc from work.bddmanifest
+./ftool mkdisc work.bddmanifest work.bdd
 check_exit_code $?
 
 echo done!

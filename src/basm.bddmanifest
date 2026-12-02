@@ -1,6 +1,7 @@
-# Assembler disc manifest, built by `./ftool mkdisc asm.bddmanifest asm.bdd` (see ftool_mkdisc.py).
+# Assembler disc manifest, built by `./ftool mkdisc basm.bddmanifest basm.bdd` (see ftool_mkdisc.py).
 # A bootable disc for drive A: the same boot, catalog and system files as disc.bddmanifest, then the two
 # assembler passes (src/bcc64: basm, basm2), linked by ./buildasm into build/asm/*.prg. The work disc is drive B (utils.bdd or a copy).
+# The library headers are on it too.
 # Columns and options are explained in disc.bddmanifest.
 
 # The boot ROM loads track 0 sector 0 (128 bytes, signature BD 05 01 01).
@@ -12,3 +13,13 @@ BDOS.SYS      bdos/bdos.prg             SR   role=system at=2/0 max=160
 # The first sector after the loader range. A PRG is at most 255 sectors (32,640 bytes).
 BASM.PRG      build/asm/basm.prg        RX   at=12/0
 BASM2.PRG     build/asm/basm2.prg       RX
+# The library headers, as TextEd files, so that #include stdio.h in a source on drive B resolves on drive A.
+STD.H         bdos/std.h              R    kind=text
+STDIO.H       bdos/stdio.h            R    kind=text
+STRINGS.H     bdos/strings.h          R    kind=text
+STDMEM.H      bdos/stdmem.h           R    kind=text
+BDOSTLS.H     bdos/bdostls.h          R    kind=text
+BDOSARGS.H    bdos/bdosargs.h         R    kind=text
+BDOSH.H       bdos/bdosh.h            R    kind=text
+BDIOH.H       bdos/bdioh.h            R    kind=text
+RANDOM.H      bdos/random.h           R    kind=text

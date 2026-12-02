@@ -376,7 +376,7 @@ class LinkedImages(TempTree):
     def test_prg_ids_come_from_the_manifests(self):
         self.write("src/disc.bddmanifest", MANIFEST)
         self.write("src/utils.bddmanifest", "HELLO.PRG  bdos/helloworld.prg  RX\nLS.PRG  bdos/ls.prg  RX\n")
-        self.write("src/asm.bddmanifest", "BASM.PRG  build/asm/basm.prg  RX\n")
+        self.write("src/basm.bddmanifest", "BASM.PRG  build/asm/basm.prg  RX\n")
         self.assertEqual({"prg/basm": "build/asm/basm.prg", "prg/bdos": "bdos/bdos.prg",
                           "prg/helloworld": "bdos/helloworld.prg", "prg/ls": "bdos/ls.prg"},
                          code_size.discover_prg(self.root))

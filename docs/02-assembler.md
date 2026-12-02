@@ -641,7 +641,7 @@ gives `FILE: error: cannot read the file: <reason>`, also exit status `1`.
 
 ## The assembler on the BC64 (BASM)
 
-`basm` and `basm2` on the assembler disc (`asm.bdd`) assemble a `.BAS` source on the BC64 itself and write the same `.o` as
+`basm` and `basm2` on the assembler disc (`basm.bdd`) assemble a `.BAS` source on the BC64 itself and write the same `.o` as
 `bc81asmc --obj` for a source that this assembler accepts. Commands, errors and limits are in [05-bdos.md](05-bdos.md), the
 design and the sizes in [06-bcc64.md](06-bcc64.md). The differences from this page: every reference to a label is a fix
 (A14), `.assert` is skipped with a warning, blank lines are accepted, and only the first error is reported.

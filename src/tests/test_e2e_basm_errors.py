@@ -1,7 +1,7 @@
 """E2E: the errors of pass 1 of the assembler, BASM.PRG (#119 T2, area bcc64).
 
 Each source has one error. BASM prints "NAME.EXT:line: error: text" for the first error, stops and deletes the
-unfinished NAME.BAI, so no .BAI is left on the work disc B. asm.bdd is drive A.
+unfinished NAME.BAI, so no .BAI is left on the work disc B. basm.bdd is drive A.
 """
 import os
 import shutil
@@ -10,7 +10,7 @@ import unittest
 
 import e2e_harness as h
 
-ASM_DISK = os.path.join(h.SRC, "asm.bdd")
+ASM_DISK = os.path.join(h.SRC, "basm.bdd")
 MAX_INSTRUCTIONS = 900000000
 
 # (file, source, the expected diagnostic line)

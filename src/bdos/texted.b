@@ -5,7 +5,7 @@
 #include bdosh.b
 #include stdmem.b
 #include strings.b
-#include bdostools.b
+#include bdostls.b
 #include bdioh.h
 #include stdio.h
 #link stdio

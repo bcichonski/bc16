@@ -15,7 +15,7 @@ import unittest
 import e2e_harness as h
 import bof
 
-ASM_DISK = os.path.join(h.SRC, "asm.bdd")
+ASM_DISK = os.path.join(h.SRC, "basm.bdd")
 ASMC = os.path.join(h.SRC, "bc81asmc", "bc81asmc.py")
 MAX_INSTRUCTIONS = 900000000
 

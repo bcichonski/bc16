@@ -8,7 +8,7 @@
 #include std.b
 #include bdosh.b
 #include strings.b
-#include bdostools.b
+#include bdostls.b
 #include bdosargs.b
 #include bofw.b
 #include basmi.b

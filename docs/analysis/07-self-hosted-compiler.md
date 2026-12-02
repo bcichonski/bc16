@@ -1158,7 +1158,8 @@ phase 1, #16 and #41 into phase 0). The issue for each step is in
   [08-self-hosted-roadmap.md](08-self-hosted-roadmap.md).
 - **Decisions still open for the owner:**
   1. Is texted's record format the official source format (recommended: yes, and the
-     reader also accepts plain lines)?
+     reader also accepts plain lines)? **Decided in #129 (D16):** yes, TextEd records are the official source format; the host
+     reader still accepts plain lines.
   2. Keep today's precedence quirks in B 1.4 (recommended)?
   3. Is self-hosting (phase 6) a goal, or is compiling user programs and libraries enough?
   4. ~~Does the host `bc` drop `asm "…"` once the libraries are moved (recommended), or keep
