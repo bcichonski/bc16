@@ -13,8 +13,8 @@ def compile_verbose(source):
     '''Compile with --verbose; returns (basm, trace output).'''
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        text = bc.preprocess(source, True, '.')
-        basm = bc.compile(program.parse(text), True)
+        text = bc.preprocess(source, True, '.', asm_extensions=True)
+        basm = bc.compile(program.parse(text), True, asm_extensions=True)
     return basm, out.getvalue()
 
 

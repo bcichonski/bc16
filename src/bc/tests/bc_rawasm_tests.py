@@ -183,7 +183,7 @@ class LinkDirectiveTests(unittest.TestCase):
 
     def pre(self, source, defaultdir='.'):
         with contextlib.redirect_stdout(io.StringIO()):
-            return bc.preprocess(source, False, defaultdir)
+            return bc.preprocess(source, False, defaultdir, asm_extensions=True)
 
     def test_accepted_and_recorded(self):
         self.pre('#link util\n#link std_a\n#link util\n' + self.PROG)

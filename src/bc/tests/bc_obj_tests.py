@@ -80,7 +80,7 @@ class ObjTests(unittest.TestCase):
     def bc_obj(self, name, source=None, *flags):
         if source is not None:
             self.write(name + '.b', source)
-        res = self.run_py(BC, '--obj', name + '.b', *flags)
+        res = self.run_py(BC, '--obj', '--asm-extensions', name + '.b', *flags)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         return res
 
@@ -239,7 +239,7 @@ class ObjTests(unittest.TestCase):
 
     def test_assembler_error_is_reported_and_exits_1(self):
         self.write('m.b', '#heap 0xf000\nbyte main()\n{\n    asm "bogus a, b";\n}\n')
-        res = self.run_py(BC, '--obj', 'm.b')
+        res = self.run_py(BC, '--obj', '--asm-extensions', 'm.b')
         self.assertEqual(res.returncode, 1)
         self.assertIn('m.b: error: bc81asmc --obj failed on m.obj.basm', res.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'm.o')))
@@ -280,7 +280,7 @@ class ObjTests(unittest.TestCase):
         self.write('lib.b', LIB)
         self.write('prog.b', MAIN.replace('#link other\n', '').replace(
             'word otherfn(word a);\n', 'word otherfn(word a)\n{\n    return a;\n}\n'))
-        res = self.run_py(BC, 'prog.b')
+        res = self.run_py(BC, '--asm-extensions', 'prog.b')
         self.assertEqual(res.returncode, 0, res.stderr)
         with open(os.path.join(self.tmp, 'prog.basm'), encoding='utf8') as f:
             text = f.read()

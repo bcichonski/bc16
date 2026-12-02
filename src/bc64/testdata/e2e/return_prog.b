@@ -6,8 +6,8 @@
 
 word get_stackhead()
 {
-    asm ".mv dsdi, :sys_stackhead";
-    asm "cal :peek16";
+    asm 0x19, hi(:sys_stackhead), 0x15, lo(:sys_stackhead);
+    asm 0xa8, :peek16;
 }
 
 word find(word limit, word target)

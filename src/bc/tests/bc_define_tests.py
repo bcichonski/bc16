@@ -15,7 +15,7 @@ import bc_log
 
 
 def pre(source):
-    return bc.preprocess(source, False, '.')
+    return bc.preprocess(source, False, '.', asm_extensions=True)
 
 
 class TestDefineTokens(unittest.TestCase):
