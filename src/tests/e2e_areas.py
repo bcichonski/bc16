@@ -82,6 +82,7 @@ MODULE_AREA = {
     "test_e2e_basm_user_errors": "bcc64",
     "test_e2e_basm_disc_headers": "bcc64",
     "test_e2e_bcc64_blink": "bcc64",
+    "test_e2e_bcc64_blink_errors": "bcc64",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").

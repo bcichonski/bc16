@@ -2,7 +2,7 @@
 #link stdio
 
 #code 0x6000
-#heap 0xc600
+#heap 0xce00
 
 #include std.b
 #include bdosh.b
@@ -399,13 +399,72 @@ byte blink_addref(byte s, word t)
         }
         P <- P + 2;
     }
-    if(end >= BL_REFSEND)
+    if((end + 2) > (#(BL_V_RELBOT)))
     {
         return blink_many("references");
     }
     poke16(end, t);
     poke16(BL_V_REFTOP, end + 2);
     poke16(S + BL_S_NREF, (#(S + BL_S_NREF)) + 1);
+}
+
+byte blink_fix(byte tag, byte s, byte o, word t)
+{
+    //fix target t at offset o of the last CODE record of section s: a reference, and a relative fix is also stored
+    //(6 bytes: section, tag, offset in the section, target) in the list that grows down from BL_REFSEND
+    word P;
+
+    blink_addref(s, t);
+    if((tag = BL_T_REL15) || (tag = BL_T_REL7))
+    {
+        P <- (#(BL_V_RELBOT)) - 6;
+        if(P < (#(BL_V_REFTOP)))
+        {
+            return blink_many("relative jumps");
+        }
+        poke8(P, s);
+        poke8(P + 1, tag);
+        poke16(P + 2, (#(BL_V_CBASE)) + o);
+        poke16(P + 4, t);
+        poke16(BL_V_RELBOT, P);
+    }
+}
+
+byte blink_rel(word R, word P)
+{
+    //the stored relative fix at R against the addresses known now: 1 when out of range (P: reported)
+    word S;
+    word t;
+    byte mi;
+
+    S <- blink_sec(peek8(R));
+    mi <- peek8(S + BL_S_MOD);
+    t <- #(R + 4);
+    return blink_patch(peek8(R + 1), P, blink_taddr(mi, t), (#(S + BL_S_ADDR)) + (#(R + 2)), mi, t);
+}
+
+byte blink_relcut(byte mi)
+{
+    //at the end of a section: drops its relative fixes to a target in the same section that are in range (the
+    //distance does not depend on the layout); the others stay for the check after the layout
+    word R;
+    word W;
+    byte s;
+
+    R <- #(BL_V_RELSEC);
+    W <- R;
+    while(R > (#(BL_V_RELBOT)))
+    {
+        R <- R - 6;
+        s <- peek8(R);
+        if((blink_tsec(mi, #(R + 4)) != s) || blink_rel(R, 0))
+        {
+            W <- W - 6;
+            memcpy(R, W, 6);
+        }
+    }
+    poke16(BL_V_RELBOT, W);
+    poke16(BL_V_RELSEC, W);
 }
 
 byte blink_label(byte mi, byte s)
@@ -545,6 +604,7 @@ byte blink_pass1(byte mi)
         }
         else if((tag = BL_T_SECTSTAT) || (tag = BL_T_SECTABS))
         {
+            blink_relcut(mi);
             s <- peek8(BL_V_NSEC);
             if(s >= BL_MAXSEC)
             {
@@ -591,6 +651,7 @@ byte blink_pass1(byte mi)
             //kept for the ABS16/REL15 records after it: their targets are in the placeholders
             memcpy(BL_REC, BL_CODE, len);
             S <- blink_sec(s) + BL_S_SIZE;
+            poke16(BL_V_CBASE, #(S));
             poke16(S, (#(S)) + len);
         }
         else if((tag = BL_T_ABS16) || (tag = BL_T_REL15))
@@ -600,7 +661,7 @@ byte blink_pass1(byte mi)
             {
                 o <- peek8(BL_REC + i);
                 t <- (peek8(BL_CODE + o) << 8) | peek8(BL_CODE + o + 1);
-                blink_addref(s, t);
+                blink_fix(tag, s, o, t);
                 i <- i + 1;
             }
         }
@@ -609,8 +670,7 @@ byte blink_pass1(byte mi)
             i <- 0;
             while(i < len)
             {
-                t <- (peek8(BL_REC + i + 1) << 8) | peek8(BL_REC + i + 2);
-                blink_addref(s, t);
+                blink_fix(tag, s, peek8(BL_REC + i), (peek8(BL_REC + i + 1) << 8) | peek8(BL_REC + i + 2));
                 i <- i + 3;
             }
         }
@@ -623,6 +683,7 @@ byte blink_pass1(byte mi)
             done <- 1;
         }
     }
+    blink_relcut(mi);
     blink_rclose();
 
     poke8(M + BL_M_NSEC, peek8(BL_V_NSEC) - peek8(M + BL_M_SEC0));
@@ -957,6 +1018,18 @@ byte blink_check()
         }
         s <- s + 1;
     }
+
+    //the relative fixes of the kept sections against the layout (pass 2 never meets an out-of-range one)
+    A <- #(BL_V_RELBOT);
+    while(A < BL_REFSEND)
+    {
+        S <- blink_sec(peek8(A));
+        if((peek8(S + BL_S_FLG) & BL_F_KEPT) && (blink_tsec(peek8(S + BL_S_MOD), #(A + 4)) != BL_NONE))
+        {
+            blink_rel(A, BL_REC);
+        }
+        A <- A + 6;
+    }
 }
 
 byte blink_owrite(byte sectors)
@@ -1051,7 +1124,15 @@ byte blink_patch(byte tag, word P, word a, word p, byte mi, word t)
     }
     if(value > limit)
     {
-        return blink_fail("relative jump to ^ out of range (used by module %)", mi, t, 0, 0, 0);
+        if(P)
+        {
+            blink_fail("relative jump to ^ out of range (used by module %)", mi, t, 0, 0, 0);
+        }
+        return 1;
+    }
+    if(P = 0)
+    {
+        return 0;
     }
     if(d >= 0x8000)
     {
@@ -1198,23 +1279,53 @@ byte blink_pass2()
     byte mi;
     byte s;
     word pos;
+    word gap;
+    word need;
 
     drive <- peek8(BL_V_DRIVE);
     entry <- blink_enter(drive);
-    bdio_fdelete(BL_OUT);
     result <- bdio_fcreate(BL_OUT, BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE | BDIO_FILE_ATTRIB_EXEC);
-    handle <- BDIO_FOPEN_FNAME_NOTFOUND;
-    if(result = BDIO_FCREATE_OK)
-    {
-        handle <- bdio_fbinopenw(BL_OUT, BDIO_FOPEN_MODE_SECTOR);
-    }
+    //the gap bdio_fcreate chose: its first sector is the new entry's, the next free one is in FREETRACK/FREESECT
+    pos <- #(BDIO_VAR_FCAT_GAPEND);
+    gap <- ((pos >> 8) << 4) + (pos & 0x0f) + 1 - ((peek8(BDIO_VAR_FCAT_FREETRACK) << 4) + peek8(BDIO_VAR_FCAT_FREESECT));
     blink_leave(entry, drive);
-    if(handle >= BDIO_FOPEN_FNAME_NOTFOUND)
+    need <- ((#(BL_V_SIZE)) + 127) >> 7;
+    if(result = BDIO_FCREATE_FNAME_FOUND)
     {
-        blink_fail("cannot create &.PRG", 0, #(BL_V_NAME), 0, 0, 0);
+        //an existing NAME.PRG is never touched
+        return blink_fail("&.PRG exists, delete it first", 0, #(BL_V_NAME), 0, 0, 0);
+    }
+    if(result != BDIO_FCREATE_OK)
+    {
+        gap <- 0;
+        if(result != BDIO_FILE_DISC_FULL)
+        {
+            return blink_fail("cannot create &.PRG", 0, #(BL_V_NAME), 0, 0, 0);
+        }
+    }
+    if(gap < need)
+    {
+        blink_fail("disc full: &.PRG needs @ sectors, the largest free gap is @", 0, #(BL_V_NAME), need, gap, 0);
+    }
+    else
+    {
         entry <- blink_enter(drive);
-        bdio_fdelete(BL_OUT);
+        handle <- bdio_fbinopenw(BL_OUT, BDIO_FOPEN_MODE_SECTOR);
         blink_leave(entry, drive);
+        if(handle >= BDIO_FOPEN_FNAME_NOTFOUND)
+        {
+            blink_fail("cannot create &.PRG", 0, #(BL_V_NAME), 0, 0, 0);
+        }
+    }
+    if(peek8(BL_V_ERR))
+    {
+        //only the empty file created above is deleted
+        if(result = BDIO_FCREATE_OK)
+        {
+            entry <- blink_enter(drive);
+            bdio_fdelete(BL_OUT);
+            blink_leave(entry, drive);
+        }
         return 0;
     }
     poke8(BL_V_WH, handle);
@@ -1279,6 +1390,8 @@ byte main()
     poke16(BL_V_SYMTOP, BL_SYMS);
     poke16(BL_V_LABTOP, BL_LABS);
     poke16(BL_V_REFTOP, BL_REFS);
+    poke16(BL_V_RELBOT, BL_REFSEND);
+    poke16(BL_V_RELSEC, BL_REFSEND);
 
     d <- getdrive(Pargs);
     if(d & DRIVEPRESENT)

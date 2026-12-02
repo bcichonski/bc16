@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A1`
+**Plan Revision**: `A2`
 
 > This plan captures **what** to build and **why**. The implementation agent discovers the **how** against live code.
 
@@ -38,8 +38,9 @@
 *   **Infrastructure changes**: `bcc.bdd` gains `BLINK.PRG`.
 *   **End-state observable behaviour**: with A = `bcc.bdd` and B = a work disc holding `HELLO.O`, `B>blink hello` prints
     `blink: HELLO -> HELLO.PRG, <size> bytes, <k> sections kept, <d> dropped`, and `B>hello` runs. On any check failure
-    it prints a `blink: error: …` line naming the symbol or module. No `HELLO.PRG` is created, and an old one is left
-    untouched.
+    it prints a `blink: error: …` line naming the symbol or module, and no `HELLO.PRG` is left. An existing
+    `HELLO.PRG` is itself an error (`HELLO.PRG exists`): the user deletes it first (owner, A2), so an old program is
+    never touched.
 
 ---
 
@@ -102,7 +103,8 @@ disc allocation rule is #41/D12: the largest free gap of 12/0..63/15, ties going
 | Roots | Issue: "mark sections reachable from the runtime entry point and `F_main`" | `blink.py`: every SECTABS + entry + `F_main`'s section | Same in effect | Same roots as `blink.py` |
 | Rel-jump range errors | `blink.py` finds them in pass 2, in memory | BLINK cannot hold the image in memory; doc 07 says "all errors are found in steps 1–6" | When the check runs | BLINK checks every relative fix after layout and before writing (Decision 4) |
 | "Leaves too little room for the stacks" (doc 07 step 6) | doc 07 | `blink.py` checks only `end >= #heap` / `end >= #codelimit` | Extra check | Same checks as `blink.py`, nothing more (identity of accepted inputs) |
-| "Disc full" | Issue (2026-11-19 change): compare with the **largest free gap** | — | — | Largest gap on the output drive, the old `NAME.PRG`'s sectors counted as free (Decision 5) |
+| "Disc full" | Issue (2026-11-19 change): compare with the **largest free gap** | — | — | The gap `bdio_fcreate` chose for the new `NAME.PRG` (the largest free gap, #41), checked right after creating it (Decision 5, A2) |
+| "An existing `.PRG` is kept" | Issue AC-4 | Owner, mid-run (A2): "we can error where there is old .PRG with the same name, we expect it to be removed first" | Relaxes how the old file is protected | An existing `NAME.PRG` is a pre-write error; the old file is never touched (Decision 5) |
 
 ### 2.3 Affected Areas
 
@@ -158,16 +160,20 @@ name the symbol or module:
    section with bytes (a `.prg` holds only the image);
 6. every stored relative fix resolved against the layout: out of range is
    `relative jump to <name> out of range: …` (same distance formulas and limits as `blink.py`);
-7. **disc full**: the image needs `ceil(size / 128)` sectors. The largest free gap on the output drive is computed as
-   bdio_fcreate would choose it once the old `NAME.PRG` is deleted (its sectors count as free). If the gap is smaller,
-   the error is `disc full: NAME.PRG needs N sectors, the largest free gap is M`.
+7. **existing output** (A2, owner): `NAME.PRG` already on the output drive is the error `NAME.PRG exists` (wording:
+   the implementer's, naming the file, e.g. `NAME.PRG exists, delete it first`). Nothing is created or deleted;
+8. **disc full** (A2): the image needs `ceil(size / 128)` sectors. After `bdio_fcreate` has created the empty
+   `NAME.PRG`, the gap it chose (`BDIO_VAR_FCAT_FREETRACK`/`FREESECT` up to `BDIO_VAR_FCAT_GAPEND`, the largest free gap
+   by #41) is compared with that. If the gap is smaller, BLINK deletes the new empty file and the error is
+   `disc full: NAME.PRG needs N sectors, the largest free gap is M`. No sector of the image has been written, and BLINK
+   carries no copy of bdio's free-space rule.
 
 Numbers: sizes, counts and sectors are printed in decimal (`putdecw`), addresses as 4 hex digits. The wording follows
 `blink.py`'s messages. The e2e tests check the key phrase plus the named symbol or module, never a byte-exact copy of
 `blink.py`'s text.
 
-**Writing (only after all checks pass).** Delete an old `NAME.PRG`, create `NAME.PRG` (attributes R W X), open the one
-write handle (buffered) and run pass 2. **Pass 2** streams the image in layout order. It re-reads `RUNTIME.O` for the
+**Writing (only after checks 1–7 pass).** Create `NAME.PRG` (attributes R W X), run check 8, open the one write
+handle (buffered) and run pass 2. BLINK never deletes a file it did not create (A2). **Pass 2** streams the image in layout order. It re-reads `RUNTIME.O` for the
 entry section, then the module that defines `F_main` for its section, then each module in list order for its remaining
 kept SECTSTAT sections. It reads each `CODE` record into a ≤255-byte buffer and applies the fix records that follow it
 (`_patch` semantics: ABS16, HI8, LO8, HILO, REL7, REL15; f1/f2 targets come from the placeholder bytes; local label →
@@ -178,8 +184,7 @@ SECTABS sections are not written; they are empty by check 5. Close, then print
 output carries progress dots before the report line (A1). The e2e tests find the report and error lines by pattern and
 never compare the whole session output. Kept counts SECTABS too, as in
 `blink.py`'s `report()`. If a write fails (I/O error or the bdio `0xf3` disc full) despite the checks, BLINK closes and
-deletes the partial file and reports the error. This is the only path where the old `.PRG` is already gone; it is
-documented.
+deletes the partial file and reports the error.
 
 **Memory.** Code at `#code 0x6000`. The tables sit at fixed addresses defined in `blink.h`, above the code and below the
 CPU stack. They are the name pool, the globals, the per-module data (name, drive found, symbol-id array, local-label
@@ -215,11 +220,13 @@ prefers light e2e tests, #41). A link that takes minutes (`BDOS.SYS`, "too big")
     relative fix (276 for `BDOS.SYS`, about 5 bytes each). After layout they are checked. So "no partial `.PRG`, old
     `.PRG` kept" holds for every link error, not only for the AC list. This follows doc 07's rule that "all errors are
     found in steps 1–6".
-5.  **Decision — the disc-full check uses the largest free gap as bdio would choose it after deleting the old
-    `NAME.PRG`.** BLINK reads the output drive's catalog with sector reads and applies the #41 rule: allocatable 12/0..63/15,
-    largest gap, the old `NAME.PRG`'s sectors counted as free. It checks this before deleting anything. Doing the check
-    after `fdelete` + `fcreate` (reading `BDIO_VAR_FCAT_FREE*`/`GAPEND`) would lose the old `.PRG` on failure, which
-    breaks the AC.
+5.  **Decision (A2, owner) — an existing `NAME.PRG` is an error, and disc full is read from bdio's own gap choice.**
+    The owner relaxed the "old `.PRG` kept" mechanism: "we can error where there is old .PRG with the same name, we
+    expect it to be removed first". So BLINK refuses to link when `NAME.PRG` exists on the output drive (the user runs
+    `rm` first). It creates `NAME.PRG` and compares the image's sectors with the gap `bdio_fcreate` chose (the largest free
+    gap, #41). If the gap is too small, it deletes the new empty file. This replaces A0's private copy of the #41
+    free-gap rule, which would have duplicated bdio's placement rule and could drift from it. AC-4's "an existing
+    `.PRG` is kept" still holds: BLINK never touches an existing `.PRG`. The PR flags this as an owner decision.
 6.  **Decision — output attributes R W X**, so the program runs from the work disc (`B>hello`) and a re-link can
     replace it.
 7.  **Decision — e2e oracle**: objects are built on the host (`bc --obj`, `bc81asmc --obj`) and linked by `blink.py`.
@@ -251,7 +258,8 @@ prefers light e2e tests, #41). A link that takes minutes (`BDOS.SYS`, "too big")
 | Report line | `blink: NAME -> NAME.PRG, <size> bytes, <k> sections kept, <d> dropped` (decimal) | AC-3, mirrors `blink.py` `report()` | `blink.b` |
 | Object search | main object's drive, then A | issue "Input" | `blink.b` |
 | Output | `NAME.PRG` on the main object's drive, attributes R W X | issue "Output", Decision 6 | `blink.b` |
-| Disc-full rule | largest free gap (old `NAME.PRG` counted free) vs `ceil(size/128)` | issue 2026-11-19 change, Decision 5 | `blink.b` |
+| Existing output | `NAME.PRG` on the output drive → pre-write error naming it; user deletes it first | owner A2, Decision 5 | `blink.b` |
+| Disc-full rule | gap chosen by `bdio_fcreate` (FREETRACK/FREESECT..GAPEND) vs `ceil(size/128)`; new empty file deleted on failure | issue 2026-11-19 change, owner A2, Decision 5 | `blink.b` |
 | Disc entry | `BLINK.PRG build/asm/blink.prg RX`, after `TEXTED.PRG` in `bcc.bddmanifest` | D16 ("#105 adds its line"), programs grouped | `src/bcc.bddmanifest` |
 | e2e area | `bcc64` | src/bcc64 tool | `src/tests/e2e_areas.py` |
 | Test silence | passing tests print nothing (G11) | owner rule | tests |
@@ -263,7 +271,7 @@ No open questions. Possible doubts were closed as follows:
 
 *   "Reuse the reader parts" of #118: the code shows RDR is text-only (Decision 2).
 *   Doc 07 vs `blink.py` on layout: the AC requires identity with `blink.py` (Decision 3).
-*   Where the disc-full check happens: the AC says the old `.PRG` must be kept (Decision 5).
+*   Where the disc-full check happens and how an old `.PRG` is protected: owner decision A2 (Decision 5).
 
 ---
 
@@ -322,32 +330,37 @@ Dev loop per task: `python3 run_tests.py --group unit` and
 
 ### T2 — BLINK checks before writing, and the error e2e tests
 
-*   **Goal**: every AC error is detected before the output is touched. The message names the symbol/module, no partial
-    `.PRG` is left and an existing `.PRG` stays byte-identical. Relative-jump ranges and disc space are checked
-    pre-write too.
+*   **Goal**: every AC error is detected before the output is written. The message names the symbol/module and no
+    partial `.PRG` is left. An existing `NAME.PRG` is refused before anything happens (A2). Relative-jump ranges are
+    checked pre-write, and disc space right after the empty file is created.
 *   **Depends on**: `T1`
 *   **Complexity**: `High`
-*   **Pointers**: §2.4 "Checks" 1–7 and "Writing"; Decisions 4, 5; `src/blink.py` `_collect_addrs`, `_define`, `_mark`,
-    `_check`, `_patch`, `resolve`; `src/bdos/bdio.b` (`bdio_fcreate` largest-gap rule, catalog entry layout in
-    `bdioh.h`); `src/ftool_text.py`/`ftool_mkdisc.py` (the same gap rule on the host, for building test discs);
+*   **Amended in**: `A2`
+*   **Pointers**: §2.4 "Checks" 1–8 and "Writing"; Decisions 4, 5; `src/blink.py` `_collect_addrs`, `_define`, `_mark`,
+    `_check`, `_patch`, `resolve`; `src/bdos/bdio.b` (`bdio_fcreate` sets `BDIO_VAR_FCAT_FREETRACK`/`FREESECT` and
+    `BDIO_VAR_FCAT_GAPEND`; check that a later `bdio_fbinopenw` does not reset them before they are read);
+    `src/ftool_text.py`/`ftool_mkdisc.py` (the same gap rule on the host, for building test discs);
     `src/tests/e2e_harness.py` (`disc_put`, `read_catalog`, `read_file`).
 *   **Definition of Done**:
-    *   All seven checks of §2.4 are implemented, with `blink.py`'s conditions. Each prints a `blink: error: …` line naming
-        the symbol or module (and for "too big", the size). Nothing is deleted or created on any of them.
-    *   Disc full compares `ceil(size/128)` with the largest free gap on the output drive, the old `NAME.PRG`'s sectors
-        counted as free.
+    *   All eight checks of §2.4 are implemented, with `blink.py`'s conditions for 1–6. Each prints a `blink: error: …`
+        line naming the symbol, module or file (and for "too big", the size). Checks 1–7 create or delete nothing.
+    *   An existing `NAME.PRG` on the output drive is refused, and its bytes are unchanged (A2).
+    *   Disc full compares `ceil(size/128)` with the gap `bdio_fcreate` chose. On failure the new empty `NAME.PRG` is
+        deleted, so the catalog equals the one before the run (A2).
     *   A write failure in pass 2 closes and deletes the partial file and reports it.
     *   Tests silent (G11); unit + quick e2e green.
 *   **Tests expected**: e2e module(s) in area `bcc64`, e.g. `test_e2e_bcc64_blink_errors.py`. Small objects are built on
-    the host (`bc81asmc --obj` from tiny `.basm` sources is cheapest). Before each failing link, an existing `NAME.PRG`
-    with known bytes is placed on B. Each error is one e2e case and asserts: the message names the symbol/module, the
-    catalog has no new `.PRG`, and the old `.PRG` bytes are unchanged:
+    the host (`bc81asmc --obj` from tiny `.basm` sources is cheapest). Each error is one e2e case and asserts: the
+    message names the symbol/module (matched by pattern), and the catalog after the run has no `NAME.PRG`, i.e. it equals
+    the catalog before:
     *   duplicate symbol (names both modules);
     *   undefined symbol (names the symbol and the using module);
     *   conflicting `#code`, `#heap` or `#codelimit`;
     *   `program too big` with its size (a > 32,640-byte image);
     *   image reaching `#heap` and reaching `#codelimit`;
-    *   disc full: the largest gap is too small even though the total free sectors would suffice, proving the gap rule;
+    *   existing `NAME.PRG`: refused, and its bytes are unchanged (A2);
+    *   disc full: the largest gap is too small even though the total free sectors would suffice, proving the gap rule
+        (bdio's), and the new empty file is gone;
     *   a relative jump out of range across sections (pre-write rule).
 
     Group several error cases into one BC64 session where the harness allows, to keep time down. Put a case that needs
@@ -395,7 +408,7 @@ Dev loop per task: `python3 run_tests.py --group unit` and
     `python3 scripts/code_size.py --record` (append only this build's rows).
 *   **Definition of Done**:
     *   05 documents `blink [d:]name` (input/output/search order, report line, each error, the old `.PRG` kept) and lists
-        `BLINK.PRG` on `bcc.bdd`.
+        `BLINK.PRG` on `bcc.bdd` (and that an existing `NAME.PRG` must be deleted first, A2).
     *   06 has the BLINK section with T3's numbers: `BLINK.PRG` size against the 8–11 KB estimate, table bytes for the
         `BDOS.SYS` link against about 3 KB, and the method used.
     *   C19 is recorded: purpose, rationale, usage (the rules of §2.4 and Decisions 3–5), trade-offs.
@@ -447,5 +460,6 @@ existing `.PRG` is kept".
 
 | Amendment | Request | Decision | Plan changes |
 | :--- | :--- | :--- | :--- |
+| A2 | contradiction (owner, mid-run): "we can error where there is old .PRG with the same name, we expect it to be removed first" | Accepted — owner decision. It replaces A0 Decision 5's private copy of bdio's #41 free-gap rule (a duplicated rule that could drift); AC-4's "an existing `.PRG` is kept" still holds (it is never touched); "no partial `.PRG`" holds (the empty file is deleted on disc full); the disc-full AC still uses the largest free gap (bdio's choice) | §1.1, Source Conflict Log, §2.4 checks 7–8 and Writing, Decision 5, §3.1 rows, §3.2 note; T2 amended (goal, DoD, tests: existing-PRG case, disc-full case); T4 docs note |
 | A1 | test-conflict (T1): `test_bcc64_headers.py::test_modules_exist` pins the bcc64 header list; `blink.h` is required | Accepted — verified: the test asserts exactly `basm, basm2, basmi, bofw, pre, rdr`; Decision 1 requires `blink.h`, and `test_defines_live_only_in_headers` (C12) forbids defines in `.b`. By design, no AC weakened | T1 amended: Tests to modify adds `test_modules_exist` (add `blink`) and, only if `blinka.basm` is created, `test_bcc64_modules.py :: MODULES` (same reason, Decision 1 fallback) |
 | A1 | wrong-fact: bdio prints `.` every 8 sectors read/written, so BLINK output has dots before the report | Accepted — verified in `src/bdos/bdio.b` `bdio_fbin_internal` (`(currSeq & 0x07) = 0x07` → `puts(".")`) | §2.4 "Writing": dots documented; e2e tests match report/error lines by pattern |

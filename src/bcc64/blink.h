@@ -8,8 +8,12 @@
 //                       X.O, searched on that drive, then on A. The extension of the argument is ignored. No argument
 //                       prints the usage. A clean link prints
 //                       "blink: NAME -> NAME.PRG, <size> bytes, <kept> sections kept, <dropped> dropped".
-// Every error prints "blink: error: <text>" naming the symbol or module. All of them are found before the output file
-// is touched (pass 1, mark, layout, checks); only a failed write in pass 2 deletes the partial NAME.PRG.
+// Every error prints "blink: error: <text>" naming the symbol, module or file. All of them but disc full are found
+// before the output file is touched (pass 1, mark, layout, checks, relative-jump ranges). An existing NAME.PRG is an
+// error (it is never touched: delete it first). Disc full compares the image's sectors with the gap bdio_fcreate
+// chose for the new NAME.PRG; it and a failed write in pass 2 delete the NAME.PRG BLINK created, nothing else.
+// A relative fix whose target is in its own section is checked at the end of that section (the distance does not
+// depend on the layout); the others are kept and checked after the layout.
 //
 // Pass 1 reads each object once, in module-list order, from its own sector buffer (BL_RBUF, BL_RSECT sectors per
 // bdio call; a CODE record is one block copy): names go to one hashed name table, each module gets its symbol array (EXTRN k -> name entry) and its
@@ -17,93 +21,97 @@
 // Pass 2 re-reads the objects in layout order (the entry, F_main's section, then the module/section order), patches
 // every CODE record with the fix records after it and writes the image through BL_OBUF (BL_RSECT sectors per call).
 //
-// Memory (G2): the code is at 0x6000 and must end below #heap 0xc800 (the build asserts it); the PRG is at most
-// 32,640 bytes. The B variable stack (C2) grows up from the end of the image, below 0xc800. The tables are above it,
-// up to the CPU stack that grows down from 0xfffe (2 KB):
-//   BL_VARS   0xc800  the state of the link (BL_V_*), zeroed at the start, 0x80 bytes
-//   BL_HASH   0xc880  64 hash chain heads of the name table (words)
-//   BL_HDR    0xc900  the 2-byte header of the last record; BL_OUT the output catalog name (12 bytes)
-//   BL_REC    0xc920  the content of the last non-CODE record (256 bytes, NUL after the content)
-//   BL_CODE   0xca20  the content of the last CODE record (256 bytes)
-//   BL_RBUF   0xcb20  the read buffer, BL_RSECT sectors; during mark it holds BL_RPT (undefined symbols already
+// Memory (G2): the code is at 0x6000 and must end below #heap 0xce00 (the build asserts it); the PRG is at most
+// 32,640 bytes. The B variable stack (C2) grows up from the end of the image, below 0xd000. The tables are above it,
+// up to the CPU stack that grows down from 0xfffe (1 KB, as BASM's; it holds only return addresses and temporaries):
+//   BL_VARS   0xd000  the state of the link (BL_V_*), zeroed at the start, 0x80 bytes
+//   BL_HASH   0xd080  64 hash chain heads of the name table (words)
+//   BL_HDR    0xd100  the 2-byte header of the last record; BL_OUT the output catalog name (12 bytes)
+//   BL_REC    0xd120  the content of the last non-CODE record (256 bytes, NUL after the content)
+//   BL_CODE   0xd220  the content of the last CODE record (256 bytes)
+//   BL_RBUF   0xd320  the read buffer, BL_RSECT sectors; during mark it holds BL_RPT (undefined symbols already
 //                     reported, 4 bytes each) and BL_WORK (the work stack, one byte per section)
-//   BL_MODS   0xcd20  the modules, BL_MLEN bytes each, at most BL_MAXMOD
-//   BL_SECS   0xd0e0  the sections, BL_SLEN bytes each, at most BL_MAXSEC
-//   BL_SYMS   0xd8b0  the symbol arrays of all modules (words: name entry), up to BL_SYMSEND (300)
-//   BL_LABS   0xdb10  the local-label arrays of all modules (3 bytes: section, offset), up to BL_LABSEND (500)
-//   BL_REFS   0xe0f0  the reference sets of all sections (words: fix target), up to BL_REFSEND (1,200); pass 2
-//                     reuses its first BL_BUFLEN bytes as the write buffer BL_OBUF
-//   BL_NAMES  0xea50  the name table (entries: next, section, module, value, length, name, NUL), up to BL_NAMESEND
-//   0xf800..0xfffe    the CPU stack
+//   BL_MODS   0xd520  the modules, BL_MLEN bytes each, at most BL_MAXMOD (17)
+//   BL_SECS   0xd7c8  the sections, BL_SLEN bytes each, at most BL_MAXSEC (170)
+//   BL_SYMS   0xde6c  the symbol arrays of all modules (words: name entry), up to BL_SYMSEND (240)
+//   BL_LABS   0xe04c  the local-label arrays of all modules (3 bytes: section, offset), up to BL_LABSEND (400)
+//   BL_REFS   0xe4fc  the reference sets of all sections (words: fix target), growing up, and the relative fixes
+//                     (6 bytes: section, tag, offset, target) growing down from BL_REFSEND, sharing 2,400 bytes;
+//                     pass 2 reuses its first BL_BUFLEN bytes as the write buffer BL_OBUF
+//   BL_NAMES  0xee5c  the name table (entries: next, section, module, value, length, name, NUL), up to BL_NAMESEND
+//   0xfc00..0xfffe    the CPU stack
 // A BDOS.SYS link (src/bdos/bdos) uses 12 modules, 121 sections, 165 symbols, 276 labels, 817 references and
-// 123 names of 2,441 bytes. A full table is the error "too many <what>" and nothing is written.
+// 123 names of 2,441 bytes, and at most 24 relative fixes stay in the list. A full table is the error "too many <what>" and nothing is written.
 
 #define BL_MAXIMAGE 32640
 #define BL_DEFCODE 0x6000
 #define BL_RSECT 0x04
 #define BL_BUFLEN 0x0200
 
-#define BL_VARS 0xc800
+#define BL_VARS 0xd000
 #define BL_VARSLEN 0x0080
-#define BL_HASH 0xc880
+#define BL_HASH 0xd080
 #define BL_HASHLEN 0x0080
-#define BL_HDR 0xc900
-#define BL_OUT 0xc910
-#define BL_REC 0xc920
-#define BL_CODE 0xca20
-#define BL_RBUF 0xcb20
-#define BL_RPT 0xcb20
+#define BL_HDR 0xd100
+#define BL_OUT 0xd110
+#define BL_REC 0xd120
+#define BL_CODE 0xd220
+#define BL_RBUF 0xd320
+#define BL_RPT 0xd320
 #define BL_MAXRPT 32
-#define BL_WORK 0xcba0
-#define BL_MODS 0xcd20
+#define BL_WORK 0xd3a0
+#define BL_MODS 0xd520
 #define BL_MLEN 40
-#define BL_MAXMOD 24
-#define BL_SECS 0xd0e0
+#define BL_MAXMOD 17
+#define BL_SECS 0xd7c8
 #define BL_SLEN 10
-#define BL_MAXSEC 200
-#define BL_SYMS 0xd8b0
-#define BL_SYMSEND 0xdb08
-#define BL_LABS 0xdb10
-#define BL_LABSEND 0xe0ec
-#define BL_REFS 0xe0f0
-#define BL_OBUF 0xe0f0
-#define BL_REFSEND 0xea50
-#define BL_NAMES 0xea50
-#define BL_NAMESEND 0xf800
+#define BL_MAXSEC 170
+#define BL_SYMS 0xde6c
+#define BL_SYMSEND 0xe04c
+#define BL_LABS 0xe04c
+#define BL_LABSEND 0xe4fc
+#define BL_REFS 0xe4fc
+#define BL_OBUF 0xe4fc
+#define BL_REFSEND 0xee5c
+#define BL_NAMES 0xee5c
+#define BL_NAMESEND 0xfc00
 
 // the state (offsets in BL_VARS are fixed addresses)
-#define BL_V_NMOD 0xc800
-#define BL_V_NSEC 0xc801
-#define BL_V_ERR 0xc802
-#define BL_V_INC 0xc803
-#define BL_V_FULL 0xc804
-#define BL_V_DRIVE 0xc805
-#define BL_V_SEC 0xc806
-#define BL_V_ENTRY 0xc807
-#define BL_V_MAIN 0xc808
-#define BL_V_OVF 0xc809
-#define BL_V_RH 0xc80a
-#define BL_V_RDRV 0xc80b
-#define BL_V_WH 0xc80c
-#define BL_V_RECLEN 0xc80d
-#define BL_V_NRPT 0xc80e
-#define BL_V_KEPT 0xc80f
-#define BL_V_RPOS 0xc810
-#define BL_V_RLEN 0xc812
-#define BL_V_OPOS 0xc814
-#define BL_V_CODE 0xc816
-#define BL_V_END 0xc818
-#define BL_V_SIZE 0xc81a
-#define BL_V_NAMETOP 0xc81c
-#define BL_V_SYMTOP 0xc81e
-#define BL_V_LABTOP 0xc820
-#define BL_V_REFTOP 0xc822
-#define BL_V_ENDE 0xc824
-#define BL_V_HEAPE 0xc826
-#define BL_V_NAME 0xc828
-#define BL_V_WORKTOP 0xc82a
+#define BL_V_NMOD 0xd000
+#define BL_V_NSEC 0xd001
+#define BL_V_ERR 0xd002
+#define BL_V_INC 0xd003
+#define BL_V_FULL 0xd004
+#define BL_V_DRIVE 0xd005
+#define BL_V_SEC 0xd006
+#define BL_V_ENTRY 0xd007
+#define BL_V_MAIN 0xd008
+#define BL_V_OVF 0xd009
+#define BL_V_RH 0xd00a
+#define BL_V_RDRV 0xd00b
+#define BL_V_WH 0xd00c
+#define BL_V_RECLEN 0xd00d
+#define BL_V_NRPT 0xd00e
+#define BL_V_KEPT 0xd00f
+#define BL_V_RPOS 0xd010
+#define BL_V_RLEN 0xd012
+#define BL_V_OPOS 0xd014
+#define BL_V_CODE 0xd016
+#define BL_V_END 0xd018
+#define BL_V_SIZE 0xd01a
+#define BL_V_NAMETOP 0xd01c
+#define BL_V_SYMTOP 0xd01e
+#define BL_V_LABTOP 0xd020
+#define BL_V_REFTOP 0xd022
+#define BL_V_ENDE 0xd024
+#define BL_V_HEAPE 0xd026
+#define BL_V_NAME 0xd028
+#define BL_V_WORKTOP 0xd02a
+#define BL_V_RELBOT 0xd02c
+#define BL_V_RELSEC 0xd02e
+#define BL_V_CBASE 0xd030
 // the ADDR values: 4 bytes per kind (set, module, value word); kind 0 #code, 1 #heap, 2 #codelimit
-#define BL_V_ADDRS 0xc840
+#define BL_V_ADDRS 0xd040
 
 // a module (BL_MLEN bytes): catalog name X.O (11 characters + NUL, first byte 0 when the name is over 8 characters),
 // list name (15 characters + NUL), drive found, needed by (0xff: the command line), first section, section count,
@@ -179,6 +187,9 @@ word blink_name(word Pname)
 byte blink_addmod(word Pname, byte by)
 byte blink_define(word Pname, byte mi, byte s, word value)
 byte blink_addref(byte s, word t)
+byte blink_fix(byte tag, byte s, byte o, word t)
+byte blink_rel(word R, word P)
+byte blink_relcut(byte mi)
 byte blink_label(byte mi, byte s)
 byte blink_addr(byte mi)
 byte blink_pass1(byte mi)
