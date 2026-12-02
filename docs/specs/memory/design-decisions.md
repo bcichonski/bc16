@@ -1099,6 +1099,33 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - *main-file-only scope* (the flag covers only the main source, not `#include`d files): not chosen. Assumption A1
     (main level flag = a compile-wide option), for the owner to confirm in the PR.
 
+### C19. BLINK runs on the BC64, as one program that writes what `blink.py` writes (#105)
+- **Purpose:** link `NAME.O`, `RUNTIME.O` and the objects that `NEED` records reach into `NAME.PRG` on the BC64, so a program
+  can be built there without the host.
+- **Rationale:** `blink.py` is the specification (G17) and the test oracle, so BLINK repeats its module list, roots, layout
+  order, linker symbols, fix encodings and report numbers, and the image is byte-identical. A linker must not leave a broken
+  file on a disc that has no way to undo it, so everything that can be checked is checked before `NAME.PRG` is touched.
+- **Usage:**
+  - `blink [d:]name` (`src/bcc64/blink.b`, `blink.h`; `BLINK.PRG` on `bcc.bdd`). Objects are searched on the drive of `NAME.O`,
+    then on A. One program, no overlays, and no RDR, PRE or BOFW;
+  - layout order: `RUNTIME`'s entry section (its first section) at `#code`, then the section that defines `F_main`, then the
+    other kept SECTSTAT sections in module-list order, then section order; SECTABS sections stay at their addresses, are
+    roots, and one with bytes is an error;
+  - the checks run before the write: pass 1, the mark, the layout, the image-size and `#heap`/`#codelimit` checks, and the
+    relative jumps. A relative fix whose target is in its own section is checked at the end of that section; the fixes to
+    other sections are stored and checked after the layout;
+  - an existing `NAME.PRG` is an error and is never touched; the user deletes it first (owner decision, #105 A2). Disc full is
+    decided from the gap that `bdio_fcreate` chose for the new file, and BLINK then deletes that new empty file. BLINK has no
+    copy of bdio's allocation rule, so it cannot drift from it. BLINK deletes only a file it created;
+  - the tables are at fixed addresses (`blink.h`: `BL_VARS` at `0xd000` up to the name table at `0xfc00`), sized from a
+    `BDOS.SYS` link with about 30 % to spare; a full table is `too many <what>` and nothing is written;
+  - module names are at most 8 characters (a catalog name has 8 + 3).
+- **Trade-offs:** the code is 27,217 bytes, far above the 8–11 KB estimate, with 5,423 bytes left below the limit of one PRG.
+  An object is read twice from disc, which is slow on the emulator (26 s for a two-module program, 133 s for `BDOS.SYS`). The
+  overlap message of `blink.py` is not ported, since a SECTABS section with bytes is already an error. The messages are shorter than
+  those of `blink.py` (no byte distance for a relative jump). The user must delete the old `.PRG`, instead of the link replacing it.
+  Reference: `docs/06-bcc64.md` (BLINK), `docs/05-bdos.md` (`blink`).
+
 ---
 
 ## bcOS (`src/bc81asmc/bcOS/`)

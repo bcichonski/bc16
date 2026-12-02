@@ -1,13 +1,13 @@
 # bcc64 (the BC64 toolchain written in B)
 
-Reference: `docs/06-bcc64.md`. Decisions C12, C16 and C17 in `docs/specs/memory/design-decisions.md`.
+Reference: `docs/06-bcc64.md`. Decisions C12, C16, C17 and C19 in `docs/specs/memory/design-decisions.md`.
 
-This folder holds the B sources of the tools that will run on the BC64 itself: the assembler (#119: `basm`, which is BASM.PRG, pass 1, and `basm2`, which is BASM2.PRG, pass 2), and later the
-linker BLINK and the compiler BCC (`docs/analysis/08-self-hosted-roadmap.md`). They are **not part of bdos**. They are
+This folder holds the B sources of the tools that will run on the BC64 itself: the assembler (#119: `basm`, which is BASM.PRG, pass 1, and `basm2`, which is BASM2.PRG, pass 2), the linker (#105: `blink`, BLINK.PRG, C19), and later the
+compiler BCC (`docs/analysis/08-self-hosted-roadmap.md`). They are **not part of bdos**. They are
 ordinary bdos programs, and they include the bdos libraries (`std.b`, `bdosh.b`, …) from `src/bdos/`. Nothing in
 `src/bdos/` may include a file from here. Since #126 they are linked with blink: `./buildasm` copies the bdos sources and the library
 objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/asm/`, builds `rdr pre bofw basmi` with `bc --obj` and
-`basma basm2a` with `bc81asmc --obj` there, and `./bcl` links `basm` and `basm2` into `build/asm/basm.prg` and `basm2.prg` (the sources of `basm.bddmanifest`).
+`basma basm2a` with `bc81asmc --obj` there, and `./bcl` links `basm` and `basm2` into `build/asm/basm.prg` and `basm2.prg` (the sources of `basm.bddmanifest`); it also links `blink` into `build/asm/blink.prg` (on `bcc.bddmanifest`).
 
 ## Shared modules
 
@@ -48,4 +48,5 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   Measure before adding.
 - **BASM.PRG has 269 bytes of room left** (the linked image is 32,371 of 32,640 bytes; the flat compile, the `bcc64/basm` row of `src/bc/code_size.csv`, is 6 bytes
   longer; BASM2.PRG has 3,895 left, 28,745 bytes). Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
-
+- `blink.b` and `blink.h`: BLINK.PRG (#105, C19). Includes only the bdos libraries (no RDR, PRE or BOFW). `src/blink.py` is its spec. The memory map
+  is in `blink.h`; the code must end below `#heap 0xce00`. A change must be measured with `scripts/code_size.py` (row `bcc64/blink`).

@@ -200,3 +200,4 @@ date,program,start,bytes,basm_sha
 2026-12-02,code/declarations,0x1000,263,b167b6b01a93
 2026-12-02,code/stdmemtest,0x1000,427,347fc137f9d3
 2026-12-02,code/strings,0x1000,289,885b37892125
+2026-12-02,bcc64/blink,0x6000,27217,5255e3f026e4
