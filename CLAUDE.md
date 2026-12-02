@@ -120,7 +120,7 @@ with `python3 run_tests.py --update-golden < /dev/null` (it builds first unless 
 of `src/bc64/testdata/` by eye before committing. Goldens are stored masked (`DISC_MASKS`, see `docs/01-emulator.md`),
 so no disc position is pinned except by `test_e2e_disc`.
 
-Every e2e test boots a temp copy of the freshly built `src/os.bdd`; the TextEd, calc and theodore tests also boot a temp copy of `src/utils.bdd` in B. The smoke test,
+Every e2e test boots a temp copy of the freshly built `src/os.bdd`; the TextEd, calc and theodore tests also boot a temp copy of `src/utils.bdd` in B, and a test that names no B disc gets a blank one (the shell searches the other drive, D14). The smoke test,
 `src/tests/test_bc64_smoke.py`, compares the session byte for byte with a committed transcript
 (`src/bc64/testdata/smoke_transcript.txt`); regenerate it after an intended change with the same
 `--update-golden` command (see `src/bc64/CLAUDE.md`). The tests that boot the real ROM are in `src/tests/test_e2e_rom.py`.

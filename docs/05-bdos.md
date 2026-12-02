@@ -193,9 +193,8 @@ The default session has the system disc in A and the utilities disc in B. In hea
    `l` save and load files on B, so a file saved in one session is loaded from B in the next one.
 4. After `b:`, `ls` and the other utilities run from A, and the prompt stays `B>`. The shell looks a `.PRG` up
    on the active drive first, then on the other drive (A when B is active, B when A is active), so `ls` lists
-   drive B. A `LS.PRG` on B runs instead of A's. From A, the fallback to B works once B has been selected in this
-   session (`b:`, then `a:`): a program only on B (e.g. `calc`) then runs from `A>`, and the prompt stays `A>`.
-   Before B has been selected, a name that is not on A gives `error: E0 file not found`, and B is not touched.
+   drive B. A `LS.PRG` on B runs instead of A's. From A, a program only on B (e.g. `calc`) runs from `A>`, and the
+   prompt stays `A>`. With no disc in B, a name that is not on A makes the machine ask `Disk B name:`.
 5. File names take a drive prefix, so a utility can work on the other drive: from A, `ls b:` lists drive B, and
    `cat -c b:note.txt` prints a file on B. A drive prefix on the program name (`b:ls`) runs the program from B
    only.
@@ -382,11 +381,9 @@ The prompt shows the active drive, e.g. `A>`.
 | *anything else* | run a program: `NAME args…`, or `X:NAME args…` (from drive X only) |
 
 A program is looked up on the active drive first. Only when it is not found there (`E0`), the shell looks on
-the other drive: A when B is active, and B when A is active. From A, B is searched only after B was selected
-successfully in this session (a bare `b:` or a `b:NAME`). Before that, a name that is not on A gives the plain
-`error: E0 file not found`, with no look on B, because selecting an empty drive makes the machine ask for a disc
-name. Once B was selected, a program that exists only on B (e.g. `calc`) runs from `A>`, and the prompt stays
-`A>`. Other errors, such as `E7` (no X attribute), are reported with no fallback, so a program on the active
+the other drive: A when B is active, and B when A is active. A program that exists only on B (e.g. `calc`) runs
+from `A>`, and the prompt stays `A>`. With no disc in B, a name that is not on A makes the machine ask for a disc
+name (`Disk B name:`), as `b:` does; headless runs mount a disc in B (the e2e harness mounts a blank one). Other errors, such as `E7` (no X attribute), are reported with no fallback, so a program on the active
 drive always wins over one of the same name on the other drive. A drive prefix on the program name, `X:NAME args…`,
 runs the program from drive X only, with no fallback: `b:hellowrd` never looks on A. A bare `a:` or `b:` still
 changes the active drive. A program always starts with the active drive unchanged: when it was loaded from the

@@ -42,8 +42,7 @@ key assumptions
 - bdos then has an internal program called shell that uses bdio to:
   - keep track on ACTIVE DRIVE within that drive (for both drives)
   - is able to locate the executive program file of given name, load it to memory and execute it
-    (the active drive first, then the other drive: from A only once B was selected in this session; `X:NAME`
-    searches drive X only; D14)
+    (the active drive first, then the other drive; `X:NAME` searches drive X only; D14)
   - it can also pass command line arguments to that program
   - to make shell as simple as possible all system command including: FORMAT, PWD, LS, CP, MV and others are executives
 - files have attributes:

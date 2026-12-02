@@ -1313,19 +1313,16 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Purpose:** run the utilities on A after `b:`, and a program on B after `a:`, without copying them, and keep the active drive the one the user chose.
 - **Rationale:** the system utilities and the BC64 toolchain live on A, while the work disc is in B. The search order is fixed, not configured. Rejected: a configurable search path variable (no use case, and it costs bdos bytes); leaving drive A active while the program runs (the program would start on A, and `ls` would list A instead of B).
 - **Usage:**
-  - a plain name is searched on the active drive, then on the other drive (A when B is active, B when A is active; A1), and the second search happens only on "not found" (`E0`); from A, B is searched only after B was selected successfully in this session (A2, below); if the other drive has no disc, the result is the plain `E0 file not found`; other errors are reported with no fallback, so a same-named program on the active drive always wins;
+  - a plain name is searched on the active drive, then on the other drive (A when B is active, B when A is active; A1), and the second search happens only on "not found" (`E0`), from A always on B (owner, PR #202); an empty other drive makes the machine ask for a disc name, as a bare `b:` does; other errors are reported with no fallback, so a same-named program on the active drive always wins;
   - `X:NAME` searches drive X only, with no fallback; a bare `a:` or `b:` still changes the active drive;
   - the shell reselects the active drive before the program runs, so the program starts with it and the prompt keeps it;
-  - from A, B is searched only after B was selected successfully in this session (a bare `b:` or a `b:NAME`; A2). The
-    shell keeps that as a local of `main`, passed to `execute`, not in a scratch cell. Before that, a name that is not on
-    A gives the plain `E0 file not found`, and B is not touched. From B, A is always searched;
+  - headless runs mount a disc in B: the e2e harness (`run_session`) and the smoke test mount a blank disc when a test names none, so the `Disk B name:` prompt never eats a typed line;
   - the rule is documented in `docs/05-bdos.md` ("Shell").
-- **Rejected alternatives (A2):** selecting an empty drive makes the machine ask `Disk B name:` (`FloppyDriveV1.check`);
-  in headless runs that eats the next typed line and can create a blank disc, and at the console it asks for a disc on
-  every mistyped name. Rejected: a new FDD "has disc" command (new hardware ABI, out of scope), a headless-only emulator
-  change (emulator semantics, out of scope), and always selecting B (it prompts on every typo and breaks A-only sessions).
-- **Trade-offs:** `b:xyz` used to change the drive and ignore `xyz`; it now runs `XYZ.PRG` from B. A same-named program on the active drive that cannot run (for example, no X attribute) hides the one on the other drive; the user runs that copy with its prefix (`a:NAME` or `b:NAME`). From A, a program only on B is not found until B was
-  selected in the session.
+- **Rejected alternatives:** searching B from A only after B was selected in the session (amendment A2, reverted by the
+  owner in PR #202: the rule is "the other drive", always). A new FDD "has disc" command (new hardware ABI, out of scope)
+  and a headless-only emulator change (emulator semantics) were not needed: the tests mount a disc in B instead.
+- **Trade-offs:** `b:xyz` used to change the drive and ignore `xyz`; it now runs `XYZ.PRG` from B. A same-named program on the active drive that cannot run (for example, no X attribute) hides the one on the other drive; the user runs that copy with its prefix (`a:NAME` or `b:NAME`). From A with no disc in B, a mistyped name asks for a disc
+  (`Disk B name:`).
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).

@@ -168,7 +168,6 @@ byte main()
     byte loop;
     byte drive;
     byte hardkill;
-    byte bmounted;
 
     bdio_install();
 
@@ -184,10 +183,6 @@ byte main()
 
     loop <- TRUE;
     hardkill <- TRUE;
-    // drive B has a disc: set once a select of B returned OK, never cleared.
-    // Until then a plain name that is not on A is not searched on B (selecting an empty
-    // drive asks for a disc name)
-    bmounted <- FALSE;
     putnl();
 
     while(loop)
@@ -239,20 +234,13 @@ byte main()
             {
                 res <- upchar(peek8(BDIO_CMDPROMPTADDR));
                 
-                if(changedrive(res) = FDD_RESULT_OK)
-                {
-                    if(res != 'A')
-                    {
-                        bmounted <- TRUE;
-                    }
-                }
+                changedrive(res);
                 handled <- TRUE;
             }
 
             if(!handled)
             {
-                // plain NAME: the active drive, then the other one: A when the active
-                // drive is B, B only when bmounted. X:NAME: only drive X (D14)
+                // plain NAME: the active drive, then the other one. X:NAME: only drive X (D14)
                 byte origdrive;
                 byte seldrive;
                 byte otherdrive;
@@ -270,10 +258,6 @@ byte main()
                     if(pdrive != origdrive)
                     {
                         res <- bdio_setdrive(pdrive, FALSE);
-                        if((res = FDD_RESULT_OK) && (pdrive = BDIO_DRIVEB))
-                        {
-                            bmounted <- TRUE;
-                        }
                     }
                 }
                 else
@@ -284,10 +268,7 @@ byte main()
                     }
                     else
                     {
-                        if(bmounted)
-                        {
-                            otherdrive <- BDIO_DRIVEB;
-                        }
+                        otherdrive <- BDIO_DRIVEB;
                     }
                 }
 

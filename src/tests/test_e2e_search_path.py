@@ -1,7 +1,7 @@
 """The bdos shell search path (D14): a program is looked up on the active drive first, then on the
-other drive. From B the fallback is always A. From A the fallback is B, but only once B was selected
-successfully in the session. A drive-prefixed name (X:NAME) runs from drive X only. The program always
-starts with the original active drive. os.bdd is in A and utils.bdd in B (the harness copies the discs)."""
+other drive (A from B, B from A). A drive-prefixed name (X:NAME) runs from drive X only. The program
+always starts with the original active drive. os.bdd is in A and utils.bdd in B (the harness copies the
+discs); a test that names no B disc gets a blank one from the harness."""
 import os
 import tempfile
 import unittest
@@ -56,12 +56,12 @@ class SearchPathTests(unittest.TestCase):
         out = _session("search_prefix_a", ["b:", "a:ls", "exit"])
         h.assert_markers(out, [b"B>a:ls", b"TEXTED", b"B>exit"])
 
-    def test_program_only_on_b_runs_from_a_prompt_once_b_was_selected(self):
-        out = _session("search_only_on_b", ["b:", "a:", "calc", "q", "exit"])
+    def test_program_only_on_b_runs_from_a_prompt(self):
+        out = _session("search_only_on_b", ["calc", "q", "exit"])
         h.assert_markers(out, [b"A>calc", b"calc v1.1", b"calc>q", b"bye", b"A>exit"])
         self.assertNotIn(b"error:", out)
 
-    def test_unknown_name_with_only_a_mounted_is_one_e0(self):
+    def test_unknown_name_with_a_blank_b_is_one_e0(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = os.path.join(tmp, "search_only_a.in.txt")
             with open(script, "w", newline="\n") as handle:
@@ -72,12 +72,6 @@ class SearchPathTests(unittest.TestCase):
         self.assertEqual(1, out.count(b"A>nosuch"))
         self.assertNotIn(b"B>", out)
         self.assertNotIn(b"Disk B", out)
-
-    def test_b_never_selected_is_not_searched(self):
-        out = _session("search_b_unselected", ["calc", "exit"])
-        h.assert_markers(out, [b"A>calc", b"error: E0 file not found", b"A>exit", b"bye!"])
-        self.assertEqual(1, out.count(b"error:"))
-        self.assertNotIn(b"calc v1.1", out)
 
     def test_bare_drive_letters_still_switch(self):
         out = _session("search_bare", ["b:", "a:", "b:", "exit"])
