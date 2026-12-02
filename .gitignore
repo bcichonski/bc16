@@ -132,6 +132,8 @@ src/bc/code/*.basm
 !src/bdos/testb.sectors
 # object files (BOF, G15) are build outputs: src/bc/runtime.o is built by buildos
 *.o
+# linked program images (blink.py writes NAME.prg; bcl, buildos, buildtools, buildapps, buildasm)
+*.prg
 # ROMs and discs are build outputs (run_tests.py builds them)
 *.b81
 *.bdd

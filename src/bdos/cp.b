@@ -6,6 +6,9 @@
 #include strings.b
 #include bdostools.b
 #include bdosargs.b
+#include bdioh.h
+#include stdio.h
+#link stdio
 
 #define FILEBUFSECT_ADDR 0xa000
 #define FILEBUFSECT_LEN 0x40

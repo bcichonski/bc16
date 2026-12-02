@@ -1,5 +1,6 @@
 """Tests of src/tests/e2e_areas.py, the e2e area map (silent; static checks only)."""
 import ast
+import fnmatch
 import importlib.util
 import json
 import os
@@ -120,6 +121,15 @@ class TriggerTests(unittest.TestCase):
         self.check(["docs/a.md", "./src/tests/test_e2e_calc.py"], ["bdos"])
         self.check(["src/tests/test_e2e_calc.py", "src/tests/test_e2e_rom.py"], ["bdos", "bcos"])
         self.check([], [])
+
+    def test_object_build_tooling_triggers_everything_by_an_explicit_rule(self):
+        # #126: every disc program is linked by blink.py through bcl, so they are shared build tooling
+        for path in ["src/bcl", "src/blink.py", "src/bof.py", "src/bdos/bdio.h", "src/bdos/bdio.b"]:
+            self.check([path], areas.AREAS)
+            ruled = [a for patterns, a in areas.RULES
+                     if any(fnmatch.fnmatchcase(path, p) for p in patterns)]
+            self.assertTrue(ruled, path)
+            self.assertEqual(set(ruled[0]), set(areas.AREAS), path)
 
 
 class CliTests(unittest.TestCase):

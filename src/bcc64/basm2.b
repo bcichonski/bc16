@@ -1,5 +1,6 @@
 #include basm2.h
 #link basm2a
+#link stdio
 
 #code 0x6000
 #heap 0xe000
@@ -11,6 +12,8 @@
 #include bdosargs.b
 #include bofw.b
 #include basmi.b
+#include bdioh.h
+#include stdio.h
 
 byte basm2_usage()
 {

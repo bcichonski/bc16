@@ -6,6 +6,9 @@
 #include strings.b
 #include bdostools.b
 #include bdosargs.b
+#include bdioh.h
+#include stdio.h
+#link stdio
 
 #define CATBUFSECT_ADDR 0xf800
 #define FCATATTRIBSTRING_ADDR 0xf750

@@ -15,12 +15,12 @@ Sources are in `src/bdos/`:
 |---|---|
 | `boot.basm` | boot loader (assembly, loaded at `0x0e00`) |
 | `bdos.b` | the shell (`main`) plus start-up |
-| `bdio.b` | the disk/file I/O layer and the `bdio_dispatch` dispatcher (the entry stub `bdio_call` is in `bdioa.basm`) |
+| `bdio.h`, `bdio.b` | the disk/file I/O layer and the `bdio_dispatch` dispatcher (the entry stub `bdio_call` is in `bdioa.basm`); `bdio.h` holds its prototypes (no defines: they stay in `bdioh.h`) |
 | `bdioh.h`, `bdioh.b` | `bdioh.h` holds the constants, memory addresses, error codes and call numbers and the prototypes of `bdioh.b`; `bdioh.b` holds `bdio_tracksector_add` and `bdio_printexecres` |
 | `bdosh.b` | wrappers that user programs include to call bdio |
 | `bdostools.b` | `bdio_fnormalize` (converts `name.ext` to the catalog form) |
 | `bdosargs.b` | argument helpers of the utilities (`getdrive`, `getswitch`, `argfile`, `printusage`, …); opt-in, see "Argument library" |
-| `random.b` | `random(max)`: opt-in wrapper for `BDIO_RANDOM` (`0x1a`); include it after `bdosh.b` |
+| `random.b` | `random(max)`: opt-in wrapper for `BDIO_RANDOM` (`0x1a`); it names `bdosh` as its dependency (`#include bdosh.h`, `#link bdosh`); a flat program still includes it after `bdosh.b` |
 | `ls.b`, `cp.b`, `rm.b`, `cat.b`, `cha.b`, `format.b` | system utilities |
 | `helloworld.b` | app on both discs: `HELLOWRD.PRG` is the smoke program on `os.bdd`, and the same build is on `utils.bdd` |
 | `texted.b`, `theodore.b`, `calc.b` | apps on the utilities disc (`utils.bdd`, run `b:` first) |
@@ -30,14 +30,39 @@ Sources are in `src/bdos/`:
 **Headers.** Each shared library has a `.h` next to its `.b`: `bdioh.h`, `std.h`, `stdio.h`, `strings.h`, `stdmem.h`,
 `bdosh.h`, `bdostools.h`, `bdosargs.h` and `random.h`. A header holds the library's `#define`s (they live only
 there, never copied into the `.b`) and one prototype for every function the `.b` defines, in the same order and with
-the same signature. Each `.b` starts with `#include X.h`. Programs still include the `.b` files, so the build output
-is the same as without headers. The assembler reads these headers too (`#include bdioh.h` in a `.basm`, see
-`docs/02-assembler.md`).
+the same signature. Each `.b` starts with `#include X.h`. `bdio.h` (#126) holds the prototypes of `bdio.b`; the bdio defines stay in `bdioh.h`.
+Programs still include the `.b` files, which a flat build pastes and an object build (`bc --obj`) turns into `X.h` plus a link to `X.o` (see
+"Libraries as objects"). The assembler reads `stdio.h`, `bdioh.h` and `bdosh.h` too (`#include bdioh.h` in a `.basm`, see
+`docs/02-assembler.md`), so those headers hold declarations only and include nothing.
 
-Building a program creates generated files next to it: `*.genb` (preprocessed), `*.basm`,
-`*.btap` and `*.sector(s)` (raw sectors). They are ignored by git and must be rebuilt after a fresh
+Building a program creates generated files next to it: `*.obj.basm`, `*.o` (objects), `*.prg` (the linked image that goes on the disc), `*.map`
+(its symbol map), and for the flat builds `*.genb`, `*.basm`, `*.btap`. They are ignored by git and must be rebuilt after a fresh
 clone (the pipeline command is below). Only `boot.basm` (hand-written) and `testb.sectors` (sample
 data) are committed. `os.bdd`, `utils.bdd` and the ROM are build outputs too and are not committed.
+
+## Libraries as objects
+
+Since #126 (decisions [C13](specs/memory/design-decisions.md#c13-object-mode-bc---obj-writes-a-bof-v1-object-through-bc81asmc---obj-with-f_name-globals-include-xb-reads-xh-and-links-xo-121-126)
+and [D15](specs/memory/design-decisions.md#d15-libraries-are-objects-every-disc-program-and-bdossys-is-linked-by-blinkpy-126))
+a library is a header, a source and, when it has assembly routines, a module: `X.h` (defines and prototypes), `X.b` and `Xa.basm`.
+`./buildos` builds each one into an object once, and every program links it:
+
+- **Objects.** `bc --obj X.b` writes `X.o` for `std stdio strings stdmem bdostools bdosargs bdosh bdioh bdio random` (`bdioh` is a library too: `bdioh.b`
+  holds `bdio_tracksector_add` and `bdio_printexecres`; `bdioh.h` keeps the defines). `bc81asmc --obj` writes `Xa.o` for every `*a.basm` module and
+  `src/bc/runtime.o`.
+- **Include rule.** With `--obj`, a program's `#include X.b` reads `X.h` and links `X.o` (a missing `X.h` is an error, see
+  [03-compiler.md](03-compiler.md#object-mode-bc---obj)); the library bodies are never compiled into the program. `blink.py` keeps only the
+  functions the program reaches, so each library function exists once in the image.
+- **Dependency lines.** A library names what it needs itself, at the top of `X.b`: `#include X.h`, then `#include Y.h` for each header whose
+  defines or prototypes it uses and `#link Y` for each library whose functions it calls (for example `bdostools.b` has `std.h` and `strings.h`
+  and `#link std`, `#link strings`; `bdosargs.b` also `bdosh.h`, `bdostools.h`, `stdio.h`). The headers stay declaration-only. The link of
+  `X.o` carries the `de Y` records, so blink loads the whole closure from the program's own `#link`/`#include X.b` lines. The `.b` of a library with
+  assembly routines also has `#link Xa`.
+- **Programs.** A flat `#include bdosh.b` gave a program the bdioh defines, the stdio functions and `bdio_printexecres` through `bdosh.b` ->
+  `bdioh.b` -> `stdio.b`. In object mode the program sees only the headers, so each program that uses them adds `#include bdioh.h`,
+  `#include stdio.h` and `#link stdio` after its `.b` includes (a flat build repeats them harmlessly).
+  `bdosh.o` needs `bdioh`, and `bdioh.o` needs `stdio`, so no other link line is needed. `helloworld.b` includes `std.b` and `stdio.b`.
+- **BDOS.SYS.** `bdos.b` includes `std.b`, `strings.b` and `bdio.b` (so `bdio.h` and `bdio.o`), then `bdosh.h`, `bdioh.h`, `stdio.h`.
 
 ## Library modules
 
@@ -60,7 +85,7 @@ one `.sect F_name` with `.global F_name`. A program gets them through `#link NAM
 | `basm2a.basm` | `basm2_look` (`src/bcc64`, BASM2) | `basm2.h` |
 | `fddtesta.basm` | `getFddPing` | `fddtest.b` |
 
-`bdio.b`, `bdos.b` and `fddtest.b` have no header, so their prototypes stay in the `.b`. Creating those headers is #126.
+`bdos.b` and `fddtest.b` have no header, so their prototypes stay in the `.b`. `bdio.h` (#126) holds the prototypes of `bdio.b`.
 
 The allocator is B only since #124 (decision [C15](specs/memory/design-decisions.md#c15-library-b-code-never-reads-registers-left-by-a-b-expression-assembly-helpers-return-one-value-124)). Its two helpers
 `mseeknode` and `mstackptr` are internal to `stdmem`, not library API, so their prototypes stay in `stdmem.b`. `malloc`
@@ -143,14 +168,14 @@ It has eleven entries:
 |---|---|---|---|---|
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
-| `BDOS.SYS` | `bdos/bdos.sector` | SR | 2/0 | 160 |
-| `LS.PRG` | `bdos/ls.sectors` | SRX | 12/0 | 58 |
-| `HELLOWRD.PRG` | `bdos/helloworld.sectors` | RX | 15/10 | 14 |
-| `CP.PRG` | `bdos/cp.sectors` | SRX | 16/8 | 57 |
-| `FORMAT.PRG` | `bdos/format.sectors` | SRX | 20/1 | 82 |
-| `RM.PRG` | `bdos/rm.sectors` | SRX | 25/3 | 63 |
-| `CHA.PRG` | `bdos/cha.sectors` | SRX | 29/2 | 56 |
-| `CAT.PRG` | `bdos/cat.sectors` | SRX | 32/10 | 62 |
+| `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
+| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 58 |
+| `HELLOWRD.PRG` | `bdos/helloworld.prg` | RX | 15/10 | 14 |
+| `CP.PRG` | `bdos/cp.prg` | SRX | 16/8 | 57 |
+| `FORMAT.PRG` | `bdos/format.prg` | SRX | 20/1 | 82 |
+| `RM.PRG` | `bdos/rm.prg` | SRX | 25/3 | 63 |
+| `CHA.PRG` | `bdos/cha.prg` | SRX | 29/2 | 56 |
+| `CAT.PRG` | `bdos/cat.prg` | SRX | 32/10 | 62 |
 | `TEST.B` | `bdos/testb.sectors` | RW | 36/8 | 2 |
 
 The positions and lengths are those of a build at the time of writing; `ls -a` shows the actual values.
@@ -168,11 +193,11 @@ loader and the shell work from either disc. It has seven entries:
 |---|---|---|---|---|
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
-| `BDOS.SYS` | `bdos/bdos.sector` | SR | 2/0 | 160 |
-| `TEXTED.PRG` | `bdos/texted.sectors` | RX | 12/0 | 112 |
-| `CALC.PRG` | `bdos/calc.sectors` | RX | 19/0 | 50 |
-| `HELLOWRD.PRG` | `bdos/helloworld.sectors` | RX | 22/2 | 14 |
-| `THEODORE.PRG` | `bdos/theodore.sectors` | RX | 23/0 | 38 |
+| `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
+| `TEXTED.PRG` | `bdos/texted.prg` | RX | 12/0 | 112 |
+| `CALC.PRG` | `bdos/calc.prg` | RX | 19/0 | 50 |
+| `HELLOWRD.PRG` | `bdos/helloworld.prg` | RX | 22/2 | 14 |
+| `THEODORE.PRG` | `bdos/theodore.prg` | RX | 23/0 | 38 |
 
 The positions and lengths are those of a build at the time of writing; `ls -a` shows the actual values. The
 application and game entries have no `S` attribute. Only `TEXTED.PRG` is pinned, with `at=12/0`, the first sector
@@ -300,8 +325,8 @@ In B, `#include bdosh.b` and use the wrappers:
 - **`0x1a` random:** `BDIO_RANDOM` reads the emulator RNG port `0x05` twice and joins the bytes into a
   16-bit word. The word modulo `max` is returned (slight modulo bias), or the whole word when
   `max` = 0. It does not touch `BDIO_VAR_LASTERROR` or the disc. The wrapper `random(max)` lives in
-  `random.b`, not `bdosh.b`, so programs that do not include it do not grow. `random.b` includes
-  nothing itself, so put `#include bdosh.b` before it.
+  `random.b`, not `bdosh.b`, so programs that do not include it do not grow. `random.b` includes only headers
+  (`bdosh.h`, `bdioh.h`) and links `bdosh`; in a flat build put `#include bdosh.b` before it.
 - **File names:** `Pname` is the 11-character catalog form `NAME    EXT` (space-padded, no
   dot). `bdio_fnormalize` (bdostools.b) converts `name.ext` to that form.
 - **Handles:** there is 1 write descriptor (handle `0x10|n`) and 3 read descriptors
@@ -405,7 +430,9 @@ so a program finds a missing argument by testing the first byte of the result fo
 ## Argument library (`bdosargs.b`)
 
 The six utilities (`ls`, `cp`, `rm`, `cha`, `cat`, `format`) share their argument helpers in `src/bdos/bdosargs.b`
-(issue #43, D11). `bdosargs.b` contains no `#include`. Each utility includes these files in this order:
+(issue #43, D11). `bdosargs.b` includes the headers of what it uses and links those libraries itself (`#link std`, `strings`,
+`bdosh`, `bdostools`, `stdio`; see "Libraries as objects"). Each utility includes these files in this order (the first five
+lines are the flat order, the last three are the declarations an object build needs for `printf`/`BDIO_*`):
 
 ```
 #include std.b
@@ -413,9 +440,12 @@ The six utilities (`ls`, `cp`, `rm`, `cha`, `cat`, `format`) share their argumen
 #include strings.b
 #include bdostools.b
 #include bdosargs.b
+#include bdioh.h
+#include stdio.h
+#link stdio
 ```
 
-`bdostools.b` comes before `bdosargs.b` because `argfile` calls `bdio_fnormalize`. The command line is upper-cased
+In a flat build `bdostools.b` comes before `bdosargs.b` because `argfile` calls `bdio_fnormalize`. The command line is upper-cased
 (`upstring`) before any helper reads it.
 
 `texted` does not use the library. It takes no command-line arguments, and its `l` and `s` file names are interactive
@@ -544,9 +574,10 @@ is printed.
 
 `asm.bdd` is built by `./makedisc` from `src/asm.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the
 other discs, then `BASM.PRG` at track 12, sector 0, and `BASM2.PRG` after it. The two programs are built by `./buildasm`,
-which `./buildapps` calls, into the ignored folder `src/build/asm/`. The disc is not committed and not in the release zip.
-The measured code sizes are 32,377 bytes for `BASM.PRG` (263 bytes below the 32,640-byte limit) and 28,751 bytes for
-`BASM2.PRG` (3,889 below).
+which `./buildapps` calls, into the ignored folder `src/build/asm/` (`./bcl` links `basm.prg` and `basm2.prg` there, with the bdos library
+objects copied in, the bcc64 libraries built with `bc --obj` and `basma`/`basm2a` assembled with `bc81asmc --obj`). The disc is not
+committed and not in the release zip. The linked images are 32,371 bytes for `BASM.PRG` (269 bytes below the 32,640-byte limit) and 28,745
+bytes for `BASM2.PRG` (3,895 below); the flat compile is 6 bytes longer each.
 
 Boot `asm.bdd` in drive A and put the work disc in drive B. Both programs are on A, so they run from the `A>` prompt, and
 the drive prefix names the work disc:
@@ -561,10 +592,10 @@ basm2 b:prog       PROG.BAI on B -> PROG.O on B
 From `src/` (the scripts pick the interpreter themselves: `winpty python` on Git Bash, else `python3`):
 
 ```bash
-./buildos      # bcOS ROM + boot loader + bdos shell
-./buildtools   # ls cp format rm cha cat
-./buildapps    # helloworld texted theodore calc, and the assembler programs (buildasm)
-./makedisc     # convert each .btap to sectors, then build a fresh os.bdd (src/disc.bddmanifest), utils.bdd (src/utils.bddmanifest) and asm.bdd (src/asm.bddmanifest)
+./buildos      # bcOS ROM + boot loader, runtime.o, the library objects, then BDOS.SYS (bdos/bdos.prg, linked by ./bcl)
+./buildtools   # ls cp format rm cha cat (./bcl: bdos/NAME.o, NAME.prg, NAME.map)
+./buildapps    # helloworld texted theodore calc (./bcl), and the assembler programs (buildasm)
+./makedisc     # convert the boot loader to a sector, then build a fresh os.bdd (src/disc.bddmanifest), utils.bdd (src/utils.bddmanifest) and asm.bdd (src/asm.bddmanifest) from the .prg files
 ./run          # start the emulator; enter "os.bdd" when asked for the disk name
 ```
 
@@ -572,10 +603,15 @@ A fresh clone must build first. Run the whole pipeline once: `cd src && ./buildo
 It recreates every ignored file that `disc.bddmanifest`, `utils.bddmanifest` and `asm.bddmanifest` use, the ROM, `os.bdd`, `utils.bdd` and `asm.bdd`. `./run` prints this command
 when the ROM or `os.bdd` is missing. `python3 run_tests.py` runs it before the e2e tests.
 `debug`, `fddtest` and the programs in `src/bc/code/` are not part of the pipeline; build them on demand
-with `./bcc` (for example `./bcc bdos/debug`).
+with `./bcc` (the flat build, for example `./bcc bdos/debug`).
 
-A single program can also be built with the console command `bcc bdos/ls` (after
-`pip install -e .`), and the emulator started with `bc64 bc81asmc/bcOS/bcos_v1_2_0.b81`.
+A single disc program is built with `./bcl bdos/ls` (it needs the objects `./buildos` makes: `runtime.o` and the library objects). The
+console command `bcc bdos/ls` (after `pip install -e .`) is the flat build, not what goes on the disc. The emulator starts with
+`bc64 bc81asmc/bcOS/bcos_v1_2_0.b81`.
+
+How a program gets on a disc: `./bcl` writes `bdos/NAME.prg` (blink's raw image loaded at `#code`, no header) and the manifest line names
+it (`LS.PRG  bdos/ls.prg  SRX`); `BDOS.SYS` is `bdos/bdos.prg`, and `BASM.PRG`/`BASM2.PRG` are `build/asm/basm.prg`/`basm2.prg`. No
+generated `.sectors` file is involved. `makedisc` only converts the boot loader (`btap2bin`) and runs `ftool mkdisc`.
 
 `makedisc` uses `ftool.py`:
 

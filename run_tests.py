@@ -80,7 +80,7 @@ TIERS = ("full", "quick", "happy")
 def missing_disc_source(manifest_path=MANIFEST):
     """Return the first SOURCE file named in the disc manifest that doesn't exist, or None.
 
-    The e2e tests read the build intermediates (.sector/.sectors) that the manifest names;
+    The e2e tests read the build outputs that the manifest names (the linked .prg images and boot.sector);
     they are not committed, so a fresh clone has to build them first. Paths in the manifest
     are relative to its own folder; "-" (the generated catalog) has no source.
     """

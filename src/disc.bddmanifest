@@ -1,6 +1,8 @@
 # System disc manifest, built by `./ftool mkdisc disc.bddmanifest os.bdd` (see ftool_mkdisc.py).
 # Columns: NAME.EXT  SOURCE  ATTRIBS  [OPTIONS]
-#   SOURCE  - file path relative to this manifest (- for DISC.CAT, which the tool generates)
+#   SOURCE  - file path relative to this manifest (- for DISC.CAT, which the tool generates); BDOS.SYS and the
+#             programs are the .prg images blink.py links (buildos, buildtools, buildapps, buildasm),
+#             boot.sector is converted from boot.btap by makedisc
 #   ATTRIBS - letters from R W X S (read, write, execute, system)
 #   OPTIONS - role=boot|catalog|system  the first three lines, in this order
 #             at=T/S                    exact start (decimal); default: right after the previous file's slot
@@ -12,13 +14,13 @@ BOOTSECT.BIN  bdos/boot.sector          SR   role=boot at=0/0 max=1
 # bdio's catalog v1 is fixed: 0/1 for 31 sectors (248 entries).
 DISC.CAT      -                         SR   role=catalog at=0/1 max=31
 # The boot loader reads sectors 0x20..0xbf (2/0..11/15, 160 sectors) to 0x0f00.
-BDOS.SYS      bdos/bdos.sector          SR   role=system at=2/0 max=160
+BDOS.SYS      bdos/bdos.prg             SR   role=system at=2/0 max=160
 # The first sector after the loader range.
-LS.PRG        bdos/ls.sectors           SRX  at=12/0
-HELLOWRD.PRG  bdos/helloworld.sectors   RX
-CP.PRG        bdos/cp.sectors           SRX
-FORMAT.PRG    bdos/format.sectors       SRX
-RM.PRG        bdos/rm.sectors           SRX
-CHA.PRG       bdos/cha.sectors          SRX
-CAT.PRG       bdos/cat.sectors          SRX
+LS.PRG        bdos/ls.prg               SRX  at=12/0
+HELLOWRD.PRG  bdos/helloworld.prg       RX
+CP.PRG        bdos/cp.prg               SRX
+FORMAT.PRG    bdos/format.prg           SRX
+RM.PRG        bdos/rm.prg               SRX
+CHA.PRG       bdos/cha.prg              SRX
+CAT.PRG       bdos/cat.prg              SRX
 TEST.B        bdos/testb.sectors        RW

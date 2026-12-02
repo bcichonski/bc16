@@ -5,6 +5,8 @@
 #include stdmem.b
 #include bdosh.b
 #include random.b
+#include stdio.h
+#link stdio
 
 #define PINPUTBUFLEN 32
 #define MAXSTOPS 100

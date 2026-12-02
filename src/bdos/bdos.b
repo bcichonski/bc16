@@ -8,6 +8,8 @@
 #include strings.b
 #include bdio.b
 #include bdosh.h
+#include bdioh.h
+#include stdio.h
 
 #define FNAMETEMP_ADDR 0x5fe0
 #define FNAMETEMP_SIZE 0x0b

@@ -1015,5 +1015,81 @@ class PaddedObjectTests(Pass2TestCase):
         self.assertEqual(padded.image, b'\x11\xff\x11\xff' + b'\xa8\x60\x08\xb0' + b'\x00\xb0')
 
 
+class MapOutputTests(Pass2TestCase):
+    """`--map FILE` (D9): the symbol map of a clean link."""
+
+    prg = OutputTests.prg
+    run_blink = OutputTests.run_blink
+
+    def map_path(self):
+        return os.path.join(self.main_dir, 'hello.map')
+
+    def test_map_text_header_symbols_sorted_and_end(self):
+        self.std(main_calls('helper'))
+        link = self.resolve()
+        self.assertOk(link)
+        lines = blink.map_text(link).splitlines()
+        self.assertEqual(lines[0], '; bc81asmc map hello.prg (linked by blink)')
+        self.assertEqual(lines[1], '; org 0x6000 end 0x600a')
+        self.assertEqual(lines[2:], ['0x6004 label F_main', '0x6008 label helper', '0x600a label __end'])
+
+    def test_map_includes_heap_when_defined(self):
+        self.std(runtime_extra=lambda w: w.addr(bof.ADDR_HEAP, 0x7000))
+        link = self.resolve()
+        self.assertOk(link)
+        self.assertIn('0x7000 label __heap', blink.map_text(link).splitlines())
+
+    def test_map_parses_with_both_readers(self):
+        self.std(main_calls('helper'))
+        text = blink.map_text(self.resolve())
+        sys.path.insert(0, os.path.join(SRC, 'bc81asmc'))
+        sys.path.insert(0, os.path.join(os.path.dirname(SRC), 'scripts'))
+        import bc81asmc_listing
+        import check_memory_map
+        parsed = bc81asmc_listing.read_map(text)
+        self.assertEqual((parsed.org, parsed.end), (0x6000, 0x600a))
+        self.assertEqual(parsed.value_of('__end'), 0x600a)
+        path = self.map_path()
+        with open(path, 'w', encoding='utf8') as fh:
+            fh.write(text)
+        org, end, symbols = check_memory_map.read_map(path)
+        self.assertEqual((org, end, symbols['__end']), (0x6000, 0x600a, 0x600a))
+
+    def test_cli_map_flag_writes_map_and_prg(self):
+        self.std(main_calls('helper'))
+        completed = self.run_blink(os.path.join(self.main_dir, 'hello'), '--lib', self.lib_dir,
+                                   '--map', self.map_path())
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        with open(self.map_path(), encoding='utf8') as fh:
+            self.assertIn('0x600a label __end', fh.read().splitlines())
+        self.assertTrue(os.path.isfile(self.prg()))
+        self.assertEqual(sorted(os.listdir(self.main_dir)), ['hello.map', 'hello.o', 'hello.prg'])
+
+    def test_no_map_flag_writes_no_map(self):
+        self.std()
+        self.assertEqual(self.run_blink(os.path.join(self.main_dir, 'hello'), '--lib', self.lib_dir).returncode, 0)
+        self.assertFalse(os.path.exists(self.map_path()))
+
+    def test_error_writes_no_map_and_keeps_an_old_one(self):
+        self.std(main_calls('nowhere'))
+        completed = self.run_blink(os.path.join(self.main_dir, 'hello'), '--lib', self.lib_dir,
+                                   '--map', self.map_path())
+        self.assertEqual(completed.returncode, 1)
+        self.assertFalse(os.path.exists(self.map_path()))
+        with open(self.map_path(), 'w') as fh:
+            fh.write('old')
+        completed = self.run_blink(os.path.join(self.main_dir, 'hello'), '--lib', self.lib_dir,
+                                   '--map', self.map_path())
+        self.assertEqual(completed.returncode, 1)
+        with open(self.map_path()) as fh:
+            self.assertEqual(fh.read(), 'old')
+
+    def test_write_map_refuses_a_link_with_errors(self):
+        self.std(main_calls('nowhere'))
+        with self.assertRaises(ValueError):
+            blink.write_map(self.resolve(), self.map_path())
+        self.assertFalse(os.path.exists(self.map_path()))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,7 +1,18 @@
 #!/bin/bash
 # Builds the assembler programs BASM.PRG and BASM2.PRG (src/bcc64) in the ignored staging folder build/asm.
 # The host compiler resolves #include relative to the main file, so the bdos libraries and the bcc64 sources
-# are copied into one folder and compiled there (the way the e2e tests do). Called by buildapps.
+# are copied into one folder and compiled there (the way the e2e tests do), together with the bdos library
+# objects (bdos/*.o, built by buildos). The bcc64 libraries (rdr pre bofw basmi) are compiled with bc --obj and
+# the hand-written modules (basma basm2a) assembled with bc81asmc --obj there; then ./bcl links basm and basm2
+# into build/asm/basm.prg and build/asm/basm2.prg (the sources in asm.bddmanifest). Called by buildapps.
+# Pick the Python interpreter: winpty python on Git Bash (Windows), else python3, else python.
+if command -v winpty >/dev/null 2>&1; then
+    PY="winpty python"
+elif command -v python3 >/dev/null 2>&1; then
+    PY="python3"
+else
+    PY="python"
+fi
 trap "exit 1" TERM
 export TOP_PID=$$
 
@@ -16,17 +27,30 @@ check_exit_code()
 echo staging assembler sources in build/asm...
 rm -rf build/asm
 mkdir -p build/asm
-cp bdos/*.b bdos/*.h bcc64/*.b bcc64/*.h build/asm/
+cp bdos/*.b bdos/*.h bdos/*.o bcc64/*.b bcc64/*.h build/asm/
+check_exit_code $?
 # the hand-written assembly modules of bcc64 (#link basma, #link basm2a); the generated basm.basm/basm2.basm are not
 cp bcc64/basma.basm bcc64/basm2a.basm build/asm/
 check_exit_code $?
 
+for lib in rdr pre bofw basmi; do
+    echo building $lib object...
+    $PY ./bc/bc.py --obj ./build/asm/$lib.b
+    check_exit_code $?
+done
+
+for module in basma basm2a; do
+    echo building $module object...
+    $PY ./bc81asmc/bc81asmc.py --obj ./build/asm/$module.basm
+    check_exit_code $?
+done
+
 echo building basm...
-./bcc ./build/asm/basm
+./bcl ./build/asm/basm
 check_exit_code $?
 
 echo building basm2...
-./bcc ./build/asm/basm2
+./bcl ./build/asm/basm2
 check_exit_code $?
 
 echo done!

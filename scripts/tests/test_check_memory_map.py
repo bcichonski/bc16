@@ -165,6 +165,33 @@ class SyntheticMaps(unittest.TestCase):
         self.assert_fails("boot.map", "unreadable")
 
 
+class LinkedBdosMap(unittest.TestCase):
+    """A blink.py --map bdos.map has no sys_codeend: __end < 0x5d00 is checked instead."""
+
+    setUp = SyntheticMaps.setUp
+    path = SyntheticMaps.path
+    put = SyntheticMaps.put
+    assert_fails = SyntheticMaps.assert_fails
+
+    def put_linked(self, end):
+        text = map_text(0x0f00, end, {"F_main": 0x0f00, "__end": end})
+        with open(os.path.join(self.root, self.path("bdos")), "w", encoding="utf8", newline="") as handle:
+            handle.write(text)
+
+    def test_linked_map_passes(self):
+        self.put_linked(0x5cff)
+        code, out = run_check(self.root)
+        self.assertEqual(code, 0, out)
+
+    def test_linked_map_end_at_limit_fails(self):
+        self.put_linked(0x5d00)
+        self.assert_fails("bdos.map", "__end")
+
+    def test_linked_map_end_over_limit_fails(self):
+        self.put_linked(0x6000)
+        self.assert_fails("__end")
+
+
 class FreshBuild(unittest.TestCase):
     def test_fresh_build_satisfies_the_memory_map(self):
         tmp = tempfile.mkdtemp(prefix="test_check_memory_map_build_")

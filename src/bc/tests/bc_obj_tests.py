@@ -28,6 +28,10 @@ word libunused()
 }
 """
 
+LIB_H = """word libtwice(word v);
+word libunused();
+"""
+
 MAIN = """#code 0x6000
 #heap 0xf000
 #include lib.b
@@ -91,8 +95,12 @@ class ObjTests(unittest.TestCase):
     def names(self, name, tag):
         return [r.fields['name'] for r in self.records(name) if r.tag == tag]
 
-    def build_main(self):
+    def write_lib(self):
         self.write('lib.b', LIB)
+        self.write('lib.h', LIB_H)  # object mode (C13): #include lib.b reads lib.h and links lib.o
+
+    def build_main(self):
+        self.write_lib()
         self.bc_obj('prog', MAIN)
 
     def section_text(self, text, section):
@@ -111,7 +119,7 @@ class ObjTests(unittest.TestCase):
     def test_one_section_per_function_with_a_body_in_source_order(self):
         self.build_main()
         self.assertEqual(self.names('prog', bof.TAG_SECTSTAT),
-                         ['F_libtwice', 'F_libunused', 'F_helper', 'F_main', 'F_putsmsg'])
+                         ['F_helper', 'F_main', 'F_putsmsg'])
 
     def test_main_file_functions_are_global_included_ones_are_not(self):
         self.build_main()
@@ -122,7 +130,9 @@ class ObjTests(unittest.TestCase):
         self.assertNotIn('F_libunused', globls)
         text = self.basm('prog')
         self.assertNotIn('.global F_libtwice', text)
-        self.assertIn('F_libtwice:', text)
+        self.assertNotIn('F_libtwice:', text)  # the library body is not in the module, it is .extern
+        self.assertIn('.extern F_libtwice\n', text)
+        self.assertIn('F_libtwice', self.names('prog', bof.TAG_EXTRN))
 
     def test_prototype_without_body_is_extern_prototype_with_body_is_not(self):
         self.build_main()
@@ -182,7 +192,7 @@ class ObjTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'm.o')))
 
     def test_module_without_main_has_no_stub_or_cells(self):
-        self.write('lib.b', LIB)
+        self.write_lib()
         self.bc_obj('other', OTHER)
         globls = self.names('other', bof.TAG_GLOBL)
         self.assertEqual(globls, ['F_otherfn'])
@@ -191,7 +201,7 @@ class ObjTests(unittest.TestCase):
             self.assertNotIn(absent, text)
 
     def test_module_without_main_and_without_heap_compiles(self):
-        self.write('lib.b', LIB)
+        self.write_lib()
         self.bc_obj('other', OTHER)
         self.assertEqual(self.names('other', bof.TAG_GLOBL), ['F_otherfn'])
 
@@ -248,16 +258,19 @@ class ObjTests(unittest.TestCase):
             shutil.copy(os.path.join(BDOS, module + '.basm'), self.tmp)
             res = self.run_py(ASMC, '--obj', module + '.basm')
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        for library in ('std', 'stdio'):  # object mode: #include std.b links std.o
+            self.bc_obj(library)
         self.bc_obj('helloworld')
         res = self.link('helloworld')
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertTrue(os.path.exists(os.path.join(self.tmp, 'helloworld.prg')))
 
     def test_two_modules_including_the_same_library_link_without_duplicate_symbols(self):
-        self.write('lib.b', LIB)
+        self.write_lib()
+        self.bc_obj('lib')
         self.bc_obj('other', OTHER)
         self.bc_obj('prog', MAIN)
-        self.assertIn('F_libtwice', [r.fields['name'] for r in self.records('other') if r.tag == bof.TAG_SECTSTAT])
+        self.assertNotIn('F_libtwice', [r.fields['name'] for r in self.records('other') if r.tag == bof.TAG_SECTSTAT])
         res = self.link('prog')
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertNotIn('duplicate symbol', res.stderr)

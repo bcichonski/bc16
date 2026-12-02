@@ -5,13 +5,16 @@ Reference: `docs/06-bcc64.md`. Decisions C12, C16 and C17 in `docs/specs/memory/
 This folder holds the B sources of the tools that will run on the BC64 itself: the assembler (#119: `basm`, which is BASM.PRG, pass 1, and `basm2`, which is BASM2.PRG, pass 2), and later the
 linker BLINK and the compiler BCC (`docs/analysis/08-self-hosted-roadmap.md`). They are **not part of bdos**. They are
 ordinary bdos programs, and they include the bdos libraries (`std.b`, `bdosh.b`, …) from `src/bdos/`. Nothing in
-`src/bdos/` may include a file from here.
+`src/bdos/` may include a file from here. Since #126 they are linked with blink: `./buildasm` copies the bdos sources and the library
+objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/asm/`, builds `rdr pre bofw basmi` with `bc --obj` and
+`basma basm2a` with `bc81asmc --obj` there, and `./bcl` links `basm` and `basm2` into `build/asm/basm.prg` and `basm2.prg` (the sources of `asm.bddmanifest`).
 
 ## Shared modules
 
-`rdr.b` (line reader), `pre.b` (preprocessor) and `bofw.b` (BOF v1 object writer) are include libraries. Include them after
-`std.b` and `bdosh.b`, and include `rdr.b` before `pre.b`.
-- Each `X.b` starts with `#include X.h`, and every `#define` and prototype is in the header (`src/tests/test_bcc64_headers.py`).
+`rdr.b` (line reader), `pre.b` (preprocessor) and `bofw.b` (BOF v1 object writer) are include libraries; `basmi.b` is built the same way. Include them after
+`std.b` and `bdosh.b`, and include `rdr.b` before `pre.b`. In an object build each is a library object (`rdr.o`, `pre.o`, `bofw.o`, `basmi.o`).
+- Each `X.b` starts with `#include X.h`, and every `#define` and prototype is in the header (`src/tests/test_bcc64_headers.py`). Its dependency lines follow
+  (`#include Y.h` + `#link Y`, for example `rdr.b`: `std`, `bdosh`, `stdio`; `pre.b`: `std`, `rdr`, `bdosh`), so the library compiles alone (D15).
 - They have no globals and no fixed addresses: the caller provides the context blocks (`X_CTX_LEN`).
 - Function names start with `rdr_`, `pre_` or `bofw_`, and must not clash with a bdos library function (the build fails on a duplicate).
 
@@ -29,7 +32,7 @@ ordinary bdos programs, and they include the bdos libraries (`std.b`, `bdosh.b`,
   `bc8183_isa.FORMS` by `src/tests/test_basmi_forms.py` and `src/tests/test_basm2_forms.py`. A change to the ISA forms needs both.
 - `basma.basm` (`basm_scan`, `basm_strip`) and `basm2a.basm` (`basm2_look`) are the assembly modules of the hot loops (#125, C14). The
   `.h` keeps the prototypes, `basm.b` has `#link basma` and `basm2.b` has `#link basm2a`; flat `bc` finds the module next to the `.b`.
-  `src/buildasm` copies both into `build/asm/`. There is no text `asm "…"` in this folder (`src/tests/test_no_text_asm.py`).
+  `src/buildasm` copies both into `build/asm/` and assembles them with `bc81asmc --obj`. There is no text `asm "…"` in this folder (`src/tests/test_no_text_asm.py`).
   A module section that calls a B function names it `F_name` (C17).
 - Function names start with `basm_`, `basm2_` or `basmi_`. `main` is the entry point of each program and is not a library function.
 
@@ -43,6 +46,6 @@ ordinary bdos programs, and they include the bdos libraries (`std.b`, `bdosh.b`,
   `src/bc/code_size.csv`).
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
   Measure before adding.
-- **BASM.PRG has 263 bytes of room left** (32,377 of 32,640 bytes, the `bcc64/basm` row of `src/bc/code_size.csv`; BASM2.PRG
-  has 3,889 left, 28,751 bytes). Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
+- **BASM.PRG has 269 bytes of room left** (the linked image is 32,371 of 32,640 bytes; the flat compile, the `bcc64/basm` row of `src/bc/code_size.csv`, is 6 bytes
+  longer; BASM2.PRG has 3,895 left, 28,745 bytes). Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
 

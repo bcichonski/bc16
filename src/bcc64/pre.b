@@ -1,4 +1,10 @@
 #include pre.h
+#include std.h
+#include bdosh.h
+#include rdr.h
+#include bdioh.h
+#link std
+#link rdr
 
 byte pre_isblank(byte char)
 {

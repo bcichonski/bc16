@@ -4,6 +4,7 @@ Run from scripts/: python3 -m unittest discover -s tests -t . -p "test_*.py"
 """
 
 import contextlib
+import hashlib
 import io
 import os
 import shutil
@@ -348,6 +349,65 @@ class Modules(TempTree):
         self.assertEqual(failures, {})
         self.assertEqual(self.run_main("--record")[0], 0)
         self.assertEqual(len(self.csv_lines()), 2)
+
+
+MANIFEST = "# comment\nBDOS.SYS  bdos/bdos.prg  SR  role=system\nLS.PRG  bdos/ls.prg  SRX  # tail\nTEST.B  bdos/testb.sectors  RW\n"
+
+
+def fake_link(images):
+    """A build_linked seam: writes the images {rel: (bytes, org)} and their maps in tmp/src."""
+    def build(root, tmp):
+        src = os.path.join(tmp, "src")
+        for rel, (image, org) in images.items():
+            path = os.path.join(src, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(image)
+            with open(path[:-4] + ".map", "w", encoding="utf8") as handle:
+                handle.write("; bc81asmc map x.prg (linked by blink)\n; org 0x%04x end 0x6100\n" % org)
+        return src, None
+    return build
+
+
+class LinkedImages(TempTree):
+    def test_no_manifests_no_prg_ids(self):
+        self.assertEqual({}, code_size.discover_prg(self.root))
+
+    def test_prg_ids_come_from_the_manifests(self):
+        self.write("src/disc.bddmanifest", MANIFEST)
+        self.write("src/utils.bddmanifest", "HELLO.PRG  bdos/helloworld.prg  RX\nLS.PRG  bdos/ls.prg  RX\n")
+        self.write("src/asm.bddmanifest", "BASM.PRG  build/asm/basm.prg  RX\n")
+        self.assertEqual({"prg/basm": "build/asm/basm.prg", "prg/bdos": "bdos/bdos.prg",
+                          "prg/helloworld": "bdos/helloworld.prg", "prg/ls": "bdos/ls.prg"},
+                         code_size.discover_prg(self.root))
+
+    def test_measure_image_is_length_org_and_image_hash(self):
+        build = fake_link({"bdos/x.prg": (b"\x01\x02\x03", 0x6000)})
+        src, _ = build(self.root, self.tmp)
+        found = code_size.measure_image(os.path.join(src, "bdos", "x.prg"))
+        self.assertEqual((0x6000, 3), (found.start, found.size))
+        self.assertEqual(hashlib.sha256(b"\x01\x02\x03").hexdigest()[:12], found.sha)
+
+    def test_record_then_check_a_prg_row(self):
+        self.write("src/utils.bddmanifest", "LS.PRG  bdos/ls.prg  RX\n")
+        with unittest.mock.patch.object(code_size, "build_linked", fake_link({"bdos/ls.prg": (b"abcd", 0x6000)})):
+            self.assertEqual(0, self.run_main("--record")[0])
+            self.assertEqual(2, len(self.csv_lines()))
+            self.assertIn(",prg/ls,0x6000,4,", self.csv_lines()[1])
+            self.assertEqual(0, self.run_main("--check")[0])
+            code, out, _ = self.run_main()
+            self.assertIn("prg/ls", out)
+        with unittest.mock.patch.object(code_size, "build_linked", fake_link({"bdos/ls.prg": (b"abce", 0x6000)})):
+            code, _, err = self.run_main("--check")
+            self.assertEqual(1, code)
+            self.assertIn("prg/ls: code changed", err)
+
+    def test_failed_link_build_fails_the_prg_ids(self):
+        self.write("src/utils.bddmanifest", "LS.PRG  bdos/ls.prg  RX\n")
+        with unittest.mock.patch.object(code_size, "build_linked", lambda root, tmp: (tmp, "link build failed: x")):
+            code, _, err = self.run_main()
+        self.assertEqual(1, code)
+        self.assertIn("prg/ls: link build failed", err)
 
 
 if __name__ == "__main__":

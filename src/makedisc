@@ -1,4 +1,7 @@
 #!/bin/bash
+# Builds the three discs from their manifests: os.bdd (disc.bddmanifest), utils.bdd (utils.bddmanifest) and
+# asm.bdd (asm.bddmanifest). The boot sector is converted from boot.btap here; BDOS.SYS and every program go on
+# the discs as the .prg images blink.py linked (buildos, buildtools, buildapps, buildasm).
 trap "exit 1" TERM
 export TOP_PID=$$
 
@@ -13,58 +16,6 @@ check_exit_code()
 echo creating os disk...
 echo converting bootloader to sectors...
 ./ftool btap2bin bdos/boot.btap bdos/boot.sector
-check_exit_code $?
-
-echo converting bdos to sectors...
-./ftool btap2bin bdos/bdos.btap bdos/bdos.sector
-check_exit_code $?
-
-echo converting ls to sectors...
-./ftool btap2bin bdos/ls.btap bdos/ls.sectors
-check_exit_code $?
-
-echo converting cp to sectors...
-./ftool btap2bin bdos/cp.btap bdos/cp.sectors
-check_exit_code $?
-
-echo converting hello world to sectors...
-./ftool btap2bin bdos/helloworld.btap bdos/helloworld.sectors
-check_exit_code $?
-
-echo converting format to sectors...
-./ftool btap2bin bdos/format.btap bdos/format.sectors
-check_exit_code $?
-
-echo converting rm to sectors...
-./ftool btap2bin bdos/rm.btap bdos/rm.sectors
-check_exit_code $?
-
-echo converting cha to sectors...
-./ftool btap2bin bdos/cha.btap bdos/cha.sectors
-check_exit_code $?
-
-echo converting cat to sectors...
-./ftool btap2bin bdos/cat.btap bdos/cat.sectors
-check_exit_code $?
-
-echo converting texted to sectors...
-./ftool btap2bin bdos/texted.btap bdos/texted.sectors
-check_exit_code $?
-
-echo converting theodore to sectors...
-./ftool btap2bin bdos/theodore.btap bdos/theodore.sectors
-check_exit_code $?
-
-echo converting calc to sectors...
-./ftool btap2bin bdos/calc.btap bdos/calc.sectors
-check_exit_code $?
-
-echo converting basm to sectors...
-./ftool btap2bin build/asm/basm.btap build/asm/basm.sectors
-check_exit_code $?
-
-echo converting basm2 to sectors...
-./ftool btap2bin build/asm/basm2.btap build/asm/basm2.sectors
 check_exit_code $?
 
 echo building os disc from disc.bddmanifest

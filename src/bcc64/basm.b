@@ -12,6 +12,7 @@
 #include rdr.b
 #include pre.b
 #include basmi.b
+#include bdioh.h
 
 byte basm_usage()
 {
