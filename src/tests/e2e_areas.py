@@ -81,6 +81,7 @@ MODULE_AREA = {
     "test_e2e_basm_workflow": "bcc64",
     "test_e2e_basm_user_errors": "bcc64",
     "test_e2e_basm_disc_headers": "bcc64",
+    "test_e2e_bcc64_blink": "bcc64",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
@@ -106,6 +107,7 @@ HAPPY = (
     "test_e2e_bcos.BcosMonitorTests.test_dump_write_print",
     "test_e2e_shared_modules.SharedModulesTests.test_ac1_texted_plain_includes_defines_to_object_file",
     "test_e2e_basm_workflow.BasmWorkflowTests.test_texted_basm_basm2_blink_run",
+    "test_e2e_bcc64_blink.BlinkHelloTests.test_blink_hello_equals_blink_py_and_runs",
     "test_e2e_rom",
     "test_e2e_toolchain",
     "test_e2e_return",
