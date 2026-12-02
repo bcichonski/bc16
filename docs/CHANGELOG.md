@@ -12,6 +12,233 @@ PR on GitHub, and drafts from the diff. The format for an entry is in
 
 ---
 
+## [105] BLINK, the linker on the BC64 — 2026-12-02
+
+Tags: `bdos` `apps` `build` `tests` `docs`
+PR: [#206](https://github.com/bcichonski/bc16/pull/206)
+Builds on: #117, #119, #126, #129
+
+### What was built
+- New BC64 program BLINK (`src/bcc64/blink.b`, `blink.h`): `blink [d:]name` links `NAME.O`, `RUNTIME.O` and every object reached through `NEED` records into `NAME.PRG`, byte-identical to `blink.py`. Objects are searched on the drive of `NAME.O`, then on A. Its tables sit at fixed addresses (`BL_VARS` at `0xd000` up to the name table at `0xfc00`); a full table is `too many <what>` and nothing is written.
+- All checks (pass 1, mark, layout, image size, `#heap`/`#codelimit`, relative jumps) run before `NAME.PRG` is created. An existing `NAME.PRG` is an error and is left alone; on disc full BLINK deletes only the empty file it just created.
+- `src/buildasm` builds and links `blink`; `BLINK.PRG` is added to `src/bcc.bddmanifest` (the compiler disc).
+- New e2e modules `test_e2e_bcc64_blink.py`, `_blink_link.py`, `_blink_errors.py` and `_blink_bdos.py` (links `BDOS.SYS` on the BC64), in the `bcc64` area.
+- Docs: BLINK sections in `docs/06-bcc64.md` and `docs/05-bdos.md`, decision C19.
+
+### Key decisions reflected in the diff
+- `blink.py` is the specification and the oracle: BLINK repeats its module list, layout order, linker symbols and fix encodings (C19).
+- One program, no overlays, and no RDR/PRE/BOFW. The code is 27,217 bytes (5,423 left below the PRG limit), far above the 8–11 KB estimate; linking `BDOS.SYS` takes 133 s on the emulator.
+- BLINK never replaces an existing `.PRG` (owner, #105 A2) and has no copy of bdio's allocation rule: disc full is read from the gap `bdio_fcreate` chose.
+
+---
+
+## [129] Compiler disc bcc.bdd, assembler disc basm.bdd, work disc work.bdd — 2026-12-02
+
+Tags: `bdos` `filesystem` `build` `tests` `docs`
+PR: [#204](https://github.com/bcichonski/bc16/pull/204)
+Builds on: #119, #126
+
+### What was built
+- New manifests: `src/bcc.bddmanifest` (bootable compiler disc for drive A: system files, `LS`, `CP`, `RM`, `TEXTED`, `RUNTIME.O`, the library `.O` and `.H` files, read-only), `src/work.bddmanifest` (empty work disc for drive B: boot sector, `DISC.CAT`, `BDOS.SYS` only). `src/asm.bddmanifest` is renamed to `src/basm.bddmanifest` and gains the nine library headers.
+- `src/ftool_mkdisc.py`: manifest option `kind=text` encodes a host text file as a TextEd file (as `ftool importtext` does); encoding errors are a `MkdiscError` naming the manifest line, raised before anything is written. mkdisc prints the free sectors of each disc.
+- `src/makedisc` builds all five images (`os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd`, `work.bdd`); `scripts/make_release.py` ships them in the bc64 release zip (`BC64_BUILT_FILES`) and refuses a missing one.
+- The library `bdostools` is renamed `bdostls` (`bdostls.b`/`.h`) so `X.O`/`X.H` are valid disc names; every utility's include is updated.
+- New tests: `test_ftool_mkdisc_text.py`, `test_disc_text_files.py`, `test_e2e_bcc_disc.py`, `test_e2e_bcc_work.py`, `test_e2e_basm_disc_headers.py`; the BASM e2e tests use the new disc names.
+- Docs: decision D16, disc layout and free sectors in `docs/05-bdos.md`, README release notes.
+
+### Key decisions reflected in the diff
+- Every text file on a disc is TextEd (owner, #129); RDR's plain-text reading stays for host files and tests only.
+- Library stems are at most 8 characters; discs are named after their tools (`bcc`, `basm`, `work`).
+- An all-zero image does not work as a work disc: it needs the three system entries so the bdos tools can open the catalog.
+
+---
+
+## [127] Compiler: asm "…" text only behind --asm-extensions (B 1.4) — 2026-12-02
+
+Tags: `compiler` `tests` `docs`
+PR: [#193](https://github.com/bcichonski/bc16/pull/193)
+Builds on: #120, #122, #125
+
+### What was built
+- `bc --asm-extensions` (`src/bc/bc.py`, `bc_ast.py`): the text form `asm "…";` is accepted only with the flag, which is a keyword of `preprocess()`/`compile()` and a `Context` field (default off). Without it the statement is a compile error that quotes the text and names the raw form, `#link`/`.basm` and the flag; no `.basm` is written.
+- The samples in `src/bc/code/` (`declarations.b`, `stdio.b`, `stdmem.b`) are rewritten without text asm; existing compiler tests that use text asm pass the flag.
+- New `src/bc/tests/bc_asm_extensions_tests.py`; `src/tests/test_no_text_asm.py` updated.
+- Docs: decision C18, `docs/03-compiler.md`, the roadmap and doc 07 notes.
+
+### Key decisions reflected in the diff
+- The owner chose (2026-11-30) to keep text asm as a host-only extension rather than drop it; no build script or `code_size.py` passes the flag, so all shared code is B 1.4.
+- The flag covers the whole compile, including `#include`d files (assumption A1, for the owner to confirm).
+
+---
+
+## [128] bdos shell search path: active drive, then the other drive — 2026-12-02
+
+Tags: `bdos` `tests` `docs`
+PR: [#202](https://github.com/bcichonski/bc16/pull/202)
+Builds on: #125
+
+### What was built
+- `src/bdos/bdos.b`: a plain program name is searched on the active drive, then (only on "not found", `E0`) on the other drive; `X:NAME` searches drive X only; a bare `a:`/`b:` still switches the drive. The shell reselects the active drive before the program starts, so the program and the prompt keep it.
+- `src/bdos/bdio.b`: `bdio_execute` becomes `bdio_load`, which finds, loads and checks a program and returns `BDIO_FEXEC_OK`; the shell's `execute` then calls `putnl()` and `bdio_run(BDIO_USERMEM)`.
+- `src/tests/e2e_harness.py` mounts a blank disc in B when a test names none (`write_blank_disc`), so the `Disk B name:` prompt never eats a typed line; `test_bc64_smoke.py` does the same.
+- New `src/tests/test_e2e_search_path.py` (9 scenarios: fallback to A, active drive wins, prefixes, no fallback with a prefix, bare drive letters).
+- Docs: decision D14, "Shell" in `docs/05-bdos.md`.
+
+### Key decisions reflected in the diff
+- The search order is fixed, not configurable. The rule is "the other drive", always: the amendment that searched B only after B was selected was reverted by the owner in PR #202.
+- `b:xyz` used to switch the drive and ignore `xyz`; it now runs `XYZ.PRG` from B.
+
+---
+
+## [126] Libraries as .h + .o; every disc program and BDOS.SYS linked by blink.py — 2026-12-01
+
+Tags: `compiler` `b-stdlib` `bdos` `apps` `build` `tests` `docs`
+PR: [#203](https://github.com/bcichonski/bc16/pull/203)
+Builds on: #117, #121, #122, #123, #124, #125
+
+### What was built
+- `bc --obj` include rule: `#include X.b` reads `X.h` from `X.b`'s folder and adds `X` to the `#link` list, so the object gets a `de X` record; a missing `X.h` is an error. This replaces #121's private library copies: each library function exists once, in `X.o`.
+- Every bdos library starts with `#include X.h`, then `#include Y.h`/`#link Y` for what it uses; new header `src/bdos/bdio.h`; the bcc64 libraries (`rdr`, `pre`, `bofw`, `basmi`) follow the same layout. Programs add `#include bdioh.h`/`stdio.h` and `#link stdio` where they use them.
+- New script `src/bcl` (`bc --obj` then `blink.py --map`). `buildos` assembles `runtime.basm` and every `*a.basm`, compiles every library with `bc --obj` and links `BDOS.SYS`; `buildtools`, `buildapps` and `buildasm` link each program. The disc manifests name `.prg` files and `makedisc` converts only the boot sector.
+- `src/blink.py --map FILE` writes the global symbols in the `bc81asmc --map` format, only on a clean link.
+- New tests: `test_library_needs.py`, `test_disc_manifest_sources.py`, more `test_blink.py` and `test_areas.py` cases.
+- Docs: decision D15, C13 updated, `src/bdos/CLAUDE.md`.
+
+### Key decisions reflected in the diff
+- Dependencies live in the library source, not the header: BASM's PRE reads `stdio.h`, `bdioh.h` and `bdosh.h`, so those stay free of `#include`/`#link` (D15).
+- Flat mode (`./bcc`) stays for the ROM, the boot loader, `debug`, `fddtest` and the e2e probe programs.
+- Every linked image is 6 bytes shorter than its flat compile (CHA.PRG loses a sector).
+
+---
+
+## [200] Tests: faster emulator, quick e2e tier, CI area timeout 60 min — 2026-12-01
+
+Tags: `emulator` `tests` `build` `docs`
+PR: [#201](https://github.com/bcichonski/bc16/pull/201)
+Builds on: #175
+
+### What was built
+- `src/bc64/bc8183_cpu.py`: the F register is computed from the flag bits directly and `set_flag` updates one bit, instead of looping over the flags dict; covered by new `src/bc64/tests/test_cpu_fast_path.py`.
+- `run_tests.py --tier quick`: `full` without the whole runs of the `SLOW` modules (their `HAPPY` ids stay). With `--changed`, a slow module runs whole when one of its `SLOW_PINS` sources or its test file changed. `src/tests/e2e_areas.py` gains `SLOW`, `SLOW_PINS` and `pinned_modules`.
+- CI e2e area jobs time out after 60 minutes instead of 20 (`.github/workflows/tests.yml`).
+- New tests `test_run_tests_changed.py`, `test_run_tests_e2e_options.py`, more `test_areas.py` cases. README "Testing" states the development loop.
+
+### Key decisions reflected in the diff
+- Development loop: `--group unit` plus `--group e2e --changed origin/master --tier quick`; the full suite once before pushing (OQ-1, answered by the owner on PR #201).
+- `SLOW` (modules over 120 s in a 12-job run) is kept by hand.
+
+---
+
+## [125] bdio entry stub + B dispatcher; no text asm left in src/bdos and src/bcc64 — 2026-12-01
+
+Tags: `compiler` `bdos` `abi` `tests` `docs`
+PR: [#199](https://github.com/bcichonski/bc16/pull/199)
+Builds on: #119, #122
+
+### What was built
+- Flat `bc` (`bc_ast.py`): a B function referenced as `.extern F_name` by a loaded `#link` module gets the label `F_name` and is kept by the dead-code closure (C17); new `bc_module_call_b_tests.py`.
+- `src/bdos/bdioa.basm`: the `bdio_call` entry stub (stores A, CSCI, DSDI at `sys_stackhead`, calls `F_bdio_dispatch`), `bdio_install` (writes the stub address into slot `0x37`), `bdio_run` and `bdio_fddout`. `bdio.b`'s former `bdio_call` body becomes `bdio_dispatch(regA, regCSCI, regDSDI)`; `bdio_execute` starts programs with the B call `bdio_run(BDIO_USERMEM)`.
+- `bdos_halt()` (`kil`) moves to `bdosa.basm`; `putdecwnl` calls `putnl()`.
+- BASM's and BASM2's hot loops move from text asm into new modules `src/bcc64/basma.basm` and `basm2a.basm`.
+- New `src/tests/test_no_text_asm.py` (no text `asm "…"` in `.b`/`.h` under `src/bdos` and `src/bcc64`) and `test_bcc64_modules.py`.
+- Docs: decisions C17 and D13.
+
+### Key decisions reflected in the diff
+- Starting a program through a B call puts the dispatcher's frame above `bdio_execute`'s, fixing a bdio call from a program overwriting `bdio_execute`'s locals (D13).
+- Each bdio call costs two extra calls; `BDOS.SYS` grew from 17,966 to 18,114 bytes. The stub's argument layout is copied by hand from `bdio_dispatch`.
+
+---
+
+## [119] BASM, the assembler on the BC64 (basm + basm2, .BAS to .o) — 2026-12-01
+
+Tags: `assembler` `bdos` `apps` `build` `tests` `docs`
+PR: [#197](https://github.com/bcichonski/bc16/pull/197)
+Builds on: #114, #115, #118
+
+### What was built
+- Two BC64 programs: `basm` (`src/bcc64/basm.b`, `basm.h`) reads `NAME.BAS`, chooses the form of each statement and writes `NAME.BAI`; `basm2` (`basm2.b`, `basm2.h`) encodes the `.BAI` and writes `NAME.O`, byte-identical to `bc81asmc --obj`, then deletes the `.BAI`. Errors print `NAME.EXT:line: error: text` and delete the unfinished output.
+- The `.BAI` format lives in one shared module, `src/bcc64/basmi.b`/`basmi.h`.
+- `src/buildasm` (called by `buildapps`) builds both into `src/build/asm/`; `./makedisc` builds the disc `asm.bdd` (`src/asm.bddmanifest`).
+- `runtime.basm`, the `src/bdos/*a.basm` modules and `bdioh.h` are re-wrapped to 80-character lines so the BC64 can read them; output unchanged.
+- A large e2e suite in the `bcc64` area: `test_e2e_basm_*` (parse, CLI, errors, workflow, objects, `ad` records, fix kinds, the runtime and the six library modules) and `test_e2e_basm2_*`, plus unit tests `test_basm2_forms.py`, `test_basmi_forms.py`, `test_basmi_records.py`.
+- Docs: decision C16, BASM in `docs/06-bcc64.md` and `docs/05-bdos.md`.
+
+### Key decisions reflected in the diff
+- Two passes joined by a binary `.BAI`, because the shared base alone is 26,677 bytes: BASM is 32,377 bytes (263 bytes of room left), BASM2 28,751.
+- `.assert` is skipped with a warning; pass 2's name table caps names at about 150.
+
+---
+
+## [124] stdmem allocator without the dsdi side effect — 2026-11-30
+
+Tags: `b-stdlib` `bdos` `tests` `docs`
+PR: [#196](https://github.com/bcichonski/bc16/pull/196)
+Builds on: #122
+
+### What was built
+- `src/bdos/stdmem.b` has no `asm` left: `malloc` takes the node from the new helper `mseeknode(size)` and derives `next = #(node + 2)` in B; `mtotal` uses the new `mstackptr()`. Both helpers are in `src/bdos/stdmema.basm` and return one value in `csci`.
+- New e2e module `src/tests/test_e2e_stdmem.py` (area `bdos`).
+- Docs: decision C15, "Library modules" in `docs/05-bdos.md`.
+
+### Key decisions reflected in the diff
+- Library B code never reads registers left by a B expression; an assembly helper returns exactly one value and keeps no state (C15). Rejected: the runtime scratch cell `sys_seektmp`, a data cell in the module, a second `mseek` call.
+- Each allocation makes one more call, so allocating programs grow slightly.
+
+---
+
+## [123] printf as an assembly module following the variadic ABI — 2026-11-30
+
+Tags: `b-stdlib` `bdos` `abi` `tests` `docs`
+PR: [#195](https://github.com/bcichonski/bc16/pull/195)
+Builds on: #113, #122
+
+### What was built
+- `printf` moves from `stdio.b` to `F_printf` in `src/bdos/stdioa.basm`, reading its arguments by the G16 variadic rule (count at offset 0, format at 2, argument *i* at `4 + 2·i`). Supports `%s`, `%w`, `%x`, `%n`, `%%`; a value directive with no argument left prints nothing, a trailing `%` ends the output.
+- `stdio.h` keeps the prototype; the `PRINTF_*` directive defines are hex values, since `bc` pastes module defines as written and the assembler takes no char immediates.
+- `sys_stdprntf` has no user any more and is dropped from the runtime output.
+- New e2e module `src/tests/test_e2e_printf.py` (all directives in one session).
+- Docs: "printf" in `docs/05-bdos.md`, `docs/03-compiler.md`.
+
+---
+
+## [122] Library asm routines move to .basm modules — 2026-11-30
+
+Tags: `compiler` `b-stdlib` `bdos` `build` `tests` `docs`
+PR: [#194](https://github.com/bcichonski/bc16/pull/194)
+Builds on: #114, #116, #121
+
+### What was built
+- The 30 library functions whose body was only `asm "…"` move to modules `stda`, `stdioa`, `stringsa`, `stdmema`, `bdosha`, `bdioa`, `bdosa` and `fddtesta` (`src/bdos/*a.basm`); the `.b` files keep a prototype and a `#link` line.
+- Flat `bc` (`bc.py`, `bc_ast.py`, `bc_stdlib.py`): `#link NAME` reads `NAME.basm` (main source folder, then `src/bdos`) and pastes the sections a program uses, after the runtime fragments, through the C9 closure. Errors for a body that clashes with a module export, two modules exporting one name, or a malformed module.
+- `./buildos` assembles each module to `src/bdos/<name>.o`; the modules trigger every e2e area.
+- New `src/bc/tests/bc_module_tests.py` and `src/tests/test_bdos_modules.py`.
+- Docs: decision C14, "Library modules" in `docs/05-bdos.md`.
+
+### Key decisions reflected in the diff
+- A bridge until #126: the module routines are hand copies of the compiled bodies, and every program keeps its size (`code_size.py`).
+- The `#link` line goes in the `.b` that held the body, not in a header, so a header included by two `.b` files cannot define a routine twice.
+
+---
+
+## [121] bc --obj writes BOF objects — 2026-11-30
+
+Tags: `compiler` `assembler` `build` `tests` `docs`
+PR: [#191](https://github.com/bcichonski/bc16/pull/191)
+Builds on: #115, #116, #117, #120
+
+### What was built
+- `bc --obj file.b` (`bc.py`, `bc_ast.py`) writes `file.obj.basm` and runs `bc81asmc --obj` on it to produce `file.o`, module named after the stem. Each function of the main file is a `.global F_name` in its own `.sect`; prototypes and other referenced labels are `.extern`; referenced runtime `.def` constants are copied. `#link` becomes `de`; `#code`/`#heap`/`#codelimit` become `ad` records. `--obj` with `--btap` is a usage error.
+- The entry stub sits at the head of `F_main`'s section: sets `sys_stackhead` to `__end` and `sys_heaphead` to `__heap`, calls `F_main`. A module with `main` and no `#heap` is an error.
+- Assembler (`bc81asmc_pre.py`, `_obj.py`, `_grammar.py`): `#code`, `#heap` and `#codelimit` lines write `ad` records with `--obj` and do nothing in a flat build (A15); identifiers may start with `_` (for `__end`, `__heap`).
+- New tests: `bc_obj_tests.py`, `bc81asmc_addr_directives_tests.py`, `bc81asmc_leading_underscore_tests.py`, e2e `test_e2e_bc_obj.py`. CI rejects a tracked `X.obj.basm`.
+- Docs: decisions C13 and A15, `docs/02-assembler.md`, `docs/03-compiler.md`.
+
+### Key decisions reflected in the diff
+- No second object writer: `bc` emits object-mode assembly and `bc81asmc --obj` (the one BOF writer) assembles it; flat output stays byte-identical.
+- Functions from `#include`d `.b` files are module-private copies (replaced by #126's include rule); the compiler does no dead-code elimination, the linker does.
+
+---
+
 ## [118] Shared B modules RDR, PRE and BOFW for the BC64 toolchain — 2026-11-30
 
 Tags: `bdos` `compiler` `build` `tests` `docs`

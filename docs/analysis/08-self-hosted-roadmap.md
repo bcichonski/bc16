@@ -9,8 +9,8 @@ The order is: **fixes** (emulator, assembler, compiler, bdos) → **host assembl
 → **assembler on the BC64** → **linker on the BC64** → **compiler passes** → chaining.
 
 The "Done" column marks finished steps with the PR that closed the issue (status on
-2026-11-30: phases 0 and 1 are done; in phase 2 step 36 is done; in phase 3 step 38 is done
-and step 39 (#121) is next).
+2026-12-02: phases 0–3 are done; phase 4 is next, starting with step 49 (#130); no step is
+in progress).
 
 Work one step at a time, top to bottom. Steps inside the same phase and track can sometimes
 run in parallel (the "Track" column), but every step depends only on steps above it.
@@ -97,10 +97,17 @@ of A14 can go).
 | Step | Done | Issue | What |
 |---|:-:|---|---|
 | 36 | ✅ #182 | #118 | shared B modules: texted reader (RDR), preprocessor (PRE), object writer (BOFW) |
-| 37 |  | #119 | `BASM.PRG`, starting with a size spike. #118 measured B at ~27–30 bytes per line: RDR + PRE + BOFW + `std`/`bdosh` already take ~26.7 KB of the 32,640-byte limit, so the spike must choose passes, asm modules or overlays |
+| 37 | ✅ #197 | #119 | `BASM.PRG`, starting with a size spike. #118 measured B at ~27–30 bytes per line: RDR + PRE + BOFW + `std`/`bdosh` already take ~26.7 KB of the 32,640-byte limit, so the spike must choose passes, asm modules or overlays. **Chosen:** two programs, `basm` and `basm2`, joined by a `.BAI` file (C16); linked, `BASM.PRG` is 32,371 bytes (269 left) and `BASM2.PRG` 28,745 |
 
 **Exit:** `runtime.basm` and sample modules assembled on the BC64 are byte-identical to
 `bc81asmc --obj`; an assembly program goes texted → `basm` → `blink.py` → runs.
+
+**Exit check (2026-12-02):** met. `src/tests/test_e2e_basm_obj_runtime.py` assembles
+`runtime.basm` with `basm` + `basm2` on the BC64 and compares the object with `bc81asmc --obj`
+(up to `END`); `test_e2e_basm_lib_1.py` … `_6.py` do the same for the library modules.
+`test_e2e_basm_workflow.py` types a program in TextEd, assembles it with `basm`/`basm2`,
+links it with `blink.py` and runs it. Finding: `BASM.PRG` has only 269 bytes of room below the
+PRG limit, so any growth must move to `basm2` or a shared module.
 
 ## Phase 3: B objects on the host, then the linker on the BC64
 
@@ -109,19 +116,31 @@ Steps 38–45 don't depend on phase 2 and can run in parallel with it.
 | Step | Done | Issue | What |
 |---|:-:|---|---|
 | 38 | ✅ #185 | #120 | `bc`: raw-byte `asm` statement and `#link` |
-| 39 |  | #121 | `bc --obj`: `F_name` symbols, externals from prototypes, a section per function. In progress: draft PR #191 |
-| 40 |  | #122 | the 30 assembly routines with a B header move to `.basm` modules |
-| 41 |  | #123 | `printf` as an assembly module (variadic ABI) |
-| 42 |  | #124 | `stdmem` allocator without the `dsdi` side effect |
-| 43 |  | #125 | bdio entry stub + B dispatcher, the rest of the `asm` in bdos |
-| 44 |  | #126 | libraries split into `.h` + `.o`; every disc program and `BDOS.SYS` linked by `blink.py` |
-| 45 |  | #127 | remove `asm "…"` from `bc`. **Decided (2026-11-30, owner):** keep it as a host-only extension behind `--asm-extensions`, not usable in shared code ([C18](../specs/memory/design-decisions.md)) |
-| 46 |  | #128 | shell search path: active drive, then A |
-| 47 |  | #129 | development disc and assembler disc |
-| 48 |  | #105 | **`BLINK.PRG`**, the linker on the BC64 |
+| 39 | ✅ #191 | #121 | `bc --obj`: `F_name` symbols, externals from prototypes, a section per function |
+| 40 | ✅ #194 | #122 | the 30 assembly routines with a B header move to `.basm` modules |
+| 41 | ✅ #195 | #123 | `printf` as an assembly module (variadic ABI) |
+| 42 | ✅ #196 | #124 | `stdmem` allocator without the `dsdi` side effect |
+| 43 | ✅ #199 | #125 | bdio entry stub + B dispatcher, the rest of the `asm` in bdos |
+| 44 | ✅ #203 | #126 | libraries split into `.h` + `.o`; every disc program and `BDOS.SYS` linked by `blink.py` |
+| 45 | ✅ #193 | #127 | remove `asm "…"` from `bc`. **Decided (2026-11-30, owner):** keep it as a host-only extension behind `--asm-extensions`, not usable in shared code ([C18](../specs/memory/design-decisions.md)) |
+| 46 | ✅ #202 | #128 | shell search path: active drive, then A. **Delivered:** the active drive, then the other drive (A from B, B from A); `X:NAME` searches only X (D14) |
+| 47 | ✅ #204 | #129 | development disc and assembler disc. **Delivered:** `bcc.bdd` (compiler disc), `basm.bdd`, `work.bdd`, all TextEd, in the release zip (D16); `bdostools` renamed `bdostls` |
+| 48 | ✅ #206 | #105 | **`BLINK.PRG`**, the linker on the BC64 |
 
 **Exit:** host-built `HELLO.O` + library objects linked on the BC64 give the same bytes as
 `blink.py`.
+
+**Exit check (2026-12-02):** met. `src/tests/test_e2e_bcc64_blink.py` links a host-built
+`HELLO.O` with `RUNTIME.O` and the library objects of `bcc.bdd` on the BC64 and compares
+`HELLO.PRG` with `blink.py`'s image, then runs it; `test_e2e_bcc64_blink_link.py` (two modules,
+and `CHA`) and `test_e2e_bcc64_blink_bdos.py` (`BDOS.SYS`) do the same for bigger links.
+Findings for phase 4: BLINK is 27,217 bytes (estimate 8–11 KB) and links `BDOS.SYS` in about
+133 s of emulator time. With BLINK on it, the compiler disc `bcc.bdd` has 179 free sectors
+of 832 (BLINK took 213), and the three BCC passes go on the same disc (each adds its line to
+`bcc.bddmanifest`): at BLINK's size each they do not fit, so #106–#108 have to plan the disc
+space too (smaller passes, or the passes on a disc of their own). B code is ~30 bytes per statement, so
+BCC passes need the size spike planned in #106 and will likely put hot loops in `.basm`
+modules, as BASM did (`basma`, `basm2a`, #125).
 
 ## Phase 4: the compiler on the BC64
 
