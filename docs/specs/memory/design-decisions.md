@@ -1128,6 +1128,49 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ---
 
+### C20. The BC64 compiler is three programs on one double-sided development disc, planned after the code-size step (#209)
+- **Purpose:** plan #106–#108 on what BASM, BASM2 and BLINK measured, not on doc 07's first estimates, so that every program
+  fits one PRG with room to spare and the disc and speed costs are known before a pass is written. Decided by the owner
+  2026-12-03.
+- **Rationale:** tool code in B is ~17 bytes per source line (~30 per statement), not 12, and doc 07's line counts were 2.0–2.5×
+  too low (BASM 2.2×, BLINK 1.6–2.4×). At that size doc 07's BCC (32.0–35.5 KB) and BCC2 (40.7–50.8 KB) do not fit one PRG
+  (limit 32,640 B). Generated code is the lever: 19 % of it is frame moves around calls, 36 % is variable access, so the
+  code-size step (#211–#214, roadmap 48g–48j) takes about 30–35 % off it, and only then do three programs fit. The formats
+  between passes are the contract, so a program can move work to a neighbour without touching the formats.
+- **Usage:**
+  - planning rule: line estimate × 2.0–2.5, at 17 B per line, plus ~3.4 KB base per program, a driver and a reader/writer
+    per format; after #211–#214 every part except the base scales by 0.65–0.70 (low × 0.65, high × 0.70). A program is planned
+    only if its **post-lever high** estimate is ≤ 30,640 B (2 KB under the file limit of 32,640 B);
+  - **exactly three programs, a hard limit** (decided by the owner 2026-12-03: "just 3, no trigger for 4, must be at most 3
+    or fail"): `BCC` (RDR + PRE + lexer, `NAME.B` + `.H` to `.TOK`), `BCC2` (statements, expressions, symbols, scopes, frames,
+    checks, `.TOK` to `.IR`), `BCC3` (code templates, raw `asm`, BOFW, `.IR` to `NAME.O`). After the levers they are
+    22.0–25.9, 27.6–36.6 and 16.7–20.1 KB, 66.3–82.6 KB in all against 91.9 KB of room, so three always fit in total;
+  - `.TOK` and `.IR` keep the formats of doc 07, so the oracles `bc --tok` (#130) and `bc --ir` (#131) stay valid. Changing
+    `.IR` to make BCC2 fit needs the owner;
+  - BCC2 is the tight program: 30,640 B is its hard budget (it keeps 10.3 KB of the 40,958 B of user memory for data and
+    stack). If its spike (#107, measured after #211–#214) is over, #107 brings it under **inside the three programs**, in this
+    order: (1) hand-written `.basm` modules for hot and table code (C14, ~0.5–1.5 KB); (2) moving work that does not change
+    the `.IR` contract to a neighbour with room (identifier interning and keyword lookup into BCC, constant shortcuts into
+    BCC3); (3) the #17 inline code model, if 48b chose it. Moving name resolution or frame layout into BCC3 changes `.IR`
+    and needs the owner. **A fourth program is not an option**: if nothing brings BCC2 under budget, #107 fails and goes back
+    to the owner;
+  - prerequisite: #211–#214 (in that order) and #216 come before phase 4; doc 07's size table is re-measured after them;
+  - disc plan: one development disc, double-sided (#216: 128 tracks, 1,856 allocatable sectors) in A, always: the tools,
+    BLINK, the library `.O` and `.H` files and BCC, BCC2, BCC3, 1,172–1,300 sectors used (an estimate that does not count the
+    levers' saving on today's files). The work disc (`work.bdd`, D16, double-sided) in B, always: sources, project `.H`,
+    temporary files, `.O`, `.PRG`. A compile and a link need **no disc swap**. `basm.bdd` stays its own disc;
+  - speed budget, in emulator instructions: compiling `helloworld.b` through the three programs, loads included, ≤ 30 M (BCC
+    12 M, BCC2 10 M, BCC3 8 M), linking it with BLINK ≤ 15 M. It is enforced by the `max_instructions` of the e2e tests in
+    #106–#108;
+  - status: decided by the owner 2026-12-03 (pass count, disc plan, code-size step, speed budget).
+- **Trade-offs:** three programs mean BCC2 may be over budget before the levers and the in-three remedies are applied, and
+  the plan depends on #211–#214 and #216 landing first. A hard limit means a failed spike goes back to the owner instead of
+  being solved by a fourth program. Three programs load three times and write two temporary formats (`.TOK`, `.IR`) on B. The
+  estimates are not measurements; the spikes of #106–#108 replace them.
+  Reference: `docs/analysis/07-self-hosted-compiler.md`, `docs/analysis/08-self-hosted-roadmap.md` (phase 3.1).
+
+---
+
 ## bcOS (`src/bc81asmc/bcOS/`)
 
 ### O1. The ROM stays minimal; features go to libraries or bdos
