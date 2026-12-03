@@ -1,7 +1,7 @@
 # #209 issue updates for #106, #107, #108 (T4)
 
-**Status**: drafted by T4 (Plan Revision A2). Not applied. `/grind` applies this text to the issue bodies only after the
-owner approves the plan (Assumption A2). Nothing here edits an issue.
+**Status**: drafted by T4 (Plan Revision A2); **applied to #106, #107 and #108 on 2026-12-03 after the owner approved**.
+The live issue bodies are the reference from now on.
 
 **Source**: doc 07 (`docs/analysis/07-self-hosted-compiler.md`, sections "The compiler (BCC, BCC2, BCC3)", "Memory budget
 of the compiler", "Which disc holds what", "Speed") is the source of truth for every number below. The old lines were read
