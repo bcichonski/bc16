@@ -15,7 +15,7 @@
     "spec_plan": {
       "status": "done",
       "plan_file": "/c/workspace/bc16-209/docs/specs/plans/209-Re-Baseline-Compiler-Pass-Sizes-Disc-and-Speed.md",
-      "revision": "A1",
+      "revision": "A2",
       "amendments": [
         {
           "id": "A1",
@@ -28,6 +28,17 @@
             "missing-task \u2014 commit lever measurement scripts"
           ],
           "result": "A1 \u2014 FINAL \u2014 tasks amended: T2, T3, T4; added: T5",
+          "status": "done"
+        },
+        {
+          "id": "A2",
+          "source": "owner",
+          "requested_by": "owner",
+          "requests": [
+            "contradiction \u2014 exactly 3 programs, no trigger for 4, more = fail",
+            "wrong-fact \u2014 speed budget confirmed"
+          ],
+          "result": "A2 \u2014 FINAL \u2014 tasks amended: T2, T3, T4",
           "status": "done"
         }
       ]

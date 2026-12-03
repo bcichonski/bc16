@@ -1,6 +1,6 @@
 # Progress — 209 Re-baseline compiler pass sizes, disc space and speed
 
-Plan revision: A1
+Plan revision: A2
 Wave snapshot: 9285f42476a5d6a5bf169642432e171dd6af4a59 bc16
 
 | Task | Title | Depends on | Complexity | Status | Notes |
