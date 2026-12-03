@@ -16,7 +16,7 @@ Related pages: [03-compiler.md](03-compiler.md) (host compiler analysis),
 
 | Question | Answer |
 |---|---|
-| Can a simple B compiler fit in user memory? | **Yes, as six programs** (`BCC` … `BCC6`, proposed in #209, decision C20; the owner confirms). n passes are fine (decided 2026-11-09), so the compiler is split until each program's high estimate is at most 30,640 B, 2 KB under the 32,640 B file limit. At the density measured on BASM and BLINK (about 17 B per source line) the whole compiler is 126.8–151.0 KB of code. The three passes planned before 2026-12-02 don't fit: BCC would be 32.0–35.5 KB and BCC2 40.7–50.8 KB. Six programs are 18.6–27.4 KB each, each with at least 13 KB of user memory left for data and stacks. See the [memory budget](#memory-budget-of-the-compiler). |
+| Can a simple B compiler fit in user memory? | **Yes, as exactly three programs** (`BCC`, `BCC2`, `BCC3`; decided by the owner 2026-12-03, decision C20), **after the code-size step** #211–#214. Each program has a hard budget of 30,640 B, 2 KB under the 32,640 B file limit, and more than three programs is a failure of the plan, not an option. At the density measured on BASM and BLINK (about 17 B per source line) the three programs are 32.0–35.5, 40.7–50.8 and 23.8–27.2 KB of code today, so before the step no three-program cut fits. The step's code-model levers cut generated code by an estimated 30–35 %, which makes them 22.0–25.9, 27.6–36.6 and 16.7–20.1 KB: BCC and BCC3 fit with room, BCC2 is the tight one and is brought under its budget inside the three. See the [memory budget](#memory-budget-of-the-compiler). |
 | Is `#include` feasible? | **Yes.** bdos has 3 buffered read handles, so the main file plus two nested levels can be open at once. The real problem is that today's `#include` pastes whole library *bodies*. On the machine that means compiling about 6 KB of library code and about 200 `#define`s for every program. Split them: headers (`.h`, declarations and `#define`s) are included as text; bodies are compiled once to `.o` files and linked. |
 | Can programs be longer than user memory? | **Not today, and not by much without work.** The catalog stores a file's length in one byte, so a `.PRG` is at most 255 sectors (32,640 bytes): *less* than user memory. Plan A keeps the file system as it is: bigger programs use overlays (the linker writes extra files, each under 32 KB, that the runtime loads into a fixed area) or chaining (one program asks the shell to run the next). Both work with today's file API plus one small bdos addition. Plan B, only if plan A isn't enough, is a 2-byte file length in catalog v2. |
 | What about linking? | **It is the easiest part, and the most useful.** A two-pass linker over object files needs a few KB of tables. It can also drop unused functions, which is roadmap item 5a ("drop unused code", #16), and that shrinks every program on the disc, not only the compiled ones. Build it on the host first (Python), then port it to B. |
@@ -24,13 +24,15 @@ Related pages: [03-compiler.md](03-compiler.md) (host compiler analysis),
 | Should the compiler write assembly text, like the host one? | **No.** `texted.basm` is 208 KB and `bdos.basm` 256 KB, both bigger than a whole disc (128 KB). The compiler writes machine code for its own templates directly: it uses only about 30 fixed instruction templates. An assembler still runs on the machine, as a separate tool (next row). |
 | How is assembly code handled, and is there an assembler on the BC64? | **Assembly lives in its own modules** (decided 2026-11-11). `.basm` → assembler → `.o` and `.b` → compiler → `.o` write the same object format, and the linker joins them. Assembly routines follow the B calling convention, so B calls them like B functions, and they can call B. The compiler keeps only a **raw-byte `asm`** statement for a few inline instructions (`asm 0xa8, :poke16;`), so it contains no assembler. `BASM` runs on the BC64 as its own tool, **before** the linker and the compiler (order changed 2026-11-19). See [mixing B and assembly](#mixing-b-and-assembly) and [the assembler](#the-assembler-basm). |
 
-**Verdict:** a B compiler and linker on the BC64 are feasible on today's machine, without
-hardware or file-system changes, as a compiler of six programs on two compiler discs (re-planned in #209 from
-measured sizes; the three passes planned before don't fit), a 2-pass linker and an assembler. A compile of
-`helloworld` has a budget of 30 M emulator instructions, about a minute. The order that makes it work (changed on
+**Verdict:** a B compiler and linker on the BC64 are feasible on today's machine, with no
+hardware or file-system change other than logically double-sided discs (#216: 128 tracks, the same catalog), as a compiler of exactly three programs
+(re-planned in #209 from measured sizes, after the code-size step #211–#214), a 2-pass linker and an assembler, all
+on one development disc. A compile of `helloworld` has a budget of 30 M emulator instructions (about a minute), its
+link 15 M. The order that makes it work (changed on
 2026-11-19) is: fixes in the emulator, assembler, compiler and bdos → object files from the
 host assembler and a reference linker → assembler on the BC64 → B objects and split
-libraries on the host, then the linker on the BC64 → compiler on the BC64. The step-by-step
+libraries on the host, then the linker on the BC64 → the code-size step (#211–#214) and
+double-sided discs (#216) → compiler on the BC64. The step-by-step
 list with issue numbers is [08-self-hosted-roadmap.md](08-self-hosted-roadmap.md). The
 [phases](#phased-plan) below have exit criteria for each step. Self-hosting (the compiler
 compiling its own source on the BC64) is a later, optional step.
@@ -175,8 +177,8 @@ Separate compilation is needed anyway.
 *declarations*, not *code*.
 
 **3. "The compiler reads some lines, emits tokens, stores metadata into `.o` files."**
-Agreed. It's the plan: a compiler of six passes, where each pass is its own program, reads one
-file and writes one file. See [the compiler](#the-compiler-bcc-to-bcc6). Two
+Agreed. It's the plan: a compiler of exactly three passes, where each pass is its own program, reads one
+file and writes one file. See [the compiler](#the-compiler-bcc-bcc2-bcc3). Two
 constraints shape it:
 - **One write handle.** Each pass writes exactly one file, so all the "metadata" a later
   pass needs must travel *inside* that file. For example, identifier names go into the
@@ -206,53 +208,38 @@ answers).
 ## Proposed architecture
 
 ```
- drive A while compiling: front-end disc   drive B: work disc (always)
+ drive A: development disc (always)          drive B: work disc (always)
+ double-sided, #216
  ┌──────────────────────────────────┐        ┌──────────────────────────────┐
- │ BDOS.SYS                         │        │ HELLO.B   (texted)           │
- │ BCC.PRG     reader + #include    │──────► │ HELLO.I   (BCC, temporary)   │
- │ BCC2.PRG    lexer                │        │ HELLO.TOK (BCC2, temporary)  │
- │ BCC3.PRG    statements           │        │ HELLO.STM (BCC3, temporary)  │
- │ STD.H STDIO.H BDIOH.H …          │        │ HELLO.EXP (BCC4, temporary)  │
- └──────────────────────────────────┘        │ HELLO.IR  (BCC5, temporary)  │
- drive A while compiling: back-end disc      │ HELLO.O   (BCC6 output)      │
- ┌──────────────────────────────────┐        │ HELLO.PRG (BLINK output)     │
- │ BDOS.SYS                         │        │ UTIL.B UTIL.H UTIL.O  (more) │
- │ BCC4.PRG    expressions          │        │ FAST.BAS → FAST.O  (BASM)    │
- │ BCC5.PRG    resolver             │        └──────────────────────────────┘
- │ BCC6.PRG    code generator       │
- └──────────────────────────────────┘
- drive A while linking and editing: bcc.bdd
- ┌──────────────────────────────────┐
- │ BDOS.SYS, LS, CP, RM, TEXTED     │
- │ BLINK.PRG   linker               │
- │ RUNTIME.O STD.O STDIO.O … (.O)   │
- │ STD.H STDIO.H BDIOH.H … (.H)     │
+ │ BDOS.SYS, LS, CP, RM, TEXTED     │        │ HELLO.B   (texted)           │
+ │ BCC.PRG     lexer                │──────► │ HELLO.TOK (BCC, temporary)   │
+ │ BCC2.PRG    parser               │        │ HELLO.IR  (BCC2, temporary)  │
+ │ BCC3.PRG    code generator       │        │ HELLO.O   (BCC3 output)      │
+ │ BLINK.PRG   linker               │        │ HELLO.PRG (BLINK output)     │
+ │ RUNTIME.O STD.O STDIO.O STRINGS.O│        │ UTIL.B UTIL.H UTIL.O  (more) │
+ │ STDMEM.O BDOSH.O …               │        │ FAST.BAS → FAST.O  (BASM)    │
+ │ STD.H STDIO.H BDIOH.H …          │        └──────────────────────────────┘
  └──────────────────────────────────┘
 
- A>b:                     (bcc.bdd in A)
+ A>b:
  B>texted                 (write HELLO.B)
-                          (front-end disc into A)
- B>bcc hello              HELLO.B (+ #include *.H) ──► HELLO.I
- B>bcc2 hello             HELLO.I   ──► HELLO.TOK  (deletes .I)
- B>bcc3 hello             HELLO.TOK ──► HELLO.STM  (deletes .TOK)
-                          (back-end disc into A)
- B>bcc4 hello             HELLO.STM ──► HELLO.EXP  (deletes .STM)
- B>bcc5 hello             HELLO.EXP ──► HELLO.IR   (deletes .EXP)
- B>bcc6 hello             HELLO.IR  ──► HELLO.O    (deletes .IR)
-                          (bcc.bdd into A)
+ B>bcc hello              HELLO.B (+ #include *.H) ──► HELLO.TOK
+ B>bcc2 hello             HELLO.TOK ──► HELLO.IR    (deletes .TOK)
+ B>bcc3 hello             HELLO.IR  ──► HELLO.O     (deletes .IR)
  B>blink hello            HELLO.O + A:RUNTIME.O + A:STD.O … ──► HELLO.PRG
  B>hello                  shell loads HELLO.PRG to 0x6000 and runs it
 ```
 
-This is the plan proposed in #209 (decision C20, the owner confirms): six programs on two
-compiler discs, because together they need 993–1,183 sectors and a disc has 832 for files
-(see [which disc holds what](#which-disc-holds-what)). The disc names are chosen in #106
-and #107. With `bdio_chain` (phase 5), `bcc hello` starts the chain and each pass chains to
-the next when it succeeds; the user still changes the disc in A between BCC3 and BCC4.
+This is the plan of #209 (decision C20, decided by the owner 2026-12-03): exactly three
+compiler programs, every one of them on the development disc with BLINK, the libraries and
+the headers, and **no disc swap** during a compile or a link. The development disc is
+`bcc.bdd` (D16) made double-sided by #216 (1,856 allocatable sectors instead of 832; see
+[which disc holds what](#which-disc-holds-what)). With `bdio_chain` (phase 5), `bcc hello` is
+the only command: each pass chains to the next when it succeeds.
 
-- The tools live on drive A and the work on drive B. No disc has room for the tools *and*
-  their output. Repeated compiles also eat space unless deleted space is reused (see
-  [disc prerequisites](#disc-and-bdos-prerequisites)).
+- The tools live on drive A and the work on drive B. The development disc has no room for
+  the tools *and* a project's temporary files and output. Repeated compiles also eat space
+  unless deleted space is reused (see [disc prerequisites](#disc-and-bdos-prerequisites)).
 - The shell finds programs only on the active drive. Either add a search path (active
   drive, then A), or work from A with `b:` prefixes on the file names, which every
   utility already accepts. A search path is a small change in `bdos.b` and much nicer to use.
@@ -268,52 +255,28 @@ the next when it succeeds; the user still changes the disc in A between BCC3 and
 | `RUNTIME.O`, `STD.O`, `STDIO.O`, `STRINGS.O`, `STDMEM.O`, `BDOSH.O`, `BDOSTOOLS.O` | B for the B parts, `.basm` modules for the assembly parts (`runtime.basm` from `bc_stdlib.py`, `printf` and the `peek`/`poke`/`put*` routines, …) | – | the libraries: built on the host first. On the BC64 the B parts can be rebuilt from phase 4 (compiler), the assembly parts from phase 2 (BASM) |
 | `*.H` | B | – | declarations (`#define`s and prototypes) split out of the library sources; read by the compiler and by the assembler |
 | `BLINK.PRG` | B, built on the host | BC64 | the linker |
-| `BASM.PRG` | B, built on the host | BC64 | the assembler: one assembly file in (texted format, extension `.BAS` because names are 8+3), one `.o` out. Not needed to compile B programs |
+| `BASM.PRG` | B, built on the host | BC64 | the assembler: one assembly file in (texted format, extension `.BAS` because names are 8+3), one `.o` out (with `BASM2.PRG`, C16). Not needed to compile B programs; it has its own disc, `basm.bdd` (D16) |
 | shared modules: `RDR` (texted-format reader), `PRE` (`#include`/`#define`), `BOFW` (object writer) | B | BC64 | written once for BASM (phase 2) and reused by the compiler passes. The instruction encoder `ENC` belongs to BASM alone |
-| `BCC.PRG` … `BCC6.PRG` | B, built on the host | BC64 | the compiler, in six passes (proposed in #209, C20): `.b` → `.I` → `.TOK` → `.STM` → `.EXP` → `.IR` → `.o`. The last pass writes machine code for its templates directly and copies raw `asm` bytes. It contains no assembler |
+| `BCC.PRG`, `BCC2.PRG`, `BCC3.PRG` | B, built on the host | BC64 | the compiler, in exactly three programs (C20): `.b` → `.TOK` → `.IR` → `.o`, each with a hard budget of 30,640 B. The last pass writes machine code for its templates directly and copies raw `asm` bytes. It contains no assembler |
 | `ftool importtext` / `exporttext` | Python | host | move text files between the host and texted format on a `.bdd` |
 
-### The compiler (BCC to BCC6)
+### The compiler (BCC, BCC2, BCC3)
 
-Six passes, each its own `.PRG`, each reading one file and writing one file (proposed in
-#209, decision C20; the owner confirms). The first pass is named `BCC`, not `BCC1`: it's
-the command the user types, and with chaining (phase 5) it starts the others. Until
-2026-12-02 this page planned three passes (lexer, parser, code generator); at the measured
-density two of them don't fit in a file (see the [memory budget](#memory-budget-of-the-compiler)).
-The old lexer is now BCC and BCC2, the old parser BCC3 to BCC5, the old code generator BCC6.
+Exactly three passes, each its own `.PRG`, each reading one file and writing one file
+(decision C20, decided by the owner 2026-12-03). The first pass is named `BCC`, not `BCC1`:
+it's the command the user types, and with chaining (phase 5) it starts the other two. Each
+program has a hard budget of 30,640 B (see the [memory budget](#memory-budget-of-the-compiler)).
 
 | Pass | Reads | Writes | Holds in memory | Does |
 |---|---|---|---|---|
-| **BCC** reader + preprocessor | `NAME.B` + `#include`d `.H` files (texted format) | `NAME.I` | `#define` table, include stack, one line | parses texted records (shared `RDR`), handles `#include`/`#define`/`#link`/`#code`/`#heap`/`#codelimit` (shared `PRE`), writes the expanded lines with file and line markers |
-| **BCC2** lexer | `NAME.I` | `NAME.TOK` | identifier table, one line | turns the text into tokens, drops `//` comments, interns identifiers |
-| **BCC3** statements | `NAME.TOK` | `NAME.STM` | block stack, one statement | parses declarations, functions, blocks and statements; passes each expression on as a bracket-matched token run |
-| **BCC4** expressions | `NAME.STM` | `NAME.EXP` | operator stack, one expression | turns each expression into postfix, with the host's precedence and unary quirks |
-| **BCC5** resolver | `NAME.EXP` | `NAME.IR` | function table (names, parameter types), locals of the current function | scopes and frame offsets, checks declarations and calls, spells out calls, decides the constant shortcuts, writes stack-machine IR |
-| **BCC6** code generator | `NAME.IR` | `NAME.O` | external symbol list, local label counter, one function's strings | expands each IR operation into the host compiler's code template, copies raw `asm` bytes and their fixups, writes the object records (shared `BOFW`) |
+| **BCC** lexer | `NAME.B` + `#include`d `.H` files (texted format) | `NAME.TOK` | `#define` table, include stack, one line | parses texted records, handles `#include`/`#define`/`//`, turns the text into tokens |
+| **BCC2** parser | `NAME.TOK` | `NAME.IR` | function table (names, parameter types), locals of the current function | recursive-descent parsing, scopes and frame offsets, checks declarations, writes stack-machine IR |
+| **BCC3** code generator | `NAME.IR` | `NAME.O` | external symbol list, local label counter | expands each IR operation into the host compiler's code template, copies raw `asm` bytes and their fixups, writes the object records |
 
-`.TOK` and `.IR` keep the formats below, so the planned host oracles `bc --tok` (#130) and
-`bc --ir` (#131) stay valid. `.I`, `.STM` and `.EXP` are new boundaries: this page says what
-they carry; their byte formats are designed in #106 (`.I`) and #107 (`.STM`, `.EXP`).
-
-#### `.I`: expanded source (BCC → BCC2)
-
-The source after the preprocessor, still as text. The texted record framing is gone,
-`#include` files are pasted in where they are included, `#define` lines are gone and every
-defined name is replaced by its value (whole identifiers, not inside strings, #19). Lines
-keep their text, so BCC2 lexes them as it would lex the source.
-
-- **File and line markers**, so later passes report an error in a header by its own file
-  name and texted line number. They become the `FILE` and `LINE` tokens of `.TOK`.
-- **`#link`, `#code`, `#heap` and `#codelimit` are passed through**, to become `LINK` and
-  `ADDR` tokens.
-- **BCC's own errors:** an `#include` that isn't found or is nested too deep, a full
-  `#define` table.
-- Expected size: about the source plus the text of the headers it includes.
-
-#### `.TOK`: token stream (BCC2 → BCC3)
+#### `.TOK`: token stream (BCC → BCC2)
 
 The source with everything the parser doesn't need removed: no comments, no blanks, no
-`#define`s, no `#include` lines, no texted record framing (BCC already removed the last three). What is left is one byte per
+`#define`s, no `#include` lines, no texted record framing. What is left is one byte per
 token, and a few tokens with a payload. The file starts with `'T'` and a version byte.
 
 | Byte | Token | Payload | Notes |
@@ -333,21 +296,20 @@ token, and a few tokens with a payload. The file starts with `'T'` and a version
 | `40`–`4f` | binary operators | – | `*` `/` `%` `+` `-` `&` `\|` `<<` `>>` `<=` `>=` `>` `<` `&&` `\|\|` `=` `!=` |
 | `80`–`ff` | `ID` | – | identifier number (byte − `0x80`): the first 128 names take one byte per use |
 
-- **Identifiers are interned inside the stream.** A later pass rebuilds the same name table
-  from the `NEWID` tokens as it reads. This puts the name table into the one file BCC2 is
+- **Identifiers are interned inside the stream.** BCC2 rebuilds the same name table from
+  the `NEWID` tokens as it reads. This puts the name table into the one file BCC is
   allowed to write. Function names, parameters and locals are all just identifiers here:
-  BCC2 doesn't know which is which.
-- **`#define` values are already replaced** (by BCC, in `.I`). BCC2 never sees a defined
-  name, so those names get no `NEWID`. The replacement is lexed like source text, so it can
-  be any token.
+  BCC doesn't know which is which.
+- **`#define` values are already replaced.** BCC2 never sees a defined name, so those names
+  get no `NEWID`. The replacement is lexed like source text, so it can be any token.
 - **Prototypes from headers are in the stream** as ordinary tokens, with `FILE` and `LINE`
-  markers, so later passes report an error in a header by its own file name and line.
+  markers, so BCC2 reports an error in a header by its own file name and line.
 - **Raw `asm` needs no token of its own:** the keyword, numbers, `:` + identifier, `hi` /
   `lo` (ordinary identifiers) and commas.
 - **`#code`, `#heap` and `#codelimit` are passed through** as `ADDR` tokens, like `#link`.
   They describe the finished program, so only the linker can apply them.
-- **BCC2's own errors:** a character that starts no token, an unterminated string or
-  `'c'`, a full identifier table.
+- **BCC's own errors:** a character that starts no token, an unterminated string or
+  `'c'`, an `#include` that isn't found or is nested too deep, a full `#define` table.
 
 `word main() { puts("hi"); return 0; }` on texted line 10 of `HELLO.B`:
 
@@ -370,37 +332,11 @@ of the header, the file name and two new names. A later `puts` in the same file 
 single byte `81`. Expected size for real sources: about half of the source text, because
 comments, indentation and repeated names go away.
 
-#### `.STM`: statements (BCC3 → BCC4)
-
-The program's structure with the expressions left as tokens. BCC3 parses declarations,
-prototypes, function bodies, blocks, `if`/`else`, `while`, `return` and raw `asm`, and
-checks the syntax around them. Each expression (a condition, a `return` value, an
-assignment, a call standing as a statement, an argument list) is copied on as the run of
-`.TOK` tokens it was made of, with its brackets matched, so BCC4 never has to find where an
-expression ends.
-
-- Identifiers stay `.TOK` identifier numbers; the `NEWID` tokens, `LINE`, `FILE`, `LINK`
-  and `ADDR` travel on, so later passes keep the names and the line numbers.
-- **BCC3's errors** are syntax errors outside expressions: a missing `;`, `)` or `}`, a
-  statement or declaration in the wrong place, an unsupported feature (a global).
-- Expected size: about the size of `.TOK`.
-
-#### `.EXP`: postfix expressions (BCC4 → BCC5)
-
-`.STM` with every expression turned into postfix: operands and operators in the order
-they are evaluated, with the host's precedence quirks (#18, kept in B 1.4) and its unary
-scope already applied. Calls are marked with their argument count. Everything else is
-copied from `.STM` unchanged.
-
-- **BCC4's errors** are syntax errors inside an expression: a missing operand or bracket,
-  an operator in the wrong place.
-- Expected size: about the size of `.TOK`.
-
-#### `.IR`: stack-machine IR (BCC5 → BCC6)
+#### `.IR`: stack-machine IR (BCC2 → BCC3)
 
 The program after parsing: no names of variables, no types, no syntax. What is left is a
 list of operations, **each of which is exactly one code template of the host compiler**
-(`bc_ast.py`). BCC3–BCC5 make every decision; BCC6 only looks up a template, fills in a number
+(`bc_ast.py`). BCC2 makes every decision; BCC3 only looks up a template, fills in a number
 and writes bytes. The file starts with `'I'` and a version byte, then one byte per
 operation plus a fixed payload.
 
@@ -436,7 +372,7 @@ operation plus a fixed payload.
 | `82` | `JMP` | `n(2)` | `xor a` + `jrx z, :n` |
 | `90` | `ASMB` | `count item…` | raw `asm`. An item is `00 byte`, or `01` / `02` / `03` + `sym(2)` for `:name` / `hi(:name)` / `lo(:name)` |
 
-What BCC3–BCC5 have already done, so BCC6 doesn't have to (BCC4 the order of the operators, BCC5 the rest):
+What BCC2 has already done, so BCC3 doesn't have to:
 - **Variables are offsets.** Every local and parameter is an offset from `sys_stackhead`,
   with its size in the operation (`LDVB` / `LDVW`). The offset is negative while the
   arguments of a call are being evaluated, because `sys_stackhead` has moved by then.
@@ -452,20 +388,20 @@ What BCC3–BCC5 have already done, so BCC6 doesn't have to (BCC4 the order of t
 - **Control flow is labels and jumps.** `if` is the condition, `JZ n`, the block, `LABEL n`;
   with `else` a `JMP` and a second label. `while` is `LABEL a`, the condition, `JZ b`, the
   block, `JMP a`, `LABEL b`. Labels are numbered per module.
-- **All checks are done:** undeclared names, wrong argument counts, duplicate locals. BCC6
+- **All checks are done:** undeclared names, wrong argument counts, duplicate locals. BCC3
   reports only its own limits.
 
-What is left for BCC6:
+What is left for BCC3:
 - **Choosing the short or long form** of a variable access and of `ENTER` / `LEAVE`, from
   the number in the payload.
 - **Jump offsets.** A `JMP` or `JZ` to a label already seen gets its final `jrx` offset; a
   forward one gets a placeholder and a fix entry.
 - **Runtime helpers.** `stackvar8gt16`, `peek16`, `eq16` and the others aren't in the IR.
-  BCC6 knows which helper each template calls and writes an `ee` record at its first use.
-- **Strings.** BCC6 keeps the strings of the current function in memory and writes them at
+  BCC3 knows which helper each template calls and writes an `ee` record at its first use.
+- **Strings.** BCC3 keeps the strings of the current function in memory and writes them at
   `ENDF`, each with a local label. The limit is one function's strings, not the file's.
 - **Symbol numbers.** IR symbol numbers aren't object symbol numbers, because the object
-  also has the helpers. BCC6 keeps a small table from one to the other.
+  also has the helpers. BCC3 keeps a small table from one to the other.
 
 `word main() { puts("hi"); return 0; }`:
 
@@ -484,25 +420,24 @@ What is left for BCC6:
 00                 END
 ```
 
-Expected size: 0.5–1 × the source text. The IR has no `LINE` markers: BCC6's few errors
+Expected size: 0.5–1 × the source text. The IR has no `LINE` markers: BCC3's few errors
 name the function.
 
-- BCC6 is almost table-driven: a template per operation, plus the object writer. That's
-  the reason to split BCC5 from BCC6. The resolver needs the symbol tables, the template
+- BCC3 is almost table-driven: a template per operation, plus the object writer. That's
+  the reason to split BCC2 from BCC3. The parser needs the symbol tables, the template
   expander doesn't, and the expander is where the byte-identical test is decided.
-- Instruction templates have fixed lengths, so BCC6 always knows its code offset without
+- Instruction templates have fixed lengths, so BCC3 always knows its code offset without
   an assembler.
 
 #### Rules shared by the passes
 
 - **Byte-identical output as the main test.** With the host's templates and constant
-  shortcuts, BCC–BCC6 on the emulator and `bc --obj` on the host should give the **same `.o`
+  shortcuts, BCC–BCC3 on the emulator and `bc --obj` on the host should give the **same `.o`
   bytes** for the same source. That's a much stronger test than comparing program output.
   It needs the host compiler's quirks fixed or frozen first; see
   [host prerequisites](#host-prerequisites). Each intermediate format can also be tested on
-  its own: write `.TOK` and `.IR` from Python too (`bc --tok` #130, `bc --ir` #131) and
-  compare. Whether `.I`, `.STM` and `.EXP` get host oracles too is decided in #106 and #107.
-- **Jumps.** A backward jump (`while`) targets a label BCC6 has already seen, so it writes
+  its own: write `.TOK` and `.IR` from Python too (`bc --tok` #130, `bc --ir` #131) and compare.
+- **Jumps.** A backward jump (`while`) targets a label BCC3 has already seen, so it writes
   the final `jrx` offset itself. A forward jump writes a placeholder plus a *local fixup*
   record, and the linker patches it. There's no back-patching, because a file can't be
   rewritten.
@@ -516,182 +451,187 @@ name the function.
   modules; see [mixing B and assembly](#mixing-b-and-assembly).
 - **No globals in phase 4**, unless they turn out to be cheap. A top-level `word x;` is an
   error, like any unsupported feature.
-- **Errors:** every pass up to BCC5 prints `file:line message` from the markers, stops at the
+- **Errors:** every pass prints `file:line message` from the `LINE` markers, stops at the
   first error, and doesn't chain to the next pass. Don't try to recover: on this machine
   the second error message is rarely worth the code.
-- **Clean-up:** each pass deletes its input when it succeeds (BCC2 deletes `.I`, BCC3
-  `.TOK`, …, BCC6 `.IR`; BCC leaves the source alone). A failed pass leaves its input in
-  place for inspection. So at most one pass's input and output exist at a time.
-- **Merging is allowed, on measurement.** Two neighbouring passes may become one program
-  once a spike measures that the merged program's code is at most 30,640 B. The formats are
-  the contract, so a merge only drops one writer and one reader (5–7 KB). The likeliest is
-  BCC2 + BCC3 (28.8–35.9 KB: it fits only if the lexer and the statement code come in
-  about 23 % under their high estimates). No cut into five programs fits at the high
-  estimates, which is why six are planned. A pass that grows past 30,640 B is split again.
+- **Clean-up:** each pass deletes its input when it succeeds: BCC2 deletes `.TOK`, BCC3
+  `.IR` (BCC leaves the source alone). A failed pass leaves its input in place for
+  inspection. So at most one pass's input and output exist at a time.
+- **Exactly three programs.** The compiler is BCC, BCC2 and BCC3 and nothing more (owner,
+  2026-12-03, C20). A program over its 30,640 B budget is brought under it inside the three
+  (see [BCC2](#bcc2-the-tight-program)); if that fails, the issue that writes the program
+  fails and goes back to the owner. A fourth program is not an option.
 
 ### Memory budget of the compiler
 
-Re-planned on 2026-12-02/03 in #209 (decision C20, proposed; the owner confirms). The
+Re-planned on 2026-12-02/03 in #209 (decision C20, decided by the owner 2026-12-03). The
 estimates use the planning rule of [code density](#code-density-of-the-current-compiler):
 this page's old line estimate × 2.0–2.5 at 17 B per line, measured modules at their measured
 size (RDR 6.6 KB, PRE 9.3 KB, BOFW 8.4 KB), plus per program the base (3.4 KB of runtime and
-libraries), a driver (1.7–2.1 KB) and 2.5–3.5 KB for each format reader and writer. KB here
-is 1,000 B. A program is planned when its **high** estimate is at most **30,640 B**, 2 KB
-under the 32,640 B file limit. These are estimates, not measurements; the spikes of #106–#108
-replace them.
+libraries), a driver (1.7–2.1 KB) and 2.5–3.5 KB for each format reader and writer. That
+gives the size **before** the code-size step. **After** the step (#211–#214, see
+[where the generated code goes](#where-the-generated-code-goes)) every part except the base
+scales by 0.65–0.70 (the low estimate × 0.65, the high × 0.70); the base stays 3.4 KB,
+because it is runtime and hand-written library code. KB here is 1,000 B, sectors are
+⌈bytes / 128⌉. A program is planned when its **high estimate after the step** is at most
+**30,640 B**, 2 KB under the 32,640 B file limit. These are estimates, not measurements; the
+spikes of #106–#108, after #211–#214, replace them.
 
 **Components** (own code, estimate):
 
-| Component | Old estimate (lines) | Estimate |
-|---|---|---|
-| lexer | 250 | 8.5–10.6 KB |
-| statements | 300 | 10.2–12.8 KB |
-| expressions | 350 | 11.9–14.9 KB |
-| symbols, scopes, frames, checks | 250 | 8.5–10.6 KB |
-| code templates | 200 | 6.8–8.5 KB |
-| raw `asm` | 30 | 1.0–1.3 KB |
+| Component | Old estimate (lines) | Before the step | After #211–#214 |
+|---|---|---|---|
+| lexer | 250 | 8.5–10.6 KB | 5.5–7.4 KB |
+| statements | 300 | 10.2–12.8 KB | 6.6–9.0 KB |
+| expressions | 350 | 11.9–14.9 KB | 7.7–10.4 KB |
+| symbols, scopes, frames, checks | 250 | 8.5–10.6 KB | 5.5–7.4 KB |
+| code templates | 200 | 6.8–8.5 KB | 4.4–6.0 KB |
+| raw `asm` | 30 | 1.0–1.3 KB | 0.7–0.9 KB |
 
-**The three passes planned before 2026-12-02, at this rule** (history: they were planned at
-12 B per line, without the base and the format readers and writers). Only the last fits:
+**The three programs:**
 
-| Program | Estimate | Against 30,640 B |
-|---|---|---|
-| BCC (RDR + PRE + lexer + `.TOK` writer) | 32.0–35.5 KB | over the file limit: it is BASM's first pass plus a lexer, and `BASM.PRG` is already 32,371 B |
-| BCC2 (reader + expressions + statements + symbols + `.IR` writer) | 40.7–50.8 KB | over the file limit |
-| BCC3 (reader + templates + raw `asm` + BOFW) | 23.8–27.2 KB | fits |
-| total | 96.5–113.5 KB | |
+| Program | Content | Reads → writes | Before the step | **After #211–#214** | Sectors (after) | Headroom (after, high) | Data at run time |
+|---|---|---|---|---|---|---|---|
+| BCC | RDR + PRE (texted records, `#include`, `#define`, `#link`, `#code`/`#heap`/`#codelimit`) + lexer + `.TOK` writer | `NAME.B` + `.H` → `NAME.TOK` | 32.0–35.5 KB | **22.0–25.9 KB** | 172–203 | ≥ 4.7 KB | `#define` table 3–5 KB (`bdioh.h` alone has 132 defines; on 2026-11-09 all sources had 198, 26 B each on average), include stack, stacks 2 KB |
+| BCC2 | `.TOK` reader, statements, expressions, symbols / scopes / frames / checks, `.IR` writer | `.TOK` → `.IR` | 40.7–50.8 KB | **27.6–36.6 KB** | 216–286 | fits at the low estimate; **up to 6.0 KB over** at the high one | function table about 2.5 KB (126 functions in `src/bdos`, names 11 characters on average), identifier table 1–2 KB, locals 0.5 KB, stacks 2–3 KB (recursion) |
+| BCC3 | `.IR` reader, code templates, raw `asm`, BOFW | `.IR` → `NAME.O` | 23.8–27.2 KB | **16.7–20.1 KB** | 131–158 | ≥ 10.5 KB | symbol list 1 KB, one function's strings, stacks 1 KB |
+| total | | | 96.5–113.5 KB | **66.3–82.6 KB** | 519–647 | | |
 
-**The six programs (the plan):**
+Before the step **no three-program cut fits**: BCC alone is 32.0–35.5 KB, BASM's first
+pass plus a lexer (`BASM.PRG` is already 32,371 B), and BCC2 is far over the file limit. So
+the code-size step is a prerequisite of phase 4 (the exit of phase 3.1). BCC still fits
+down to a lever saving of about 17 %. User memory is 40,958 B: BCC and BCC3 keep at least
+15 KB for data and stacks at their high estimates, BCC2 at its budget keeps 10.3 KB, more
+than the 5–8 KB its tables and stacks need.
 
-| Program | Content | Reads → writes | Estimate | Sectors | Headroom (at the high estimate) | Data at run time |
-|---|---|---|---|---|---|---|
-| BCC | RDR + PRE (texted records, `#include`, `#define`, `#link`, `#code`/`#heap`/`#codelimit`) | `NAME.B` + `.H` → `NAME.I` | 23.5–24.9 KB | 184–195 | ≥ 5.7 KB | `#define` table 3–5 KB, include stack, stacks 2 KB |
-| BCC2 | lexer, identifiers interned | `.I` → `.TOK` | 18.6–23.1 KB | 146–181 | ≥ 7.5 KB | identifier table 1–2 KB, one line |
-| BCC3 | statements, declarations, blocks; each expression passed on as a token run | `.TOK` → `.STM` | 20.3–25.3 KB | 159–198 | ≥ 5.3 KB | block stack, stacks 2 KB |
-| BCC4 | expressions to postfix, host precedence and unary quirks | `.STM` → `.EXP` | 22.0–27.4 KB | 172–215 | ≥ 3.2 KB | operator stack, stacks 2–3 KB (recursion) |
-| BCC5 | function table, scopes, frame offsets, checks, calls spelled out, constant shortcuts | `.EXP` → `.IR` | 18.6–23.1 KB | 146–181 | ≥ 7.5 KB | function table about 2.5 KB (126 functions in `src/bdos`, names 11 characters on average), identifier table 1–2 KB, locals 0.5 KB, stacks 2 KB |
-| BCC6 | code templates as bytes, raw `asm`, BOFW | `.IR` → `NAME.O` | 23.8–27.2 KB | 186–213 | ≥ 3.4 KB | symbol list 1 KB, one function's strings, stacks 1 KB |
-| total | | | 126.8–151.0 KB | 993–1,183 | | |
+<a id="bcc2-the-tight-program"></a>
+**BCC2 is the tight program; three is a hard limit.** The high estimates of the three
+programs add up to 82.6 KB against 3 × 30,640 B = 91.9 KB, so three programs always fit **in
+total**, with about 9 KB to spare; only BCC2 can be over on its own. Its spike (#107,
+measured after #211–#214) decides. If BCC2 is over 30,640 B, #107 brings it under within the
+three programs, in this order:
 
-Every program also has at least 13 KB of the 40,958 B of user memory for its data and
-stacks (the largest code is 27.4 KB), and no program needs more than about 9 KB of data.
+1. **Hand-written `.basm` modules** for its hot and table code (C14): about 0.5–1.5 KB.
+2. **Move work that doesn't change the `.IR` contract to a neighbour with room**: identifier
+   interning and keyword lookup into BCC (at least 4.7 KB of room), constant shortcuts into
+   BCC3 (at least 10.5 KB of room).
+3. **The #17 inline code model**, if roadmap step 48b chose it.
 
-- **Merging:** two neighbours may be merged once spikes measure that the merged program is
-  at most 30,640 B; see the [rules shared by the passes](#rules-shared-by-the-passes). The
-  likeliest is BCC2 + BCC3. No five-program cut fits at the high estimates.
+Moving name resolution or frame layout into BCC3 would change the `.IR` ("BCC2 makes every
+decision") and the `bc --ir` oracle (#131), so it needs the owner. **A fourth program is not
+an option:** if none of these brings BCC2 under its budget, #107 fails and goes back to the
+owner.
+
+**Levers**, and how they move the numbers:
+
+- **The code-size step #211–#214** (roadmap phase 3.1, steps 48g–48j): −30–35 % of generated
+  code, estimated on BLINK's own code; the step-by-step estimates are in
+  [where the generated code goes](#where-the-generated-code-goes). The "after" columns above
+  are built on it; each step records its measured saving in `src/bc/code_size.csv`.
+- **#17, inline variable access (step 48b):** the decision on an inline register code model;
+  #214 is the runtime-call answer to its size question. It is BCC2's third remedy.
+- **Assembly modules for hot loops (C14):** at most about 0.5–1.5 KB per program (an estimate);
+  BCC2's first remedy and a [speed](#speed) lever.
+- **#188** shrinks assembly objects (the library `*a.o` modules, `RUNTIME.O`), not the
+  passes: B objects are already 1.35–1.45 × their code.
 - **Smaller tables** if needed: names in one string pool on the heap with no fixed-size
   slots, and optionally precompiled headers (`bcc -h BDIOH.H` writes `BDIOH.HP`, a binary
   `#define` table that loads with no parsing).
 
-**Levers**, and how they move the numbers:
-
-- **#17, inline variable access (roadmap step 48b).** Today a variable access is 5 bytes
-  (`mov a, off` + `cal`), and an inline sequence can't be that short. For size it counts as
-  **0** until the spike of step 48b measures otherwise; it is a [speed](#speed) lever. If the
-  spike shows a saving of X % of generated code, every own-code figure above scales by
-  (1 − X); about 23 % would allow the BCC2 + BCC3 merge.
-- **Assembly modules for hot loops (C14).** Hand-written assembly for character
-  classification, name hashing and table scans: at most about 0.5–1.5 KB per program (an
-  estimate, not measured). Mainly a speed lever.
-- **More passes (C16-style).** Each extra program costs about 10–12 KB of disc (base, driver
-  and a writer/reader pair, about 80–95 sectors), one more program load and one more
-  temporary file.
-- **#188** shrinks assembly objects (the library `*a.o` modules, `RUNTIME.O`), not the
-  passes: B objects are already 1.35–1.45 × their code.
+History: until 2026-12-02 this page planned BCC at 17–21 KB, BCC2 at 23–27 KB and BCC3 at
+11–13 KB, from 12 bytes per source line, with the libraries but without the base, the
+format readers and writers, and with line estimates that proved 2–2.4 times low.
 
 ### Disc cost of a compile
 
 The temporary files are on the work disc in B. Each pass deletes its input when it
-succeeds, so the peak is one pass's input and output, plus the source and the `.O` files
-of earlier compiles. Sizes, against the source size S (estimates; #106 measures `.I` and
-`.TOK`, #107 `.STM`, `.EXP` and `.IR`):
+succeeds, so the peak is during BCC2: the source, `.TOK` and `.IR`, plus the `.O` files of
+earlier compiles. Sizes, against the source size S (estimates; #106 measures `.TOK`, #107
+`.IR`):
 
 | File | Size |
 |---|---|
-| `.I` | about S plus the text of the included headers |
-| `.TOK` | about 0.5 × `.I` |
-| `.STM`, `.EXP` | about the size of `.TOK` |
+| `.TOK` | about 0.5 × (S plus the text of the included headers) |
 | `.IR` | about 0.5–1 S |
 | `.O` | about 1.4 × the code: 1.35–1.45 for B objects (measured, see [code density](#code-density-of-the-current-compiler)); 1.7–1.9 for assembly objects (#115, see [object format](#object-file-format)) |
 
-For `texted.b` (S = 18.8 KB, 8.3 KB of code) the peak is S + `.I` + `.TOK` ≈ 19 + 25 +
-13 KB ≈ 57 KB, about 450 of the work disc's 832 sectors, and `TEXTED.O` is about 12 KB
-(measured with `bc --obj`: 12,077 B).
+For `texted.b` (S = 18.8 KB, 8.3 KB of code) the peak is S + `.TOK` + `.IR` ≈ 19 + 13 +
+19 KB ≈ 51 KB, about 400 of the double-sided work disc's 1,856 sectors, and `TEXTED.O` is
+about 12 KB (measured with `bc --obj`: 12,077 B).
 
 Freed space must be reused, or a work disc is full after a few compiles. Phase 0 therefore
 makes bdos reuse freed space (#41: a new file goes into the largest free gap). Deleting the
 *last* file on a disc already frees its space (the free pointer is computed from the live
-files, once the allocation bug is fixed). That doesn't help here: `.O` is written after the
-temporary files, so deleting them leaves a hole in front of it. With #41 the next compile's
+files, once the allocation bug is fixed). That doesn't help here: `.O` is written after
+`.TOK` and `.IR`, so deleting them leaves a hole in front of it. With #41 the next compile's
 temporary files go into that hole.
 
 ### Speed
 
-A budget, in emulator instructions so it doesn't depend on the host (proposed in #209,
-decision C20; the owner confirms):
+A budget, in emulator instructions so it doesn't depend on the host (decision C20,
+**confirmed by the owner 2026-12-03**):
 
 | Step | Budget | Host time at 0.49 M instructions/s |
 |---|---|---|
-| compile `helloworld.b` (17 lines, plus `std.h` 11 and `stdio.h` 21) through all six programs, program loads included | **≤ 30 M instructions** | about 60 s |
+| compile `helloworld.b` (17 lines, plus `std.h` 11 and `stdio.h` 21) through BCC, BCC2 and BCC3, program loads included | **≤ 30 M instructions**: BCC ≤ 12 M, BCC2 ≤ 10 M, BCC3 ≤ 8 M | about 60 s |
 | link it with BLINK | **≤ 15 M instructions** | about 30 s |
 
-- **What is counted:** from the first command (`bcc hello`) to the prompt after BCC6, with
-  the six program loads and runs but without the disc swaps (an e2e session per disc); for
-  the link, from `blink hello` to the prompt.
+- **What is counted:** from the first command (`bcc hello`) to the prompt after BCC3, with
+  the three program loads and runs; for the link, from `blink hello` to the prompt. There is
+  no disc swap to leave out.
 - **Where it comes from:** BASM's first pass costs 100–140 k instructions per code line
   ([../06-bcc64.md](../06-bcc64.md)), BASM2 about 100 k per statement. About 35 code lines
-  in BCC and about 30 statements in each later pass give about 4–5 M + 5 × about 3 M, plus
-  the loads. The link budget is above the measured HELLO link session (28.5 s, about 14 M,
+  in BCC and about 30 statements in each later pass give about 4–5 M + 2 × about 3 M, plus
+  the loads. #211–#213 also make the generated code faster, so the budget has a margin of at
+  least 2×. The link budget is above the measured HELLO link session (28.5 s, about 14 M,
   boot and run included).
-- **How it is measured:** each pass's e2e test runs with `max_instructions` set to its
-  share of the budget (BCC and BCC2 in #106, BCC3–BCC5 in #107, BCC6 and the whole session
-  in #108), so going over the budget fails the test. The PR records the host seconds of the
-  session run alone (`--jobs 1`).
+- **How it is measured:** each program's e2e test runs with `max_instructions` set to its
+  share (BCC in #106, BCC2 in #107, BCC3 and the whole session in #108), so going over the
+  budget fails the test. The PR records the host seconds of the session run alone
+  (`--jobs 1`).
 - **`texted.b`** (709 lines) is a recorded number in #108, not a budget.
-- The passes, compiled by today's `bc`, spend most of their time in runtime helper calls
-  (every variable access is a call): #17 and assembly modules for hot loops (C14) are the
-  speed levers. Headers add to every compile (`bdioh.h` alone is 180 lines), which is a reason
-  for precompiled headers. Disc I/O is cheap (DMA, 128 B per command).
-- The estimate used before 2026-12-02 (1,000–3,000 instructions per source line, so 5–16 s
-  for `texted.b` at 130k instructions/s) is replaced by this budget.
+- The passes spend most of their time in runtime helper calls (every variable access is a
+  call): #211–#214, #17 and assembly modules for hot loops (C14) are the speed levers.
+  Headers add to every compile (`bdioh.h` alone is 180 lines), which is a reason for
+  precompiled headers. Disc I/O is cheap (DMA, 128 B per command).
+- History: the estimate used before 2026-12-02 (1,000–3,000 instructions per source line,
+  so 5–16 s for `texted.b` at 130k instructions/s) is replaced by this budget.
 
 ## Working with the tools: discs, commands and steps
 
 ### Which disc holds what
 
-There are two drives. **Drive A holds a tools disc and is only read. Drive B holds the work
-disc, and everything a project reads or writes is on it:** sources, headers of the project,
-temporary files, `.O` files and the `.PRG`. The compiler needs two tools discs of its own
-(proposed in #209, decision C20; the owner confirms): its six programs need 993–1,183
-sectors, and a disc gives 832 sectors to files (sectors 0–191 are the system area on every
-disc, D12). So they don't fit on one disc, with or without anything else.
+There are two drives. **Drive A holds the development disc and is only read. Drive B holds
+the work disc, and everything a project reads or writes is on it:** sources, headers of
+the project, temporary files, `.O` files and the `.PRG`. Both stay in their drives for a
+whole compile and link: **no disc swap** (decision C20, decided by the owner 2026-12-03).
+That needs logically double-sided discs (#216: 128 tracks, 1,856 allocatable sectors
+instead of 832); the compiler programs and the rest of the development disc don't fit on
+today's 832 sectors.
 
 | Disc | Drive | Holds | Used (estimate) | Free (estimate) |
 |---|---|---|---|---|
-| compiler front end (new; named in #106) | A while compiling | `BCC`, `BCC2`, `BCC3` and the nine library `.H` files (about 95 sectors) | 584–669 | 163–248 |
-| compiler back end (new; named in #107) | A while compiling | `BCC4`, `BCC5`, `BCC6` | 504–609 | 223–328 |
-| `bcc.bdd` (as today, D16) | A while linking and editing | `LS`, `CP`, `RM`, `TEXTED`, `BLINK`, the library `.O` and `.H` files | 653 | 179 (measured) |
-| work disc (`work.bdd`, D16) | B always | `*.B`, the project's own `*.H`, the temporary files (`.I`, `.TOK`, `.STM`, `.EXP`, `.IR`), `*.O`, `*.PRG` | – | 832 at the start |
+| development disc (`bcc.bdd`, D16; double-sided with #216) | A, always | boot, `BDOS.SYS`, `LS`, `CP`, `RM`, `TEXTED`, `BLINK`, the library `.O` and `.H` files (653 sectors today, measured) + `BCC`, `BCC2`, `BCC3` (519–647 sectors after #211–#214) | 1,172–1,300 of 1,856 | 556–684 |
+| work disc (`work.bdd`, D16; double-sided) | B, always | `*.B`, the project's own `*.H`, `*.TOK` and `*.IR` (temporary), `*.O`, `*.PRG` | – | 1,856 at the start |
 
-The tools discs are never written during a build; the work disc always is. `BASM` stays on
-its own disc (`basm.bdd`, D16), used in drive A when assembly modules are built.
+The "used" column counts today's files at their size before the code-size step, so it is
+conservative. The development disc is never written during a build; the work disc always is.
+`BASM` (`BASM.PRG` and `BASM2.PRG`, about 480 sectors today) stays on its own disc,
+`basm.bdd` (D16), used in drive A when assembly modules are built: on the development disc
+it would not fit at the high estimate. Until #216 lands, the compiler's e2e tests may stage
+the programs on a scratch disc; #216 is in the exit of phase 3.1, before phase 4 ends.
 
-A compile runs BCC–BCC3 with the front-end disc in A, then BCC4–BCC6 with the back-end disc
-in A, then BLINK with `bcc.bdd` in A. Drive B never changes. In the e2e tests that is one
-emulator session per disc, with the work disc carried from one session to the next. The
-bigger discs of #40 (80 × 32, roadmap item 7) would put every tool on one development disc
-and remove the swaps; they are the way to one disc later, not a prerequisite.
-
-Why this way, and not sources on the compiler discs or objects on a third disc:
-- **Space.** No tools disc has room for a project: the peak of a compile of `texted.b` is
-  about 450 sectors of temporary files (see [disc cost](#disc-cost-of-a-compile)).
+Why this way, and not sources on the development disc or objects on a third disc:
+- **Space.** The development disc has room for the tools, not for a project: the peak of a
+  compile of `texted.b` is about 400 sectors of temporary files (see
+  [disc cost](#disc-cost-of-a-compile)).
 - **Builds create and delete files all the time.** With #41 freed space is reused, but it
   leaves gaps; they belong on a work disc, and A stays as it was shipped.
 - **One write handle** means one output file at a time, but it can be on either drive. So
   nothing forces the output onto a different disc than the input.
 - **The program runs where it is built:** `B>hello`.
-- **The linker needs no disc of its own.** `BLINK` and the libraries are on `bcc.bdd`, with
-  the editor.
+- **The linker needs no disc of its own.** `BLINK` and the libraries are on the development
+  disc, with the compiler and the editor.
 - **A finished program** is copied with `cp` to whatever disc should carry it.
 
 The rule the tools follow: **an output file goes to the drive of the main input file**. A
@@ -704,84 +644,60 @@ With the shell search path (#128, phase 3) the user works on B and the tools are
 A project of two source files, start to finish:
 
 ```
-B>texted                    write HELLO.B and UTIL.B (and UTIL.H)       bcc.bdd in A
-                            front-end disc into A
-B>bcc util                  UTIL.B ──► UTIL.I
-B>bcc2 util                 UTIL.I ──► UTIL.TOK
-B>bcc3 util                 UTIL.TOK ──► UTIL.STM
-B>bcc hello                 … BCC to BCC3 again ──► HELLO.STM
+B>texted                    write HELLO.B and UTIL.B (and UTIL.H)
+B>bcc util                  UTIL.B ──► UTIL.TOK
+B>bcc2 util                 UTIL.TOK ──► UTIL.IR
+B>bcc3 util                 UTIL.IR ──► UTIL.O
+B>bcc hello                 … the same three passes ──► HELLO.O
 B>bcc2 hello
 B>bcc3 hello
-                            back-end disc into A
-B>bcc4 util                 UTIL.STM ──► UTIL.EXP
-B>bcc5 util                 UTIL.EXP ──► UTIL.IR
-B>bcc6 util                 UTIL.IR ──► UTIL.O
-B>bcc4 hello                … BCC4 to BCC6 again ──► HELLO.O
-B>bcc5 hello
-B>bcc6 hello
-                            bcc.bdd into A
 B>blink hello               HELLO.O + what it needs (UTIL.O, libraries from A) ──► HELLO.PRG
 B>hello
 ```
 
-Running the front-end passes for every file before the disc swap saves swaps. From phase 5,
-`bcc hello` alone runs the passes on the disc in A (`bcc4 hello` starts the second disc).
+From phase 5, `bcc hello` alone runs the three passes. The development disc stays in A and
+the work disc in B from the first command to the last.
+
+A very small program can be built on the development disc alone, in its free space. It's
+a fallback, not the way to work.
 
 ### What the compiler does
 
-**Command line:** `bcc [drive:]name`, then `bcc2` … `bcc6` with the same argument. The
+**Command line:** `bcc [drive:]name`, then `bcc2` and `bcc3` with the same argument. The
 name has no extension. One call compiles **one main file**, `NAME.B`. A project with
 several source files compiles each one separately and links the `.O` files.
 
 **Input:** `NAME.B` and the `.H` files it includes, all in texted format. Including is
 nested at most 3 levels deep, the main file counted (3 read handles).
 
-**Output:** `NAME.O` on the drive of `NAME.B`. `NAME.I`, `NAME.TOK`, `NAME.STM`, `NAME.EXP`
-and `NAME.IR` exist only during the compile; each pass deletes its input when it succeeds.
+**Output:** `NAME.O` on the drive of `NAME.B`. `NAME.TOK` and `NAME.IR` exist only during
+the compile: each pass deletes its input when it succeeds.
 
-BCC (reader and preprocessor):
+BCC (lexer):
 1. Read the name from the command line. No name: print the usage line and stop.
 2. Open `NAME.B` for reading. Not found: error.
-3. Delete an old `NAME.I`, then create `NAME.I`.
+3. Delete an old `NAME.TOK`, then create `NAME.TOK`.
 4. Read the source record by record. Keep the texted line number of each record.
 5. For `#include file.h`: open the file (main file's drive, then A), push it on the
    include stack and continue reading from it. At its end, close it and continue the file
    below. A fourth level is the error `include too deep`.
 6. For `#define NAME value`: store it in the table. Elsewhere, replace whole identifiers
    that are in the table.
-   For `#link name`: pass it on. BCC2 makes it a `LINK` token, BCC3–BCC5 copy it into
-   the IR and BCC6 writes it as a `de` record. `#code`, `#heap` and `#codelimit` travel the
-   same way, as `ADDR` tokens and `ad` records.
-7. Write every other line, with a file and line marker when the line or file changes.
-8. At the end of the main file: close, print `ok`.
+   For `#link name`: write a `LINK name` token. BCC2 copies it into the IR and BCC3
+   writes it as a `de` record. `#code`, `#heap` and `#codelimit` travel the same way, as
+   `ADDR` tokens and `ad` records.
+7. Write every other line as tokens, with a `LINE` marker when the line or file changes.
+8. At the end of the main file: write the end token, close, print `ok`.
 
-BCC2 (lexer):
-1. Open `NAME.I`; delete an old `NAME.TOK` and create `NAME.TOK`.
-2. Turn each line into tokens, with a `LINE` token when the line changes and a `FILE`
-   token when the file changes. A new identifier is written as `NEWID`, a known one by its
-   number.
-3. At the end: write the end token, close both files, delete `NAME.I`, print `ok`.
-
-BCC3 (statements):
-1. Open `NAME.TOK`; delete an old `NAME.STM` and create `NAME.STM`.
-2. Parse prototypes, functions, blocks and statements; copy each expression on as a
-   bracket-matched token run.
-3. At the end: close both files, delete `NAME.TOK`, print `ok`.
-
-BCC4 (expressions):
-1. Open `NAME.STM`; delete an old `NAME.EXP` and create `NAME.EXP`.
-2. Turn each expression into postfix, with the host's precedence; copy the rest.
-3. At the end: close both files, delete `NAME.STM`, print `ok`.
-
-BCC5 (resolver):
-1. Open `NAME.EXP`; delete an old `NAME.IR` and create `NAME.IR`.
-2. Rebuild the identifier table from the `NEWID` tokens.
+BCC2 (parser):
+1. Open `NAME.TOK`; delete an old `NAME.IR` and create `NAME.IR`.
+2. Read tokens and rebuild the identifier table from the `NEWID` tokens.
 3. For a prototype: store the function's name and parameter sizes.
-4. For a function: give every local its frame offset, check that every called function is
-   declared, spell out the calls, and write its IR.
-5. At the end: close both files, delete `NAME.EXP`, print `ok`.
+4. For a function: parse it, give every local its frame offset, check that every called
+   function is declared, and write its IR.
+5. At the end: close both files, delete `NAME.TOK`, print `ok`.
 
-BCC6 (code generator):
+BCC3 (code generator):
 1. Open `NAME.IR`; delete an old `NAME.O` and create `NAME.O`; write the header record.
 2. For each function: write `SECTSTAT` and `GLOBL`, then expand each IR operation into its
    template in the code buffer, with fix entries. A symbol used for the first time gets
@@ -861,7 +777,7 @@ never deletes the old one. The module list costs 8 bytes per module.
 
 ```
 .basm ──BASM (bc81asmc --obj on the host)──► .o ─┐
-.b    ──BCC–BCC6 (bc --obj on the host)────► .o ─┼──BLINK (blink.py)──► .PRG
+.b    ──BCC–BCC3 (bc --obj on the host)────► .o ─┼──BLINK (blink.py)──► .PRG
 library .o files ────────────────────────────────┘
 ```
 
@@ -995,15 +911,15 @@ routines into sections costs nothing in the programs that don't use them.
 ### Why not inline `asm "…"` text
 
 That was the 2026-11-10 plan. Compared with it:
-- **The code generator (then BCC3) needed the full encoder:** about 400 lines, 5 KB, which
-  made it 16–18 KB instead of the 11–13 KB planned at the time (history: both at the old
-  12 B per line; see the [memory budget](#memory-budget-of-the-compiler) for today's plan).
+- **BCC3 needed the full encoder:** about 400 lines, 5 KB, which made it 16–18 KB instead of
+  the 11–13 KB planned at the time (history: both at the old 12 B per line; see the
+  [memory budget](#memory-budget-of-the-compiler) for today's plan).
 - **`#define` had to be replaced inside `asm` text** but not inside other strings: a
   special case in both preprocessors (#19).
 - **`asm` text depends on compiler internals** (the `dsdi` side effect above), and the
   byte-identical test would have frozen those internals for good.
 - **BASM had to exist on the BC64 before the compiler,** and it had to be on the
-  compiler's disc, which is the tightest space number in this plan.
+  development disc, which is the tightest space number in this plan.
 
 ## The assembler (BASM)
 
@@ -1050,11 +966,11 @@ modules (`RDR`, `PRE`, `BOFW`) on the simplest tool, and assembly programs can b
 the machine before any B object exists. The cost: BASM becomes the first B tool to be
 measured, and it's the biggest (25–30 KB against the 32,640-byte file limit). That's why
 dead-code elimination in the host `bc` (#16) is a phase 0 prerequisite, and why BASM starts
-with a size spike. BASM still doesn't have to be on a compiler disc for B work: it has its
-own disc (`basm.bdd`, D16).
+with a size spike. BASM still doesn't have to be on the development disc for B work: it has
+its own disc (`basm.bdd`, D16).
 
 **Why not inside the compiler's pipeline.** The compiler doesn't write assembly text for
-BASM to read. Its own code is about 30 fixed templates that BCC6 writes as bytes, and
+BASM to read. Its own code is about 30 fixed templates that BCC3 writes as bytes, and
 assembly text for a whole program is far bigger than the disc (see the short answers). Raw
 `asm` bytes are copied as they are, so the compiler has no encoder at all.
 
@@ -1239,7 +1155,7 @@ any other.
   base address (default `0x6000`), `#heap` the heap address, `#codelimit` an upper limit
   for the end of the image. Two objects that give different values for the same one are a
   link error naming both modules.
-- **Libraries.** First version: plain `.o` files on `bcc.bdd`, found through
+- **Libraries.** First version: plain `.o` files on the development disc, found through
   `NEED` records. Later: `LIBB.L`, the concatenated objects with an index of their
   global names at the start, so the linker reads only the members it needs.
 
@@ -1284,7 +1200,7 @@ stacks). Three ways past them, from simplest:
 
 <a id="chaining"></a>
 **1. Chaining: several programs, run one after another.** This is how the toolchain itself
-works (BCC to BCC6, then BLINK, then the program). Data passes between them in disc files.
+works (BCC, BCC2, BCC3, then BLINK, then the program). Data passes between them in disc files.
 - **What's missing:** a program can't start another one. The proposal is a new bdio call,
   `bdio_chain(Pcmdline)` (`0x1b`; `0x1a` is `random` now). It copies a command line into a small *next command*
   buffer and returns. When the current program returns to the shell, the shell runs that
@@ -1355,7 +1271,7 @@ bdos fixes, is in [08-self-hosted-roadmap.md](08-self-hosted-roadmap.md).
 1. **Freeze the language as "B 1.4" for both compilers.** Fix the issues that would
    otherwise be implemented twice, or implemented differently on the BC64:
    - #19, token-based `#define`: whole identifiers, not inside strings;
-   - #20, `return` anywhere: simpler for the compiler (BCC3 and BCC5) to implement correctly than to copy the bug;
+   - #20, `return` anywhere: simpler for BCC2 to implement correctly than to copy the bug;
    - #18, precedence: **don't** change it before BCC. Keeping today's quirks is cheaper
      than migrating all the sources;
    - raw-byte `asm` added; `asm "…"` removed once the libraries are moved;
@@ -1385,7 +1301,8 @@ bdos fixes, is in [08-self-hosted-roadmap.md](08-self-hosted-roadmap.md).
 | 1 | BOF format and the ABI as design decisions (G15 and G16, decided in #113), `bc81asmc --obj` with `.global`/`.extern`/`.sect` and `#include`/`#define`, `runtime.basm`, `blink.py` | an assembly-only program assembled with `--obj` and linked by `blink.py` runs |
 | 2 | `BASM.PRG` and the shared modules `RDR`, `PRE`, `BOFW` | e2e: `runtime.basm` assembled **on the BC64** is byte-identical to `bc81asmc --obj`; an assembly program goes texted → `basm` → `blink.py` → run |
 | 3 | raw `asm` and `#link` in `bc`, `bc --obj` with `F_name` symbols, today's `asm` moved into `.basm` modules, library split, every disc program linked through `blink.py`, no `asm "…"` left; shell search path, development disc; `BLINK.PRG` | every disc program runs its e2e scenarios unchanged when linked; e2e: host-built `HELLO.O` + libraries linked **on the BC64** give the same bytes as `blink.py` |
-| 4 | first a spike: BCC built and measured. Then `BCC`–`BCC3`: the B 1.4 language with raw `asm`, without globals; host `bc --tok`/`--ir` to test each format | e2e: `.TOK`, `.IR` and `.o` byte-identical to the host's for `helloworld`, `ls`, `cp`, `rm`, `cha`, `cat`, `texted` and the B parts of the libraries; linked, the programs run |
+| 3.1 | re-plan from measured sizes (#209, C20); the code-size step #211–#214 (callee moves the frame, block locals, branch on compare flags, short variable access); logically double-sided discs (#216) | doc 07's size table re-measured after #211–#214, each step with its `code_size.csv` row; every disc has 1,856 allocatable sectors and the development disc holds BLINK, the libraries and room for BCC–BCC3 |
+| 4 | prerequisites: #211–#214 and #216 (phase 3.1) done. First a spike: BCC built and measured. Then `BCC`–`BCC3`, exactly three programs, each at most 30,640 B: the B 1.4 language with raw `asm`, without globals; host `bc --tok`/`--ir` to test each format | e2e: `.TOK`, `.IR` and `.o` byte-identical to the host's for `helloworld`, `ls`, `cp`, `rm`, `cha`, `cat`, `texted` and the B parts of the libraries; linked, the programs run; compiling `helloworld` within 30 M instructions (BCC 12 M, BCC2 10 M, BCC3 8 M), linking it within 15 M |
 | 5 | `bdio_chain` + chained commands in the shell, `bcc NAME` chains through `bcc2`, `bcc3` and the linker | one command from source to a running program |
 | 6 (optional) | self-hosting: BASM, BCC–BCC3 and BLINK build their own sources on the BC64; overlays in the linker | the tools built on the BC64 are byte-identical to the host-built ones |
 
@@ -1399,27 +1316,36 @@ phase 1, #16 and #41 into phase 0). The issue for each step is in
 
 ## Risks and open questions
 
-- **The pass sizes are estimates.** BASM (phase 2) is the first real measurement of a B
-  tool's size, and it starts with a spike. **Measured (2026-12-02):** BASM and BLINK are
-  2–3× over their estimates, so the passes are re-planned in #209 before phase 4. The first step of phase 4 is a spike too: BCC (reader, lexer and `#define`
-  table) built and measured, before the parser is written. If it's far
-  over 8 KB of own code, BCC2's estimate is wrong too: plan a fourth pass from the start.
+- **The pass sizes are estimates.** BASM (phase 2) was the first real measurement of a B
+  tool's size. **Measured (2026-12-02):** BASM and BLINK are 2–3× over their estimates, so
+  the passes were re-planned in #209 (see the [memory budget](#memory-budget-of-the-compiler)).
+  The "after" sizes rest on the estimated −30–35 % of the code-size step #211–#214; each
+  step measures its real saving. The first step of phase 4 is a spike too: BCC built and
+  measured, before the parser is written.
+- **BCC2 over its budget.** BCC2 is 27.6–36.6 KB after the step against a hard 30,640 B.
+  If its spike (#107) is over, #107 brings it under inside the three programs, in order:
+  hand-written `.basm` modules for hot and table code (C14), moving work that doesn't
+  change the `.IR` contract into BCC or BCC3, the #17 inline code model if 48b chose it
+  (see [BCC2](#bcc2-the-tight-program)). If none of them is enough, #107 fails and goes back
+  to the owner: a fourth program is not an option.
+- **The code-size step comes first.** Before #211–#214, BCC (32.0–35.5 KB) and BCC2 don't
+  fit in a file at all, so no compiler program is written before the step is done (the exit
+  of phase 3.1).
 - **Byte-identical output** means BCC3 and BASM must copy every host code-generation and
   encoding quirk (the
   constant shortcuts, the order of operands for commutative operators). If that proves too
   costly, fall back to comparing program output, which is a weaker test.
-- **Disc space for the development disc.** Boot, catalog and `BDOS.SYS` take 184 sectors;
-  `LS`, `CP`, `RM`, `TEXTED` and `CAT` 358 more; BCC–BCC3 about 335 (about 42 KB of code
-  with today's libraries); BASM about 165; BLINK about 110; libraries and headers about
-  150. That's about 1,300 sectors: **well over** a 1,024-sector disc. After #16 (phase 0) and linking (phase 3),
-  dead-code elimination removes about 4 KB of libraries from each tool and about 20 KB from
-  the utilities, giving about 980 sectors: it **only just fits**. BASM isn't needed to
-  compile B, so it can go on a separate assembler disc: the development disc is then about
-  850 sectors after dead-code elimination, with room to spare. Leaving `CAT` off (62
-  sectors) gives a little more. The bigger discs of roadmap item 7 would remove the problem.
-  Each tool and pass carries its own copy of the libraries, so dead-code elimination matters a lot here.
+- **Disc space for the development disc.** Today `bcc.bdd` uses 653 of its 832 sectors
+  (boot, `BDOS.SYS`, `LS`, `CP`, `RM`, `TEXTED`, `BLINK`, the library objects and headers),
+  and BCC–BCC3 add 519–647 sectors after the code-size step: 1,172–1,300 sectors, which
+  don't fit on a 832-sector disc. Logically double-sided discs (#216, 1,856 allocatable
+  sectors) make it fit with 556–684 sectors free, so a compile and a link need no disc swap.
+  #216 is a prerequisite of phase 4; until it lands, the compiler's e2e tests may stage the
+  programs on a scratch disc. BASM stays on its own disc (`basm.bdd`). The bigger discs of
+  #40 (80 × 32) are not needed for this.
 - **Decided (2026-11-09):**
-  - the compiler may have 2 or more passes, whatever keeps each one well under 32 KB;
+  - the compiler may have 2 or more passes, whatever keeps each one well under 32 KB
+    (replaced on 2026-12-03: exactly three, below);
   - the file system isn't extended for this plan. A 2-byte file length (catalog v2) is
     plan B, not plan A.
 - **Decided (2026-11-10), replaced on 2026-11-11:** the compiler handles `asm "…"` text
@@ -1448,6 +1374,14 @@ phase 1, #16 and #41 into phase 0). The issue for each step is in
   is reused by bdos (#41, largest gap first) instead of a `pack` utility. `out #r, imm` is
   fixed (**done in #11**). The list is
   [08-self-hosted-roadmap.md](08-self-hosted-roadmap.md).
+- **Decided (2026-12-03, #209, [C20](../specs/memory/design-decisions.md)):** the compiler is
+  **exactly three programs** (BCC, BCC2, BCC3), each with a hard budget of 30,640 B; more
+  than three is a failure of the plan, not an option, and BCC2's remedies stay inside the
+  three. The sizes are planned after the code-size step #211–#214 (byte constants for byte
+  stores are not done; #215 is a next-generation CPU idea only). All compiler programs,
+  BLINK, the libraries and the headers are on one double-sided development disc (#216) in
+  A, the work disc is in B, and a compile needs no disc swap. Speed budget: compiling
+  `helloworld` ≤ 30 M instructions (BCC 12 M, BCC2 10 M, BCC3 8 M), linking it ≤ 15 M.
 - **Decisions still open for the owner:**
   1. Is texted's record format the official source format (recommended: yes, and the
      reader also accepts plain lines)? **Decided in #129 (D16):** yes, TextEd records are the official source format; the host
