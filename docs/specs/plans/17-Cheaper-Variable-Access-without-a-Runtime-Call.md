@@ -1,10 +1,10 @@
 # Code Model Spike: Cheaper Variable Access without a Runtime Call (#17) Plan
 
-**Plan Status**: `DRAFT - BLOCKED`
+**Plan Status**: `FINAL`
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A0`
+**Plan Revision**: `A1`
 
 > This plan captures **what** to build and **why**. It has no implementation code, pseudocode or line numbers.
 > The implementation agent works out the **how** against the live code. See §4 Task Breakdown.
@@ -24,6 +24,7 @@
     size question** (3-byte `cal :sv_gt16_3` entries with the offset built in). 48b stays the decision on an **inline/register** model.
 *   **Goal**: give the owner the numbers to make the 48b decision. For each candidate code model: bytes on BDOS.SYS, BASM, BASM2,
     BLINK and texted, emulator instructions per access and per real run, and the ABI and toolchain cost. Then a recommendation.
+    **Size and speed** (owner, 2026-12-03, A1: "ok, measure both"; this replaces the earlier "measure only size").
     The decision itself belongs to the owner (doc 08, "Decisions the owner still has to make").
 *   **In scope**: measurement scripts (docs tools, like `docs/analysis/07-measurements/generated.py`); prototype access sequences
     assembled with `bc81asmc` in a temp folder; an ABI inventory of the `.basm` modules; a write-up in doc 07 with a recommendation.
@@ -36,7 +37,7 @@
 
 *   **Touched areas**: `docs/analysis/07-measurements/` (new scripts), `docs/analysis/07-self-hosted-compiler.md` (new section with the
     results), `docs/analysis/08-self-hosted-roadmap.md` (48b row: "spike done, owner decides" only). No production source changes.
-*   **New patterns**: none. The scripts follow `generated.py` (temp-folder builds, listing-based classification, nothing written to `src/`).
+*   **New patterns**: none. The script follows `generated.py` (temp-folder builds, listing-based classification, nothing written to `src/`).
 *   **Infrastructure changes**: none.
 *   **End state**: doc 07 has a "Code model (#17)" table (bytes and instructions for today's model, #214, and the inline models I1/I2)
     plus an ABI-impact list, and a recommendation the owner can accept or reject in the PR.
@@ -56,7 +57,7 @@
 flowchart LR
   B[B sources: bdos, texted, basm, basm2, blink] -->|bc flat, temp folder| L[listing .lst]
   L --> S[static census: accesses by kind, size, offset]
-  P[prototype access sequences per model] -->|bc81asmc| SZ[bytes and instructions per access]
+  P[prototype access sequences per model] -->|bc81asmc| SZ[bytes per access]
   S --> T[projected bytes per program per model]
   SZ --> T
   E[emulator runs: BLINK HELLO, BASM small file, texted session, bdos ls] --> D[dynamic access counts]
@@ -84,11 +85,11 @@ N/A — Internal story.
 | Area / File (pointer) | Role in this change | Likely action |
 | :--- | :--- | :--- |
 | `docs/analysis/07-measurements/generated.py` | Builds BLINK/BASM/BASM2/texted flat in a temp folder and classifies listing bytes; has the variable-read offset histogram | Reference / reuse (import or copy helpers; do not change its output) |
-| `src/bc/runtime.basm` (`stackvar8gt8/16`, `stackvar8st8/16`, `stackvarget*/set*`, `stackoffsclc8`, `peek16`, `poke16`) | Today's access routines; their instruction count per call is the "today" speed baseline | Reference |
+| `src/bc/runtime.basm` (`stackvar8gt8/16`, `stackvar8st8/16`, `stackvarget*/set*`, `stackoffsclc8`, `peek16`, `poke16`) | Today's access routines and the long-offset forms | Reference |
 | `src/bc/bc_ast.py`, `src/bc/bc.py` | Where accesses are emitted (`Context`, variable read/write, `push_scope`/`pop_scope`) | Reference only |
+| `src/bc64/` emulator, `tests/e2e_harness.py` | Headless runs to count executed instructions and calls to `stackvar*` (A1) | Reference (drive from a script; no change) |
+| `git show 7cb3073:docs/specs/plans/34-hot-path/dyncount.py` | #34's dynamic-count tool (calls per routine, instructions per call) on a closed spike branch | Reference / adapt (A1) |
 | `src/bc8183_isa.py` (`FORMS`, `REGISTERS`, `PAIRS`) | Instruction lengths and the register set the inline sequences can use | Reference |
-| `src/bc64/` emulator, `tests/e2e_harness.py` | Headless runs to count executed instructions and calls to `stackvar*` | Reference (drive from a script; no change) |
-| `git show 7cb3073:docs/specs/plans/34-hot-path/dyncount.py` | #34's dynamic-count tool (calls per routine, instructions per call) on a closed spike branch | Reference / adapt |
 | `src/bc/runtime.basm`, `src/bdos/*a.basm`, `src/bcc64/basma.basm`, `basm2a.basm` | Hand-written code that follows G4/G16 | Inventory for I2 (T3) |
 | `docs/analysis/07-self-hosted-compiler.md` | Holds "Where the generated code goes" and the levers list | Change: new "Code model (#17)" section, levers line updated with the numbers |
 | `docs/analysis/08-self-hosted-roadmap.md` | Step 48b row and "Decisions the owner still has to make" | Change: note "spike done (PR), owner decides" only, no decision written |
@@ -108,8 +109,7 @@ N/A — Internal story.
 | `I1` inline, base in memory | load `sys_stackhead` into a pair, add the offset, load or store: no runtime call, no reserved register | G4 and G16 unchanged |
 | `I2` inline, base in `dsdi` | `dsdi` holds the frame base during a function, accesses add the offset to a copy; every use of `dsdi` as an operand (G4) saves and restores it; calls restore it after return | G4 changes inside B functions; G16 unchanged if the callee reloads its base (doc 07 claim, to verify in T3) |
 
-The scripts take each model's sequences as **assembled by `bc81asmc`** (bytes) and **run in the emulator** (instructions), never as
-hand-counted numbers. The desk estimate in §2.2 (I1 ≈ 27 B, I2 ≈ 16 B per word read, plus I2's save/restore of `dsdi` around operand
+The script takes each model's sequence sizes as **assembled by `bc81asmc`**, never as hand-counted numbers. The desk estimate in §2.2 (I1 ≈ 27 B, I2 ≈ 16 B per word read, plus I2's save/restore of `dsdi` around operand
 uses) is a hypothesis for the spike to confirm or refute.
 
 **Projection rule (static):** for each program, the census counts accesses by kind (read/write × 8/16 bit) and offset class (short
@@ -118,10 +118,10 @@ model size for that kind/class); I2 also adds its per-function prologue cost and
 (the places where generated code loads `dsdi` as an operand). Programs measured: BDOS.SYS, BASM, BASM2, BLINK, texted (the four of
 `generated.py` plus bdos), own functions **and** linked library B code (the decision applies to all generated code).
 
-**Speed rule (dynamic):** instructions per access per model (from the emulator), times the dynamic access counts of real runs: BLINK
-linking HELLO, BASM on a small `.bas`, a short texted session and `ls` under bdos (whichever of these the existing e2e tests already
-drive; reuse their inputs). Report the share of all executed instructions that variable access takes today, and what each model
-would save. This feeds C20's speed budget.
+**Speed rule (dynamic, A1):** instructions per access per model (from running the T1 prototype sequences, or equivalent ones,
+in the emulator), times the dynamic access counts of real runs: BLINK linking HELLO, BASM on a small `.bas`, a short texted session
+and `ls` under bdos (reuse inputs of the existing e2e tests). Report the share of all executed instructions that variable access
+takes today and what each model would save, set against C20's speed budget (helloworld ≤ 30 M instructions over the three passes).
 
 **Baseline caveat:** the measurements are on today's frame layout. #211 removes the negative offsets (callee owns the frame) and
 #212 hoists block locals; both change the offset histogram. The write-up states the result on today's layout and how #211/#212
@@ -137,33 +137,35 @@ are expected to shift it (negative offsets become positive, short-offset share r
     owner chooses the inline model. The PR states this deviation; the issue stays open until the owner decides.
 *   **D2 — Measure four models: T0, R1 (#214), I1, I2.** R1 is in because #214 is the runtime-call alternative and the issue says
     "#17 builds on this or replaces it"; I1 because it keeps G4/G16 (preferred by the issue); I2 because it is the issue's own proposal.
-*   **D3 — Bytes from the assembler, instructions from the emulator.** Same approach as #34 and `generated.py`: prototypes assembled
-    in a temp folder, nothing written to `src/`.
-*   **D4 — Scripts live in `docs/analysis/07-measurements/`, no tests.** They are measurement tools like `generated.py` and
+*   **D3 — Bytes from the assembler, instructions from the emulator.** Same approach as #34 and `generated.py`: prototypes
+    assembled and run in a temp folder, nothing written to `src/`.
+*   **D4 — The scripts live in `docs/analysis/07-measurements/`, no tests.** They are measurement tools like `generated.py` and
     `density.py` (no tests exist for those); no test may pin doc text or numbers (owner rule, #5).
 *   **D5 — Preliminary recommendation (to be confirmed by the numbers):** record #17 as **not done for size**: R1 (#214) is the size
-    lever, and every inline sequence on this ISA is larger than a 3–5 B call. Whether an inline model is worth it **for speed** in
-    hot code is left to C14's hand-written `.basm` modules (BCC2's first remedy), not a compiler-wide code model. The write-up
+    lever, and every inline sequence on this ISA is larger than a 3–5 B call. With size and speed assumed to move together (D6), a
+    larger sequence is not taken for size; whether its speed gain is worth the bytes is weighed with T5's numbers. The write-up
     replaces this with whatever the measurements show.
-*   **Assumption A1 — Prototype sequences are "best reasonable", not optimal.** The agent writes the shortest sequence it can for each
-    model and kind; the write-up shows them, so the owner can judge them. (Linked to OQ-1: the owner reviews the plan.)
+*   **D6 — Size and speed (owner, 2026-12-03; amended in A1).** First "measure only size" (closed OQ-3 and dropped the old T2), then,
+    because inline access is larger but faster (size and speed move in opposite directions), "ok, measure both": T5 measures
+    instructions.
+*   **D7 — Scope and timing approved (owner "agree", 2026-12-03, closes OQ-1 and OQ-2).** Four models T0/R1/I1/I2, five programs,
+    docs tool only; measured now, on today's frame layout, with the #211/#212 caveat stated in the write-up.
+*   **Assumption AS1 — Prototype sequences are "best reasonable", not optimal.** The agent writes the shortest sequence it can for each
+    model and kind; the write-up shows them, so the owner can judge them. (Owner approved the approach, D7.)
 
 ### 3.1 Decision Lock (Constants & Policies)
 
 | Constant / Policy | Selected Value | Why | Where it lives |
 | :--- | :--- | :--- | :--- |
-| Programs measured | BDOS.SYS, BASM, BASM2, BLINK, texted | Issue: "BASM, BLINK, texted and bdos"; BASM2 is in `generated.py` and is the BCC2-like tool | T1/T2 scripts |
+| Programs measured | BDOS.SYS, BASM, BASM2, BLINK, texted | Issue: "BASM, BLINK, texted and bdos"; BASM2 is in `generated.py` and is the BCC2-like tool | T1 script |
 | Short offset | \|off\| ≤ 127 (the `stackvar8*` range) | That is today's short form; R1 uses its own smaller set (#214 picks N after #211) | T1 |
 | R1 entry set for the estimate | offsets 0–7, 8/16-bit, read and write | #214 issue: 60–64 % of BLINK offsets are 0–7 | T1 |
-| Output | Markdown tables printed by the scripts, copied into doc 07 | Like `generated.py` | T4 |
+| Output | Markdown tables printed by the script, copied into doc 07 | Like `generated.py` | T4 |
+| Measured quantity | bytes and emulator instructions | D6 (A1) | T1, T5, T4 |
 
 ### 3.2 Open Questions
 
-| Question | Impact if wrong | Resolution Attempt | Owner / Follow-up |
-| :--- | :--- | :--- | :--- |
-| **OQ-1** Owner review of this plan (owner rule from #209: an owner-decision story stops after the plan). Is the spike scope right: four models T0/R1/I1/I2, five programs, measured on today's frame layout before #211/#212? | Measuring the wrong models, or on a layout #211 is about to change, wastes the spike | AC and roadmap text set "spike, then decide" but not the models or the baseline timing; doc 08 says 48b–48f can run in parallel with 48a, and 48g–48j run in order after 48a | bcichonski, in this draft PR |
-| **OQ-2** Run the spike now (today's layout), or after #211/#212 (the layout the code would really use)? Recommended: now, since the desk estimate already shows the inline sequences are 3–9× a call, so the layout change can't flip the size result, only the offset shares | If the owner wants the inline model for speed, its sequences depend on #211's frame layout and should be measured after it | Doc 08 orders 48g–48j "in order" but doesn't place 48b against them; #214 says "#17 builds on this or replaces it" | bcichonski |
-| **OQ-3** Is speed a criterion for 48b, or only size? The issue says "smaller and faster"; the roadmap asks for "the saving on" the programs (size, `code_size.csv`) | If only size counts, T2 (dynamic counts) can be dropped and D5's answer is nearly settled by the desk estimate | C20 has a speed budget (helloworld ≤ 30 M instructions), so speed matters to phase 4, but 48b's wording only names sizes | bcichonski |
+No open questions. OQ-1 and OQ-2 were closed by the owner's "agree" (D7), OQ-3 by "measure only size" (D6), on #17, 2026-12-03.
 
 ---
 
@@ -172,9 +174,9 @@ are expected to shift it (negative offsets become positive, short-offset share r
 | Task | Title | Depends on | Complexity |
 | :--- | :--- | :--- | :--- |
 | `T1` | Static census and size projection per code model | — | `Medium` |
-| `T2` | Dynamic access counts and instructions per model | — | `Medium` |
 | `T3` | ABI impact inventory for a reserved `dsdi` frame base (I2) | — | `Low` |
-| `T4` | Write-up in doc 07, recommendation, roadmap note | `T1`, `T2`, `T3` | `Medium` |
+| `T4` | Write-up in doc 07, recommendation, roadmap note | `T1`, `T3`, `T5` | `Medium` |
+| `T5` | Dynamic access counts and instructions per model | — | `Medium` |
 
 ### T1 — Static census and size projection per code model
 
@@ -194,24 +196,6 @@ are expected to shift it (negative offsets become positive, short-offset share r
         access, projected total bytes per model, and the delta in B and %. I2 includes its prologue and `dsdi` save/restore cost.
     *   Today's totals match `src/bc/code_size.csv`'s latest row for each program it covers (sanity check printed).
 *   **Tests expected**: none (docs tool, D4). Verified by running it on a full build; output pasted into the T4 write-up.
-*   **Tests to modify**: None
-
-### T2 — Dynamic access counts and instructions per model
-
-*   **Goal**: a script that runs real workloads in the emulator, counts executed `stackvar*` calls by kind, and reports executed
-    instructions per access for each model and the projected share of all executed instructions.
-*   **Depends on**: —
-*   **Complexity**: `Medium`
-*   **Pointers**: `git show 7cb3073:docs/specs/plans/34-hot-path/dyncount.py` (#34's method), `tests/e2e_harness.py` (`run_session`,
-    existing inputs of the BLINK, BASM and bdos e2e tests), `src/bc64/` (instruction stepping), `src/bc/runtime.basm`.
-*   **Definition of Done**:
-    *   New `docs/analysis/07-measurements/codemodel_dyn.py`, docstring usage, runnable on a fully built tree; temp folder only.
-    *   Workloads: BLINK linking HELLO, BASM on a small file, a short texted session, `ls` under bdos (reuse inputs from existing e2e
-        tests). Each run reports total instructions, `stackvar*` calls by kind and instructions spent in them (today).
-    *   Instructions per access for each model measured by running the prototype sequences of T1 (or equivalent ones) in the emulator.
-    *   Table: per workload, today's instructions vs. projected under R1, I1, I2.
-    *   Run time stays reasonable (each workload in tens of seconds; skip a workload rather than add a multi-minute run, and say so).
-*   **Tests expected**: none (docs tool, D4).
 *   **Tests to modify**: None
 
 ### T3 — ABI impact inventory for a reserved `dsdi` frame base (I2)
@@ -235,14 +219,15 @@ are expected to shift it (negative offsets become positive, short-offset share r
 
 ### T4 — Write-up in doc 07, recommendation, roadmap note
 
-*   **Goal**: doc 07 has a "Code model (#17)" section with T1–T3's results and a recommendation; doc 08 notes the spike is done.
-*   **Depends on**: `T1`, `T2`, `T3`
+*   **Amended in**: A1
+*   **Goal**: doc 07 has a "Code model (#17)" section with T1's, T3's and T5's results and a recommendation; doc 08 notes the spike is done.
+*   **Depends on**: `T1`, `T3`, `T5`
 *   **Complexity**: `Medium`
 *   **Pointers**: `docs/analysis/07-self-hosted-compiler.md` ("Where the generated code goes", the levers list, "Appendix:
     measurements"), `docs/analysis/08-self-hosted-roadmap.md` (48b row, "Decisions the owner still has to make").
 *   **Definition of Done**:
-    *   New section: the four models with their prototype sequences, the per-program size table, the per-workload instruction table,
-        the ABI table and conclusion, the baseline caveat (#211/#212), and a recommendation (D5, replaced by what the numbers show).
+    *   New section: the four models with their prototype sequences, the per-program size table, the per-workload instruction table
+        (T5) set against C20's speed budget, the ABI table and conclusion, the baseline caveat (#211/#212), and a recommendation (D5, replaced by what the numbers show).
     *   The levers bullet for #17 in doc 07 points at the section and states the measured result in one line.
     *   Doc 08: the 48b row and the decisions row say "spike done (#17 PR), owner decides"; no decision is written as made, no other
         issue is edited.
@@ -251,13 +236,33 @@ are expected to shift it (negative offsets become positive, short-offset share r
 *   **Tests expected**: none; `python3 run_tests.py --group unit` stays green (no source change).
 *   **Tests to modify**: None
 
+### T5 — Dynamic access counts and instructions per model
+
+*   **Amended in**: A1
+*   **Goal**: a script that runs real workloads in the emulator, counts executed `stackvar*` calls by kind, and reports executed
+    instructions per access for each model and the projected share of all executed instructions.
+*   **Depends on**: —
+*   **Complexity**: `Medium`
+*   **Pointers**: `docs/analysis/07-measurements/codemodel.py` (T1: the models' prototype sequences), `git show
+    7cb3073:docs/specs/plans/34-hot-path/dyncount.py` (#34's method), `tests/e2e_harness.py` (`run_session`, inputs of the BLINK,
+    BASM and bdos e2e tests), `src/bc64/` (instruction stepping), `src/bc/runtime.basm`.
+*   **Definition of Done**:
+    *   New `docs/analysis/07-measurements/codemodel_dyn.py`, docstring usage, runnable on a fully built tree; temp folder only.
+    *   Workloads: BLINK linking HELLO, BASM on a small file, a short texted session, `ls` under bdos (reuse inputs from existing e2e
+        tests). Each run reports total instructions, `stackvar*` calls by kind and instructions spent in them (today).
+    *   Instructions per access for T0, R1, I1 and I2 measured by running the sequences in the emulator, not counted by hand.
+    *   Table: per workload, today's instructions vs. projected under R1, I1, I2, and the share of all instructions.
+    *   Run time stays reasonable (each workload in tens of seconds; skip a workload rather than add a multi-minute run, and say so).
+*   **Tests expected**: none (docs tool, D4).
+*   **Tests to modify**: None
+
 ---
 
 ## 5. Verification
 
 *   **Scripts**: on a full build (`cd src && ./buildos && ./buildtools && ./buildapps && ./buildasm && ./makedisc`), both scripts run
     to completion and `git status` shows no change under `src/`.
-*   **Sanity**: T1's "today" totals equal `src/bc/code_size.csv`'s latest rows; T2's instruction totals are in the same range as
+*   **Sanity**: T1's "today" totals equal `src/bc/code_size.csv`'s latest rows; T5's instruction totals are in the same range as
     C20's measured figures for the same workloads where they exist.
 *   **Tests**: `python3 run_tests.py --group unit`; full `python3 run_tests.py < /dev/null` once before the PR (no source change, so
     it must be green as on master).
@@ -272,10 +277,10 @@ are expected to shift it (negative offsets become positive, short-offset share r
 | External contracts verified from producer/contract source | N/A | Internal |
 | Evidence sources are reproducible | N/A | Internal |
 | Identifier directionality / ordering / freshness meaning evidenced | N/A | Internal |
-| Every `Assumption` is linked to an Open Question (§3.2) | Yes | A1 → OQ-1 |
-| No unresolved Open Questions (for `FINAL`) | No | OQ-1–OQ-3 are for the owner; plan is `DRAFT - BLOCKED` by design (owner-decision story) |
+| Every `Assumption` is linked to an Open Question (§3.2) | Yes | AS1 is low-stakes and approved with the approach (D7) |
+| No unresolved Open Questions (for `FINAL`) | Yes | Closed by the owner on #17 (D6, D7) |
 | Each Decision states a single committed approach | Yes | D5 is a preliminary recommendation, explicitly replaced by the measured result |
-| Tasks are independent, each with a Definition of Done and test expectations | Yes | T1–T3 are parallel; T4 joins them |
+| Tasks are independent, each with a Definition of Done and test expectations | Yes | T1, T3 and T5 are parallel; T4 joins them |
 | Required infra reflected | N/A | No toggle, no infra |
 
 **Self-review note**: The ISA facts (no displacement addressing, 5-byte `add pair, imm16`, 2-byte memory moves, only `csci`/`dsdi`
@@ -290,3 +295,5 @@ write-up doesn't present a recommendation as a decision.
 
 | Revision | Date | Requested by | Request | Decision | Plan changes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| A0 (pre-FINAL) | 2026-12-03 | owner (#17 comment) | "agree, we can simplify by assuming size and speed comes in line and measure only size" | Accepted: OQ-1–OQ-3 closed | D6, D7 added; T2 (dynamic counts) removed before execution; plan `FINAL` |
+| A1 | 2026-12-03 | owner (mid-run) | contradiction: D6 "size only" does not hold for inline access (larger but faster); "ok, measure both" | Accepted | D6 amended, §2.4 speed rule restored, D3/D4/D5 adjusted; added T5 (dynamic counts); T4 amended (depends on T5, adds the instruction table) |

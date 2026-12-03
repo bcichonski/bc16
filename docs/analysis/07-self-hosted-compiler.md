@@ -157,6 +157,107 @@ phase 3.1 (steps 48g-48j) and are listed with their estimates on BLINK's own cod
 stays the decision on an inline register code model; #214 is the runtime-call answer to its size question. Byte
 constants for byte stores are not done (owner decision).
 
+### Code model (#17)
+
+Spike for roadmap step 48b (PR #218), measured on 2026-12-03 on today's frame layout. Two scripts in
+`docs/analysis/07-measurements/` do the work and write nothing under `src/`: `codemodel.py` (static: the bytes of
+every prototype sequence come from `bc81asmc`, the access census from the listings of the flat builds) and
+`codemodel_dyn.py` (speed: the prototypes run in the emulator, and real workloads count the executed accesses).
+The ABI inventory is in [`codemodel-abi.md`](07-measurements/codemodel-abi.md). This section gives the results and a
+recommendation. **The decision is the owner's**; nothing here changes the code model, the goldens or a design decision.
+
+**The four models** (one 16-bit read at a short offset; the other kinds differ by 1–9 B):
+
+| Model | Idea | Read 16, bytes | Instructions per access (read 16 / write 16) |
+|---|---|---:|---|
+| T0, today | `mov a, off` + `cal :stackvar8gt16` | 5 | 31 / 35 |
+| R1, #214 | `cal :sv_gt16_<off>`, the offset is built into the entry (offsets 0–7, either sign; longer ones stay T0) | 3 | 32 / 36 (trampoline, +1) |
+| I1, inline, base from memory | `.mv csci, :sys_stackhead`, load the pointer, `add dsdi, off`, load the word. No reserved register | 23 | 9 / 10 |
+| I2, inline, base in `dsdi` | `dsdi` is the frame base; build `off` in `csci`, `add csci, dsdi`, load. Reload after calls | 16 | 7 / 8 |
+
+Sequences as assembled (I1 and I2 read 16, offset +5; the cases `0`, `±1` are 2–3 B shorter):
+
+```
+I1  .mv csci, :sys_stackhead; mov ds, #csci; inc csci; mov di, #csci;     23 B
+    add dsdi, 0x0005; mov cs, #dsdi; inc dsdi; mov ci, #dsdi
+I2  mov cs, 0x00; mov ci, 0x05; add csci, dsdi;                           16 B
+    mov a, #csci; inc csci; mov ci, #csci; mov cs, a
+```
+
+An access is 11–25 B inline, because the ISA has no displacement addressing: a memory access is only `mov r, #pair`,
+and `add pair, imm16` is 5 B. I1 and I2 write 16 are 25 B and 16 B. I2 has two variants: *eager* reloads the base
+after every call (6 instructions, 13 B), *lazy* only before the next access (needs flow tracking in the compiler).
+I2 adds a prologue (about 11 B per function that has an access) and a save/restore of `dsdi` (4 B) wherever
+generated code uses `dsdi` as an operand and no call follows. No long offsets occur in any program.
+
+**Size.** Whole program, own and linked library B code (flat build, bytes; T0 equals the latest `code_size.csv` rows):
+
+| Program | T0 | R1 | I1 | I2 eager | I2 lazy |
+|---|---:|---:|---:|---:|---:|
+| BDOS.SYS | 19,015 | 16,671 (−12.3 %) | 42,259 (+122 %) | 43,196 (+127 %) | 40,168 (+111 %) |
+| BASM | 32,377 | 28,665 (−11.5 %) | 70,606 (+118 %) | 77,807 (+140 %) | 68,283 (+111 %) |
+| BASM2 | 28,751 | 25,565 (−11.1 %) | 61,378 (+114 %) | 67,534 (+135 %) | 59,635 (+107 %) |
+| BLINK | 27,217 | 24,305 (−10.7 %) | 57,112 (+110 %) | 64,671 (+138 %) | 55,158 (+103 %) |
+| texted | 12,875 | 11,375 (−11.7 %) | 29,583 (+130 %) | 29,956 (+133 %) | 27,821 (+116 %) |
+
+Variable access is 36–39 % of each program today (5 B per access, 1,494 accesses in BDOS.SYS, 2,336 in BASM), and
+78–79 % of the accesses use an offset of 0–7. R1 limited to positive offsets saves −8.7 to −10.5 % (the script's
+`R1p`). An inline access is 2–5 times today's 5 B (4–8 times R1's 3 B), so inline more than doubles every program. The issue's premise
+("programs are smaller and faster") holds for speed only.
+
+**Speed.** Instructions executed in the BC64 emulator, on workloads that are *not* C20's helloworld compile (that is a
+run over BCC, BCC2 and BCC3, which do not exist yet; C20's budget is ≤ 30 M instructions in total):
+
+| Workload | Instructions today | Variable access today | R1 | I1 | I2 eager | I2 lazy |
+|---|---:|---:|---:|---:|---:|---:|
+| `blink hello` | 13,552,586 | 58.6 % | +1.5 % | −42.1 % | −38.3 % | −40.6 % |
+| `basm hello` | 3,091,692 | 58.3 % | +1.5 % | −41.9 % | −37.7 % | −40.5 % |
+| `texted` (6 lines, save, quit) | 1,196,590 | 60.5 % | +1.6 % | −43.4 % | −40.1 % | −42.1 % |
+| `ls` under bdos | 411,127 | 61.0 % | +1.6 % | −43.7 % | −40.4 % | −42.9 % |
+
+Today a variable access costs 27–35 instructions (`stackoffsclc8` and `peek16`/`poke16` inside the call), and
+about 60 % of everything the emulator executes is variable access. Inline cuts the total by about 38–44 %. R1 is a
+little slower (+1.5 %, one extra jump in the entry). For the compiler this is the useful number: BLINK's 13.6 M
+instructions for linking HELLO show that variable access takes about 60 % of the time of existing B tools, so
+about 40 % faster code would be real headroom against C20's 30 M. The three compiler passes are not written yet, so
+their share is an assumption carried over from these tools.
+
+**ABI** (details in [`codemodel-abi.md`](07-measurements/codemodel-abi.md), facts from the sources):
+
+| | I1 | I2 |
+|---|---|---|
+| G4 (`dsdi` is the operand register) | unchanged | needs a B-code exception: inside a B function `dsdi` is the base |
+| G16 (callee may change every register) | unchanged | unchanged: the caller reloads the base from `sys_stackhead` after a call; callees need no change |
+| Hand-written `.basm` modules | none affected | none rewritten; the callers reload (most `stackvar*` users and `bdos/*a.basm` clobber `dsdi`) |
+| BASM, BASM2, BLINK | recompiled only | recompiled only |
+| BOF (G15) | not affected | not affected (the same absolute 16-bit fix as `stackoffsclc8`) |
+
+Two cases need a reload without a static list: dynamic bcOS entries through `F_bdio_call`, and `F_bdio_run`.
+
+**Baseline caveat.** All numbers are on today's frame layout. #211 (the callee moves the frame) turns the negative
+offsets of arguments into positive ones, and #212 (block locals in the function frame) moves more locals to short
+positive offsets. That changes the offset histogram (today 19–21 % of the accesses are negative), not the size of
+the sequences: inline sequences are the same size for either sign, and R1 only gets a higher share of its 3 B form.
+It cannot flip the result: inline is larger by a factor of 2 in every program, and R1 saves 9–12 % by the same
+amount before and after. It was not re-measured after #211/#212.
+
+**Re-running.** On a fully built tree (`cd src && ./buildos && ./buildtools && ./buildapps && ./buildasm &&
+./makedisc`): `python3 docs/analysis/07-measurements/codemodel.py src` (about a minute) and
+`python3 docs/analysis/07-measurements/codemodel_dyn.py src` (about a minute). Both use a temporary folder.
+
+**Recommendation (for the owner, not a decision).** The options are:
+
+- (a) **Record #17 as not done; #214 stays the size lever.** Speed goes to hand-written `.basm` hot loops (C14).
+- (b) **A selective inline model later**: inline only in loops or hot functions, or a compiler switch per function. Its
+  size cost is bounded by how much code is inline, so it needs its own measurement on a hot-spot profile.
+- (c) **The next-generation CPU (#215)**: a 2-byte frame-relative load and store would give both size and speed.
+
+I recommend (a), with (b) and (c) noted as the follow-ups. A compiler-wide inline model roughly doubles every
+program (+103 to +140 %), which breaks C20: exactly three programs, and BCC2 at ≤ 30,640 B is already the tight one,
+while #214 shrinks the same programs by 11–12 %. The speed gain (about 40 %) is real, but it is bought with bytes the
+disc plan doesn't have; if speed turns out to be the limit once #107–#109 exist, (b) is the way to get it for
+the hot code only.
+
 ## The proposed model, checked point by point
 
 **1. "`.b` text files on the disc, created with texted."** Feasible, but texted files are not
@@ -528,8 +629,12 @@ owner.
   code, estimated on BLINK's own code; the step-by-step estimates are in
   [where the generated code goes](#where-the-generated-code-goes). The "after" columns above
   are built on it; each step records its measured saving in `src/bc/code_size.csv`.
-- **#17, inline variable access (step 48b):** the decision on an inline register code model;
-  #214 is the runtime-call answer to its size question. It is BCC2's third remedy.
+- **#17, inline variable access (step 48b):** the decision on an inline register code model.
+  It would be BCC2's third remedy, but the spike (PR #218, [code model](#code-model-17))
+  measured the inline models (I1/I2) at +103 to +140 % program size for about −40 % instructions,
+  so they do not fit C20's three programs; the owner decides. #214 (R1, the runtime-call
+  answer to the size question) is a separate, smaller change: it measured −11 to −12 % size
+  (and about +1.5 % instructions).
 - **Assembly modules for hot loops (C14):** at most about 0.5–1.5 KB per program (an estimate);
   BCC2's first remedy and a [speed](#speed) lever.
 - **#188** shrinks assembly objects (the library `*a.o` modules, `RUNTIME.O`), not the

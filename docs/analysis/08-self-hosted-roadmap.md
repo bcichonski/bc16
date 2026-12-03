@@ -162,7 +162,7 @@ expensive once BCC3 copies the code templates, before any pass is written.
 | Step | Done | Issue | Track | What | Why now |
 |---|:-:|---|---|---|---|
 | 48a |  | #209 | plan | re-baseline pass sizes with measured density; decide the pass count (≥ 2 KB headroom per program), the disc plan for a compile and a speed budget; update doc 07 and #106–#108 | the estimates are 2–3× low; BCC2 alone may reach the file limit |
-| 48b |  | #17 | compiler | spike, then decide, the code model: variable access without a runtime call. Was "not in this plan" | the only lever that shrinks all generated code; after #108 copies the templates it must be done twice |
+| 48b |  | #17 | compiler | spike, then decide, the code model: variable access without a runtime call. Was "not in this plan" | the code model sets size and speed of all generated code; after #108 copies the templates a change must be made twice. **Spike done (PR #218), owner decides:** inline access measured at +103 to +140 % program size, about −40 % instructions, see [doc 07](07-self-hosted-compiler.md#code-model-17) |
 | 48c |  | #136 | compiler | decide what B `/` and `%` do on division by zero. Was "needed before step 31" and missed | changes the templates BCC3 copies |
 | 48d |  | #188 | assembler | decide: two-pass `--obj` now, or drop it | `.o` files are 1.7–1.9× the code (disc space for 48a); every new `.basm` module written under A14 makes it harder |
 | 48e |  | #207 | blink | BLINK links the largest tool (BASM2, BASM), byte-identical to `blink.py` | phase 3 exit was met with `BDOS.SYS` only; the passes will be at least as big |
@@ -229,7 +229,7 @@ double-sided (#216).
 |---|---|---|
 | #136 | `div`/`mod` by zero: keep the destination and set `O` (decided in #4, E10; the owner confirms it), and whether the B `/` and `%` check `O` | step 31 (missed; now step 48c, before #108) |
 | #209 | number of compiler passes, where they go on disc, headroom per program, speed budget: **decided by the owner 2026-12-03, see [C20](../specs/memory/design-decisions.md)** (three programs, one double-sided development disc, ≤ 30,640 B each, compile ≤ 30 M instructions) | step 48a, before #106 |
-| #17 | code model: inline variable access instead of a runtime call per read/write | step 48b, before #106 |
+| #17 | code model: inline variable access instead of a runtime call per read/write. Spike done (PR #218), owner decides; numbers and a recommendation in [doc 07](07-self-hosted-compiler.md#code-model-17) | step 48b, before #106 |
 | #188 | two-pass `--obj` now, or drop it | step 48d |
 | ~~#113~~ | ~~`SECT` flags~~: decided in #113 (G15: SECTSTAT/SECTABS) | step 33 |
 | ~~#41~~ | ~~placement of a new file~~: decided in #41 (largest gap, `disc full`, D12); defrag later | step 25 |
