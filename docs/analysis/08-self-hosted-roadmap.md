@@ -140,8 +140,8 @@ Findings for phase 4: BLINK is 27,217 bytes (estimate 8–11 KB) and links `BDOS
 133 s of emulator time. With BLINK on it, the compiler disc `bcc.bdd` has 179 free sectors
 of 832 (BLINK took 213), and the three BCC passes go on the same disc (each adds its line to
 `bcc.bddmanifest`): at BLINK's size each they do not fit, so #106–#108 have to plan the disc
-space too. Phase 3.1 (#209) proposes the answer: six passes on two compiler discs of their own
-([C20](../specs/memory/design-decisions.md)). B code is ~30 bytes per statement (~17 per
+space too. Phase 3.1 (#209) decides the answer (owner, 2026-12-03): three programs on one
+double-sided development disc, after the code-size step ([C20](../specs/memory/design-decisions.md)). B code is ~30 bytes per statement (~17 per
 source line), so the passes need size spikes and will likely put hot loops in `.basm`
 modules, as BASM did (`basma`, `basm2a`, #125).
 Gap found after the exit: BLINK's link tables are sized for `BDOS.SYS` and can't link BASM2
@@ -154,8 +154,8 @@ both came out 2–3× bigger than doc 07 planned: B code is ~30 bytes per statem
 source line), not 12 per line;
 BLINK is 27,217 B against 8–11 KB; BASM needed two programs and `BASM.PRG` has 269 B left.
 The compiler passes (#106–#108) used the old estimates, and the compiler disc has no
-room for them; #209 re-plans them (six programs, two compiler discs, see C20; the owner
-confirms). BLINK, the phase 3 deliverable, can't link BASM2 (#207), so the toolchain
+room for them; #209 re-plans them (three programs, one double-sided development disc, see C20;
+decided by the owner). BLINK, the phase 3 deliverable, can't link BASM2 (#207), so the toolchain
 can't link itself on the BC64. This phase fixes the plan, and the gaps that get more
 expensive once BCC3 copies the code templates, before any pass is written.
 
@@ -207,10 +207,10 @@ double-sided (#216).
 | Step | Done | Issue | What |
 |---|:-:|---|---|
 | 49 |  | #130 | `bc --tok`, the oracle for BCC |
-| 50 |  | #106 | **`BCC.PRG`** (reader and preprocessor) and **`BCC2.PRG`** (lexer, writes `.TOK`); spike first |
-| 51 |  | #131 | `bc --ir`, the oracle for BCC5 |
-| 52 |  | #107 | **`BCC3.PRG`** (statements), **`BCC4.PRG`** (expressions), **`BCC5.PRG`** (symbols and checks, writes `.IR`) |
-| 53 |  | #108 | **`BCC6.PRG`**, code generator (`.IR` to `.o`) |
+| 50 |  | #106 | **`BCC.PRG`** (reader, preprocessor and lexer, writes `.TOK`); spike first |
+| 51 |  | #131 | `bc --ir`, the oracle for BCC2 |
+| 52 |  | #107 | **`BCC2.PRG`** (statements, expressions, symbols and checks, reads `.TOK`, writes `.IR`); the tight program, 30,640 B hard budget |
+| 53 |  | #108 | **`BCC3.PRG`**, code generator (`.IR` to `.o`) |
 
 **Exit:** `.TOK`, `.IR` and `.o` from the BC64 are byte-identical to the host's for
 `helloworld`, `ls`, `cp`, `rm`, `cha`, `cat`, `texted` and the B parts of the libraries.
@@ -228,7 +228,7 @@ double-sided (#216).
 | Where | Decision | Needed before |
 |---|---|---|
 | #136 | `div`/`mod` by zero: keep the destination and set `O` (decided in #4, E10; the owner confirms it), and whether the B `/` and `%` check `O` | step 31 (missed; now step 48c, before #108) |
-| #209 | number of compiler passes, where they go on disc, headroom per program, speed budget: **proposed in [C20](../specs/memory/design-decisions.md)** (six programs, two compiler discs, ≤ 30,640 B each, compile ≤ 30 M instructions); the owner confirms on the PR | step 48a, before #106 |
+| #209 | number of compiler passes, where they go on disc, headroom per program, speed budget: **decided by the owner 2026-12-03, see [C20](../specs/memory/design-decisions.md)** (three programs, one double-sided development disc, ≤ 30,640 B each, compile ≤ 30 M instructions) | step 48a, before #106 |
 | #17 | code model: inline variable access instead of a runtime call per read/write | step 48b, before #106 |
 | #188 | two-pass `--obj` now, or drop it | step 48d |
 | ~~#113~~ | ~~`SECT` flags~~: decided in #113 (G15: SECTSTAT/SECTABS) | step 33 |
