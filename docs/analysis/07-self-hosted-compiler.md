@@ -119,6 +119,42 @@ What the numbers say:
 The "12 bytes per line" used before 2026-12-02 was measured on `texted` in 2026-11 (about 12 B/line, 14,310 B
 for 702 lines with libraries) and is still right for app-style code, not for tools.
 
+### Where the generated code goes
+
+Measured on 2026-12-03 by `docs/analysis/07-measurements/generated.py` (see the [appendix](#appendix-measurements)).
+The script compiles BLINK, BASM, BASM2 and `texted` flat (`bc.py NAME.b`, then `bc81asmc.py NAME.basm --lst NAME.lst`,
+in a temporary folder) and classifies every listed byte inside the program's own functions by instruction pattern.
+Library functions are left out, so the totals (BLINK 23,596 B, BASM 27,485 B, BASM2 23,147 B, `texted` 7,686 B; BASM
+includes RDR, PRE and BASMI) are the own code of the flat build, a little different from the linked sizes above. The
+four programs have the same shape; the table gives BLINK's share (BASM, BASM2 and `texted` within a few points):
+
+| Construct | BLINK | Note |
+|---|---|---|
+| variable write / argument store (`mov a, off` + `cal :stackvar8st*`, 5 B) | 21.2 % | 1,001 stores |
+| `STACKHEAD +=` / `-=` (`mov a, n` + `cal :stackheadrll8`, 5 B) | 18.6 % | 426 of the 464 `+=` wrap a call (the caller moves the frame, 10 B per call); 38 open a `{ }` scope (about 1.5 %). BASM 492 / 31, BASM2 430 / 20, `texted` 161 / 0 |
+| constants and addresses | 14.6 % | the address of a `peek` goes into `cs:ci` and is copied to `ds:di`: 97 times in BLINK (+4 B each); a byte store of a word constant: 101 times (+2 B each; not addressed, owner decision) |
+| variable read (`mov a, off` + `cal :stackvar8gt*`, 5 B) | 14.5 % | 682 reads; 61 % of the offsets are below 8 in absolute value, 57 % are negative (bit 7 of the offset byte) |
+| compare → word → test | 3.8 % + 1.9 % helper calls | the `eq16` flag is turned into a word and tested again (8 B per `if` on a compare); a plain word zero test is another 1.1 % |
+| `psh` / `pop` expression temporaries | 3.6 % | |
+| calls to B functions, jumps, register moves, ALU, `ret` | the rest | calls 5.6 %, ALU 5.6 %, register moves 4.3 %, jumps 3.7 % |
+| switch-shaped `if` chains (`x = CONST`) | | about 32 in BLINK and 24 in BASM2, counted by hand (not in the script); a `switch` statement would save about 0.3-0.5 KB per tool (about 2 %) and is **not planned** |
+
+Four constructs (variable access 36 %, frame moves 19 %, compare and test about 7 %, address copies and constants)
+make most of the generated code, so the levers are about the code model, not about the source. They belong to roadmap
+phase 3.1 (steps 48g-48j) and are listed with their estimates on BLINK's own code (not additive):
+
+| Step | Issue | Lever | Estimate |
+|---|---|---|---|
+| 48g | #211 | the callee moves the frame (change of the G16 ABI) | -15 % (-4,260 B of wrappers, +about 690 B of prologues and epilogues) |
+| 48h | #212 | block locals in the function frame; addresses straight into `ds:di` | -2 to -3 % |
+| 48i | #213 | branch on the compare flags; compare with an immediate without `psh` / `pop` | -5 to -6 % |
+| 48j | #214 | short variable access through runtime entries with the offset built in (3 B instead of 5) | -12 % |
+| | | **together** | **-30 to -35 % of the generated code** |
+
+#215 (a 2-byte frame-relative load and store) is an idea for a next-generation CPU and is only recorded. #17 (48b)
+stays the decision on an inline register code model; #214 is the runtime-call answer to its size question. Byte
+constants for byte stores are not done (owner decision).
+
 ## The proposed model, checked point by point
 
 **1. "`.b` text files on the disc, created with texted."** Feasible, but texted files are not
@@ -1451,6 +1487,15 @@ All on the `bc64` branch at `c433c1e`, 2026-11-09, from `src/`:
   counts all lines, code lines (not blank, not only a `//` comment) and statements (`;` plus
   `if`, `while`, `else`, outside strings and comments). The `.o` / code ratio is the size of the
   module's `.o` file over its total section size.
+- **Where the generated code goes (2026-12-03):** on the same built tree, run
+  `python3 docs/analysis/07-measurements/generated.py src`. In a temporary folder (nothing is written
+  into `src/`) it copies `src/build/asm/*.b`, `*.h`, `*a.basm` and `src/bdos/*a.basm`, compiles `blink`,
+  `basm`, `basm2` and `texted` flat with `python3 src/bc/bc.py NAME.b` and assembles with
+  `python3 src/bc81asmc/bc81asmc.py NAME.basm --lst NAME.lst`. From the listing it counts, per program,
+  the bytes of the own functions by construct (variable read / write, `STACKHEAD` moves, constants and
+  addresses, compares, jumps, ...), the `STACKHEAD +=` that wrap a call against those that open a scope,
+  the `cs:ci` to `ds:di` copies before `peek`, the byte stores of a word constant, and the offset
+  distribution of variable reads. The lever estimates are not script output.
 - **Emulator speed (2026-12-02):** a headless run of `basm.bdd` with `--max-instructions`
   5,000,000 and 20,000,000, timed on the host: 9.95 s and 40.9 s, so about 0.49 million instructions
   per second. The BLINK link time is the wall time of its e2e test (boot, link, run a HELLO).
