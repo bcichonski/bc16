@@ -15,11 +15,25 @@
     "spec_plan": {
       "status": "done",
       "plan_file": "/c/workspace/bc16-209/docs/specs/plans/209-Re-Baseline-Compiler-Pass-Sizes-Disc-and-Speed.md",
-      "revision": "A0",
-      "amendments": []
+      "revision": "A1",
+      "amendments": [
+        {
+          "id": "A1",
+          "source": "owner",
+          "requested_by": "owner",
+          "requests": [
+            "contradiction \u2014 six programs rejected; 3 programs, or 4 if BCC2 over budget",
+            "contradiction \u2014 two-disc build rejected; one double-sided development disc (#216)",
+            "missing-task \u2014 plan after code-size step #211\u2013#214; no byte constants; #215 next-gen only",
+            "missing-task \u2014 commit lever measurement scripts"
+          ],
+          "result": "A1 \u2014 FINAL \u2014 tasks amended: T2, T3, T4; added: T5",
+          "status": "done"
+        }
+      ]
     },
     "implementation": {
-      "status": "paused",
+      "status": "pending",
       "base_refs": {
         "bc16": "8b362b4"
       },
@@ -60,6 +74,6 @@
   "notes": [
     "Worktree /c/workspace/bc16-209 cut from origin/master 8b362b4; ci_rerun none (PAT 403 on rerun, use empty commit).",
     "points:5 added. Owner decision (pass count/discs/speed) taken as proposed C20, flag in PR (A1).",
-    "2026-12-03: owner: \"I must review the plan!\" — T2 stopped, no #106–#108 edits, nothing pushed."
+    "2026-12-03: owner: \"I must review the plan!\" \u2014 T2 stopped, no #106\u2013#108 edits, nothing pushed."
   ]
 }
