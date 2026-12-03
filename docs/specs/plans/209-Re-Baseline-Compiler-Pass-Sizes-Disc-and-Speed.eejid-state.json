@@ -1,0 +1,65 @@
+{
+  "ticket": "209",
+  "checkout_path": "/c/workspace/bc16-209",
+  "branch": "ai/feature/209-plan-rebaseline-compiler-pass-sizes",
+  "tools": {
+    "github_mcp": true,
+    "gh": true,
+    "ci_logs": "gh",
+    "ci_rerun": "none"
+  },
+  "phases": {
+    "review_story": {
+      "status": "done"
+    },
+    "spec_plan": {
+      "status": "done",
+      "plan_file": "/c/workspace/bc16-209/docs/specs/plans/209-Re-Baseline-Compiler-Pass-Sizes-Disc-and-Speed.md",
+      "revision": "A0",
+      "amendments": []
+    },
+    "implementation": {
+      "status": "paused",
+      "base_refs": {
+        "bc16": "8b362b4"
+      },
+      "reason": "owner wants to review the plan before decisions/issue edits"
+    },
+    "verification": {
+      "status": "pending",
+      "round": 0,
+      "max_rounds": 3,
+      "history": []
+    },
+    "finalize": {
+      "status": "pending",
+      "pr_urls": []
+    },
+    "pr_monitor": {
+      "status": "pending",
+      "repos": {}
+    }
+  },
+  "github": {
+    "repo": "bcichonski/bc16",
+    "story_issue": 209,
+    "story_points_estimated": true,
+    "story_moved_to_development": true,
+    "estimates_posted": true,
+    "estimates": [
+      {
+        "kind": "BE",
+        "repo": "bc16",
+        "estimate_hours": 1.5,
+        "done_hours": 0
+      }
+    ],
+    "sub_issues": [],
+    "pending_writes": []
+  },
+  "notes": [
+    "Worktree /c/workspace/bc16-209 cut from origin/master 8b362b4; ci_rerun none (PAT 403 on rerun, use empty commit).",
+    "points:5 added. Owner decision (pass count/discs/speed) taken as proposed C20, flag in PR (A1).",
+    "2026-12-03: owner: \"I must review the plan!\" — T2 stopped, no #106–#108 edits, nothing pushed."
+  ]
+}

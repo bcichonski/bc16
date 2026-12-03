@@ -1128,6 +1128,36 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ---
 
+### C20. The BC64 compiler is planned as six programs on two compiler discs, at measured density (#209)
+- **Purpose:** plan #106–#108 on what BASM, BASM2 and BLINK measured, not on doc 07's first estimates, so that every program
+  fits one PRG with room to spare and the disc and speed costs are known before a pass is written.
+- **Rationale:** tool code in B is ~17 bytes per source line (~30 per statement), not 12, and doc 07's line counts were 2.0–2.5×
+  too low (BASM 2.2×, BLINK 1.6–2.4×). At that size doc 07's BCC (32.0–35.5 KB) and BCC2 (40.7–50.8 KB) do not fit one PRG
+  (limit 32,640 B), and no five-program cut keeps 2 KB of headroom at the high estimate. The formats between passes are the
+  contract, so a program can be split or merged without touching its neighbours.
+- **Usage:**
+  - planning rule: line estimate × 2.0–2.5, at 17 B per line, plus ~3.4 KB base per program, a driver and a reader/writer
+    per format. A program is planned only if its **high** estimate is ≤ 30,640 B (2 KB under the file limit);
+  - six programs, in pipeline order: `BCC` (RDR + PRE, `NAME.B` + `.H` to `.I`), `BCC2` (lexer, `.I` to `.TOK`), `BCC3`
+    (statements, `.TOK` to `.STM`), `BCC4` (expressions, `.STM` to `.EXP`), `BCC5` (symbols, scopes, checks, `.EXP` to `.IR`),
+    `BCC6` (code templates, raw `asm`, BOFW, `.IR` to `NAME.O`). Estimates are 18.6–27.4 KB each, 126.8–151.0 KB in all;
+  - `.TOK` and `.IR` keep the formats of doc 07, so the oracles `bc --tok` (#130) and `bc --ir` (#131) stay valid. `.I`, `.STM`
+    and `.EXP` are designed in #106/#107;
+  - merge rule: two neighbours may be merged once a spike measures that the merged program's code is ≤ 30,640 B; the merge
+    only drops one writer/reader pair. The likeliest is `BCC2` + `BCC3`;
+  - discs: a front-end disc (`BCC`–`BCC3` and the library `.H` files) and a back-end disc (`BCC4`–`BCC6`), both in A while
+    compiling; `bcc.bdd` in A for linking and editing; the work disc (`work.bdd`, D16) in B always, holding sources and
+    temporary files. The six programs need 993–1,183 sectors of the 832 a disc has, so they cannot share one. Disc names are
+    chosen in #106/#107. The bigger discs of #40 remove the swaps later; they are not a prerequisite;
+  - speed budget, in emulator instructions: compiling `helloworld.b` through all six programs ≤ 30 M, linking it with BLINK
+    ≤ 15 M. It is enforced by the `max_instructions` of the e2e tests in #106–#108;
+  - status: proposed in #209; the owner confirms on the PR (pass count, discs and speed budget).
+- **Trade-offs:** six programs mean six program loads, more temporary files and two disc swaps per compile (an e2e session per
+  disc). Each extra program costs ~10–12 KB of disc. The estimates are not measurements; the spikes of #106–#108 replace them.
+  Reference: `docs/analysis/07-self-hosted-compiler.md`, `docs/analysis/08-self-hosted-roadmap.md` (phase 3.1).
+
+---
+
 ## bcOS (`src/bc81asmc/bcOS/`)
 
 ### O1. The ROM stays minimal; features go to libraries or bdos
