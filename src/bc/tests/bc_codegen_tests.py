@@ -88,11 +88,49 @@ class TestExpressions(CodegenTestCase):
         lines = main_lines('byte main() { return 5 - 3; }')
         self.assertContiguous(lines, [
             'mov cs, 0x00', 'mov ci, 0x05',
-            'psh cs', 'psh ci',
-            'mov cs, 0x00', 'mov ci, 0x03',
-            'mov ds, cs', 'mov di, ci',
-            'pop ci', 'pop cs',
+            'mov ds, 0x00', 'mov di, 0x03',
             'sub csci, dsdi'])
+
+    def test_non_commutative_const_right_operand_loads_dsdi_directly(self):
+        for oper, instr in (('-', 'sub'), ('/', 'div'), ('%', 'mod'), ('<<', 'shl'), ('>>', 'shr')):
+            with self.subTest(oper=oper):
+                lines = main_lines('byte main() {{ word a; a <- 9; return a {0} 3; }}'.format(oper))
+                self.assertContiguous(lines, ['mov ds, 0x00', 'mov di, 0x03', '{0} csci, dsdi'.format(instr)])
+                self.assertNotIn('psh cs', lines)
+                self.assertNotIn('mov ds, cs', lines)
+
+    def test_comparison_const_right_operand_loads_dsdi_directly(self):
+        for oper in ('<', '<=', '>', '>='):
+            with self.subTest(oper=oper):
+                lines = main_lines('byte main() {{ word a; a <- 9; return a {0} 3; }}'.format(oper))
+                self.assertContiguous(lines, ['mov ds, 0x00', 'mov di, 0x03'])
+                self.assertNotIn('psh cs', lines)
+                self.assertNotIn('mov ds, cs', lines)
+
+    def test_non_commutative_char_right_operand_loads_dsdi_directly(self):
+        lines = main_lines("byte main() { word a; a <- 9; return a - 'A'; }")
+        self.assertContiguous(lines, ['mov ds, 0x00', 'mov di, 0x41', 'sub csci, dsdi'])
+        self.assertNotIn('psh cs', lines)
+
+    def test_non_commutative_string_right_operand_loads_dsdi_directly(self):
+        for oper, instr in (('-', 'sub'), ('/', 'div'), ('%', 'mod')):
+            with self.subTest(oper=oper):
+                lines = main_lines('byte main() {{ word a; a <- 9; return a {0} "hi"; }}'.format(oper))
+                self.assertContiguous(lines, ['.mv dsdi, :DATA0002', '{0} csci, dsdi'.format(instr)])
+                self.assertNotIn('psh cs', lines)
+                self.assertNotIn('mov ds, cs', lines)
+
+    def test_non_commutative_variable_right_operand_keeps_stack_path(self):
+        for oper in ('-', '/', '<', '>='):
+            with self.subTest(oper=oper):
+                lines = main_lines('byte main() {{ word a; word b; a <- 9; b <- 3; return a {0} b; }}'.format(oper))
+                self.assertIn('psh cs', lines)
+                self.assertContiguous(lines, ['mov ds, cs', 'mov di, ci', 'pop ci', 'pop cs'])
+
+    def test_const_right_operand_does_not_leak_dsdi_hint(self):
+        lines = main_lines('byte main() { word a; a <- 9; word b; b <- a - 3; return b + a; }')
+        self.assertNotIn('.mv dsdi, :DATA0002', lines)
+        self.assertGreaterEqual(lines.count('mov ds, 0x00'), 1)
 
     def test_binary_operators_use_library_instruction(self):
         for oper, instr in (('+', 'add'), ('-', 'sub'), ('*', 'mul'), ('/', 'div'), ('%', 'mod')):
@@ -128,8 +166,17 @@ class TestExpressions(CodegenTestCase):
     def test_unary_peek(self):
         lines = main_lines('byte main() { return #0xabcd; }')
         self.assertContiguous(lines, [
-            'mov cs, 0xab', 'mov ci, 0xcd',
-            'mov ds, cs', 'mov di, ci', 'cal :peek16', 'ret'])
+            'mov ds, 0xab', 'mov di, 0xcd', 'cal :peek16', 'ret'])
+        self.assertNotIn('mov cs, 0xab', lines)
+
+    def test_unary_peek_of_string_loads_label_into_dsdi(self):
+        lines = main_lines('byte main() { return #"hi"; }')
+        self.assertContiguous(lines, ['.mv dsdi, :DATA0002', 'cal :peek16'])
+        self.assertNotIn('mov ds, cs', lines)
+
+    def test_unary_peek_of_variable_keeps_copy(self):
+        lines = main_lines('byte main() { word a; a <- 1; return #a; }')
+        self.assertContiguous(lines, ['mov ds, cs', 'mov di, ci', 'cal :peek16'])
 
     def test_string_constant_goes_to_data_segment(self):
         basm = compile_source('byte main() { return "hi"; }')
