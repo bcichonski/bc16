@@ -154,7 +154,7 @@ class TestExpressions(CodegenTestCase):
     def test_non_constant_right_operand_saved_on_stack(self):
         lines = main_lines('byte main() { word a; a <- 1; return 2 + a; }')
         self.assertSequence(lines, [
-            'psh cs', 'psh ci', 'cal :stackvar8gt16', 'pop di', 'pop ds', 'add csci, dsdi'])
+            'psh cs', 'psh ci', 'cal :vg16_m2', 'pop di', 'pop ds', 'add csci, dsdi'])
 
     def test_unary_not_and_logical_not(self):
         lines = main_lines('byte main() { return ~5; }')
@@ -191,19 +191,19 @@ class TestVariables(CodegenTestCase):
         self.assertContiguous(lines, [
             'mov cs, 0x01', 'mov ci, 0x02',
             'mov a, 0x82', 'cal :stackvar8st16',       # a at offset 0 - frame 2 (G16 v2)
-            'mov a, 0x82', 'cal :stackvar8gt16',
+            'cal :vg16_m2',
             ';depth 1: STACKHEAD -= 2',
             'mov a, 0x82', 'cal :stackheadrll8',       # epilogue: stackhead -= 2
             'ret'])
 
     def test_byte_local_uses_byte_accessors(self):
         lines = main_lines('byte main() { byte b; b <- 3; return b; }')
-        self.assertSequence(lines, ['cal :stackvar8st8', 'cal :stackvar8gt8', 'ret'])
+        self.assertSequence(lines, ['cal :stackvar8st8', 'cal :vg8_m1', 'ret'])
 
     def test_second_local_has_offset_after_first(self):
         lines = main_lines('byte main() { word a; byte b; b <- 1; return b; }')
         # b at offset 2 of a 3-byte frame: 2 - 3 = -1 (G16 v2)
-        self.assertSequence(lines, ['mov a, 0x81', 'cal :stackvar8st8', 'mov a, 0x81', 'cal :stackvar8gt8'])
+        self.assertSequence(lines, ['mov a, 0x81', 'cal :stackvar8st8', 'cal :vg8_m1'])
 
     def emit_undeclared(self, source):
         context = Context(0x1000, 0x3000, False)
@@ -234,7 +234,7 @@ class TestVariables(CodegenTestCase):
     def test_declared_variable_as_call_argument_through_previous_scope(self):
         basm = compile_source('byte f(byte p) { return p; } byte main() { byte a; a <- 3; return f(a); }')
         lines = function_lines(basm, 'main')
-        self.assertSequence(lines, ['mov a, 0x81', 'cal :stackvar8gt8'])  # a read through the previous scope, rebased
+        self.assertSequence(lines, ['cal :vg8_m1'])                       # a read through the previous scope, rebased
 
 
 class TestControlFlow(CodegenTestCase):
@@ -281,7 +281,7 @@ byte main() { word a; a <- func(7); return a; }
         self.assertTrue(lines[1].startswith('FFUNC0001:'))
         self.assertSequence(lines, [
             'mov a, 0x01', 'cal :stackheadrll8',      # prologue: stackhead += 1 (its frame)
-            'mov a, 0x81', 'cal :stackvar8gt8',       # param at 0 - 1
+            'cal :vg8_m1',                            # param at 0 - 1
             'mov a, 0x81', 'cal :stackheadrll8',      # epilogue: stackhead -= 1
             'ret'])
 
@@ -290,7 +290,7 @@ byte main() { word a; a <- func(7); return a; }
         self.assertSequence(lines, [
             'mov a, 0x02', 'cal :stackheadrll8',      # prologue: stackhead += 2 (main's frame)
             'mov cs, 0x00', 'mov ci, 0x07',           # argument value
-            'mov a, 0x00', 'cal :stackvar8st8',       # stored past the frame, at stackhead + 0
+            'cal :vs8_0',                             # stored past the frame, at stackhead + 0
             'cal :FFUNC0001',
             'mov a, 0x82', 'cal :stackvar8st16',      # result assigned to a (0 - 2)
             'mov a, 0x82', 'cal :stackheadrll8',      # epilogue: stackhead -= 2

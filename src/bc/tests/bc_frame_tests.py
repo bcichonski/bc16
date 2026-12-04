@@ -6,7 +6,7 @@ import io
 import unittest
 from unittest import mock
 
-from bc_ast import FUNCTION_DECLARATION, CompilerError, Context, UndeclaredVariableError
+from bc_ast import FUNCTION_DECLARATION, SHORT_VAR_ENTRIES, CompilerError, Context, UndeclaredVariableError, short_var_entry
 from bc_grammar import program
 from tests.bc_codegen_tests import CodegenTestCase, compile_source, function_lines
 
@@ -74,7 +74,7 @@ class TestPrologueEpilogue(CodegenTestCase):
 
     def test_return_value_is_loaded_before_the_epilogue(self):
         lines = code_lines('word f(word a) { return a; } byte main() { return f(1); }', 'f')
-        self.assertEqual(lines[-5:], ['mov a, 0x82', 'cal :stackvar8gt16',
+        self.assertEqual(lines[-4:], ['cal :vg16_m2',
                                       'mov a, 0x82', 'cal :stackheadrll8', 'ret'])
 
     def test_large_frame_uses_long_forms(self):
@@ -114,16 +114,16 @@ class TestCallSites(CodegenTestCase):
         lines = code_lines(self.SOURCE + 'byte main() { word x; x <- 1; f(x, 2, 3); return 0; }', 'main')
         call = lines.index(next(line for line in lines if line.startswith('cal :FF')))
         self.assertSequence(lines[:call], [
-            'mov a, 0x82', 'cal :stackvar8gt16', 'mov a, 0x00', 'cal :stackvar8st16',   # x -> +0
-            'mov ci, 0x02', 'mov a, 0x02', 'cal :stackvar8st8',                          # 2 -> +2
+            'cal :vg16_m2', 'cal :vs16_0',                                              # x -> +0
+            'mov ci, 0x02', 'cal :vs8_2',                                                # 2 -> +2
             'mov ci, 0x03', 'mov a, 0x03', 'cal :stackvar8st16'])                        # 3 -> +3
         self.assertEqual([2, len(lines) - 2], moves(lines))   # prologue and epilogue only
 
     def test_variadic_call_stores_the_count_word_first(self):
         lines = code_lines(self.SOURCE + 'byte main() { v(1, 2, 3); return 0; }', 'main')
         self.assertSequence(lines, [
-            'mov ci, 0x03', 'mov a, 0x00', 'cal :stackvar8st16',     # count word -> +0
-            'mov ci, 0x01', 'mov a, 0x02', 'cal :stackvar8st16',     # fmt -> +2
+            'mov ci, 0x03', 'cal :vs16_0',                           # count word -> +0
+            'mov ci, 0x01', 'cal :vs16_2',                           # fmt -> +2
             'mov ci, 0x02', 'mov a, 0x04', 'cal :stackvar8st16',
             'mov ci, 0x03', 'mov a, 0x06', 'cal :stackvar8st16'])
         self.assertEqual([], moves(lines))
@@ -131,22 +131,22 @@ class TestCallSites(CodegenTestCase):
     def test_variadic_callee_frame_includes_the_count_word(self):
         lines = code_lines(self.SOURCE + 'byte main() { v(1); return 0; }', 'v')
         self.assertEqual(body(lines)[:2], ['mov a, 0x04', 'cal :stackheadrll8'])
-        self.assertSequence(lines, ['mov a, 0x82', 'cal :stackvar8gt16'])   # fmt at 2 - 4
+        self.assertSequence(lines, ['cal :vg16_m2'])                        # fmt at 2 - 4
 
     def test_call_as_first_argument_is_not_wrapped(self):
         lines = code_lines(self.SOURCE + 'byte main() { word x; x <- 1; f(g(x), 2, 3); return 0; }', 'main')
         self.assertEqual([2, len(lines) - 2], moves(lines))
-        self.assertSequence(lines, ['mov a, 0x82', 'cal :stackvar8gt16', 'mov a, 0x00', 'cal :stackvar8st16',
-                                    'cal :FG0001', 'mov a, 0x00', 'cal :stackvar8st16'])
+        self.assertSequence(lines, ['cal :vg16_m2', 'cal :vs16_0',
+                                    'cal :FG0001', 'cal :vs16_0'])
 
     def test_nested_call_is_wrapped_by_the_bytes_already_stored(self):
         lines = code_lines(self.SOURCE + 'byte main() { word x; x <- 1; f(x, 2, g(x)); return 0; }', 'main')
         self.assertSequence(lines, [
-            'mov a, 0x00', 'cal :stackvar8st16',              # x -> +0
-            'mov a, 0x02', 'cal :stackvar8st8',               # 2 -> +2
+            'cal :vs16_0',                                    # x -> +0
+            'cal :vs8_2',                                     # 2 -> +2
             'mov a, 0x03', 'cal :stackheadrll8',              # wrap: stackhead += 3
             'mov a, 0x85', 'cal :stackvar8gt16',              # x at 0 - 2 - 3
-            'mov a, 0x00', 'cal :stackvar8st16',              # g's argument -> +0 of the wrap
+            'cal :vs16_0',                                    # g's argument -> +0 of the wrap
             'cal :FG0001',
             'mov a, 0x83', 'cal :stackheadrll8',              # unwrap: stackhead -= 3
             'mov a, 0x03', 'cal :stackvar8st16',              # result -> +3
@@ -192,7 +192,7 @@ class TestRecursion(CodegenTestCase):
         call = lines.index('cal :FFACT0001')
         first_ret = lines.index('ret')
         self.assertNotIn('cal :stackheadrll8', lines[first_ret:call])   # the call site moves nothing
-        self.assertSequence(lines[call - 2:call], ['mov a, 0x00', 'cal :stackvar8st16'])
+        self.assertSequence(lines[call - 2:call], ['cal :vs16_0'])
         rets = [i for i, line in enumerate(lines) if line == 'ret']
         for i in rets:
             self.assertEqual(lines[i - 2:i], ['mov a, 0x82', 'cal :stackheadrll8'])
@@ -203,11 +203,18 @@ class TestRecursion(CodegenTestCase):
 ACCESS = {'cal :stackvar8st8': 'st', 'cal :stackvar8st16': 'st', 'cal :stackvar8gt8': 'gt', 'cal :stackvar8gt16': 'gt'}
 
 
+# #214: the runtime entries with the offset built in, e.g. 'cal :vs16_0' -> ('st', 0)
+ENTRY_ACCESS = {'cal :' + short_var_entry(routine, k): (ACCESS['cal :' + routine], k)
+                for routine, (_, lo, hi) in SHORT_VAR_ENTRIES.items() for k in range(lo, hi + 1)}
+
+
 def accesses(lines):
-    """(kind 'st'/'gt', signed offset) of every short-form variable access, in order."""
+    """(kind 'st'/'gt', signed offset) of every variable access with |offset| < 127 (entry or 5-byte form), in order."""
     out = []
     for i, line in enumerate(lines):
-        if line in ACCESS and lines[i - 1].startswith('mov a, 0x'):
+        if line in ENTRY_ACCESS:
+            out.append(ENTRY_ACCESS[line])
+        elif line in ACCESS and lines[i - 1].startswith('mov a, 0x'):
             a = int(lines[i - 1][len('mov a, '):], 16)
             out.append((ACCESS[line], -(a & 0x7f) if a & 0x80 else a))
     return out
@@ -336,8 +343,8 @@ class TestBlockScopes(CodegenTestCase):
                   'byte f(byte a) { if (a) { word x; x <- 1; h(x, 2, g(x)); } return a; }' + MAIN)
         lines = code_lines(source, 'f')
         self.assertSequence(lines, [
-            'mov a, 0x00', 'cal :stackvar8st16',              # x -> +0
-            'mov a, 0x02', 'cal :stackvar8st8',               # 2 -> +2
+            'cal :vs16_0',                                    # x -> +0 (#214 entry)
+            'cal :vs8_2',                                     # 2 -> +2
             'mov a, 0x03', 'cal :stackheadrll8',              # wrap: stackhead += 3
             'mov a, 0x85', 'cal :stackvar8gt16',              # x at 1 - 3 - 3
             'cal :FG0001',

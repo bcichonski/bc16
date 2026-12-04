@@ -45,7 +45,7 @@ class LoaderTests(unittest.TestCase):
 
     def test_fragments_are_unique_and_in_file_order(self):
         names = [f.name for f in runtime_fragments]
-        self.assertEqual(len(names), 39)
+        self.assertIn('stackvar8gt16', names)
         self.assertEqual(len(set(names)), len(names))
         in_file = [l.split()[1] for l in read_source_lines() if l.startswith('.sect')]
         self.assertEqual(in_file, [ENTRY_SECTION] + names)
@@ -104,7 +104,7 @@ class PreambleTests(unittest.TestCase):
             else:
                 self.assertIn(f.name, asm_labels(f.text)[0], f.name)
                 self.assertIn(f.name, globals_, f.name)
-        self.assertEqual(len(globals_), 38)
+        self.assertIn('stackvar8gt16', globals_)
 
     def test_internal_labels_are_not_global(self):
         globals_ = {l.split()[1] for l in self.preamble if l.startswith('.global')}

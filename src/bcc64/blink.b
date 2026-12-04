@@ -2,7 +2,7 @@
 #link stdio
 
 #code 0x6000
-#heap 0xce00
+#heap 0xcc00
 
 #include std.b
 #include bdosh.b

@@ -436,7 +436,15 @@ $ echo $?
   the function (G16). A function's own variables are at negative offsets from
   `sys_stackhead`, and its arguments are its first locals. Variables are read and written relative to `sys_stackhead` through runtime helpers
   (`stackvar8gt8/16`, `stackvar8st8/16` for offsets up to 127, `stackvarget/set8/16` for
-  larger ones). The CPU stack (from the top of memory downwards) holds only return addresses
+  larger ones). The most common offsets have a **short form** (#214, C21): `cal :vg16_m2` (3 bytes)
+  instead of `mov a, 0x82` + `cal :stackvar8gt16` (5 bytes). There are 8 entries: `vg16_m2` and `vg8_m1` (read a word at -2,
+  a byte at -1), `vs16_0`, `vs16_1`, `vs16_2` and `vs8_0`, `vs8_1`, `vs8_2` (store a word, a byte, at +0..+2). The
+  name is the variant plus the offset, `m` for a minus sign. Each is a runtime entry: it loads its own offset and holds a copy
+  of the shared routine, so it runs the same instructions as the 5-byte form. The set is small because BLINK keeps every runtime
+  section in its tables (C21); #220 widens it. The offsets that have an entry are the table `SHORT_VAR_ENTRIES` in
+  `src/bc/bc_ast.py`; every other offset keeps the 5-byte form. To retune the table, run
+  `docs/analysis/07-measurements/varaccess.py` after a full build, then change the table and `runtime.basm`
+  together (a unit test checks they agree). The CPU stack (from the top of memory downwards) holds only return addresses
   and temporaries.
 - **Heap:** `sys_heaphead` is set to the `#heap` address at start-up. `stdmem.b`
   implements `malloc`/`mfree` on top of it.
