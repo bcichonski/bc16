@@ -1118,8 +1118,10 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - an existing `NAME.PRG` is an error and is never touched; the user deletes it first (owner decision, #105 A2). Disc full is
     decided from the gap that `bdio_fcreate` chose for the new file, and BLINK then deletes that new empty file. BLINK has no
     copy of bdio's allocation rule, so it cannot drift from it. BLINK deletes only a file it created;
-  - the tables are at fixed addresses (`blink.h`: `BL_VARS` at `0xd000` up to the name table at `0xfc00`), sized from a
+  - the tables are at fixed addresses (`blink.h`: `BL_VARS` at `0xce00` up to the name table at `0xfc00`), sized from a
     `BDOS.SYS` link with about 30 % to spare; a full table is `too many <what>` and nothing is written;
+  - #214 (A5/A6) moved `#heap` (`0xce00` → `0xcc00`) and the tables up to `BL_REFS` down by `0x200` into the code room #211/#214
+    freed, so the 8 short variable-access entries (C21) fit the `BDOS.SYS` link at ≤ 80 % per table: `BL_SYMS` 480 → 512 bytes, `BL_REFS` 2,400 → 2,880;
   - module names are at most 8 characters (a catalog name has 8 + 3).
 - **Trade-offs:** the code is 27,217 bytes, far above the 8–11 KB estimate, with 5,423 bytes left below the limit of one PRG.
   An object is read twice from disc, which is slow on the emulator (26 s for a two-module program, 133 s for `BDOS.SYS`). The
@@ -1169,6 +1171,49 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   being solved by a fourth program. Three programs load three times and write two temporary formats (`.TOK`, `.IR`) on B. The
   estimates are not measurements; the spikes of #106–#108 replace them.
   Reference: `docs/analysis/07-self-hosted-compiler.md`, `docs/analysis/08-self-hosted-roadmap.md` (phase 3.1).
+
+---
+
+### C21. Short variable access through runtime entries with the offset built in, 8 entries (#214)
+- **Purpose:** the code-size step (#211-#214) takes the 5-byte variable access (`mov a, k` + `cal :stackvar8*`) down to a 3-byte
+  `cal :<entry>` for the most common offsets, so the three compiler programs fit (C20).
+- **Rationale:** after #211 the four `stackvar8gt16/gt8/st16/st8` calls were the only variable access in the generated code, 9,284
+  accesses (about 46 KB) in the 14 measured programs. Offsets cluster at -20..+4. An entry that loads its own offset saves 2 bytes
+  per access at the cost of one entry (10-17 B) per program that uses it. A set of 52 entries (-20..+4) saved 28,552 B, but BLINK
+  on the BC64 could not link BDOS.SYS with it: its tables were full (D2).
+- **Usage:**
+  - **D1 (amended by the owner, A1):** an entry is `mov a, enc(k)` (`xor a` for k = 0) followed by an inlined copy of the shared
+    routine's body, its `ret` included. There is no jump and no extra call level, so a short access executes exactly the
+    instructions of the 5-byte form (the `mov a` moved from the caller into the entry). The entry does not depend on its shared
+    `stackvar8*` routine. Where the body calls another section (`stackoffsclc8`, `peek16`, `poke16`) it uses `cal` (A3: a 2-byte
+    reference, where `clr` would add a stored relative fix of 6 B to BLINK's `BL_REFS`). Each entry is its own `.sect` + `.global`,
+    so dead-code elimination (C9) keeps only the entries a program uses. `enc(k)` is the G16 encoding (bit 7 = negative, magnitude
+    in bits 0-6);
+  - **D2 (the cap, A3-A6):** the set is chosen by `docs/analysis/07-measurements/varaccess.py`: per variant one contiguous range of
+    offsets, maximising the total net saving (`2 x uses - E` per program, E = the entry size) over all programs. Every entry is a
+    `.sect` and a `GLOBL` in `runtime.o`, and BLINK stores all of them, used or not, so the set is capped by BLINK's tables for the
+    BDOS.SYS link, the largest link of the system: **every table at most 80 % full** (owner, A4: free space stays for big programs)
+    and **at most 8 entries** (owner, A5). To fit, T4 moved BLINK's tables down 0x200 (`#heap` 0xcc00): `BL_SYMS` 512 B and
+    `BL_REFS` 2,880 B (A6, C19). The chosen set: `vg16_m2`, `vg8_m1`, `vs16_0..2`, `vs8_0..2`. Measured fill of the BDOS.SYS link
+    with it (docs/06): `BL_MODS` 71 %, `BL_SECS` 76 %, `BL_SYMS` 77 %, `BL_LABS` 69 %, `BL_REFS` 73 %, `BL_NAMES` 73 %. Offsets
+    outside the set keep the 5-byte form, |offset| >= 127 keeps the long form;
+  - **D3:** names `vg16_<k>`, `vg8_<k>`, `vs16_<k>`, `vs8_<k>` (`g` = get, `s` = store), `m<n>` for a negative offset (`vg16_m2`,
+    `vs8_0`). Short on purpose: every name is a `GLOBL` in `runtime.o` and an `EXTRN` in each object using it, and BLINK keeps
+    them in its tables;
+  - **D4:** one table, `SHORT_VAR_ENTRIES` in `src/bc/bc_ast.py`, is the single source of the ranges. A unit test checks that every
+    table entry is a global section of `runtime.basm` with the right offset load and the body of its shared routine, and that no
+    entry is outside the table;
+  - **A1 (deviation from the issue's AC 2, flagged):** the histogram was measured after #211 only, because #212 (inner-block slot
+    sharing) is still open. #212 only moves block locals closer to 0, so the set is expected to stay near-optimal. When #212 (or
+    a later story) lands, it re-runs `varaccess.py` and retunes `SHORT_VAR_ENTRIES` and `runtime.basm` together. A program that uses
+    an entry only a few times is bigger (break-even is 5-9 uses per entry: `helloworld` +38 B);
+  - **the way to the full set:** #220 (opened by the owner) makes the linker provide the entries, with no BLINK table cost, and
+    then widens the set toward the 52-entry choice (-28,552 B measured);
+  - measured saving (8 entries): -15,166 B over all programs, see
+    `docs/specs/plans/214-Short-Variable-Access-Through-Runtime-Entries.sizes.md`.
+- **Trade-offs:** 8 more runtime globals in BLINK's tables, so only part of the possible saving (15,166 of 28,552 B); tiny programs
+  grow; the set is tuned to today's code, not to every future program. Speed is unchanged.
+  Reference: G16 (the ABI the entries follow), C9 (dead-code closure), C19 (BLINK's memory map), C20 (why the code-size step).
 
 ---
 
@@ -1628,6 +1673,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **ABI version 2 (#211).** G16 was amended in place; the callee now moves the frame. History: version 1 (#113) had the caller move
   `sys_stackhead` forward past its own locals before `cal` and back after it, and the callee never moved it. Version 2 keeps the
   argument layout, the result, the registers and the symbol names, and changes who moves `sys_stackhead` (the rules below).
+- **Short access (#214, C21).** An access in the set of C21 may be `cal :<entry>` (3 B, for example `cal :vg16_m3`) instead of the
+  5-byte `mov a, k` + `cal :stackvar8*`. The entry loads the same encoded offset and behaves the same; the ABI and the
+  `stackvar8*` routines are unchanged.
 - **Usage:**
   - **frame:** a function with a frame of F bytes (its parameters, the hidden variadic count word, and every local declared
     anywhere in its body, since blocks open no scope) moves `sys_stackhead` forward by F in its prologue (`STACKHEAD += F`, the short

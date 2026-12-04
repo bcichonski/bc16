@@ -75,6 +75,10 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   - intermediate values go on the CPU stack;
   - variables live on a software stack at `sys_stackhead` (placed after the program image),
     accessed through the `stackvar*` runtime helpers at offsets relative to it;
+  - short form (#214, C21): the 8 offsets in `SHORT_VAR_ENTRIES` (`bc_ast.py`: `vg16_m2`, `vg8_m1`, `vs16_0..2`, `vs8_0..2`) are
+    `cal :vg16_m2`-style (3 B), not `mov a, k` + `cal :stackvar8*` (5 B). The entries are in `runtime.basm`, each with an
+    inlined copy of the routine body, so the speed is the same. The set is capped by BLINK's tables (C21, #220 widens it). Retune
+    with `docs/analysis/07-measurements/varaccess.py` (table and runtime together; a unit test checks them);
   - `Scope` tracks those offsets;
   - the callee owns its frame (ABI version 2, G16, #211): a prologue `STACKHEAD += F` when F > 0 (long form from F >= 127), and
     `STACKHEAD -= F` before every `ret`, `csci` preserved; F is computed before the body is emitted;
