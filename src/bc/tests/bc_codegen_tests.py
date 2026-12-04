@@ -143,8 +143,10 @@ class TestVariables(CodegenTestCase):
         lines = main_lines('byte main() { word a; a <- 0x0102; return a; }')
         self.assertContiguous(lines, [
             'mov cs, 0x01', 'mov ci, 0x02',
-            'mov a, 0x00', 'cal :stackvar8st16',
-            'mov a, 0x00', 'cal :stackvar8gt16',
+            'mov a, 0x82', 'cal :stackvar8st16',       # a at offset 0 - frame 2 (G16 v2)
+            'mov a, 0x82', 'cal :stackvar8gt16',
+            ';depth 1: STACKHEAD -= 2',
+            'mov a, 0x82', 'cal :stackheadrll8',       # epilogue: stackhead -= 2
             'ret'])
 
     def test_byte_local_uses_byte_accessors(self):
@@ -153,7 +155,8 @@ class TestVariables(CodegenTestCase):
 
     def test_second_local_has_offset_after_first(self):
         lines = main_lines('byte main() { word a; byte b; b <- 1; return b; }')
-        self.assertSequence(lines, ['mov a, 0x02', 'cal :stackvar8st8', 'mov a, 0x02', 'cal :stackvar8gt8'])
+        # b at offset 2 of a 3-byte frame: 2 - 3 = -1 (G16 v2)
+        self.assertSequence(lines, ['mov a, 0x81', 'cal :stackvar8st8', 'mov a, 0x81', 'cal :stackvar8gt8'])
 
     def emit_undeclared(self, source):
         context = Context(0x1000, 0x3000, False)
@@ -229,18 +232,24 @@ byte main() { word a; a <- func(7); return a; }
         basm = compile_source(self.SOURCE)
         lines = function_lines(basm, 'func')
         self.assertTrue(lines[1].startswith('FFUNC0001:'))
-        self.assertSequence(lines, ['mov a, 0x00', 'cal :stackvar8gt8', 'ret'])
+        self.assertSequence(lines, [
+            'mov a, 0x01', 'cal :stackheadrll8',      # prologue: stackhead += 1 (its frame)
+            'mov a, 0x81', 'cal :stackvar8gt8',       # param at 0 - 1
+            'mov a, 0x81', 'cal :stackheadrll8',      # epilogue: stackhead -= 1
+            'ret'])
 
     def test_call_sets_up_scope_argument_and_calls_label(self):
         lines = function_lines(compile_source(self.SOURCE), 'main')
         self.assertSequence(lines, [
-            'mov a, 0x02', 'cal :stackheadrll8',      # push scope: stackhead += 2
+            'mov a, 0x02', 'cal :stackheadrll8',      # prologue: stackhead += 2 (main's frame)
             'mov cs, 0x00', 'mov ci, 0x07',           # argument value
-            'mov a, 0x00', 'cal :stackvar8st8',       # stored as callee parameter
+            'mov a, 0x00', 'cal :stackvar8st8',       # stored past the frame, at stackhead + 0
             'cal :FFUNC0001',
-            'mov a, 0x82', 'cal :stackheadrll8',      # pop scope: stackhead -= 2
-            'mov a, 0x00', 'cal :stackvar8st16',      # result assigned to a
+            'mov a, 0x82', 'cal :stackvar8st16',      # result assigned to a (0 - 2)
+            'mov a, 0x82', 'cal :stackheadrll8',      # epilogue: stackhead -= 2
             'ret'])
+        moves = [i for i, line in enumerate(lines) if line == 'cal :stackheadrll8']
+        self.assertEqual(2, len(moves), 'the call site moves nothing (G16 v2)')
 
     def test_call_to_undeclared_function_is_error(self):
         context = Context(0x1000, 0x3000, False)

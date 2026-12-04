@@ -300,8 +300,9 @@ User programs call bdio through the bcOS meta-call: `F = 0x37`, `A` = function,
 bcOS jumps to the stub `bdio_call` (`bdioa.basm`, entered by bcOS, not by a B call). The stub stores `A` (byte), `CSCI`
 and `DSDI` (words) at `sys_stackhead` +0, +1 and +3 without moving `sys_stackhead`, and calls the B function
 `bdio_dispatch(byte regA, word regCSCI, word regDSDI)` in `bdio.b`, which has one branch per call number (decision
-[D13](specs/memory/design-decisions.md)). The shell's `execute` starts a program with the B call `bdio_run`, so the
-dispatcher's frame lies above the frame of `execute`.
+[D13](specs/memory/design-decisions.md)). The shell's `execute` starts a program with the B call `bdio_run`. Under the
+callee-moves ABI (G16, #211) `sys_stackhead` points past the frame of the running function, so the three stored values lie in
+free space there, and the dispatcher's prologue moves past them: its frame lies above the frame of `execute`.
 In B, `#include bdosh.b` and use the wrappers:
 
 | No. | Wrapper (bdosh.b) | Parameters | Returns |

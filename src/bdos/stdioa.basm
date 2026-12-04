@@ -8,10 +8,11 @@
 ;   them.
 ; F_printf (#123) is hand-written: it reads its arguments by the G16 variadic
 ;   rule (count of all arguments at offset 0, PformatStr at 2, extra argument i
-;   at 4 + 2*i). While it runs it keeps its state in its own frame: offset 0
-;   holds the next argument offset (high byte) and the extra arguments left (low
-;   byte), offset 2 the format pointer. A value directive with no argument left
-;   prints nothing; a trailing lone % ends the output.
+;   at 4 + 2*i). It has no frame past its arguments (ABI v2: it moves nothing
+;   and calls no B code), so its state lives in its own argument words: offset
+;   0 holds the next argument offset (high byte) and the extra arguments left
+;   (low byte), offset 2 the format pointer. A value directive with no
+;   argument left prints nothing; a trailing lone % ends the output.
 #include stdio.h
 .global F_putdigit
 .global F_putb
