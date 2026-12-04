@@ -30,6 +30,7 @@ MODULE_AREA = {
     "test_e2e_harness": "emulator",
     "test_e2e_toolchain": "compiler",
     "test_e2e_return": "compiler",
+    "test_e2e_frame": "compiler",
     "test_e2e_blink": "compiler",
     "test_e2e_bc_obj": "compiler",
     "test_e2e_bcos": "bcos",

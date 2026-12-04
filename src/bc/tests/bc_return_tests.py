@@ -40,7 +40,11 @@ class TestReturnFromNestedBlocks(CodegenTestCase):
         self.assertEqual(len(rets), 2)
         self.assertEqual(lines[-1], 'ret')
         self.assertNotEqual(lines[rets[0] - 1], 'ret')
-        self.assertFalse([l for l in lines if 'stackheadrll8' in l or 'stackheadroll' in l])
+        # G16 v2: one prologue (+= 2, the frame of a and b) and the epilogue (-= 2) before each ret
+        for i in rets:
+            self.assertEqual(lines[i - 2:i], ['mov a, 0x82', 'cal :stackheadrll8'])
+        self.assertEqual(lines[2:5], [';depth 1: STACKHEAD += 2', 'mov a, 0x02', 'cal :stackheadrll8'])
+        self.assertEqual(3, len([l for l in lines if 'stackheadrll8' in l or 'stackheadroll' in l]))
 
 
 class TestReturnUnwindsInnerScopes(unittest.TestCase):
@@ -55,14 +59,15 @@ class TestReturnUnwindsInnerScopes(unittest.TestCase):
 
     def function_context(self, locals_bytes):
         context = Context()
-        context.push_scope('FUNC')
+        context.push_scope('FUNC', locals_bytes)
         for n in range(locals_bytes):
             context.add_variable('byte', 'v{0}'.format(n))
         return context
 
-    def test_return_in_function_scope_moves_nothing(self):
+    def test_return_in_function_scope_moves_the_frame_back(self):
         lines = self.return_lines(self.function_context(3))
-        self.assertEqual(lines, ['mov cs, 0x12', 'mov ci, 0x34', 'ret'])
+        self.assertEqual(lines, ['mov cs, 0x12', 'mov ci, 0x34',
+                                 'mov a, 0x83', 'cal :stackheadrll8', 'ret'])
 
     def test_return_in_inner_scope_moves_stackhead_back_then_rets(self):
         context = self.function_context(3)

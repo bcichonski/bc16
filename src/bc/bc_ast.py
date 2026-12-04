@@ -43,15 +43,33 @@ def lo(b):
     return b & 0xff
 
 class Scope:
-    def __init__(self, context, prev_scope = None):
+    def __init__(self, context, prev_scope = None, startoffset = None):
         self.variables = {}
         self.funcparams = {}
         self.context = context
         self.offset = 0
-        self.startoffset = 0 if prev_scope is None else prev_scope.startoffset + prev_scope.offset
+        if startoffset is None:
+            startoffset = 0 if prev_scope is None else prev_scope.startoffset + prev_scope.offset
+        self.startoffset = startoffset
         self.prev_scope = prev_scope
         self.declaredOnly = False
         self.depth = 0 if prev_scope is None else prev_scope.depth + 1
+        # G16 v2 (#211): a function's own scope is its frame of `framesize` bytes; sys_stackhead
+        # points at the frame's end while the body runs, so its variables sit at offset - framesize
+        self.framesize = None
+        # bytes of `offset` not stored yet: the call argument being evaluated (a call nested in it
+        # may overwrite that slot, so it is not part of the shift k, D3)
+        self.pending = 0
+
+    def is_frame(self):
+        return self.framesize is not None
+
+    def frame_scope(self):
+        '''The scope of the function being emitted (None outside a function).'''
+        scope = self
+        while scope is not None and not scope.is_frame():
+            scope = scope.prev_scope
+        return scope
 
     def add_variable(self, vartype, varname, funcparam = False, calltrace = ''):
         if funcparam:
@@ -204,20 +222,36 @@ class Context:
                 .org 0x{0:04x}
 """.format(self.code_segment_addr))
 
-    def push_scope(self, caller):
-        self.scope = Scope(self, self.scope)
-        startoffset = self.scope.startoffset
-        scopeoffset = startoffset
-        if self.scope.prev_scope is not None:
-            scopeoffset = scopeoffset - self.scope.prev_scope.startoffset
+    def push_scope(self, caller, framesize = None):
+        '''Opens a scope. With framesize, it is a function's frame (G16 v2, #211): the prologue
+        STACKHEAD += framesize is emitted and its variables get offsets from -framesize up to 0.
+        A scope opened inside a frame scope (a call's arguments) starts at the frame's end, so it
+        moves nothing; one opened inside another call's arguments moves past the bytes already
+        stored there (D3).'''
+        prev = self.scope
+        if framesize is None and prev.is_frame():
+            startoffset = prev.startoffset
+        else:
+            startoffset = prev.startoffset + prev.offset - prev.pending
+        self.scope = Scope(self, prev, startoffset)
+        scopeoffset = startoffset - prev.startoffset
         if scopeoffset < 0:
             raise CompilerError('Scope push error')
+        self.emit_stackhead_up(scopeoffset, self.scope.depth)
+        if framesize is not None:
+            self.scope.framesize = framesize
+            self.scope.offset = -framesize
+            self.emit_stackhead_up(framesize, self.scope.depth)
+        bc_log.trace("PUSH SCOPE (startoffset={0}, depth={1}, caller={2})".format(self.scope.startoffset, self.scope.depth, caller))
+
+    def emit_stackhead_up(self, scopeoffset, depth):
+        '''Emit STACKHEAD += scopeoffset (nothing for 0). csci is preserved.'''
         if scopeoffset > 0:
             if scopeoffset < 127:
                 self.emit("""
     ;depth {2}: STACKHEAD += {1}
                     {0}
-                    cal :stackheadrll8""".format(self.load_a(scopeoffset & 0x7f), scopeoffset, self.scope.depth))
+                    cal :stackheadrll8""".format(self.load_a(scopeoffset & 0x7f), scopeoffset, depth))
             else:
                 self.emit("""
     ;depth {2}: STACKHEAD += {1}
@@ -227,8 +261,7 @@ class Context:
                     xor a
                     cal :stackheadroll
                     pop ci
-                    pop cs""".format(self.load_csci(scopeoffset), scopeoffset, self.scope.depth))
-        bc_log.trace("PUSH SCOPE (startoffset={0}, depth={1}, caller={2})".format(self.scope.startoffset, self.scope.depth, caller))
+                    pop cs""".format(self.load_csci(scopeoffset), scopeoffset, depth))
 
     def pop_scope(self, caller):
         oldscope = self.scope
@@ -1000,13 +1033,14 @@ class STATEMENT_RETURN(Instruction):
 
     def emit(self, context):
         self.expr.emit(context)
-        # Unwind every inner scope still open (depth 1 is the function's own FUNC scope, which
-        # moves nothing): one STACKHEAD -= for all of them, after the value is in csci (C8).
-        # Blocks open no scope today, so this emits nothing yet; it keeps return valid under #24.
-        funcscope = context.scope
-        while funcscope.depth > 1:
-            funcscope = funcscope.prev_scope
-        context.emit_stackhead_down(context.scope.startoffset - funcscope.startoffset, funcscope.depth)
+        # The function's epilogue (G16 v2, #211): one STACKHEAD -= for its frame plus every inner
+        # scope still open, after the value is in csci, which the move keeps (C8, D5).
+        # Blocks open no scope today, so the inner part is 0; it keeps return valid under #24.
+        funcscope = context.scope.frame_scope()
+        if funcscope is None:
+            raise CompilerError('return outside a function')
+        context.emit_stackhead_down(funcscope.framesize + context.scope.startoffset - funcscope.startoffset,
+                                    funcscope.depth)
         context.emit("""
                 ret""")
 
@@ -1053,8 +1087,11 @@ class EXPRESSION_CALL(Instruction):
                 param_name = 'P{0}'.format(paramno);
 
             context.add_variable(paramtype, param_name, True, 'FCALL PARAM')
+            # a call nested in this argument must not move past the slot it is evaluated for (D3)
+            context.scope.pending = context.scope.length(paramtype)
             varassignement = VARIABLE_ASSIGNEMENT(param_name, param)
             varassignement.emit(context, True)
+            context.scope.pending = 0
             paramno += 1
 
         context.emit("""
@@ -1074,6 +1111,20 @@ class STATEMENT_COMMENT(Instruction):
 ;{0}""".format(self.comment))
         
         
+def local_declarations(node):
+    '''The VARIABLE_DECLARATIONs of a function body, in any nested block, if/else or while.'''
+    if isinstance(node, VARIABLE_DECLARATION):
+        yield node
+    elif isinstance(node, CODE_BLOCK):
+        for statement in node.statements:
+            yield from local_declarations(statement)
+    elif isinstance(node, STATEMENT_IFELSE):
+        yield from local_declarations(node.code)
+        if node.last is not None:
+            yield from local_declarations(node.last)
+    elif isinstance(node, STATEMENT_WHILE):
+        yield from local_declarations(node.code)
+
 @dataclass
 class FUNCTION_DECLARATION(Instruction):
     return_type:str
@@ -1131,18 +1182,36 @@ class FUNCTION_DECLARATION(Instruction):
         for param in function_data['params']:
             context.add_variable(param['type'], param['name'], True, 'FUNC DEF')
 
+    def frame_size(self, function_data):
+        '''G16 v2 (#211): the frame of the function, known before its body is emitted: the hidden
+        variadic count word, the parameters and every local declared anywhere in the body (blocks
+        open no scope, so all locals belong to the function).'''
+        size = {'word': 2, 'byte': 1}
+        total = 2 if function_data['paramstar'] else 0
+        total += sum(size.get(param['type'], 0) for param in function_data['params'])
+        total += sum(size.get(decl.vartype, 0) for decl in local_declarations(self.code))
+        return total
+
     def add_code(self, function_data, context):
         context.begin_chunk(function_data['name'])
         context.emit("""
 ;FUNCTION {0}
 {1}""".format(function_data['name'], function_data['label'] + ":"))
-        context.push_scope('FUNC')
+        framesize = self.frame_size(function_data)
+        context.push_scope('FUNC', framesize)
         self.add_func_params(context, function_data)
 
         self.code.emit(context)
-        context.pop_scope('FUNC')
+        funcscope = context.scope
+        if funcscope.offset != 0 and not context.errors:
+            raise CompilerError('Frame size error in function {0}: {1} bytes not declared'.format(
+                function_data['name'], -funcscope.offset))
         statements = self.code.statements
-        if len(statements) > 0 and isinstance(statements[-1], STATEMENT_RETURN):
+        ends_with_return = len(statements) > 0 and isinstance(statements[-1], STATEMENT_RETURN)
+        if not ends_with_return:
+            context.emit_stackhead_down(framesize, funcscope.depth)
+        context.pop_scope('FUNC')
+        if ends_with_return:
             context.emit("""
 ;END OF FUNCTION {0}""".format(function_data['name']))
         else:
