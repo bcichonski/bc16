@@ -72,8 +72,10 @@ F_bdio_install:
                 ret
 ; bdio_call: entered by bcOS (os_metacall, F=0x37), not by a B call. A, CSCI
 ;   and DSDI become the arguments of bdio_dispatch(byte regA, word regCSCI,
-;   word regDSDI) at sys_stackhead +0/+1/+3; no frame of its own (G16), so
-;   sys_stackhead stays. The result comes back in CSCI.
+;   word regDSDI) at sys_stackhead +0/+1/+3 and calls it with no move (ABI
+;   v2, G16: the callee moves sys_stackhead by its own frame). While a B
+;   function runs, sys_stackhead is the end of its frame, so +0.. is free
+;   space. bdio_call has no frame, so sys_stackhead stays. Result in CSCI.
 bdio_call:      psh a
                 psh cs
                 psh ci

@@ -204,9 +204,10 @@ byte sum(word count)***         // variadic: extra args become word params P1, P
 - A function's return value is whatever is in `csci` when it returns: the value of
   `return e`, or the last evaluated expression. `peek8` and similar functions rely on this.
 - `return` may appear anywhere in a function, including inside nested `if`/`else` and `while`.
-  It emits `ret` at that point, which is safe because the caller owns the frame: the caller
-  moves `sys_stackhead` forward before `cal` and back after it returns, and the callee never
-  moves it. Blocks open no scope (C2, C8), so an early `ret` skips no unwinding code.
+  Before the `ret` it emits `STACKHEAD -= F` (F is the function's frame size, `csci` is
+  preserved), because the callee owns its frame: it moves `sys_stackhead` forward in its
+  prologue and back before every `ret` (G16, ABI version 2). Blocks open no scope (C2, C8),
+  so an early return skips no other unwinding code.
   A function whose last statement is `return` ends with a single `ret`.
 - Blocks don't open a new scope: all locals of a function share one scope, so names must be
   unique within a function.
@@ -226,9 +227,15 @@ The full rules, the reasons and the known quirk are in
 object files that carry these symbols are described by G15, and [`blink.py`](#linker-blinkpy) (#117) links them on the
 host. `bc --obj` ([Object mode](#object-mode-bc---obj)) writes objects that follow it; without `--obj` the compiler still makes one image (C5).
 
-- **Arguments:** the caller moves `sys_stackhead` forward past its own locals, stores the arguments as the callee's first
-  locals, `cal`s, then moves it back. An argument's offset is the sum of the sizes before it (byte 1, word 2):
-  `poke8(word Paddr, byte value)` has `Paddr` at 0 and `value` at 2.
+- **Frame:** since #211 (ABI version 2) the callee moves the frame. A function with a frame of F bytes (parameters, the hidden
+  variadic count, all locals of the body) does `STACKHEAD += F` in its prologue (short form below 127, long form from 127) and
+  `STACKHEAD -= F` before every `ret`, including falling off the end. F = 0 has neither. The size is computed before the body is
+  emitted, because its own variables are encoded at offset `- F` (negative: a callee cannot know its caller's frame size, so the
+  layout is "positive from the frame base" but the encoded offsets are negative).
+- **Arguments:** the caller stores them at `sys_stackhead` +0, +1, … (past its own frame) and `cal`s, with no move. An argument's
+  offset is the sum of the sizes before it (byte 1, word 2): `poke8(word Paddr, byte value)` has `Paddr` at 0 and `value` at 2.
+  A call nested in an argument list is wrapped in `STACKHEAD += k` / `STACKHEAD -= k`, where k is the bytes already stored for the
+  enclosing call, so it does not overwrite them.
 - **Variadic (`***`):** a hidden word with the argument count at 0, then the fixed arguments, then the extra ones as words.
   The library routine `printf` is a module routine that reads them by offset ([05-bdos.md](05-bdos.md#printf)).
 - **Result:** in `csci`. A `byte` routine returns it with `cs` = 0; the host compiler doesn't enforce this yet
@@ -420,9 +427,10 @@ $ echo $?
   skips a push/pop. Comparisons with constant `0` are shortened.
 - **Variables:** variables don't live on the CPU stack. They live in a separate **software
   stack** whose pointer is `sys_stackhead`, placed just after the program image and growing
-  upwards. A call moves `sys_stackhead` forward by the caller's frame size, stores the
-  arguments as the callee's first locals, `cal`s the function, then moves it back. Variables
-  are read and written relative to `sys_stackhead` through runtime helpers
+  upwards. A function moves `sys_stackhead` forward by its own frame size in its prologue
+  and back before it returns; a call stores the arguments at `sys_stackhead` +n and `cal`s
+  the function (G16). A function's own variables are at negative offsets from
+  `sys_stackhead`, and its arguments are its first locals. Variables are read and written relative to `sys_stackhead` through runtime helpers
   (`stackvar8gt8/16`, `stackvar8st8/16` for offsets up to 127, `stackvarget/set8/16` for
   larger ones). The CPU stack (from the top of memory downwards) holds only return addresses
   and temporaries.

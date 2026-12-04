@@ -364,8 +364,8 @@ operation plus a fixed payload.
 | `60` | `DEREF` | – | `#`: `mov ds, cs` + `mov di, ci` + `cal :peek16` |
 | `61` | `NOT` | – | `!` |
 | `62` | `INV` | – | `~`: `not csci` |
-| `70` | `ENTER` | `n(2)` | before a call: move `sys_stackhead` forward by n (`stackheadrll8`, or the long form from 127) |
-| `71` | `LEAVE` | `n(2)` | after a call: move it back |
+| `70` | `ENTER` | `n(2)` | before a nested call: move `sys_stackhead` forward by n, the bytes already stored for the enclosing call (`stackheadrll8`, or the long form from 127). Also the function prologue (the frame size) |
+| `71` | `LEAVE` | `n(2)` | after a nested call: move it back. Also before `ret` (the frame size) |
 | `72` | `CALL` | `sym(2)` | `cal :F_name` |
 | `80` | `LABEL` | `n(2)` | local label n is here; no code (0 bytes) |
 | `81` | `JZ` | `n(2)` | `mov a, cs` + `or ci` + `jrx z, :n` |
@@ -374,12 +374,14 @@ operation plus a fixed payload.
 
 What BCC2 has already done, so BCC3 doesn't have to:
 - **Variables are offsets.** Every local and parameter is an offset from `sys_stackhead`,
-  with its size in the operation (`LDVB` / `LDVW`). The offset is negative while the
-  arguments of a call are being evaluated, because `sys_stackhead` has moved by then.
-  Declarations leave nothing in the IR.
-- **A call is spelled out.** `f(a, b)` is `ENTER n`, then for each argument its expression
-  and a store into the callee's parameter slot, then `CALL`, then `LEAVE n`. n is the size
-  of the caller's locals declared so far; if it is 0, `ENTER` and `LEAVE` aren't written.
+  with its size in the operation (`LDVB` / `LDVW`). Under ABI version 2 it is negative
+  (`offset - F`, F the function's frame size), and shifted further by k while a nested call
+  is wrapped. Declarations leave nothing in the IR.
+- **A call is spelled out.** `f(a, b)` is, for each argument, its expression and a store
+  into the callee's parameter slot at `+n`, then `CALL`. There is no `ENTER` / `LEAVE`
+  around it; they wrap only a call nested in an argument list (n is the bytes already
+  stored for the enclosing call, 0 means none) and appear in the function's prologue and
+  before its `ret` (n is the frame size, 0 means none).
   For a variadic function the argument count is stored first, as a constant.
 - **Operators are sequenced.** `a + b` is: a, `PUSH`, b, `POPD`, `BIN +`. `a - b` is: a,
   `PUSH`, b, `SWAP`, `BIN -`. `a + 5` is: a, `LDCD 5`, `BIN +`. This is where the host's
@@ -413,7 +415,7 @@ What is left for BCC3:
 01 04 'puts'       SYM 1, at its first call
 22 02 'hi'         LDS "hi"
 27 00 00           STVW 0        the string's address into puts' first parameter
-72 00 01           CALL 1        (no ENTER / LEAVE: main has no locals)
+72 00 01           CALL 1        (no ENTER / LEAVE: main has no frame, and the call is not nested)
 20 00 00           LDC 0
 12                 RET
 11                 ENDF
@@ -795,12 +797,17 @@ Today it's written down only as how the compiler happens to work (design decisio
 [../03-compiler.md](../03-compiler.md)). Assembly modules depend on it, so it becomes a
 frozen ABI. It is recorded as design decision [G16](../specs/memory/design-decisions.md#g16-the-b-calling-convention-is-a-frozen-abi-with-fixed-symbol-names) (#113):
 
-- **Arguments.** The caller moves `sys_stackhead` forward by the size of the locals it has
-  declared so far (`Context.push_scope` in `bc_ast.py`), stores the
-  arguments as the callee's first locals, `cal`s, then moves `sys_stackhead` back. In the
-  callee, an argument's offset is the sum of the sizes of the arguments before it (byte 1,
+- **Frame (ABI version 2, #211).** Version 1 had the caller move `sys_stackhead` past its own
+  locals around every call; since #211 the callee moves its own frame. A function with a frame of
+  F bytes does `STACKHEAD += F` in its prologue and `STACKHEAD -= F` before every `ret`
+  (`csci` preserved); F = 0 has neither. Its own variables are encoded at `offset - F`: the
+  layout is positive from the frame base, but a callee cannot know its caller's frame size, so
+  the encoded offsets are negative.
+- **Arguments.** The caller stores them at `sys_stackhead` +n (past its own frame) and `cal`s,
+  with no move. An argument's offset is the sum of the sizes of the arguments before it (byte 1,
   word 2): `poke8(word Paddr, byte value)` finds `Paddr` at 0 and `value` at 2. An assembly
-  routine reads them as the compiler does: `mov a, 0x02` + `cal :stackvar8gt8`.
+  routine reads them as the compiler does: `mov a, 0x02` + `cal :stackvar8gt8`. A call nested
+  in an argument list is wrapped in `STACKHEAD += k` / `-= k` for the k bytes already stored.
 - **Variadic functions** (`printf(word PformatStr)***`): a hidden word with the number of
   arguments comes first (offset 0), then the fixed arguments, then the extra ones as
   words. For `printf`: the count at 0, `PformatStr` at 2, the extra arguments at 4, 6, …
@@ -810,11 +817,12 @@ frozen ABI. It is recorded as design decision [G16](../specs/memory/design-decis
 - **Registers:** the callee may change all of them, `A` and `F` included. Callers keep live
   values on the CPU stack, as generated code already does. The CPU stack is balanced on
   return.
-- **Calling B from assembly:** move `sys_stackhead` forward past the routine's own frame
-  (`stackheadrll8`, as in generated code), store the arguments, `cal`, move it back. A leaf
-  routine that keeps nothing on the software stack doesn't touch `sys_stackhead`.
+- **Calling B from assembly:** store the arguments at +n past the routine's own frame and
+  `cal`, with no move. A routine that keeps its own software-stack frame moves past it first
+  (`stackheadrll8`, as in generated code). A leaf routine that keeps nothing on the software
+  stack doesn't touch `sys_stackhead`.
 - **Entry from outside B.** Code entered by something other than a B call is an assembly
-  stub that builds a frame and calls B. Examples: bcOS calling `bdio_call` through slot
+  stub that stores the arguments and calls B. Examples: bcOS calling `bdio_call` through slot
   `0x37`, and the program entry point in `runtime.basm`.
 
 Roadmap item 5b (#17, inline variable access) changes how generated code *reads*

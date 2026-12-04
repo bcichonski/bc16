@@ -744,8 +744,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   is compact.
   The calling convention built on it is frozen as an ABI in G16.
 - **Usage:**
-  - a call pushes a scope (moves `sys_stackhead` forward), stores the arguments as the
-    callee's first locals, `cal`s, then pops the scope;
+  - the callee moves `sys_stackhead` forward by its own frame size in its prologue and back
+    before `ret`; a call stores the arguments at `sys_stackhead` +n and `cal`s, with no move
+    (nested calls shift by the bytes already stored, G16);
   - access goes through `stackvar*` helpers, using short-offset forms when the offset is
     under 127;
   - blocks don't open scopes.
@@ -1616,7 +1617,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   `ee` flushes it, so short records cost 2 bytes of header each (a `.o` measured 1.7–1.9 × the code size in #115, mostly from `LABEL` records; see 07, "Size"). A new kind of section takes a new tag and a version bump. The two section tags are the
   owner's decision in #113 (they replace a flags byte).
 
-### G16. The B calling convention is a frozen ABI, with fixed symbol names
+### G16. The B calling convention is a frozen ABI, with fixed symbol names (ABI version 2, #211)
 - **Purpose:** assembly modules (`.basm`, `runtime.basm`) call B and are called by B, and modules from different tools are linked
   (G15). So the way arguments, results and registers are passed, and the names of the symbols, are a contract, like G1 (#113).
 - **Rationale:** until now the convention was only how the host compiler happens to work (C2). Writing it down as it is today costs
@@ -1624,12 +1625,30 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   [07, "The calling convention becomes an ABI"](../../analysis/07-self-hosted-compiler.md#the-calling-convention-becomes-an-abi) and
   ["Symbol names"](../../analysis/07-self-hosted-compiler.md#symbol-names); every rule below was checked against `src/bc/bc_ast.py`
   (`EXPRESSION_CALL`, `FUNCTION_DECLARATION.add_func_params`, `STATEMENT_RETURN`, `Context.push_scope`/`emit_stackhead_down`).
+- **ABI version 2 (#211).** G16 was amended in place; the callee now moves the frame. History: version 1 (#113) had the caller move
+  `sys_stackhead` forward past its own locals before `cal` and back after it, and the callee never moved it. Version 2 keeps the
+  argument layout, the result, the registers and the symbol names, and changes who moves `sys_stackhead` (the rules below).
 - **Usage:**
-  - **arguments:** the caller moves `sys_stackhead` forward by the size of the locals it has declared so far (`push_scope('CALL')`),
-    stores the arguments there as the callee's first locals, `cal`s, then moves `sys_stackhead` back (`pop_scope`). The callee never
-    moves `sys_stackhead` itself. An argument's offset is the sum of the sizes of the arguments before it (byte 1,
-    word 2): in `poke8(word Paddr, byte value)`, `Paddr` is at 0 and `value` at 2. Assembly reads them as the compiler does:
-    `mov a, 0x02` + `cal :stackvar8gt8`;
+  - **frame:** a function with a frame of F bytes (its parameters, the hidden variadic count word, and every local declared
+    anywhere in its body, since blocks open no scope) moves `sys_stackhead` forward by F in its prologue (`STACKHEAD += F`, the short
+    form below 127, the long form from 127) and back by F before every `ret` (`return` and falling off the end). The epilogue
+    preserves `csci`. A function with F = 0 has no prologue and no epilogue. While a function runs, `sys_stackhead` points at the end
+    of its frame, which is where the next callee's frame starts. Recursion works because every activation moves by its own F;
+  - **arguments:** the caller stores them at `sys_stackhead` +0, +1 or +2, …, which is past its own frame, and `cal`s, with no move
+    (`stackvar*` helpers, as in generated code). An argument's offset is the sum of the sizes of the arguments before it (byte 1,
+    word 2): in `poke8(word Paddr, byte value)`, `Paddr` is at 0 and `value` at 2. On entry the callee finds them at +n, and its
+    prologue then moves past them (they are its first F bytes). Assembly reads them the same way: `mov a, 0x02` +
+    `cal :stackvar8gt8`;
+  - **own variables:** the frame layout is still "arguments first, then the locals, each at the sum of the sizes before it,
+    counted from the frame base". The encoded offset of an own variable is negative, `offset - F` (the short form `0x80 | n` for
+    n below 127, `stackvarget/set*` with `a = 0x01` for longer ones). The layout is positive from the frame base, but the code
+    cannot encode it that way: a callee does not know how big its caller's frame was, so the only fixed point it has is the end of
+    its own frame, where `sys_stackhead` points after the prologue. (The Proposal of #211 said "positive offsets"; the AC and the
+    single `sys_stackhead` pointer need the negative encoding, so the story deviates from that wording only, not from any AC.);
+  - **nested calls:** arguments are evaluated and stored left to right. A call that is evaluated while an outer call has k bytes
+    of arguments already stored (`f(a, g(b))`, or a call inside a `printf` argument) is wrapped in `STACKHEAD += k` /
+    `STACKHEAD -= k`, so it does not overwrite them, and k is not counted for the slot being evaluated. Own variables read while
+    wrapped are shifted by k. With k = 0 there is no wrap. These are the only moves left at call sites;
   - **variadic functions** (`printf(word PformatStr)***`): a hidden word with the number of arguments is added before the declared
     parameters (offset 0), then the fixed arguments, then the extra ones, each as a word. For `printf`: the count at 0, `PformatStr`
     at 2, the extra arguments at 4, 6, …;
@@ -1637,10 +1656,14 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     a caller can treat the result as a word. A `return e` leaves `e` in `csci`, and the unwinding `STACKHEAD -=` preserves `csci`;
   - **registers:** the callee may change all of them, `A` and `F` included. A caller keeps live values on the CPU stack, as generated
     code does. The CPU stack is balanced on return;
-  - **calling B from assembly:** move `sys_stackhead` forward past the routine's own frame (`stackheadrll8`, as in generated code),
-    store the arguments, `cal`, move it back. A leaf routine that keeps nothing on the software stack doesn't touch `sys_stackhead`;
-  - **entry from outside B:** code entered by something other than a B call is an assembly stub that builds a frame and calls B:
-    bcOS calling `bdio_call` through slot `0x37` (D13), and the program entry in `runtime.basm`, which refers to `F_main`;
+  - **calling B from assembly:** store the arguments at +n past the routine's own frame and `cal`, with no move. A routine that
+    keeps its own software-stack frame moves past it first (`stackheadrll8`, as in generated code) and back after. A leaf routine
+    that keeps nothing on the software stack doesn't touch `sys_stackhead`, and is entered with `sys_stackhead` at its frame base,
+    reading its arguments at +n;
+  - **entry from outside B:** code entered by something other than a B call is an assembly stub that stores the arguments and calls
+    B: bcOS calling `bdio_call` through slot `0x37` (D13), which stores them at +0, +1 and +3 of the current `sys_stackhead`
+    (free space past the running function's frame), and the program entry in `runtime.basm`, which sets `sys_stackhead` to the
+    end of the image and calls `F_main` (whose prologue then moves it);
   - **symbol names:** a B function `name` is the global symbol `F_name` (one namespace, so the prefix keeps B's `peek16` apart from
     the runtime's `peek16`). `G_name` is reserved for B globals. Every other label (jump and string labels of a B function, assembly
     labels like `poke16` or `sys_stackhead`) is local to its module and isn't callable from B by name. An assembly routine callable
@@ -1651,7 +1674,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Known quirk:** the host compiler doesn't truncate a `byte` function's return value today: `byte f() { return 300; }` compiles to
   `mov cs, 0x01` / `mov ci, 0x2c` / `ret`, so the caller sees 300. The ABI rule above is what callers may rely on and what assembly
   routines must follow; B code that returns a value above 255 from a `byte` function is outside it.
-- **Trade-offs:** the software-stack frame layout and the "caller moves `sys_stackhead`" rule are frozen, so an optimisation such as
-  keeping arguments in registers needs a new ABI version rather than a quiet change (roadmap item 5b, inline variable access, only
-  changes how generated code reads variables, so it stays compatible). All registers being caller-saved costs extra pushes in
-  callers.
+- **Trade-offs:** the software-stack frame layout and the argument offsets are frozen, so an optimisation such as keeping arguments
+  in registers needs a new ABI version (as the move from caller to callee was version 2), not a quiet change (roadmap item 5b,
+  inline variable access, only changes how generated code reads variables, so it stays compatible). Version 2 moves the frame
+  once per function instead of once per call site, which saves code (#211), but a function that is called from few places and
+  has a large frame gains little. Nested calls still need a wrap. All registers being caller-saved costs extra pushes in callers.

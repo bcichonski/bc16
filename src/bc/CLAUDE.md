@@ -76,8 +76,10 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   - variables live on a software stack at `sys_stackhead` (placed after the program image),
     accessed through the `stackvar*` runtime helpers at offsets relative to it;
   - `Scope` tracks those offsets;
-  - a call pushes a scope (moving `sys_stackhead`), assigns the arguments as the callee's
-    first locals, `cal`s the function, then pops the scope;
+  - the callee owns its frame (ABI version 2, G16, #211): a prologue `STACKHEAD += F` when F > 0 (long form from F >= 127), and
+    `STACKHEAD -= F` before every `ret`, `csci` preserved; F is computed before the body is emitted;
+  - own variables are encoded at `offset - F` (negative); a call stores the arguments at `+n` past the caller's frame and
+    `cal`s with no move; a call nested in an argument list is wrapped by the bytes already stored for the enclosing call;
   - `CODE_BLOCK` doesn't open a scope, so locals must be unique within a function.
 - Optimisations live in `EXPRESSION_BINARY.emit` / `logic()`:
   - a constant right operand of a commutative operator is loaded straight into `dsdi`
