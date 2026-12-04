@@ -1,9 +1,12 @@
 '''G16 v2 (#211): the callee moves the frame. A function moves sys_stackhead by its own frame in its
 prologue and back before each ret; call sites store the arguments at stackhead + n and cal; a call
 nested in another call's arguments is wrapped by the bytes already stored.'''
+import contextlib
+import io
 import unittest
+from unittest import mock
 
-from bc_ast import FUNCTION_DECLARATION
+from bc_ast import FUNCTION_DECLARATION, CompilerError, Context, UndeclaredVariableError
 from bc_grammar import program
 from tests.bc_codegen_tests import CodegenTestCase, compile_source, function_lines
 
@@ -55,9 +58,10 @@ class TestPrologueEpilogue(CodegenTestCase):
     def test_frame_counts_locals_declared_in_nested_blocks(self):
         lines = code_lines('byte f(byte a) { if (a) { word w; w <- 1; } else { while (a) { byte c; a <- 0; } } '
                            'byte d; d <- 0; return d; } byte main() { return f(1); }', 'f')
-        self.assertEqual(body(lines)[:2], ['mov a, 0x05', 'cal :stackheadrll8'])   # a + w + c + d
-        self.assertSequence(lines, ['mov a, 0x84', 'cal :stackvar8st16'])           # w at 1 - 5
-        self.assertSequence(lines, ['mov a, 0x81', 'cal :stackvar8gt8', 'mov a, 0x85', 'cal :stackheadrll8', 'ret'])
+        # #212: w and c are in disjoint blocks and d comes after both, so all three share one slot
+        self.assertEqual(body(lines)[:2], ['mov a, 0x03', 'cal :stackheadrll8'])   # a + max(w, c, d)
+        self.assertSequence(lines, ['mov a, 0x82', 'cal :stackvar8st16'])           # w at 1 - 3
+        self.assertSequence(lines, ['mov a, 0x82', 'cal :stackvar8gt8', 'mov a, 0x83', 'cal :stackheadrll8', 'ret'])
 
     def test_every_return_gets_its_own_epilogue(self):
         lines = code_lines('byte f(byte a) { while (a) { if (a) { return 1; } a <- a - 1; } return 2; } '
@@ -194,6 +198,177 @@ class TestRecursion(CodegenTestCase):
             self.assertEqual(lines[i - 2:i], ['mov a, 0x82', 'cal :stackheadrll8'])
         self.assertEqual(1 + len(rets), len(moves(lines)))
 
+
+
+ACCESS = {'cal :stackvar8st8': 'st', 'cal :stackvar8st16': 'st', 'cal :stackvar8gt8': 'gt', 'cal :stackvar8gt16': 'gt'}
+
+
+def accesses(lines):
+    """(kind 'st'/'gt', signed offset) of every short-form variable access, in order."""
+    out = []
+    for i, line in enumerate(lines):
+        if line in ACCESS and lines[i - 1].startswith('mov a, 0x'):
+            a = int(lines[i - 1][len('mov a, '):], 16)
+            out.append((ACCESS[line], -(a & 0x7f) if a & 0x80 else a))
+    return out
+
+
+def store_of(lines, value):
+    """The offset that the constant `value` (loaded as `mov ci, value`) is stored at."""
+    start = lines.index('mov ci, 0x{0:02x}'.format(value))
+    return next(offset for kind, offset in accesses(lines[start:]) if kind == 'st')
+
+
+def frame_of(lines):
+    """F from the short-form prologue."""
+    assert body(lines)[1] == 'cal :stackheadrll8', body(lines)[:2]
+    return int(body(lines)[0][len('mov a, '):], 16)
+
+
+def emit_errors(source, raises=None):
+    context = Context(0x1000, 0x3000, False)
+    ast = program.parse(source)
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        if raises is None:
+            ast.emit(context)
+        else:
+            with unittest.TestCase().assertRaises(raises):
+                ast.emit(context)
+    return context.errors
+
+
+MAIN = ' byte main() { return f(1); }'
+
+
+class TestBlockScopes(CodegenTestCase):
+    """#212: a { } block is a compile-time scope whose locals take slots of the function's frame."""
+
+    def test_if_else_branches_share_a_slot(self):
+        lines = code_lines('byte f(byte a) { if (a) { word w; w <- 0x41; } else { word v; v <- 0x42; } '
+                           'return a; }' + MAIN, 'f')
+        self.assertEqual(store_of(lines, 0x41), store_of(lines, 0x42))
+        self.assertEqual(3, frame_of(lines))      # a + one word, not a + two words
+
+    def test_sibling_blocks_share_a_slot(self):
+        lines = code_lines('byte f(byte a) { while (a) { byte x; x <- 0x41; a <- 0; } '
+                           'if (a) { byte y; y <- 0x42; } return a; }' + MAIN, 'f')
+        self.assertEqual(store_of(lines, 0x41), store_of(lines, 0x42))
+        self.assertEqual(2, frame_of(lines))
+
+    def test_local_after_a_closed_block_reuses_its_slot(self):
+        lines = code_lines('byte f(byte a) { if (a) { word w; w <- 0x41; } word d; d <- 0x42; return a; }' + MAIN, 'f')
+        self.assertEqual(store_of(lines, 0x41), store_of(lines, 0x42))
+        self.assertEqual(3, frame_of(lines))
+
+    def test_nested_blocks_get_distinct_slots(self):
+        lines = code_lines('byte f(byte a) { if (a) { byte x; x <- 0x41; while (a) { byte y; y <- 0x42; '
+                           'x <- 0x43; a <- 0; } } return a; }' + MAIN, 'f')
+        self.assertNotEqual(store_of(lines, 0x41), store_of(lines, 0x42))
+        self.assertEqual(store_of(lines, 0x41), store_of(lines, 0x43))
+        self.assertEqual(3, frame_of(lines))
+
+    def test_block_local_does_not_overlap_live_outer_locals(self):
+        lines = code_lines('byte f(byte a) { byte x; x <- 0x41; if (a) { byte y; y <- 0x42; } '
+                           'byte z; z <- 0x43; return x; }' + MAIN, 'f')
+        offsets = [store_of(lines, 0x41), store_of(lines, 0x42)]
+        self.assertEqual(2, len(set(offsets)))
+        self.assertNotEqual(store_of(lines, 0x41), store_of(lines, 0x43))
+        self.assertEqual(3, frame_of(lines))
+
+    def test_name_reused_in_sibling_blocks_compiles(self):
+        self.assertEqual([], emit_errors('byte f(byte a) { if (a) { byte t; t <- 0x41; } '
+                                         'if (a) { word t; t <- 0x42; } return a; }' + MAIN))
+        lines = code_lines('byte f(byte a) { if (a) { byte t; t <- 0x41; } '
+                           'if (a) { word t; t <- 0x42; } return a; }' + MAIN, 'f')
+        self.assertEqual(store_of(lines, 0x41), store_of(lines, 0x42))
+
+    def test_inner_declaration_shadows_an_outer_local(self):
+        lines = code_lines('byte f(byte a) { byte x; x <- 0x41; if (a) { word x; x <- 0x42; } return x; }' + MAIN, 'f')
+        outer, inner = store_of(lines, 0x41), store_of(lines, 0x42)
+        self.assertNotEqual(outer, inner)
+        self.assertIn('cal :stackvar8st16', lines)             # the inner x is the word
+        self.assertEqual(('gt', outer), accesses(lines)[-1])   # return x reads the outer byte again
+        self.assertEqual(4, frame_of(lines))
+
+    def test_inner_declaration_shadows_a_parameter(self):
+        lines = code_lines('byte f(byte a) { if (a) { word a; a <- 0x42; } return a; }' + MAIN, 'f')
+        self.assertEqual(3, frame_of(lines))
+        self.assertEqual(-2, store_of(lines, 0x42))          # the block's a, after the parameter
+        self.assertEqual(('gt', -3), accesses(lines)[-1])   # the parameter again after the block
+
+    def test_redeclaration_in_the_same_block_is_an_error(self):
+        errors = emit_errors('byte f(byte a) { if (a) { byte x; word x; } return a; }' + MAIN)
+        self.assertEqual(1, len(errors))
+        self.assertIn('x was already defined in this scope', errors[0])
+
+    def test_use_after_the_block_is_undeclared(self):
+        errors = emit_errors('byte f(byte a) { if (a) { byte x; x <- 1; } return x; }' + MAIN,
+                             raises=UndeclaredVariableError)
+        self.assertEqual(['Undeclared variable x'], errors)
+
+    def test_blocks_emit_no_stackhead_move(self):
+        lines = code_lines('byte f(byte a) { word x; if (a) { word y; while (a) { byte z; a <- 0; } } '
+                           'else { byte w; } x <- 1; }' + MAIN, 'f')
+        self.assertEqual([2, len(lines) - 2], moves(lines))   # prologue and epilogue only
+
+    def test_return_inside_a_block_emits_only_the_function_epilogue(self):
+        lines = code_lines('byte f(byte a) { word x; if (a) { word y; y <- 1; while (a) { byte z; '
+                           'return 5; } } return 2; }' + MAIN, 'f')
+        self.assertEqual(6, frame_of(lines))
+        rets = [i for i, line in enumerate(lines) if line == 'ret']
+        self.assertEqual(2, len(rets))
+        for i in rets:
+            self.assertEqual(lines[i - 2:i], ['mov a, 0x86', 'cal :stackheadrll8'])
+        self.assertEqual(1 + len(rets), len(moves(lines)))
+
+    def test_call_inside_a_block_stores_its_arguments_past_the_whole_frame(self):
+        lines = code_lines('word g(word p) { return p; } byte f(byte a) { if (a) { byte b; b <- 0x41; g(b); } '
+                           'word c; c <- 2; return a; }' + MAIN, 'f')
+        self.assertEqual(3, frame_of(lines))                   # the block has 2 bytes live, the frame 3
+        call = lines.index('cal :FG0001')
+        self.assertEqual([('gt', -2), ('st', 0)], accesses(lines[:call])[-2:])
+        self.assertEqual([2, len(lines) - 2], moves(lines))
+
+    def test_nested_call_inside_a_block_is_wrapped_as_in_the_body(self):
+        source = ('word g(word p) { return p; } word h(word x, byte y, word z) { return x; } '
+                  'byte f(byte a) { if (a) { word x; x <- 1; h(x, 2, g(x)); } return a; }' + MAIN)
+        lines = code_lines(source, 'f')
+        self.assertSequence(lines, [
+            'mov a, 0x00', 'cal :stackvar8st16',              # x -> +0
+            'mov a, 0x02', 'cal :stackvar8st8',               # 2 -> +2
+            'mov a, 0x03', 'cal :stackheadrll8',              # wrap: stackhead += 3
+            'mov a, 0x85', 'cal :stackvar8gt16',              # x at 1 - 3 - 3
+            'cal :FG0001',
+            'mov a, 0x83', 'cal :stackheadrll8',              # unwrap
+            'mov a, 0x03', 'cal :stackvar8st16'])
+
+    def test_block_local_in_a_large_frame_uses_the_long_form(self):
+        decls = ''.join('word v{0}; '.format(i) for i in range(70))
+        lines = code_lines('word f(word n) {{ if (n) {{ {0}v0 <- n; v69 <- 0x41; }} '
+                           'if (n) {{ word z; z <- n; }} return n; }} '
+                           'byte main() {{ f(1); return 0; }}'.format(decls), 'f')
+        self.assertEqual(body(lines)[:6], ['psh cs', 'psh ci', 'mov cs, 0x00', 'mov ci, 0x8e',   # 2 + 140
+                                           'xor a', 'cal :stackheadroll'])
+        long_store = ['mov ds, 0x00', 'mov di, 0x8c', 'mov a, 0x01', 'cal :stackvarset16']    # 2 - 142
+        self.assertSequence(lines, long_store + long_store)   # v0, then z in the same slot
+        self.assertEqual(-2, store_of(lines, 0x41))           # v69 at 140 - 142: short form
+
+    def test_frame_size_is_the_high_water_mark(self):
+        source = ('byte f(byte a) { if (a) { word w; } else { byte c; } byte d; '
+                  'while (a) { byte e; if (a) { word g; } } } byte main() { return 0; }')
+        decl = program.parse(source).functions[0]
+        data = {'paramstar': False, 'params': [{'type': 'byte'}]}
+        self.assertEqual(5, decl.frame_size(data))   # a + d + e + g; w and c are given back
+        self.assertEqual(7, decl.frame_size(dict(data, paramstar=True)))
+
+    def test_frame_size_mismatch_is_an_internal_error(self):
+        source = 'byte f(byte a) { if (a) { word w; w <- 1; } return a; }' + MAIN
+        context = Context(0x1000, 0x3000, False)
+        ast = program.parse(source)
+        with mock.patch.object(FUNCTION_DECLARATION, 'frame_size', lambda self, data: 4):
+            with self.assertRaises(CompilerError) as caught:
+                ast.emit(context)
+        self.assertEqual('Frame size error in function f: frame of 4 bytes, 3 bytes used', str(caught.exception))
 
 if __name__ == '__main__':
     unittest.main()

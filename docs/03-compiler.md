@@ -206,11 +206,14 @@ byte sum(word count)***         // variadic: extra args become word params P1, P
 - `return` may appear anywhere in a function, including inside nested `if`/`else` and `while`.
   Before the `ret` it emits `STACKHEAD -= F` (F is the function's frame size, `csci` is
   preserved), because the callee owns its frame: it moves `sys_stackhead` forward in its
-  prologue and back before every `ret` (G16, ABI version 2). Blocks open no scope (C2, C8),
-  so an early return skips no other unwinding code.
+  prologue and back before every `ret` (G16, ABI version 2). Blocks emit no code for their
+  scope (C2, C8, #212), so an early return skips no other unwinding code.
   A function whose last statement is `return` ends with a single `ret`.
-- Blocks don't open a new scope: all locals of a function share one scope, so names must be
-  unique within a function.
+- Every inner `{ }` block is a scope (#212). Its locals get the next free frame slots and give them back when
+  the block closes, so disjoint blocks share slots. An inner declaration may shadow an outer local or parameter;
+  the outer name is visible again after the block. Declaring a name twice in the same block is an error, and
+  using a block local after its block is `Undeclared variable`. Entering or leaving a block emits no code.
+  The frame size is the most slots live at once, computed before the body.
 - Recursion works, because every call gets its own frame (see `code/funrec.b`).
 - Top-level `word x;` / `byte x;` declarations are accepted as globals, stored in the base
   frame.
@@ -422,9 +425,9 @@ $ echo $?
 ## How the generated code works
 
 - **Registers:** an expression's result is left in `csci`, and the right-hand operand of a
-  binary operator in `dsdi`. Intermediate values are pushed on the CPU stack. If the right
-  operand of a commutative operator is a constant, it is loaded straight into `dsdi`, which
-  skips a push/pop. Comparisons with constant `0` are shortened.
+  binary operator in `dsdi`. Intermediate values are pushed on the CPU stack. A constant or
+  string operand that must end in `dsdi` is loaded straight into it, with no push/pop: the right operand of a
+  binary operator (commutative or not; the left value stays in `csci`) and the operand of `#` (`peek`). Comparisons with constant `0` are shortened.
 - **Variables:** variables don't live on the CPU stack. They live in a separate **software
   stack** whose pointer is `sys_stackhead`, placed just after the program image and growing
   upwards. A function moves `sys_stackhead` forward by its own frame size in its prologue

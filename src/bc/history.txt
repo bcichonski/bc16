@@ -35,3 +35,5 @@ helloworld 1626 -> 500, bdos 19493 -> 18083, texted 14203 -> 12669, ls 8224 -> 5
 
 bc (2026-12-04, #211)
 callee moves the frame (ABI v2): BDOS.SYS 19009 -> 16799 bytes (-2210, -11.6%)
+bc (2026-12-04, #212)
+block scopes share frame slots; constants/labels loaded straight into ds:di: BDOS.SYS 16799 -> 16415 bytes (-384, -2.3%), all programs -7092 (-2.4%)

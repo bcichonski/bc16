@@ -57,12 +57,22 @@ class Scope:
         # G16 v2 (#211): a function's own scope is its frame of `framesize` bytes; sys_stackhead
         # points at the frame's end while the body runs, so its variables sit at offset - framesize
         self.framesize = None
+        # #212: a `{ }` block inside a function: a compile-time scope whose locals take the next
+        # free slots of the enclosing frame (offsets go on from the enclosing scope's); it moves nothing
+        self.block = False
+        # frame scope only: the highest offset any of its own or its blocks' locals reached; the
+        # body was laid out as frame_size() computed when it ends at 0
+        self.high = 0
         # bytes of `offset` not stored yet: the call argument being evaluated (a call nested in it
         # may overwrite that slot, so it is not part of the shift k, D3)
         self.pending = 0
 
     def is_frame(self):
         return self.framesize is not None
+
+    def in_frame(self):
+        '''A function's frame scope or one of its block scopes: the frame ends at its startoffset.'''
+        return self.is_frame() or self.block
 
     def frame_scope(self):
         '''The scope of the function being emitted (None outside a function).'''
@@ -96,6 +106,9 @@ class Scope:
             }
 
         self.offset += self.length(vartype)
+        if self.in_frame():
+            frame = self.frame_scope()
+            frame.high = max(frame.high, self.offset)
 
     def length(self, vartype):
         if vartype == 'word': return 2
@@ -225,11 +238,11 @@ class Context:
     def push_scope(self, caller, framesize = None):
         '''Opens a scope. With framesize, it is a function's frame (G16 v2, #211): the prologue
         STACKHEAD += framesize is emitted and its variables get offsets from -framesize up to 0.
-        A scope opened inside a frame scope (a call's arguments) starts at the frame's end, so it
-        moves nothing; one opened inside another call's arguments moves past the bytes already
+        A scope opened inside a frame or block scope (a call's arguments) starts at the frame's end,
+        so it moves nothing; one opened inside another call's arguments moves past the bytes already
         stored there (D3).'''
         prev = self.scope
-        if framesize is None and prev.is_frame():
+        if framesize is None and prev.in_frame():
             startoffset = prev.startoffset
         else:
             startoffset = prev.startoffset + prev.offset - prev.pending
@@ -241,8 +254,28 @@ class Context:
         if framesize is not None:
             self.scope.framesize = framesize
             self.scope.offset = -framesize
+            self.scope.high = -framesize
             self.emit_stackhead_up(framesize, self.scope.depth)
         bc_log.trace("PUSH SCOPE (startoffset={0}, depth={1}, caller={2})".format(self.scope.startoffset, self.scope.depth, caller))
+
+    def push_block(self):
+        '''Opens a block scope (#212): its locals take the next free slots of the enclosing frame,
+        after every slot live in the enclosing scopes; nothing is emitted.'''
+        prev = self.scope
+        if not prev.in_frame():
+            raise CompilerError('Block outside a function')
+        self.scope = Scope(self, prev, prev.startoffset)
+        self.scope.block = True
+        self.scope.offset = prev.offset
+        self.scope.depth = prev.depth
+        bc_log.trace("PUSH BLOCK (offset={0}, depth={1})".format(self.scope.offset, self.scope.depth))
+
+    def pop_block(self):
+        '''Closes a block scope: its names go out of scope and its slots are free again; nothing is emitted.'''
+        if not self.scope.block:
+            raise CompilerError('Block pop error')
+        self.scope = self.scope.prev_scope
+        bc_log.trace("POP BLOCK (offset={0}, depth={1})".format(self.scope.offset, self.scope.depth))
 
     def emit_stackhead_up(self, scopeoffset, depth):
         '''Emit STACKHEAD += scopeoffset (nothing for 0). csci is preserved.'''
@@ -618,8 +651,13 @@ class EXPRESSION_UNARY(Instruction):
 
     def emit(self, context):
         if self.operator == '#':
-            self.operand.emit(context)
-            context.emit("""
+            if isTermWithConst(self.operand):
+                emit_dsdi_const(context, self.operand)
+                context.emit("""
+                cal :peek16""")
+            else:
+                self.operand.emit(context)
+                context.emit("""
                 mov ds, cs
                 mov di, ci
                 cal :peek16""")
@@ -699,6 +737,14 @@ def isTermWithConstNumber(obj, value):
         return obj.i16 == value
     return False
 
+def emit_dsdi_const(context, expr):
+    # constant or string operand: load straight into ds:di (no cs:ci round trip)
+    context.hint_loaddsdi = True
+    try:
+        expr.emit(context)
+    finally:
+        context.hint_loaddsdi = False
+
 @dataclass
 class EXPRESSION_BINARY(Instruction):
     operand1: object
@@ -720,9 +766,7 @@ class EXPRESSION_BINARY(Instruction):
                 raise CompilerError("Unknown binary operator '{0}'".format(elem[0]))
             if opercommutative[elem[0]]:
                 if(isTermWithConst(elem[1])):
-                    context.hint_loaddsdi = True
-                    elem[1].emit(context)
-                    context.hint_loaddsdi = False
+                    emit_dsdi_const(context, elem[1])
                 else:
                     context.emit("""
                         psh cs
@@ -731,6 +775,8 @@ class EXPRESSION_BINARY(Instruction):
                     context.emit("""
                         pop di
                         pop ds""")
+            elif isTermWithConst(elem[1]):
+                emit_dsdi_const(context, elem[1])
             else:
                 context.emit("""
                     psh cs
@@ -906,12 +952,15 @@ class CODE_BLOCK(Instruction):
         return "BLOCK({0})".format(self.statements)
 
     def emit(self, context):
-        # currscope = context.scope
-        # context.push_scope('BLOCK')
+        # #212: a block is a compile-time scope in the function's frame (the function body itself is
+        # emitted by FUNCTION_DECLARATION.add_code, in the frame scope); entering/leaving emits nothing
+        context.push_block()
+        self.emit_statements(context)
+        context.pop_block()
+
+    def emit_statements(self, context):
         for statement in self.statements:
             statement.emit(context)
-        # if currscope != context.scope:
-            # context.pop_scope('BLOCK')
 
 @dataclass
 class STATEMENT_IFELSE(Instruction):
@@ -1035,7 +1084,7 @@ class STATEMENT_RETURN(Instruction):
         self.expr.emit(context)
         # The function's epilogue (G16 v2, #211): one STACKHEAD -= for its frame plus every inner
         # scope still open, after the value is in csci, which the move keeps (C8, D5).
-        # Blocks open no scope today, so the inner part is 0; it keeps return valid under #24.
+        # Block scopes (#212) live inside the frame, so inside a block the inner part is 0.
         funcscope = context.scope.frame_scope()
         if funcscope is None:
             raise CompilerError('return outside a function')
@@ -1111,19 +1160,28 @@ class STATEMENT_COMMENT(Instruction):
 ;{0}""".format(self.comment))
         
         
-def local_declarations(node):
-    '''The VARIABLE_DECLARATIONs of a function body, in any nested block, if/else or while.'''
+def frame_high_water(node, live):
+    '''#212: (bytes live after node, high-water mark) when node is emitted with `live` bytes of the
+    frame in use. Mirrors the emission: a declaration takes the next slot of the current scope, a
+    `{ }` block gives its slots back when it closes, an if/else or while body is laid out in order.'''
     if isinstance(node, VARIABLE_DECLARATION):
-        yield node
-    elif isinstance(node, CODE_BLOCK):
+        live += {'word': 2, 'byte': 1}.get(node.vartype, 0)
+        return live, live
+    if isinstance(node, CODE_BLOCK):
+        inner, high = live, live
         for statement in node.statements:
-            yield from local_declarations(statement)
-    elif isinstance(node, STATEMENT_IFELSE):
-        yield from local_declarations(node.code)
+            inner, inner_high = frame_high_water(statement, inner)
+            high = max(high, inner_high)
+        return live, high
+    if isinstance(node, STATEMENT_IFELSE):
+        live, high = frame_high_water(node.code, live)
         if node.last is not None:
-            yield from local_declarations(node.last)
-    elif isinstance(node, STATEMENT_WHILE):
-        yield from local_declarations(node.code)
+            live, last_high = frame_high_water(node.last, live)
+            high = max(high, last_high)
+        return live, high
+    if isinstance(node, STATEMENT_WHILE):
+        return frame_high_water(node.code, live)
+    return live, live
 
 @dataclass
 class FUNCTION_DECLARATION(Instruction):
@@ -1184,13 +1242,16 @@ class FUNCTION_DECLARATION(Instruction):
 
     def frame_size(self, function_data):
         '''G16 v2 (#211): the frame of the function, known before its body is emitted: the hidden
-        variadic count word, the parameters and every local declared anywhere in the body (blocks
-        open no scope, so all locals belong to the function).'''
+        variadic count word, the parameters and the deepest set of locals live at one time (#212:
+        blocks are scopes in the frame, so disjoint blocks share slots; F is the high-water mark).'''
         size = {'word': 2, 'byte': 1}
-        total = 2 if function_data['paramstar'] else 0
-        total += sum(size.get(param['type'], 0) for param in function_data['params'])
-        total += sum(size.get(decl.vartype, 0) for decl in local_declarations(self.code))
-        return total
+        live = 2 if function_data['paramstar'] else 0
+        live += sum(size.get(param['type'], 0) for param in function_data['params'])
+        high = live
+        for statement in self.code.statements:
+            live, statement_high = frame_high_water(statement, live)
+            high = max(high, statement_high)
+        return high
 
     def add_code(self, function_data, context):
         context.begin_chunk(function_data['name'])
@@ -1201,11 +1262,11 @@ class FUNCTION_DECLARATION(Instruction):
         context.push_scope('FUNC', framesize)
         self.add_func_params(context, function_data)
 
-        self.code.emit(context)
+        self.code.emit_statements(context)   # the body is the frame scope, not a block
         funcscope = context.scope
-        if funcscope.offset != 0 and not context.errors:
-            raise CompilerError('Frame size error in function {0}: {1} bytes not declared'.format(
-                function_data['name'], -funcscope.offset))
+        if funcscope.high != 0 and not context.errors:
+            raise CompilerError('Frame size error in function {0}: frame of {1} bytes, {2} bytes used'.format(
+                function_data['name'], framesize, framesize + funcscope.high))
         statements = self.code.statements
         ends_with_return = len(statements) > 0 and isinstance(statements[-1], STATEMENT_RETURN)
         if not ends_with_return:
