@@ -1,4 +1,4 @@
-.......................
+.....................
 MAIN.TXT:20:link runtime
 MAIN.TXT:30:addr 0 6000
 MAIN.TXT:40:first alpha line

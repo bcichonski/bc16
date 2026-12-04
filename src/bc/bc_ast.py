@@ -36,6 +36,45 @@ def _runtime_defs():
                 defs.setdefault(match.group(1), match.group(2))
     return defs
 
+# Short variable access (#214, C21): the one table of the runtime entries in runtime.basm. Per shared
+# routine: (entry prefix, lowest offset, highest offset). An access whose offset is in the range is
+# `cal :<prefix>_<k>` (k decimal, `m<n>` for a negative offset); the entry loads the encoded offset into a
+# and runs its own copy of the shared routine. Other offsets keep `mov a, k` + `cal :<routine>`.
+# The ranges are capped (D2, A6: at most 8 entries, and the BDOS.SYS link fills each BLINK table to at most 80 %;
+# measured by docs/analysis/07-measurements/varaccess.py); a routine without a range has no entries.
+SHORT_VAR_ENTRIES = {
+    'stackvar8gt16': ('vg16', -2, -2),
+    'stackvar8gt8': ('vg8', -1, -1),
+    'stackvar8st16': ('vs16', 0, 2),
+    'stackvar8st8': ('vs8', 0, 2),
+}
+
+def offset8(offset):
+    '''The 8-bit offset of the stackvar8* routines (G16): bit 7 = negative, the magnitude in bits 0-6.'''
+    return -offset | 0x80 if offset < 0 else offset
+
+def short_var_entry_name(prefix, offset):
+    return '{0}_{1}{2}'.format(prefix, 'm' if offset < 0 else '', abs(offset))
+
+def short_var_entry(routine, offset):
+    '''The runtime entry for an access through `routine` at `offset`, or None when the offset is not in its set.'''
+    if routine not in SHORT_VAR_ENTRIES:
+        return None
+    prefix, lo, hi_ = SHORT_VAR_ENTRIES[routine]
+    if lo <= offset <= hi_:
+        return short_var_entry_name(prefix, offset)
+    return None
+
+def short_var_access(context, routine, offset):
+    '''The code of an access with |offset| < 127: the entry call when the offset is in the set, else the 5-byte form.'''
+    entry = short_var_entry(routine, offset)
+    if entry is not None:
+        return """
+                cal :{0}""".format(entry)
+    return """
+                {0}
+                cal :{1}""".format(context.load_a(offset8(offset)), routine)
+
 def hi(b):
     return (b >> 8) & 0xff
 
@@ -578,17 +617,11 @@ class EXPRESSION_TERM(Instruction):
             offset = var['offset']
 
             if abs(offset) < 127:
-                offs8 = offset
-                if (offset < 0):
-                    offs8 = -offs8 | 0x80
-
                 varget = 'stackvar8gt16'
                 if var['type'] == 'byte':
                     varget = 'stackvar8gt8'
                 
-                context.emit("""
-                {0}
-                cal :{1}""".format(context.load_a(offs8), varget))
+                context.emit(short_var_access(context, varget, offset))
                 return
             
             varget = 'stackvarget16'
@@ -868,17 +901,11 @@ class VARIABLE_ASSIGNEMENT(Instruction):
             if funcCall: context.get_variable_all()
 
         if abs(offset) < 127:
-            offs8 = offset
-            if (offset < 0):
-                offs8 = -offs8 | 0x80
-
             varset = 'stackvar8st16'
             if(variable_def['type'] == 'byte'):
                 varset = 'stackvar8st8'
             
-            context.emit("""
-            {0}
-            cal :{1}""".format(context.load_a(offs8), varset))
+            context.emit(short_var_access(context, varset, offset))
             return
         
         oper = 'xor a'

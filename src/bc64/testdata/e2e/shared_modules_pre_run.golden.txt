@@ -1,4 +1,4 @@
-................
+...............
 == PMAIN.TXT
 PMAIN.TXT:20:x <- 10 + y;
 PINCB.TXT:1:pincb from B: 10

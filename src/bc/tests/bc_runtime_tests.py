@@ -54,7 +54,7 @@ class RuntimeFragmentTests(unittest.TestCase):
         # a local variable is read/written through the stackvar* routines
         basm = compile_source('byte main() { byte x; x = 1; return x; }')
         present = fragment_names(basm)
-        self.assertTrue(any(n.startswith('stackvar') for n in present))
+        self.assertTrue(any(n.startswith(('stackvar', 'vg', 'vs')) for n in present))
         for fragment in runtime_fragments:
             if fragment.name in present:
                 for dep in fragment.deps:

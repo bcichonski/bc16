@@ -41,6 +41,14 @@
 .global stackvar8gt16
 .global stackvar8st8
 .global stackvar8st16
+.global vg16_m2
+.global vg8_m1
+.global vs16_0
+.global vs16_1
+.global vs16_2
+.global vs8_0
+.global vs8_1
+.global vs8_2
 .global mseek
 .global mfill
 .global mem_cpy
@@ -528,6 +536,84 @@ stackvar8st16: psh cs
                pop ci
                pop cs
                clr :poke16
+               ret
+.sect vg16_m2
+;=============
+; SHORT VARIABLE ACCESS ENTRIES (#214, C21) - vg16_<k>, vg8_<k>, vs16_<k>,
+;   vs8_<k> (k = offset, m<n> = -n) behave as `mov a, <k>` +
+;   `cal :stackvar8gt16|gt8|st16|st8`: each loads its encoded offset into a
+;   (bit 7 = negative; `xor a` for 0) and runs its own copy of that routine's
+;   body (no jump, no extra instruction; other sections are called with
+;   absolute `cal`, so BLINK keeps no relative fix). IN: as the shared
+;   routine, except a; OUT: as the shared routine. The set is the table
+;   SHORT_VAR_ENTRIES in bc_ast.py (capped by BLINK's tables); keep both
+;   in step.
+vg16_m2:       mov a, 0x82
+               cal :stackoffsclc8
+               mov ds, cs
+               mov di, ci
+               cal :peek16
+               ret
+.sect vg8_m1
+vg8_m1:        mov a, 0x81
+               cal :stackoffsclc8
+               mov a, #csci
+               mov cs, 0x00
+               mov ci, a
+               ret
+.sect vs16_0
+vs16_0:        xor a
+               psh cs
+               psh ci
+               cal :stackoffsclc8
+               mov ds, cs
+               mov di, ci
+               pop ci
+               pop cs
+               cal :poke16
+               ret
+.sect vs16_1
+vs16_1:        mov a, 0x01
+               psh cs
+               psh ci
+               cal :stackoffsclc8
+               mov ds, cs
+               mov di, ci
+               pop ci
+               pop cs
+               cal :poke16
+               ret
+.sect vs16_2
+vs16_2:        mov a, 0x02
+               psh cs
+               psh ci
+               cal :stackoffsclc8
+               mov ds, cs
+               mov di, ci
+               pop ci
+               pop cs
+               cal :poke16
+               ret
+.sect vs8_0
+vs8_0:         xor a
+               psh ci
+               cal :stackoffsclc8
+               pop a
+               mov #csci, a
+               ret
+.sect vs8_1
+vs8_1:         mov a, 0x01
+               psh ci
+               cal :stackoffsclc8
+               pop a
+               mov #csci, a
+               ret
+.sect vs8_2
+vs8_2:         mov a, 0x02
+               psh ci
+               cal :stackoffsclc8
+               pop a
+               mov #csci, a
                ret
 .sect mseek
 ;=============
