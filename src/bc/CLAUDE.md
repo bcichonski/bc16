@@ -84,10 +84,14 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
     `STACKHEAD -= F` before every `ret`, `csci` preserved; F is computed before the body is emitted;
   - own variables are encoded at `offset - F` (negative); a call stores the arguments at `+n` past the caller's frame and
     `cal`s with no move; a call nested in an argument list is wrapped by the bytes already stored for the enclosing call;
-  - `CODE_BLOCK` doesn't open a scope, so locals must be unique within a function.
+  - every inner `{ }` block (`CODE_BLOCK`) is a compile-time scope (#212): its locals take the next free frame slots and
+    give them back on close, so disjoint blocks share slots; F is the high-water mark, computed before the body
+    (`frame_high_water`); no code is emitted for a block;
+  - an inner declaration may shadow an outer local or parameter (one stderr warning, #212 D6, no change to the output);
+    a name declared twice in the same block is an error.
 - Optimisations live in `EXPRESSION_BINARY.emit` / `logic()`:
-  - a constant right operand of a commutative operator is loaded straight into `dsdi`
-    (`context.hint_loaddsdi`);
+  - a constant or string-label operand that must end in `dsdi` is loaded straight into it (`context.hint_loaddsdi`,
+    #212): the right operand of a binary operator, commutative or not (no push/pop), and the operand of `#` (`peek`);
   - comparisons with `0` are short-circuited.
 
   The `poc/bcc-opts*` branches contain earlier optimisation experiments.

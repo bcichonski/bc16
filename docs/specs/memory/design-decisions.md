@@ -749,7 +749,13 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     (nested calls shift by the bytes already stored, G16);
   - access goes through `stackvar*` helpers, using short-offset forms when the offset is
     under 127;
-  - blocks don't open scopes.
+  - every inner `{ }` block is a compile-time scope (#212): its locals take the next free frame slots after those live in
+    the enclosing scopes and give them back on close, so disjoint blocks share slots; entering or leaving a block emits no
+    code; F is the high-water mark of this in-order allocation, computed before the body;
+  - an inner declaration may shadow an outer local or parameter, and the outer name is visible again after the block;
+    the compiler prints one warning on stderr for it (`variable x shadows an outer variable` or `variable x shadows parameter x`,
+    #212 D6) and compiles and runs exactly as before;
+    redeclaring a name in the same block is an error, and a block local used after its block is `Undeclared variable`.
 - **Trade-offs:** each variable access is a subroutine call; the stack space isn't bounds
   checked.
 
@@ -837,15 +843,15 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   `ret` skips nothing (#20). A trailing `ret` after a body that ends in `return` was dead code
   (1 B per function), so it is omitted.
 - **Usage:**
-  - `return e` evaluates `e` into `csci`, closes every inner scope still open with one
-    `STACKHEAD -= n` (`csci` is kept), then emits `ret`, at any depth;
+  - `return e` evaluates `e` into `csci`, then emits the function epilogue (`STACKHEAD -= F`, `csci` kept) and `ret`,
+    at any depth (#212: block scopes add nothing);
   - the function epilogue emits `ret` unless the body's last top-level statement is `return`;
-  - the callee never moves `sys_stackhead`;
-  - blocks open no scope today, so that move is empty and `return` is a bare `ret`; when block
-    scopes (#24) open run-time scopes, `return` inside them already unwinds them and stays valid.
+  - the callee moves `sys_stackhead` forward in its prologue and back before every `ret` (G16, #211);
+  - blocks are compile-time scopes only (#212): entering or leaving one emits no `STACKHEAD` move, so `return` inside
+    a block is the same epilogue as anywhere else and skips nothing.
 - **Trade-offs:** a body that ends in an `if/else` with returns in both branches keeps its
-  trailing `ret` (no flow analysis). A `return` inside an inner scope costs one stack-head call per
-  `return` (the same code a scope's normal exit emits).
+  trailing `ret` (no flow analysis). Each `return` costs one `STACKHEAD -= F` call (the same code as the
+  function's normal exit).
 
 ### C9. The compiler emits only code reachable from `main`
 - **Purpose:** emit only the code a program can reach, so that unused functions, strings and runtime
@@ -1677,8 +1683,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   5-byte `mov a, k` + `cal :stackvar8*`. The entry loads the same encoded offset and behaves the same; the ABI and the
   `stackvar8*` routines are unchanged.
 - **Usage:**
-  - **frame:** a function with a frame of F bytes (its parameters, the hidden variadic count word, and every local declared
-    anywhere in its body, since blocks open no scope) moves `sys_stackhead` forward by F in its prologue (`STACKHEAD += F`, the short
+  - **frame:** a function with a frame of F bytes (its parameters, the hidden variadic count word, and the high-water mark of the locals
+    live at once: locals of disjoint inner `{ }` blocks share slots, computed before the body, with no code for entering or
+    leaving a block (#212; see C2 and C8)) moves `sys_stackhead` forward by F in its prologue (`STACKHEAD += F`, the short
     form below 127, the long form from 127) and back by F before every `ret` (`return` and falling off the end). The epilogue
     preserves `csci`. A function with F = 0 has no prologue and no epilogue. While a function runs, `sys_stackhead` points at the end
     of its frame, which is where the next callee's frame starts. Recursion works because every activation moves by its own F;
