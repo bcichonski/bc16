@@ -283,7 +283,8 @@ class TestBlockScopes(CodegenTestCase):
         self.assertEqual(store_of(lines, 0x41), store_of(lines, 0x42))
 
     def test_inner_declaration_shadows_an_outer_local(self):
-        lines = code_lines('byte f(byte a) { byte x; x <- 0x41; if (a) { word x; x <- 0x42; } return x; }' + MAIN, 'f')
+        with contextlib.redirect_stderr(io.StringIO()):
+            lines = code_lines('byte f(byte a) { byte x; x <- 0x41; if (a) { word x; x <- 0x42; } return x; }' + MAIN, 'f')
         outer, inner = store_of(lines, 0x41), store_of(lines, 0x42)
         self.assertNotEqual(outer, inner)
         self.assertIn('cal :stackvar8st16', lines)             # the inner x is the word
@@ -291,7 +292,8 @@ class TestBlockScopes(CodegenTestCase):
         self.assertEqual(4, frame_of(lines))
 
     def test_inner_declaration_shadows_a_parameter(self):
-        lines = code_lines('byte f(byte a) { if (a) { word a; a <- 0x42; } return a; }' + MAIN, 'f')
+        with contextlib.redirect_stderr(io.StringIO()):
+            lines = code_lines('byte f(byte a) { if (a) { word a; a <- 0x42; } return a; }' + MAIN, 'f')
         self.assertEqual(3, frame_of(lines))
         self.assertEqual(-2, store_of(lines, 0x42))          # the block's a, after the parameter
         self.assertEqual(('gt', -3), accesses(lines)[-1])   # the parameter again after the block
@@ -369,6 +371,56 @@ class TestBlockScopes(CodegenTestCase):
             with self.assertRaises(CompilerError) as caught:
                 ast.emit(context)
         self.assertEqual('Frame size error in function f: frame of 4 bytes, 3 bytes used', str(caught.exception))
+
+def warnings_of(source):
+    """The compiler's warning lines (stderr) of emitting source, captured."""
+    context = Context(0x1000, 0x3000, False)
+    ast = program.parse(source)
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+        ast.emit(context)
+    return [line for line in err.getvalue().splitlines() if ': warning: ' in line]
+
+
+class TestShadowWarning(CodegenTestCase):
+    """#212 (D6): an inner block's declaration that shadows an outer name compiles, with one stderr warning."""
+
+    def test_shadowing_a_local_warns(self):
+        messages = [w.split(': ', 1)[1] for w in warnings_of('byte f(byte a) { byte x; x <- 0x41; '
+                                                             'if (a) { word x; x <- 0x42; } return x; }' + MAIN)]
+        self.assertEqual(['warning: variable x shadows an outer variable'], messages)
+
+    def test_shadowing_a_parameter_warns(self):
+        self.assertEqual(['warning: variable a shadows parameter a'],
+                         [w.split(': ', 1)[1] for w in warnings_of('byte f(byte a) { if (a) { word a; a <- 0x42; } '
+                                                                   'return a; }' + MAIN)])
+
+    def test_each_shadowing_declaration_warns_once(self):
+        messages = [w.split(': ', 1)[1] for w in warnings_of('byte f(byte a) { byte x; if (a) { word x; '
+                                                             'while (a) { byte x; a <- 0; } } return a; }' + MAIN)]
+        self.assertEqual(['warning: variable x shadows an outer variable'] * 2, messages)
+
+    def test_sibling_block_reuse_does_not_warn(self):
+        self.assertEqual([], warnings_of('byte f(byte a) { if (a) { byte t; t <- 0x41; } '
+                                         'if (a) { word t; t <- 0x42; } return a; }' + MAIN))
+
+    def test_non_shadowing_nested_declaration_does_not_warn(self):
+        self.assertEqual([], warnings_of('byte f(byte a) { byte x; if (a) { word y; y <- 0x42; } return x; }' + MAIN))
+
+    def test_same_block_redeclaration_is_an_error_not_a_warning(self):
+        source = 'byte f(byte a) { if (a) { byte x; word x; } return a; }' + MAIN
+        self.assertEqual([], warnings_of(source))
+        errors = emit_errors(source)
+        self.assertEqual(1, len(errors))
+        self.assertIn('already defined', errors[0])
+
+    def test_warning_leaves_generated_code_unchanged(self):
+        shadowing = ('byte f(byte a) { byte x; x <- 0x41; if (a) { word x; x <- 0x42; } return x; }' + MAIN)
+        renamed = ('byte f(byte a) { byte x; x <- 0x41; if (a) { word y; y <- 0x42; } return x; }' + MAIN)
+        with contextlib.redirect_stderr(io.StringIO()):
+            shadow_lines = function_lines(compile_source(shadowing), 'f')
+            renamed_lines = function_lines(compile_source(renamed), 'f')
+        self.assertEqual(renamed_lines, shadow_lines)
 
 if __name__ == '__main__':
     unittest.main()

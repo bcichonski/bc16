@@ -82,16 +82,21 @@ class Scope:
         return scope
 
     def add_variable(self, vartype, varname, funcparam = False, calltrace = ''):
+        # #212 (D6): a redeclaration in this block is an error below, not a shadowing warning
+        if self.block and self.funcparams.get(varname) is None and self.variables.get(varname) is None:
+            self.warn_if_shadowing(varname)
         if funcparam:
             if self.funcparams.get(varname) is not None:
                 self.context.add_error(
                     'Function parameter {0} was already defined in this scope {1}'.format(varname, calltrace))
 
+            # a local declaration also arrives here (VARIABLE_DECLARATION passes a text, not True): 'param' tells them apart
             self.funcparams[varname] = {
                 'name': varname,
                 'type': vartype,
                 'offset': self.offset,
-                'startoffset': self.startoffset
+                'startoffset': self.startoffset,
+                'param': funcparam is True
             }
         else:
             if self.variables.get(varname) is not None:
@@ -109,6 +114,21 @@ class Scope:
         if self.in_frame():
             frame = self.frame_scope()
             frame.high = max(frame.high, self.offset)
+
+    def warn_if_shadowing(self, varname):
+        '''#212 (D6): a block's declaration hides an outer local or parameter of the same function; warn only.'''
+        scope = self.prev_scope
+        while scope is not None:
+            found = scope.funcparams.get(varname)
+            if found is not None and found['param']:
+                bc_log.warning('variable {0} shadows parameter {0}'.format(varname))
+                return
+            if found is not None or scope.variables.get(varname) is not None:
+                bc_log.warning('variable {0} shadows an outer variable'.format(varname))
+                return
+            if scope.is_frame():
+                return
+            scope = scope.prev_scope
 
     def length(self, vartype):
         if vartype == 'word': return 2

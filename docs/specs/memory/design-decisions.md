@@ -753,6 +753,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     the enclosing scopes and give them back on close, so disjoint blocks share slots; entering or leaving a block emits no
     code; F is the high-water mark of this in-order allocation, computed before the body;
   - an inner declaration may shadow an outer local or parameter, and the outer name is visible again after the block;
+    the compiler prints one warning on stderr for it (`variable x shadows an outer variable` or `variable x shadows parameter x`,
+    #212 D6) and compiles and runs exactly as before;
     redeclaring a name in the same block is an error, and a block local used after its block is `Undeclared variable`.
 - **Trade-offs:** each variable access is a subroutine call; the stack space isn't bounds
   checked.

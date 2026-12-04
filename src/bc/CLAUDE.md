@@ -83,7 +83,8 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   - every inner `{ }` block (`CODE_BLOCK`) is a compile-time scope (#212): its locals take the next free frame slots and
     give them back on close, so disjoint blocks share slots; F is the high-water mark, computed before the body
     (`frame_high_water`); no code is emitted for a block;
-  - an inner declaration may shadow an outer local or parameter; a name declared twice in the same block is an error.
+  - an inner declaration may shadow an outer local or parameter (one stderr warning, #212 D6, no change to the output);
+    a name declared twice in the same block is an error.
 - Optimisations live in `EXPRESSION_BINARY.emit` / `logic()`:
   - a constant or string-label operand that must end in `dsdi` is loaded straight into it (`context.hint_loaddsdi`,
     #212): the right operand of a binary operator, commutative or not (no push/pop), and the operand of `#` (`peek`);

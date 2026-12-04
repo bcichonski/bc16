@@ -211,7 +211,8 @@ byte sum(word count)***         // variadic: extra args become word params P1, P
   A function whose last statement is `return` ends with a single `ret`.
 - Every inner `{ }` block is a scope (#212). Its locals get the next free frame slots and give them back when
   the block closes, so disjoint blocks share slots. An inner declaration may shadow an outer local or parameter;
-  the outer name is visible again after the block. Declaring a name twice in the same block is an error, and
+  the outer name is visible again after the block, and the compiler prints one warning on stderr for it
+  (`variable x shadows an outer variable` or `variable x shadows parameter x`); the output is unchanged. Declaring a name twice in the same block is an error, and
   using a block local after its block is `Undeclared variable`. Entering or leaving a block emits no code.
   The frame size is the most slots live at once, computed before the body.
 - Recursion works, because every call gets its own frame (see `code/funrec.b`).

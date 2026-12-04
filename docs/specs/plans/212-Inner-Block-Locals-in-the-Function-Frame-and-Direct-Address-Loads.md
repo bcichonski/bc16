@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A0`
+**Plan Revision**: `A1`
 
 > This plan captures **what** to build and **why**. The implementation agent discovers the **how** against live code.
 
@@ -130,6 +130,10 @@ N/A — Internal story.
     an error; the function body is the frame scope. Rationale: AC 1 (slot sharing) and AC 3 (shadowing tests) need it; issue #24 asked
     for the same rules ("names declared in it shadow or are unique within it, … slots reused after the block; allocate at function
     entry"). Recorded by amending C2 and C8 in place ("#212") — no new decision id (avoids collisions with parallel stories).
+*   **D6 (shadowing warning, A1, owner)**: a declaration in an inner block that shadows an outer local or a parameter compiles as D1 says,
+    and the compiler prints a warning on stderr (`bc_log.warning`, like a `#define` redefinition) naming the variable; exit code and
+    output unchanged. Rationale: the inner variable silently hides the outer one; the warning makes it visible at host build time
+    (and flags B code the future BC64 compiler must handle the same way).
 *   **D2 (direct loads)**: both constant patterns of §2.4, numbers and string labels; variable/expression operands keep today's code.
 *   **D3 (no block code)**: entering/leaving a block never emits a `STACKHEAD` move; F covers the deepest nesting (the issue's proposal,
     #24's preferred option).
@@ -166,6 +170,7 @@ No open questions. (The two Source Conflict Log items are resolved from the AC a
 | `T2` | Compiler: constants and labels loaded straight into `ds:di` | `T1` | `Medium` |
 | `T3` | Docs: C2, C8, 03-compiler, src/bc/CLAUDE.md, doc 07 | `T1` | `Low` |
 | `T4` | Full rebuild, size record and size report | `T1`, `T2` | `Low` |
+| `T5` | Warning when an inner declaration shadows an outer name (A1) | `T1` | `Low` |
 
 T2 depends on T1 only because both edit `bc_ast.py` and its tests (no parallel edits of one file).
 
@@ -253,6 +258,24 @@ T2 depends on T1 only because both edit `bc_ast.py` and its tests (no parallel e
 *   **Tests expected**: none.
 *   **Tests to modify**: None.
 
+### T5 — Warning when an inner declaration shadows an outer name
+
+*   **Amended in**: `A1`
+*   **Goal**: D6.
+*   **Depends on**: `T1`
+*   **Complexity**: `Low`
+*   **Pointers**: `src/bc/bc_ast.py` (`Scope.add_variable` / the block-scope declaration path), `src/bc/bc_log.py` (`warning`),
+    `src/bc/bc.py` (`#define` redefinition warning as the model), `src/bc/tests/bc_frame_tests.py` (`TestBlockScopes`),
+    `docs/specs/memory/design-decisions.md` C2/C8, `docs/03-compiler.md`, `src/bc/CLAUDE.md`.
+*   **Definition of Done**: shadowing an outer local or a parameter from an inner block prints one warning per declaration on stderr
+    (`<file>: warning: …` naming the variable), compiles and runs exactly as before; no warning for sibling-block reuse of a name
+    (not shadowing) or for a same-block redeclaration (still an error); no B source in the repo triggers it during the full rebuild
+    (`cd src && ./buildos && ./buildtools && ./buildapps && ./buildasm && ./makedisc` prints no shadowing warning); docs mention the
+    warning where they state the shadowing rule; unit + `--changed origin/master --tier quick` e2e green.
+*   **Tests expected**: unit: shadowing a local and a parameter warns (stderr captured, test silent); sibling reuse and a non-shadowing
+    nested declaration don't warn; the generated code is the same as without the warning.
+*   **Tests to modify**: None.
+
 ---
 
 ## 5. Verification
@@ -290,3 +313,4 @@ frame end, block scopes allocate inside the frame); T1's e2e covers it on the re
 
 | Rev | Request | Decision | Plan changes |
 | :--- | :--- | :--- | :--- |
+| A1 | owner missing-task: warn on shadowing | Accepted: owner decision; shadowing stays legal (AC 3 unchanged), a stderr warning is added | D6 added; new task T5 (Low); docs touched by T5 |
