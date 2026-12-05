@@ -201,7 +201,7 @@ See [chaining](#chaining).
 
 **6. "Follow the current compiler, or something even cruder."** Agreed for the
 *language*. The compiler on the BC64 should accept the **same language as the host `bc`**,
-quirks included (precedence, `=` for equality, unary scope). Then the same sources and
+the B 1.5 language (C precedence since #18, `=` for equality, a unary operator over one operand). Then the same sources and
 libraries work in both, and the host compiler is a test oracle. The *output* should not
 follow the host compiler: assembly text is impossible on a 128 KB disc (see the short
 answers).
@@ -1322,7 +1322,7 @@ bdos fixes, is in [08-self-hosted-roadmap.md](08-self-hosted-roadmap.md).
    - #19, token-based `#define`: whole identifiers, not inside strings;
    - #20, `return` anywhere: simpler for BCC2 to implement correctly than to copy the bug;
    - #18, precedence: **don't** change it before BCC. Keeping today's quirks is cheaper
-     than migrating all the sources;
+     than migrating all the sources; **done anyway in #18 (B 1.5, C precedence, C24), before any BCC code existed**;
    - raw-byte `asm` added; `asm "…"` removed once the libraries are moved;
    - `#link name` added, in `bc` and in `bc81asmc`;
    - the `nop` the host writes at every label and function start removed (done in #104;
@@ -1435,7 +1435,8 @@ phase 1, #16 and #41 into phase 0). The issue for each step is in
   1. Is texted's record format the official source format (recommended: yes, and the
      reader also accepts plain lines)? **Decided in #129 (D16):** yes, TextEd records are the official source format; the host
      reader still accepts plain lines.
-  2. Keep today's precedence quirks in B 1.4 (recommended)?
+  2. ~~Keep today's precedence quirks in B 1.4 (recommended)?~~ **Decided (2026-12-05, #18):** no, B 1.5 uses C precedence
+     ([C24](../specs/memory/design-decisions.md)).
   3. Is self-hosting (phase 6) a goal, or is compiling user programs and libraries enough?
   4. ~~Does the host `bc` drop `asm "…"` once the libraries are moved (recommended), or keep
      it as a host-only extension?~~ **Decided (2026-11-30, #127):** keep it as a host-only extension

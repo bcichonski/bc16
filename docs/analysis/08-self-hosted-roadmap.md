@@ -61,7 +61,7 @@ Optional in this phase: #61 (DMA address `0xf0xx` read as PING; ✅ #174), #5 (s
 (✅ #179); the disassembler, which helps test BASM's encoder, was split into #178), #9 (listing
 and symbol map: helps read byte-identical diffs; ✅ #184).
 
-Not in this plan: #18 (precedence; today's quirks stay in B 1.4), #21–#26 (language
+Not in this plan: #18 (precedence; ✅ done anyway, B 1.5 with C precedence, C24, before any BCC code), #21–#26 (language
 features: each would have to be built twice), #27, #28, #33. #17 was here too; it moved to
 phase 3.1 (step 48b) on 2026-12-02.
 

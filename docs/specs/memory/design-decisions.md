@@ -1282,6 +1282,30 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   the two routines. The code-size log is not recorded: the estimated change is far below 2 % (owner
   rule #158). A constant divisor is checked only when it is `0`, which is known at compile time.
 
+### C24. B 1.5: C operator precedence, one-operand unary, `||` gives 0/1 (#18)
+- **Purpose:** B binds like C, so a program's expressions mean what a C reader expects, and the host `bc` and the BC64 compiler
+  (#106-#108) share one language.
+- **Context:** B 1.4 bound (tightest to loosest) unary, `* / %`, `+ -`, `& |`, `<< >>`, `&& ||`, `< <= > >=`, `= !=`. A unary operator
+  took the whole rest of the expression (`!x + 1` was `!(x + 1)`), `||` was a bitwise `or` (truthy, not 0/1), and comparisons bound
+  looser than `&&`/`||`, so every comparison in the sources was parenthesised.
+- **Decision:** B 1.5 (`bc v1.5`) uses these levels, tightest to loosest, each binary level left-associative:
+  unary `#e` `!e` `~e` > `* / %` > `+ -` > `<< >>` > `< <= > >=` > `= !=` > `&` > `|` > `&&` > `||`. `=` is equality.
+  - **Unary scope:** a unary operator applies to one unary or term operand (`!!x` and `#~x` nest).
+  - **`||` value:** 0 or 1 in `csci`, like `&&`, normalised once after the last `||` of a chain. Truth-only uses keep the raw
+    `or csci, dsdi`: the top-level `||` of an `if`/`while` condition (C22 branches on its flags), and a `||` chain that is directly an
+    operand of `&&`, `||` or `!`.
+  - **No short-circuit:** `&&` and `||` still evaluate both operands (C22).
+  - **Token rule:** `&` and `|` never take the first character of `&&` / `||`.
+- **Scan result (plan 18, §2.4; [audit](../plans/18-Compiler-C-Like-Operator-Precedence.audit.md), [`precedence_audit.py`](../../analysis/07-measurements/precedence_audit.py)):**
+  over the preprocessed text of every tracked B source, one expression changes parse: `src/bdos/stdmem.b` `if (Pnext && count > 0)`.
+  Old `(Pnext && count) > 0`, new `Pnext && (count > 0)`; both are true exactly when `Pnext` and `count` are non-zero, and the new
+  parse is the author's intent, so the source is kept. The embedded Python test programs and the docs' `!a = b` example were updated.
+- **Usage:** write `(x & 1) = 0` for a mask test; comparisons need no parentheses around `&&`/`||`, though parentheses are fine style.
+- **Size:** +68 B per program over all programs, under 2 % (owner rule #158); the code-size log is not recorded.
+- **Consequences:** the BC64 compiler (#106-#108) must implement B 1.5 precedence and the `||` rules above. The roadmap's
+  "keep the quirks in B 1.4" recommendation (08, 07 open decision 2) is overridden by the owner running #18 before any BC64
+  compiler code existed, so nothing is built twice.
+
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at about `0x0d6b`, and bdos
   variables start at `0x0d80`).
