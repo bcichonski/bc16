@@ -89,6 +89,16 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
     (`frame_high_water`); no code is emitted for a block;
   - an inner declaration may shadow an outer local or parameter (one stderr warning, #212 D6, no change to the output);
     a name declared twice in the same block is an error.
+- Conditions (#213, C22): `STATEMENT_IFELSE` / `STATEMENT_WHILE` call `emit_condition` (`bc_ast.py`), which emits the expression
+  and returns the jump test to the false label (`z`, `nz`, `c`, `nc`, `None` = always true, `'always'` = always false);
+  `emit_condition_jump` writes the `jrx`. A comparison is `sub csci, dsdi` (`=`, `!=`, `<`, `>=`), `sub dsdi, csci` (`>`, `<=`)
+  or `sub csci, k` (numeric constant on the right; `k+1` for `>`/`<=`, register form at k = 0xffff), then `jrx z/nz/c/nc`
+  (table `COMPARE_TEST`). Unsigned, like the `eq16`/`gt16`/`gteq16` helpers. Two non-constant operands are loaded as for a
+  commutative operator and the `sub` direction is flipped. `0` keeps the truth-test short forms. `!` inverts the jump. A
+  top-level `&&`/`||` branches on its own flags (`and 0x01` / `or csci, dsdi`, no word conversion, no short-circuit: both
+  operands are evaluated). Other expressions keep `mov a, cs` / `or ci` / `jrx z`. A constant left operand is swapped: mirrored in
+  conditions (`CONDITION_MIRROR`), `=`/`!=` only in value context. Value contexts are unchanged (0/1 for `=` `>` `>=`, 0/0x00ff
+  for `!=` `<` `<=`). The helpers still return `a` = 1/0 with `Z` = 1 iff `a` = 0 (`mseek` relies on it);
 - Optimisations live in `EXPRESSION_BINARY.emit` / `logic()`:
   - a constant or string-label operand that must end in `dsdi` is loaded straight into it (`context.hint_loaddsdi`,
     #212): the right operand of a binary operator, commutative or not (no push/pop), and the operand of `#` (`peek`);

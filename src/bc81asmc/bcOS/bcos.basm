@@ -691,6 +691,7 @@ div16:       cal :os12_comperror
 ;       dsdi - argument 2
 ; OUT:  a - 1 if csci > dsdi
 ;       a - 0 otherwise
+;       z - 1 iff a = 0 (last instruction sets a: xor a / mov a, 0x01)
 gt16:        mov a, cs
              sub ds
              jmr c, :gt16_false
@@ -709,6 +710,7 @@ gt16_true:   mov a, 0x01
 ;       dsdi - argument 2
 ; OUT:  a - 1 if csci >= dsdi
 ;       a - 0 otherwise
+;       z - 1 iff a = 0 (last instruction sets a: xor a / mov a, 0x01)
 gteq16:      mov a, cs
              sub ds
              jmr c, :gteq16_false
@@ -727,6 +729,7 @@ gteq16_false:xor a
 ;       dsdi - argument 2
 ; OUT:  a - 1 if csci == dsdi
 ;       a - 0 otherwise
+;       z - 1 iff a = 0 (last instruction sets a: xor a / mov a, 0x01)
 eq16:       mov a, cs
             sub ds
             jmr nz, :gteq16_false

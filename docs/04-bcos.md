@@ -139,7 +139,7 @@ Register notation: `csci`/`dsdi` are 16-bit pairs, and `#dsdi` means "the buffer
 | `1c` | `tape_write16` | `csci` |
 | `1d` / `1e` | `tape_write_blk` / `tape_read_blk` | `dsdi` = memory, `csci` = length |
 | `1f`, `20` | *(removed: mul16, div16)* | → `os12_comperror` |
-| `21` / `22` / `23` | `gt16` / `gteq16` / `eq16` | `a` = 1 if `csci` > / >= / == `dsdi` (unsigned) |
+| `21` / `22` / `23` | `gt16` / `gteq16` / `eq16` | `a` = 1 if `csci` > / >= / == `dsdi` (unsigned), else 0; `Z` = 1 iff `a` = 0 (the last instruction loads `a`), so a caller may `jmr nz` / `jmr z` right after the call (the runtime's `mseek` does: `clr :gteq16`, `jmr nz`) |
 | `24`–`2a` | `exec_dump`, `exec_write`, `exec_xwrite`, `exec_save`, `exec_load`, `exec_run`, `exec_exe` | the command-line commands; `dsdi` = argument buffer |
 | `2b` | `os_boot` | re-run the floppy boot check |
 | `2c` | `os_init` | cold start |

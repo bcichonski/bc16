@@ -1225,6 +1225,26 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ## bcOS (`src/bc81asmc/bcOS/`)
 
+### C22. Conditions branch on the CPU flags (#213)
+- **Purpose:** the code-size step (#211-#214) removes the 8 wasted bytes per `if`/`while` on a comparison, so the compiler programs fit (C20).
+- **Rationale:** a condition built a 0/1 word (`cal :eq16|gt16|gteq16`, `mov ci, a`, `mov cs, 0x00`), then re-tested it (`mov a, cs`, `or ci`,
+  `jrx z`). The CPU already has the answer in the flags after a 16-bit `sub`.
+- **Usage:**
+  - **Rule:** in the expression of `if` and `while`, a comparison is the operands, one `sub` and one `jrx` to the false label (`=` `jrx nz`,
+    `!=` `jrx z`, `<` `jrx nc`, `>=` `jrx c`; `>` and `<=` with the `sub` direction flipped, or with an immediate `k+1`). A numeric constant
+    on the right is an immediate `sub csci, k` (no load into `dsdi`; the register form at k = 0xffff). The comparison is unsigned, as the
+    ROM helpers. Constant `0` keeps its truth-test short forms. `!` inverts the jump. A top-level `&&`/`||` branches on the flags of its own
+    last instruction, without the word conversion. Any other expression keeps the truth test. A constant left operand is swapped (mirrored in
+    conditions, `=`/`!=` only in a value context), so it needs no `psh`/`pop`;
+  - **Helpers:** `eq16`, `gt16`, `gteq16` are unchanged; their contract (`a` = 1/0 and `Z` = 1 iff `a` = 0) is written down in
+    `runtime.basm`, `bcos.basm` and the docs, and a test runs them through the metacall; `mseek` relies on it;
+  - **Measured effect:** over the 33 programs of `code_size.csv`, 273,127 -> 254,901 bytes (-6.7 %): BDOS.SYS -8.2 %, BLINK -6.4 %, BASM -6.5 %,
+    BASM2 -6.9 %, texted -5.1 %. BLINK's `BL_SYMS` and `BL_REFS` fill drops by 2 points (75 % and 71 % of the BDOS.SYS link, every table at most 80 %);
+  - **Flagged for the owner (kept as the issue says "keep their B semantics"):** (1) a comparison in a value context (assignment, `return`,
+    argument) is unchanged: `0`/`1` for `=` `>` `>=`, `0`/`0x00ff` for `!=` `<` `<=`, and the `0` short forms; only a condition is flag-based;
+    (2) the operands of `&&`/`||` are not branched on individually, because that needs short-circuit evaluation, which B does not have (both
+    operands are evaluated, side effects included); only the final `&&`/`||` branches on its flags.
+
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at about `0x0d6b`, and bdos
   variables start at `0x0d80`).
