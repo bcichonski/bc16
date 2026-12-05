@@ -22,9 +22,6 @@
 #define CHECKERROR_BADBOOTSECTOR 0xe1
 #define CHECKERROR_NOBDOSSYS 0xe2
 
-#define CHECK_BOOTBINOK 0xc0
-#define CHECK_ALLOK 0xcf
-
 byte copy(byte sourcedrive, word Psourcefileext, byte targetdrive, word Ptargetfileext)
 {
     byte currentDrive;
@@ -130,9 +127,9 @@ byte checksourcedrive()
 {
     byte result;
     byte fhandle;
-    byte sectorsread;
     word bdosSignature;
 
+    //0 means a system disc, anything else is an error code
     //1. it must be a bdos disc
     //meaning boot sector should have bdos signature
 
@@ -143,25 +140,20 @@ byte checksourcedrive()
         result <- CHECKERROR_BADBOOTSECTOR;
         if(bdosSignature = CHECK_BDOS_SIG_PATTERN)
         {
-            result <- CHECK_BOOTBINOK;
+            //2. it must have BDOS.SYS present
+            result <- CHECKERROR_NOBDOSSYS;
+
+            fhandle <- bdio_fbinopenr("BDOS    SYS", BDIO_FOPEN_MODE_SECTOR);
+            if(fhandle < BDIO_FOPEN_FNAME_NOTFOUND)
+            {
+                result <- FDD_RESULT_OK;
+                bdio_fclose(fhandle);
+            }
         }
     }
-    else 
+    else
     {
         result <- CHECKERROR_BOOTBINREADERROR;
-    }
-
-    if(result = CHECK_BOOTBINOK)
-    {
-        //2. it must have BDOS.SYS present
-        result <- CHECKERROR_NOBDOSSYS;
-
-        fhandle <- bdio_fbinopenr("BDOS    SYS", BDIO_FOPEN_MODE_SECTOR);
-        if(fhandle < BDIO_FOPEN_FNAME_NOTFOUND)
-        {
-            result <- CHECK_ALLOK;
-        }
-        bdio_fclose(fhandle);
     }
 
     return result;
@@ -196,7 +188,8 @@ byte newfcatentry(word PfcatEntry, byte no, byte track, byte sector, byte len, w
     strncpy(Pfilenameext, PfcatEntry + BDIO_FCAT_ENTRYOFF_FNAME, BDIO_FCAT_ENTRY_NAMELEN);
 }
 
-byte createcatalog()
+//bdoslen > 0 keeps a BDOS.SYS entry at bdostrack/bdossector (quick format)
+byte createcatalog(byte bdostrack, byte bdossector, byte bdoslen)
 {
     word PcatEntry;
     word tracksector;
@@ -206,53 +199,54 @@ byte createcatalog()
     byte fcatEntryNo;
     byte error;
 
+    track <- BDIO_FCAT_STARTTRACK;
+    sector <- BDIO_FCAT_STARTSECTOR;
+    fcatEntryNo <- 0;
+    puts("creating catalogue");
+    result <- bdio_readsect(track, sector, FILEBUFSECT_ADDR);
+
     if(result = FDD_RESULT_OK)
     {
-        track <- BDIO_FCAT_STARTTRACK;
-        sector <- BDIO_FCAT_STARTSECTOR;
-        fcatEntryNo <- 0;
-        puts("creating catalogue");
-        result <- bdio_readsect(track, sector, FILEBUFSECT_ADDR);
+        fcatEntryNo <- formatcatmem(FILEBUFSECT_ADDR, fcatEntryNo);
+
+        newfcatentry(FILEBUFSECT_ADDR, 0x00, 0x00, 0x00, 0x01, "BOOT    BIN");
+        newfcatentry(FILEBUFSECT_ADDR + BDIO_FCAT_ENTRY_LENGTH, 0x01, 0x00, 0x01, (BDIO_FCAT_ENDTRACK + 1) * 16 - 1, "DISC    CAT");
+        if(bdoslen)
+        {
+            newfcatentry(FILEBUFSECT_ADDR + 2 * BDIO_FCAT_ENTRY_LENGTH, 0x02, bdostrack, bdossector, bdoslen, "BDOS    SYS");
+        }
+
+        result <- bdio_writesect(track, sector, FILEBUFSECT_ADDR);
 
         if(result = FDD_RESULT_OK)
         {
-            fcatEntryNo <- formatcatmem(FILEBUFSECT_ADDR, fcatEntryNo);
+            puts(".");
 
-            newfcatentry(FILEBUFSECT_ADDR, 0x00, 0x00, 0x00, 0x01, "BOOT    BIN");
-            newfcatentry(FILEBUFSECT_ADDR + BDIO_FCAT_ENTRY_LENGTH, 0x01, 0x00, 0x01, (BDIO_FCAT_ENDTRACK + 1) * 16 - 1, "DISC    CAT");
+            tracksector <- bdio_tracksector_add(track, sector, 1);
+            track <- tracksector >> 8;
+            sector <- tracksector & 0x0f;
+            error <- FALSE;
 
-            result <- bdio_writesect(track, sector, FILEBUFSECT_ADDR);
-
-            if(result = FDD_RESULT_OK)
+            while((track <= BDIO_FCAT_ENDTRACK) && (!error))
             {
-                puts(".");
-
-                tracksector <- bdio_tracksector_add(track, sector, 1);
-                track <- tracksector >> 8;
-                sector <- tracksector & 0x0f;
-                error <- FALSE;
-
-                while((track <= BDIO_FCAT_ENDTRACK) && (!error))
+                result <- bdio_readsect(track, sector, FILEBUFSECT_ADDR);
+                error <- TRUE;
+                if(result = FDD_RESULT_OK)
                 {
-                    result <- bdio_readsect(track, sector, FILEBUFSECT_ADDR);
-                    error <- TRUE;
+                    fcatEntryNo <- formatcatmem(FILEBUFSECT_ADDR, fcatEntryNo);
+
+                    result <- bdio_writesect(track, sector, FILEBUFSECT_ADDR);
                     if(result = FDD_RESULT_OK)
                     {
-                        fcatEntryNo <- formatcatmem(FILEBUFSECT_ADDR, fcatEntryNo);
-
-                        result <- bdio_writesect(track, sector, FILEBUFSECT_ADDR);
-                        if(result = FDD_RESULT_OK)
+                        if((sector & 0x07) = 0x07)
                         {
-                            if((sector & 0x07) = 0x07)
-                            {
-                                puts(".");
-                            }
-
-                            tracksector <- bdio_tracksector_add(track, sector, 1);
-                            track <- tracksector >> 8;
-                            sector <- tracksector & 0x0f;
-                            error <- FALSE;
+                            puts(".");
                         }
+
+                        tracksector <- bdio_tracksector_add(track, sector, 1);
+                        track <- tracksector >> 8;
+                        sector <- tracksector & 0x0f;
+                        error <- FALSE;
                     }
                 }
             }
@@ -266,25 +260,40 @@ byte format(byte sourcedrive, byte targetdrive, byte options)
 {
     byte currentDrive;
     byte result;
+    byte fhandle;
+    byte bdostrack;
+    byte bdossector;
+    byte bdoslen;
+    byte count;
+    word srcts;
+    word dstts;
     word Pfname;
+    word Pfcatentry;
 
     currentDrive <- bdio_getdrive();
     result <- TRUE;
-    
+
     if(options & FORMATMODE_QUICK)
     {
         currentDrive <- changeDriveIfNeeded(currentDrive, targetdrive, FALSE);
         result <- checksourcedrive();
-        if(result = CHECK_ALLOK)
+        if(!result)
         {
-            //we need to create empty DISC.CAT
-            result <- createcatalog();
-            currentDrive <- changeDriveIfNeeded(currentDrive, sourcedrive, FALSE);
+            //remember where BDOS.SYS is, the new catalog must keep it
+            fhandle <- bdio_fbinopenr("BDOS    SYS", BDIO_FOPEN_MODE_SECTOR);
+            Pfcatentry <- #(BDIO_VAR_FCAT_PLASTFOUND);
+            bdostrack <- peek8(Pfcatentry + BDIO_FCAT_ENTRYOFF_STARTTRACK);
+            bdossector <- peek8(Pfcatentry + BDIO_FCAT_ENTRYOFF_STARTSECTOR);
+            bdoslen <- peek8(Pfcatentry + BDIO_FCAT_ENTRYOFF_SECTLEN);
+            bdio_fclose(fhandle);
+
+            result <- createcatalog(bdostrack, bdossector, bdoslen);
         }
         else
         {
-            putsnl("drive is not a system disc%n");
+            printf("error: drive %s: is not a system disc%n", getdriveletter(targetdrive));
         }
+        currentDrive <- changeDriveIfNeeded(currentDrive, sourcedrive, FALSE);
     }
     else
     {
@@ -292,8 +301,15 @@ byte format(byte sourcedrive, byte targetdrive, byte options)
         //sourcedrive must be a system disk
         currentDrive <- changeDriveIfNeeded(currentDrive, sourcedrive, FALSE);
         result <- checksourcedrive();
-        if(result = CHECK_ALLOK)
+        if(!result)
         {
+            //BDOS.SYS goes to the fixed sectors the boot loader reads, remember its source place
+            fhandle <- bdio_fbinopenr("BDOS    SYS", BDIO_FOPEN_MODE_SECTOR);
+            Pfcatentry <- #(BDIO_VAR_FCAT_PLASTFOUND);
+            srcts <- (peek8(Pfcatentry + BDIO_FCAT_ENTRYOFF_STARTTRACK) << 8) | peek8(Pfcatentry + BDIO_FCAT_ENTRYOFF_STARTSECTOR);
+            bdoslen <- peek8(Pfcatentry + BDIO_FCAT_ENTRYOFF_SECTLEN);
+            bdio_fclose(fhandle);
+
             //copy bootsector
             printf("copying bootsector...%n");
 
@@ -306,14 +322,31 @@ byte format(byte sourcedrive, byte targetdrive, byte options)
             }
 
             //we need to create empty DISC.CAT
-            result <- createcatalog();
+            if(result = FDD_RESULT_OK)
+            {
+                result <- createcatalog(BDIO_DISC_BDOSFIRSTSECT >> 4, 0, bdoslen);
+            }
             currentDrive <- changeDriveIfNeeded(currentDrive, sourcedrive, FALSE);
 
             if(result = FDD_RESULT_OK)
             {
                 //now that we have the catalog we can start copying files
-                Pfname <- "BDOS    SYS";
-                result <- copy(sourcedrive, Pfname, targetdrive, Pfname);
+                dstts <- BDIO_DISC_BDOSFIRSTSECT << 4;
+                count <- 0;
+                printf("%ncopying BDOS.SYS%n");
+                while((count < bdoslen) && (result = FDD_RESULT_OK))
+                {
+                    result <- bdio_readsect(srcts >> 8, srcts & 0x0f, FILEBUFSECT_ADDR);
+                    if(result = FDD_RESULT_OK)
+                    {
+                        currentDrive <- changeDriveIfNeeded(currentDrive, targetdrive, TRUE);
+                        result <- bdio_writesect(dstts >> 8, dstts & 0x0f, FILEBUFSECT_ADDR);
+                        currentDrive <- changeDriveIfNeeded(currentDrive, sourcedrive, TRUE);
+                    }
+                    srcts <- bdio_tracksector_add(srcts >> 8, srcts & 0x0f, 1);
+                    dstts <- bdio_tracksector_add(dstts >> 8, dstts & 0x0f, 1);
+                    count <- count + 1;
+                }
                 if(!result)
                 {
                     Pfname <- "LS      PRG";
@@ -348,7 +381,7 @@ byte format(byte sourcedrive, byte targetdrive, byte options)
         }
         else
         {
-            printf("error %x: source drive is not a system disc%n", result);
+            printf("error: drive %s: is not a system disc%n", getdriveletter(sourcedrive));
         }
     }
 

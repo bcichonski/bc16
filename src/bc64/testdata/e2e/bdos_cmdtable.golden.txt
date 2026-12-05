@@ -201,15 +201,11 @@ bcOS 1.2
 <dots>
 quick format drive B: (y/n)? y
 formatting disc B...
-format error: 15
+creating catalogue.....
 A>ls b:
 <dots>
 listing files of drive B:
-TEXTED  .PRG -R-X SIZE TT SS LL
-CALC    .PRG -R-X SIZE TT SS LL
-HELLOWRD.PRG -R-X SIZE TT SS LL
-THEODORE.PRG -R-X SIZE TT SS LL
-F0 catalog entries free; XXXX sectors free...
+F4 catalog entries free; XXXX sectors free...
 A>exit
 bye!
 
