@@ -10,8 +10,9 @@ The order is: **fixes** (emulator, assembler, compiler, bdos) → **host assembl
 → **compiler passes** → chaining.
 
 The "Done" column marks finished steps with the PR that closed the issue (status on
-2026-12-02: phases 0–3 are done; phase 3.1 is next, starting with step 48a (#209); no step
-is in progress).
+2026-12-05: phases 0–3 are done; in phase 3.1, 48a, 48d and the code-size step 48g–48j are
+done, 48f is half done (#158, #166); 48b (#17, decision open), 48c, 48e, the rest of 48f
+and 48k are open; no step is in progress).
 
 Work one step at a time, top to bottom. Steps inside the same phase and track can sometimes
 run in parallel (the "Track" column), but every step depends only on steps above it.
@@ -161,16 +162,16 @@ expensive once BCC3 copies the code templates, before any pass is written.
 
 | Step | Done | Issue | Track | What | Why now |
 |---|:-:|---|---|---|---|
-| 48a |  | #209 | plan | re-baseline pass sizes with measured density; decide the pass count (≥ 2 KB headroom per program), the disc plan for a compile and a speed budget; update doc 07 and #106–#108 | the estimates are 2–3× low; BCC2 alone may reach the file limit |
+| 48a | ✅ #217 | #209 | plan | re-baseline pass sizes with measured density; decide the pass count (≥ 2 KB headroom per program), the disc plan for a compile and a speed budget; update doc 07 and #106–#108 | the estimates are 2–3× low; BCC2 alone may reach the file limit |
 | 48b |  | #17 | compiler | spike, then decide, the code model: variable access without a runtime call. Was "not in this plan" | the only lever that shrinks all generated code; after #108 copies the templates it must be done twice |
 | 48c |  | #136 | compiler | decide what B `/` and `%` do on division by zero. Was "needed before step 31" and missed | changes the templates BCC3 copies |
-| 48d |  | #188 | assembler | decide: two-pass `--obj` now, or drop it | `.o` files are 1.7–1.9× the code (disc space for 48a); every new `.basm` module written under A14 makes it harder |
+| 48d | ✅ #225 | #188 | assembler | decide: two-pass `--obj` now, or drop it | `.o` files are 1.7–1.9× the code (disc space for 48a); every new `.basm` module written under A14 makes it harder |
 | 48e |  | #207 | blink | BLINK links the largest tool (BASM2, BASM), byte-identical to `blink.py` | phase 3 exit was met with `BDOS.SYS` only; the passes will be at least as big |
-| 48f |  | #158, #166, #165, #159 | bdos | `format` wipes A when no drive is given; `format -q b:` fails; `cp` leaves the shell on the source drive; `ls` free count | phase 4 e2e runs use `format`, `cp` and `ls`; #158 loses data |
-| 48g |  | #211 | compiler | the callee moves the frame, not the caller (G16 ABI change; runtime and every hand-written `.basm` follow in the same PR), ~−15 % code | frame moves around calls are 19 % of generated code |
-| 48h |  | #212 | compiler | inner-block locals in the function frame; addresses loaded straight into `ds:di`, ~−2–3 % | the frame layout of 48g; no code for `{ }` |
-| 48i |  | #213 | compiler | branch on compare flags; compare against an immediate without `psh`/`pop`, ~−5–6 % | 8 wasted bytes per conditional on a compare |
-| 48j |  | #214 | compiler | short variable access: runtime entries with the offset built in (3 B instead of 5), ~−12 % | variable access is ~36 % of generated code |
+| 48f |  | #158 (✅ #226), #166 (✅ #227), #165, #159 | bdos | `format` wipes A when no drive is given; `format -q b:` fails; `cp` leaves the shell on the source drive; `ls` free count | phase 4 e2e runs use `format`, `cp` and `ls`; #158 loses data |
+| 48g | ✅ #219 | #211 | compiler | the callee moves the frame, not the caller (G16 ABI change; runtime and every hand-written `.basm` follow in the same PR), ~−15 % code | frame moves around calls are 19 % of generated code |
+| 48h | ✅ #221 | #212 | compiler | inner-block locals in the function frame; addresses loaded straight into `ds:di`, ~−2–3 % | the frame layout of 48g; no code for `{ }` |
+| 48i | ✅ #224 | #213 | compiler | branch on compare flags; compare against an immediate without `psh`/`pop`, ~−5–6 % | 8 wasted bytes per conditional on a compare |
+| 48j | ✅ #222 | #214 | compiler | short variable access: runtime entries with the offset built in (3 B instead of 5), ~−12 % | variable access is ~36 % of generated code |
 | 48k |  | #216 | bdos, emulator | logically double-sided discs: 128 tracks, 1,856 free sectors; old 128 KB images keep working (empty second side) | passes + BLINK + libraries (~900–985 sectors after 48g–48j) don't fit the 832 of one disc |
 
 48a comes first: 48b and 48d feed its numbers, and its decisions set the size and disc
@@ -186,6 +187,22 @@ inline register model). Byte constants for byte stores are not done (owner: not 
 A 2-byte frame-relative load/store instruction is recorded for a next-generation CPU only
 (#215), not for the current BC64.
 
+*Result (2026-12-05).* 48g −10.6 % (all programs), 48h −2.4 %, 48j −5.1 %, 48i −6.7 %. Measured
+on single programs from before 48g to after 48i: BDOS.SYS 19,009 → 14,291 B (−24.8 %), BLINK
+27,217 → 19,990 B (−26.6 %), BASM 32,371 → 24,378 B (−24.7 %), BASM2 28,745 → 21,499 B (−25.2 %;
+48d later added 533 B). That is short of the ~−30 %: 48j gave −5.1 % instead of ~−12 %, because
+BLINK's tables cap it at 8 entries (each table ≤ 80 % on the BDOS.SYS link, owner #214 A4). The
+wider entry set waits for linker-provided entries (#220). 48j also moved BLINK's `#heap` to
+0xcc00 and enlarged `BL_SYMS` (512 B) and `BL_REFS` (2,880 B), which matters for 48e (#207).
+The doc 07 size table is not yet re-measured after 48g–48j (an exit criterion).
+
+*48b (#17).* The spike PR #218 measured the models (#214-style entries −11 to −12 % size; inline
+models +103 to +140 % size, −38 to −44 % instructions) and was closed unmerged on 2026-12-04;
+the issue stays open for the owner's decision.
+
+*48d (#188).* Decided and done: two-pass `--obj` (#225). `.o`/code ratio is now 1.01 for `.org`
+files and 1.42–1.68 for B objects (was 1.56–1.89).
+
 **Double-sided discs (48k, #216)**, added 2026-12-03: tracks 64–127 count as the second
 side, only logically (the emulator doesn't model sides). Catalog entries, drive commands,
 positions and the boot loader already fit; the changes are the disc constants, the
@@ -194,7 +211,8 @@ every development tool on one disc, so a compile needs no disc swaps; #40 is not
 that. 48k is independent of 48g–48j and can run in parallel.
 
 Optional in this phase: #198 (`.assert` in BASM; needs room in `BASM.PRG`), #32/#62 (the bcOS
-tape round trip, the one expected failure since phase 0), #160.
+tape round trip, the one expected failure since phase 0; #32 is fixed by #228, the round trip
+still fails on #62), #160.
 
 **Exit:** doc 07 has measured pass sizes, a pass count with headroom, a disc plan and a speed
 budget, and #106–#108 carry them in their criteria; #17, #136 and #188 are decided (done or
@@ -229,8 +247,8 @@ double-sided (#216).
 |---|---|---|
 | #136 | `div`/`mod` by zero: keep the destination and set `O` (decided in #4, E10; the owner confirms it), and whether the B `/` and `%` check `O` | step 31 (missed; now step 48c, before #108) |
 | #209 | number of compiler passes, where they go on disc, headroom per program, speed budget: **decided by the owner 2026-12-03, see [C20](../specs/memory/design-decisions.md)** (three programs, one double-sided development disc, ≤ 30,640 B each, compile ≤ 30 M instructions) | step 48a, before #106 |
-| #17 | code model: inline variable access instead of a runtime call per read/write | step 48b, before #106 |
-| #188 | two-pass `--obj` now, or drop it | step 48d |
+| #17 | code model: inline variable access instead of a runtime call per read/write (spike measured in PR #218, closed unmerged; see 48b) | step 48b, before #106 |
+| ~~#188~~ | ~~two-pass `--obj` now, or drop it~~: decided, two-pass, done in #225 (A14) | step 48d |
 | ~~#113~~ | ~~`SECT` flags~~: decided in #113 (G15: SECTSTAT/SECTABS) | step 33 |
 | ~~#41~~ | ~~placement of a new file~~: decided in #41 (largest gap, `disc full`, D12); defrag later | step 25 |
 | #127 | **Decided (2026-11-30):** `asm "…"` stays as a host-only extension behind `--asm-extensions`, not usable in shared code ([C18](../specs/memory/design-decisions.md)) | step 45 |
