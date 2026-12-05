@@ -30,7 +30,7 @@ Reference: [../04-bcos.md](../04-bcos.md). Decisions: O1–O5, G1, G7 in
 | 1 | **21 bytes of headroom** | the image ends at `0x0d6b`; bdio variables start at `0x0d80` (`bdioh.b`) | nearly any new routine forces bdos addresses and every program to move | #30, #31 |
 | 2 | No build-time check of the fixed addresses | `os_metacall` (`0x0008`) and the table at `0x000c` are hard-coded in `boot.basm`, `bdosh.b` and `bc_stdlib.py` | a code change in front of them breaks every caller silently | #30 |
 | 3 | Duplicated code with the compiler runtime | `printhex*`, `poke16`/`peek16`, `readstr`, `nextword`, `upchar`, `str_cpy`, `strncpy`, `gt16`/`gteq16`/`eq16`, `mfill` exist both in the ROM and in `bc_stdlib.py` | wasted RAM in every program; two implementations to keep in sync | #33, #34 |
-| 4 | Odd register load in the dispatcher | `.mv dsci, :var_promptbuf` in the `s/l/r/e` command paths (sets `DS`+`CI`) | works only because `DS:DI` still points at the buffer; fragile | #32 |
+| 4 | ~~Odd register load in the dispatcher~~ (fixed) | was `.mv dsci, :var_promptbuf` in the `s/l/r/e` command paths (sets `DS`+`CI`); now `.mv dsdi` | was only correct because `DS:DI` already pointed at the buffer | #32 |
 | 5 | Tape-only monitor storage | `s`/`l` use the tape; disc access needs bdos | fine by design, but there's no way to load a disc sector from the monitor for recovery | |
 | 6 | Cryptic errors | `error 03` without text | needs the docs at hand | |
 | 7 | ROM isn't write-protected | the emulator loads it into RAM | a stray write can corrupt the OS until a restart | #36 |
@@ -56,7 +56,7 @@ Reference: [../04-bcos.md](../04-bcos.md). Decisions: O1–O5, G1, G7 in
    `os_metacall` stays at `0x0008`, and `os_metatab`, slot `0x37` and `os_vartab` (`0x007c`)
    must not move. Routine addresses after the table may move, because callers only use
    table indices (no source hard-codes another ROM address).
-3. **Fix `.mv dsci`** → `.mv dsdi` (#32), and check that the binary changes only there.
+3. ~~**Fix `.mv dsci`** → `.mv dsdi` (#32), and check that the binary changes only there.~~ Done (#32): the ROM differs from master in those four bytes only.
 
 ### Improvements
 

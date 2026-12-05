@@ -1505,7 +1505,7 @@ os_exec_xwrite:.mv dsdi, :var_promptbuf
 os_parse_notx: mov a, ci
                sub 0x53
                jmr nz, :os_parse_nots
-os_exec_save:  .mv dsci, :var_promptbuf
+os_exec_save:  .mv dsdi, :var_promptbuf
                cal :exec_save
                xor a
                .mv csci, :os_goto_parse
@@ -1513,7 +1513,7 @@ os_exec_save:  .mv dsci, :var_promptbuf
 os_parse_nots: mov a, ci
                sub 0x4C
                jmr nz, :os_parse_notl
-os_exec_load:  .mv dsci, :var_promptbuf
+os_exec_load:  .mv dsdi, :var_promptbuf
                cal :exec_load
                xor a
                .mv csci, :os_goto_parse
@@ -1521,7 +1521,7 @@ os_exec_load:  .mv dsci, :var_promptbuf
 os_parse_notl: mov a, ci
                sub 0x52
                jmr nz, :os_parse_notr
-os_exec_run:   .mv dsci, :var_promptbuf
+os_exec_run:   .mv dsdi, :var_promptbuf
                cal :exec_run
                xor a
                .mv csci, :os_goto_parse
@@ -1529,7 +1529,7 @@ os_exec_run:   .mv dsci, :var_promptbuf
 os_parse_notr: mov a, ci
                sub 0x45
                jmr nz, :os_parse_unrec
-os_exec_exe:   .mv dsci, :var_promptbuf
+os_exec_exe:   .mv dsdi, :var_promptbuf
                cal :exec_exe
                xor a
                .mv csci, :os_goto_parse

@@ -175,9 +175,3 @@ Register notation: `csci`/`dsdi` are 16-bit pairs, and `#dsdi` means "the buffer
 | `eX` | floppy drive errors (passed through from the drive status) |
 | `f0` | user quit (`q`) |
 | `ff` | unexpected system exception |
-
-## Known quirks
-
-- The command dispatch for `s`, `l`, `r` and `e` uses `.mv dsci, :var_promptbuf` (sets
-  `DS` and `CI`) where `dsdi` was probably meant. It works because `DS:DI` still points at
-  the buffer from `readstr`.
