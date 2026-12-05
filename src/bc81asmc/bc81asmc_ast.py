@@ -361,13 +361,27 @@ def reject_af_incdec(reg, mnemonic):
 
 CLR_PAIRS = isa.MEMORY_PAIR_NAMES
 
-def check_clr_pair(arg):
-    """Validate the register operand of `clr` before anything is emitted (#67)."""
+def check_pair_target(arg, mnemonic, what):
+    """Validate the register-pair operand of `clr`, `cal` and `jmp` before anything is emitted (#67, #160).
+    `what` names the value read from the pair ("call offset", "call address", "jump address")."""
     if arg.lower() == 'af':
-        raise ValueError("clr af is not allowed: the call offset would be read from a:f, "
-                         "and f holds the flags (use a pair csci, dsdi or sssi)")
+        raise ValueError("{0} af is not allowed: the {1} would be read from a:f, "
+                         "and f holds the flags (use a pair csci, dsdi or sssi)".format(mnemonic, what))
     if arg.lower() not in CLR_PAIRS:
-        raise ValueError("'{0}' is not a pair for clr (use csci, dsdi or sssi)".format(arg))
+        raise ValueError("'{0}' is not a pair for {1} (use csci, dsdi or sssi)".format(arg, mnemonic))
+
+def check_clr_pair(arg):
+    check_pair_target(arg, 'clr', 'call offset')
+
+def check_jrx_reg(arg):
+    """Validate the register operand of `jrx t, r` before anything is emitted (#160): it names a pair by one register."""
+    if arg.lower() in ('a', 'f'):
+        raise ValueError("jrx {0} is not allowed: the relative offset would be read from a:f, "
+                         "and f holds the flags (use a register of a pair: cs, ds or ss, or ci, di or si)".format(arg))
+    if arg.lower() not in JRX_REGS:
+        raise ValueError("'{0}' is not a register of a pair for jrx (use cs, ds or ss, or ci, di or si)".format(arg))
+
+JRX_REGS = tuple(r for pair in CLR_PAIRS for r in (pair[:2], pair[2:]))
 
 @dataclass
 class INC16(Instruction):
@@ -560,6 +574,8 @@ class JMP(Instruction):
     def __str__(self):
         return "JMP {0}, {1}".format(self.test.upper(), self.arg.upper())
     def emit(self, context):
+        if not self.arg.startswith(':'):
+            check_pair_target(self.arg, 'jmp', 'jump address')
         super().emit(context)
         context.emit_4bit(ASMCODES.JMP)
 
@@ -596,6 +612,8 @@ class JRX(Instruction):
     def __str__(self):
         return "JRX {0}, {1}".format(self.test.upper(), self.arg.upper())
     def emit(self, context):
+        if not self.arg.startswith(':'):
+            check_jrx_reg(self.arg)
         super().emit(context)
         context.emit_4bit(ASMCODES.EXT)
 
@@ -661,6 +679,8 @@ class CAL(Instruction):
     def __str__(self):
         return 'CAL {0}'.format(self.arg.upper())
     def emit(self, context):
+        if not self.arg.startswith(':'):
+            check_pair_target(self.arg, 'cal', 'call address')
         super().emit(context)
         context.emit_4bit(ASMCODES.CAL)
         if(self.arg.startswith(':')):

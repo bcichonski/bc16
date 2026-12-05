@@ -18,7 +18,7 @@
 // .mv .def .global .extern .sect, kinds 0x80..0x86), then one shape code per operand, padded with blanks. A second
 // string gives '0' + the first entry of each mnemonic. The shape codes:
 //   R register  A register a  B number < 0x100  W number  N #number < 0x10  H #register  O #register a, ci or di
-//   M #csci/#dsdi/#sssi  P csci/dsdi  Q the pair implied by the first (csci<->dsdi)  C csci/dsdi/sssi  Y a pair
+//   M #csci/#dsdi/#sssi  P csci/dsdi  Q the pair implied by the first (csci<->dsdi)  C csci/dsdi/sssi  Y a pair  J a register of a pair (cs ci ds di ss si)
 //   T condition  L :label  D a name  V a .db item (number < 0x100, 'string', :label, hi(:label), lo(:label))
 // An operand slot (BASM_OPLEN bytes): class, identifier flag, value (word), text (word), text length. The classes are
 // shape codes where they can (A register a, R another register, P csci/dsdi, C sssi, Y af, T condition,

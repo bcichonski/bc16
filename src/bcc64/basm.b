@@ -269,6 +269,11 @@ byte basm_fits(word Pcode, word Pop)
         poke8(Pop, 'D');
         return peek8(Pop + 1);
     }
+    if(code = 'J')
+    {
+        //a register of a pair (cs ci ds di ss si): not a, f or pc
+        return (class = 'R') && ((#(Pop + 2)) != 11) && ((#(Pop + 2)) != 15);
+    }
     if(code = 'Q')
     {
         return (class = 'P') && ((#(Pop + 2)) = (0x119 - (#(BASM_OPS + 2))));
@@ -290,7 +295,7 @@ byte basm_match(byte mn, byte nops)
 
     //entries of 4 characters grouped by mnemonic: the mnemonic, '0' + the index, two shape codes or blanks. The index is
     //the form id in FORMS order (24-27 are never emitted), then .org .db .mv .def .global .extern .sect (67-73)
-    P <- "A0  B1RBB2RRB3RMB4MRC5R D6R E7B E8R ELPWEMPQF9B F:R FNPWFOPQG;B G<R GVPWGWPQH=B H>R HXPWHYPQI?B I@R IZPWI[PQJAB JBR J\PBJ]PQKCB KDR K^PBK_PQLEA LbP MFA M`P NGA NaP OPPWOQPQPRPWPSPQQTPWQUPQRcTYRdTLSeTLSfTRTgTLThTRUiL UjY VkL VlC Wm  Xn  YoRNYpRHZqHRZrOB[sW \tV ]uYL^vDW_wD `xD ayD ";
+    P <- "A0  B1RBB2RRB3RMB4MRC5R D6R E7B E8R ELPWEMPQF9B F:R FNPWFOPQG;B G<R GVPWGWPQH=B H>R HXPWHYPQI?B I@R IZPWI[PQJAB JBR J\PBJ]PQKCB KDR K^PBK_PQLEA LbP MFA M`P NGA NaP OPPWOQPQPRPWPSPQQTPWQUPQRcTCRdTLSeTLSfTRTgTLThTJUiL UjC VkL VlC Wm  Xn  YoRNYpRHZqHRZrOB[sW \tV ]uYL^vDW_wD `xD ayD ";
     P <- P + ((peek8("01567;?CGKOSUWY[]_acegijkmopqrstu" + mn) - '0') * 4);
     while(peek8(P) = (mn + 'A'))
     {
