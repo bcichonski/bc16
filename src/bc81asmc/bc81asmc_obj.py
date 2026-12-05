@@ -3,14 +3,20 @@
 Pass 1 is the flat one (`first_pass` in bc81asmc.py), so every byte, placeholder and existing diagnostic
 is the same as without `--obj`. Then:
 
-- every name gets its class: global label or exported constant (`.global`), external (`.extern`), local
-  constant (`.def`, resolved in place like flat mode), or local label (numbered 0, 1, 2... per module in
-  order of first appearance, reference or definition);
-- the object-mode rules are checked (declarations before use, `.org`/`.sect` placement, sections);
-- every label reference becomes a fix entry (cal/.db :x -> ABS16, jrx/clr -> REL15, hi( ) -> HI8,
-  lo( )/jmp -> LO8, jmr -> REL7, .mv -> HILO) and the records are written line by line in the order of
-  the plan's section 2.4: NEED, section, GLOBL/LABEL, ABS, EXTRN, CODE. The `ad` records of `#code`, `#heap` and
-  `#codelimit` (A15) are written with the NEED records, in source order.
+- every name gets its class from the whole source, whatever the order of its declarations (#188): global
+  label or exported constant (`.global`), external (`.extern`), local constant (`.def`, resolved in place
+  like flat mode), or local label;
+- the object-mode rules are checked (`.org`/`.sect` placement, sections, declaration conflicts);
+- a reference to a local label is filled in place when its value is final: a relative jump (jmr, jrx, clr)
+  to a label of the same section (a relocatable section moves as a whole), and any reference in an `.org`
+  file (one absolute section). An out-of-range filled jump is a positioned error with the flat wording;
+- every other label reference becomes a fix entry (cal/.db :x -> ABS16, jrx/clr -> REL15, hi( ) -> HI8,
+  lo( )/jmp -> LO8, jmr -> REL7, .mv -> HILO); references to `.global`/`.extern` names always do;
+- only a local label that a remaining fix targets gets a LABEL record, numbered 0, 1, 2... in definition
+  order among those labels;
+- the records are written line by line in the order of the plan's section 2.4 (#115): NEED, section,
+  GLOBL/LABEL, ABS, EXTRN, CODE. The `ad` records of `#code`, `#heap` and `#codelimit` (A15) are written with
+  the NEED records, in source order.
 
 The module does no I/O; `main()` in bc81asmc.py writes the file.
 """
@@ -95,11 +101,9 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
     globals_ = {}           # name -> line of the first .global
     externs = {}            # name -> line of the first .extern
     sections = {}           # section name -> line it starts
-    first_seen = {}         # name -> line of its first use or definition
-    defs_seen = set()
     directive_line = None   # first .sect/.global/.extern line
     org_ok = False
-    for span, refs in zip(spans, lines_refs):
+    for span in spans:
         node = span.node
         lineno = getattr(node, 'lineno', 0)
         col = getattr(node, 'col', 0)
@@ -112,31 +116,15 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
                 org_ok = True
         if isinstance(node, (GLOBAL, EXTERN, SECT)) and directive_line is None:
             directive_line = lineno
-        if hasattr(node, 'label'):
-            first_seen.setdefault(node.label, lineno)
-        if isinstance(node, DEF):
-            first_seen.setdefault(node.lbl, lineno)
-            defs_seen.add(node.lbl)
-        for ref in refs:
-            if ref.name in deflines and ref.name not in defs_seen:
-                diagnostics.append(Diagnostic(ref.line, ref.col,
-                    "'{0}' is used before its .def (line {1}); with --obj a .def must come first"
-                    .format(ref.name, deflines[ref.name])))
-            first_seen.setdefault(ref.name, ref.line)
         if isinstance(node, (GLOBAL, EXTERN)):
             name = node.name
             nline, ncol = _pos(name, node)
             this, other = (globals_, externs) if isinstance(node, GLOBAL) else (externs, globals_)
-            what = '.global' if isinstance(node, GLOBAL) else '.extern'
             if name in other:
                 diagnostics.append(Diagnostic(nline, ncol,
                     "'{0}' is declared both .global and .extern (other declaration at line {1})"
                     .format(name, other[name])))
                 continue    # the name keeps its first class: one error, not two
-            if name in first_seen and name not in this:
-                diagnostics.append(Diagnostic(nline, ncol,
-                    "'{0} {1}' must come before the first use or definition of '{1}' (line {2})"
-                    .format(what, name, first_seen[name])))
             this.setdefault(name, lineno)
     for span in spans:
         node = span.node
@@ -178,12 +166,41 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
     def is_local_def(name):
         return name in context.defs and not is_symbol(name)
 
-    # -- pass 2: local .defs in place, undefined references -----------------------------------
+    def is_local_label(name):
+        return name in labeladdresses and not is_symbol(name) and name not in context.defs
+
+    # -- layout: the section of every line and of every label (a .sect line starts a new one; the lines
+    # before the first .sect are the implicit section) -------------------------------------------
+    line_sections = []
+    label_sections = {}
+    section_index = 0
+    for span in spans:
+        node = span.node
+        if isinstance(node, SECT):
+            section_index += 1
+        line_sections.append(section_index)
+        if hasattr(node, 'label'):
+            label_sections.setdefault(node.label, section_index)
+
+    # -- pass 2: local .defs and final local label values in place, undefined references --------
     reported = set()
-    for span, refs in zip(spans, lines_refs):
+    filled = set()          # context.labels index of every reference filled in place
+    needs_label = set()     # local labels a remaining fix targets
+    for span, refs, section in zip(spans, lines_refs, line_sections):
         for ref in refs:
             name = ref.name
-            if is_local_def(name):
+            if is_local_label(name):
+                relative = ref.kind in ('lorel', 'rel15')
+                if org_ok or (relative and label_sections.get(name) == section):
+                    filled.add(ref.index)
+                    for i in ([ref.index, ref.index + 1] if ref.pair else [ref.index]):
+                        addr, label, ltype = context.labels[i]
+                        message = patch_reference(context, addr, label, ltype, labeladdresses[name], verbose)
+                        if message is not None:
+                            diagnostics.append(Diagnostic(ref.line, ref.col, message))
+                else:
+                    needs_label.add(name)
+            elif is_local_def(name):
                 indexes = [ref.index, ref.index + 1] if ref.pair else [ref.index]
                 for i in indexes:
                     addr, label, ltype = context.labels[i]
@@ -226,15 +243,12 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
         diagnostics.sort(key=lambda d: (d.line, d.column))
         raise AssemblerError(diagnostics)
 
-    # -- local label numbers: first appearance, reference or definition ----------------------
+    # -- local label numbers: definition order among the labels a remaining fix targets ----------
     local_numbers = {}
-    for span, refs in zip(spans, lines_refs):
+    for span in spans:
         node = span.node
-        if hasattr(node, 'label') and not is_symbol(node.label):
+        if hasattr(node, 'label') and node.label in needs_label:
             local_numbers.setdefault(node.label, len(local_numbers))
-        for ref in refs:
-            if not is_symbol(ref.name) and not is_local_def(ref.name):
-                local_numbers.setdefault(ref.name, len(local_numbers))
 
     # -- records ---------------------------------------------------------------------------------
     try:
@@ -272,24 +286,24 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
             if has_label:
                 if is_symbol(node.label):
                     writer.globl(node.label)
-                else:
+                elif node.label in local_numbers:
                     writer.label(local_numbers[node.label])
             if isinstance(node, DEF) and node.lbl in globals_:
                 writer.abs_symbol(context.defs[node.lbl], node.lbl)
-            targets = {}
+            targets = {}            # context.labels index -> fix target of every remaining fix
             for ref in refs:
                 if is_symbol(ref.name):
-                    targets[ref.name] = writer.extrn(ref.name)
-                elif not is_local_def(ref.name):
-                    targets[ref.name] = bof.local_label_target(local_numbers[ref.name])
+                    targets[ref.index] = writer.extrn(ref.name)
+                elif not is_local_def(ref.name) and ref.index not in filled:
+                    targets[ref.index] = bof.local_label_target(local_numbers[ref.name])
             if not has_bytes:
                 continue
             data = bytearray(context.bytes[span.byte_start:span.byte_end])
             fixes = []
             for ref in refs:
-                if ref.name not in targets:
+                if ref.index not in targets:
                     continue
-                target = targets[ref.name]
+                target = targets[ref.index]
                 offset = ref.addr - context.startaddr - span.byte_start
                 kind = _PAIR_FIX[ref.pair] if ref.pair else _KIND_FIX[ref.kind]
                 if kind in bof.FIX_OFFSET_ONLY:

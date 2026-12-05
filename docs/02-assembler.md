@@ -349,8 +349,7 @@ cal :nowhere
 | `--obj`: `.global` never defined | `'.global x' is never defined` | the name in the `.global` line | neither a label nor a `.def` has that name |
 | `--obj`: `.extern` defined | `'x' is declared .extern (line n) and must not be defined in this module` | the name in the definition | a label or a `.def` |
 | `--obj`: `.global` and `.extern` | `'x' is declared both .global and .extern (other declaration at line n)` | the name in the second declaration | the name keeps its first class |
-| `--obj`: declaration too late | `'.global x' must come before the first use or definition of 'x' (line n)`, the same for `.extern` | the name in the declaration | see [Declarations come first](#symbol-classes) |
-| `--obj`: `.def` too late | `'x' is used before its .def (line n); with --obj a .def must come first` | the `:` of the reference | |
+| `--obj`: relative jump out of range | the flat messages (`label ':x' too far away for relative 7bit jump (n bytes)`, 15bit) | the `:` of the reference | a `jmr`, `jrx` or `clr` to a local label of the same section, which is filled in place (see [References and fix kinds](#references-and-fix-kinds)) |
 | `--obj`: relative jump to a constant | `relative jump to the constant ':x' needs an .org file with --obj` | the `:` of the reference | a `jmr`, `jrx` or `clr` to a local `.def` in a relocatable module |
 | `--obj`: `.assert` (warning) | `.assert not checked with --obj: ':x' is relocatable` | the `:` of the operand | a warning: exit status `0`, the `.o` is written |
 
@@ -506,7 +505,7 @@ The format is BOF v1, a stream of `tag, length, content` records, frozen in desi
 [G15](specs/memory/design-decisions.md#g15-object-files-are-bof-v1-a-record-stream-whose-layout-is-frozen). The worked
 byte-exact example `HELLO.O` is in [the design page](analysis/07-self-hosted-compiler.md#object-file-format); the
 assembler produces exactly those 99 bytes from the matching source. The decisions behind this mode are in
-[A14](specs/memory/design-decisions.md#a14---obj-writes-bof-v1-object-files-names-are-classified-at-first-sight-declarations-come-first). The records are written by `src/bof.py`, the module that `blink.py` (#117)
+[A14](specs/memory/design-decisions.md#a14---obj-writes-bof-v1-object-files-names-are-classified-after-a-layout-pass-declarations-in-any-order). The records are written by `src/bof.py`, the module that `blink.py` (#117)
 and `bc --obj` (#121) share. Any error means no `.o` is written (exit status `1`). Without `--obj` nothing changes: every
 source assembles to the same `.btap` as before. To link the objects into a `.prg`, see [the linker section](03-compiler.md#linker-blinkpy).
 
@@ -527,7 +526,7 @@ source assembles to the same `.btap` as before. To link the objects into a `.prg
 
 ### Symbol classes
 
-Every name is in exactly one class, fixed by the first time the assembler sees it.
+Every name is in exactly one class, decided after the whole source is read, so the declarations can stand anywhere.
 
 | Class | How it is made | Record |
 |---|---|---|
@@ -535,23 +534,30 @@ Every name is in exactly one class, fixed by the first time the assembler sees i
 | external | `.extern x`; it must not be defined here | `EXTRN` (`ee`) at the first use |
 | exported constant | `.global x` and `.def x, value` | `ABS` (`ab`) at the `.def` line |
 | local constant | `.def` without `.global` | none; every use is resolved in place by its value, like in a flat build |
-| local label | any other label | `LABEL` (`1a`) at the definition, with its number |
+| local label | any other label | `LABEL` (`1a`) at the definition, with its number, only when a fix refers to it |
 
 - Symbol numbers (for `EXTRN`) count from 0 in order of first use. A call to a global of the same module also goes
   through an `EXTRN`.
-- Local labels are numbered per module (0, 1, 2, ...) in order of **first appearance**, as a reference or as a
-  definition, whichever comes first. A fix entry names a local label as `0x8000 | n`, a symbol as `k`.
-- **Declarations come first.** `.global x` and `.extern x` have to stand before any use or definition of `x`, and a
-  `.def` before its first use. Declaring a name twice the same way is harmless; `.global` and `.extern` on one name is an
-  error. *Why:* BASM, the self-hosted assembler (phase 2), reads the source once. At a forward reference to a name it has
-  not seen it must already write the target, and no record can turn local label `n` into a global or into a `.def`
-  value later. With the declarations first, BASM decides a name's class at first sight and writes the same bytes as
-  `bc81asmc --obj`. `#define` already works this way. Every `.def` in the repo stands before its uses.
+- Only a local label that a fix refers to gets a `LABEL` record. They are numbered per module (0, 1, 2, ...) in order of
+  **definition** among those labels. A fix entry names a local label as `0x8000 | n`, a symbol as `k`.
+- **Declarations in any order** (#188). `.global x`, `.extern x` and `.def x` may stand before or after the first use or
+  definition of `x`. Declaring a name twice the same way is harmless; `.global` and `.extern` on one name is an
+  error. *Why:* the assembler classifies the names after it has read the whole source, in a layout pass (BASM, the
+  self-hosted assembler, reads the `.BAI` file twice for the same reason), so a forward reference no longer has to commit
+  to a class. Before #188 the declarations had to come first.
 
 ### References and fix kinds
 
-With `--obj` every reference to a label (global, external or local) becomes a fix entry. Nothing is patched in place
-except the value of a local `.def`.
+With `--obj` a reference to a `.global` or `.extern` name always becomes a fix entry. A reference to a **local label**
+is filled in place when its value is final, and becomes a fix entry otherwise (#188):
+
+| Reference | Same section as the label | Another section | `.org` file |
+|---|---|---|---|
+| relative (`jmr`, `jrx`, `clr`) | filled in place | fix and `LABEL` | filled in place |
+| absolute (`cal`, `.db :x`, `hi()`, `lo()`, `jmp t, :x`, `.mv`) | fix and `LABEL` (the section moves) | fix and `LABEL` | filled in place |
+
+A relocatable section moves as a whole, so a relative offset inside it is final. The value of a local `.def` is also
+filled in place. The filled bytes are the ones a flat build (or the linker) would produce.
 
 | Source form | Placeholder bytes | Fix | Entry offset |
 |---|---|---|---|
@@ -575,7 +581,8 @@ both after linking. `REL7` and `REL15` use the arithmetic of a flat build (sign-
 - `ABS16` stores `t` big-endian; `HI8` the high byte of `t`; `LO8` the low byte; `HILO` the high byte at `p` and the
   low byte at `p + 2`.
 
-The assembler does not check the range of a relative jump in an object (the linker does).
+A relative jump that is filled in place is range checked by the assembler, with the message of a flat build, at the
+reference. A fix to another section is checked by the linker.
 
 ### Record order and flushing
 
@@ -585,12 +592,12 @@ The records follow the source lines in order. For each line:
    (in source order, the two kinds interleaved by line);
 2. the section: `SECTSTAT` for a `.sect`, or for the implicit first section; `SECTABS` for an `.org` file (address and
    module name), written at the first line that needs a section;
-3. `GLOBL` or `LABEL` for the label defined on the line;
+3. `GLOBL` for a global label defined on the line, or `LABEL` for a local label that a fix refers to;
 4. `ABS` for a `.global` `.def`;
 5. `EXTRN` for each global or external name first used on the line, in reference order;
 6. the line's bytes, into the open `CODE` record, with their fix entries.
 
-The open `CODE` record is written when it holds 255 bytes, before a line whose bytes would not fit whole, and before
+A local label without a `LABEL` record does not split the `CODE` record. The open `CODE` record is written when it holds 255 bytes, before a line whose bytes would not fit whole, and before
 every other record (`NEED`, `ADDR`, `ABS`, `LABEL`, `GLOBL`, `EXTRN`, `SECTSTAT`, `SECTABS`, `END`). A line longer
 than 255 bytes (only a long `.db`) starts a new record and is split at 255-byte boundaries, moving a split back so that
 a 2-byte `.db :x` item is never cut. The fix records of a `CODE` record follow it directly, in the order `f1 f2 f8 f9 fa
@@ -604,7 +611,8 @@ before it. They are not tied to a section.
 
 ### `.assert` and `.org` files
 
-- In an `.org` file every address is known, so `.assert` is evaluated as in a flat build (`bdos/boot.basm` assembles
+- In an `.org` file every address is known, so absolute references to local labels are filled in place (no fix, no
+  `LABEL`) and `.assert` is evaluated as in a flat build (`bdos/boot.basm` assembles
   with `--obj` into one `SECTABS` section at `0x0e00`, its asserts checked).
 - In a relocatable module an `.assert` that names a label cannot be evaluated (the address exists only after
   linking). It is skipped with a warning, `.assert not checked with --obj: ':x' is relocatable`; the `.o` is still
@@ -643,8 +651,9 @@ gives `FILE: error: cannot read the file: <reason>`, also exit status `1`.
 
 `basm` and `basm2` on the assembler disc (`basm.bdd`) assemble a `.BAS` source on the BC64 itself and write the same `.o` as
 `bc81asmc --obj` for a source that this assembler accepts. Commands, errors and limits are in [05-bdos.md](05-bdos.md), the
-design and the sizes in [06-bcc64.md](06-bcc64.md). The differences from this page: every reference to a label is a fix
-(A14), `.assert` is skipped with a warning, blank lines are accepted, and only the first error is reported.
+design and the sizes in [06-bcc64.md](06-bcc64.md). BASM2 reads the `.BAI` twice (a layout read, then the write read), so
+it follows the same two-pass rules as this page. The differences from this page: `.assert` is skipped with a warning,
+blank lines are accepted, and only the first error is reported.
 
 ## Known quirks
 

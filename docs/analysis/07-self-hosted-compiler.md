@@ -105,7 +105,8 @@ What the numbers say:
 4. **`.o` / code is 1.35-1.45 for B modules** compiled with `bc --obj` (blink, basm2, texted, pre,
    rdr, bofw), 1.5-1.8 for the small apps (a larger share of data and fix records), and about
    1.7-1.9 for assembly sources (#115). The ratio decides disc space: a program's `.o` files take
-   about 1.4 times its code. #188 targets the assembly case.
+   about 1.4 times its code. #188 (two-pass `--obj`) cut the assembly case to 1.0-1.15 for `.org`
+   files and the B library objects by about 8–11 % (table in [Size](#object-file-format)).
 5. **The emulator runs about 0.49 million instructions per second**, not the 130k this page used before 2026-12-02.
    Headless run of `basm.bdd` with `--max-instructions` 5 M and 20 M: 9.95 s and 40.9 s. BLINK
    linking a HELLO in its e2e test takes 28.5 s for the whole session (boot, link, run).
@@ -555,7 +556,7 @@ earlier compiles. Sizes, against the source size S (estimates; #106 measures `.T
 |---|---|
 | `.TOK` | about 0.5 × (S plus the text of the included headers) |
 | `.IR` | about 0.5–1 S |
-| `.O` | about 1.4 × the code: 1.35–1.45 for B objects (measured, see [code density](#code-density-of-the-current-compiler)); 1.7–1.9 for assembly objects (#115, see [object format](#object-file-format)) |
+| `.O` | about 1.4 × the code: 1.35–1.45 for B objects (measured, see [code density](#code-density-of-the-current-compiler)); after #188 also 1.4–1.7 of the `CODE` bytes for the objects measured in [Size](#object-file-format) (1.6–1.8 before), and 1.0–1.15 for `.org` assembly files such as `bcos` and `boot` (1.8–1.9 before, #115) |
 
 For `texted.b` (S = 18.8 KB, 8.3 KB of code) the peak is S + `.TOK` + `.IR` ≈ 19 + 13 +
 19 KB ≈ 51 KB, about 400 of the double-sided work disc's 1,856 sectors, and `TEXTED.O` is
@@ -936,10 +937,12 @@ and the compiler on the BC64. It reads
 one assembly source and writes one `.o`, in the same object format as the compiler, so
 assembly and B modules link together.
 
-- **One pass.** A reference to a label already defined (behind) gets its final value
-  straight away. A forward reference writes a placeholder plus a fix entry, and the
-  linker patches it. The assembler needs a label name table, but no second read of the
-  source.
+- **Two reads of the `.BAI`** (#188; one pass in #115). Read 1 lays the source out: it sizes
+  every statement and gives every name its class, so `.global`, `.extern` and `.def` may
+  stand anywhere. Read 2 writes the object. A reference to a local label whose value is
+  final gets it straight away (a relative jump inside its section; any reference in an
+  `.org` file). Every other reference writes a placeholder plus a fix entry, and the
+  linker patches it. The assembler needs a label name table with section and offset.
 - **The syntax is easy to parse in B:** lowercase mnemonics, hex-only immediates with a
   fixed number of digits, `:label` references, `;` comments, four directives (`.org`,
   `.db`, `.mv`, `.def`). See [../02-assembler.md](../02-assembler.md).
@@ -1103,6 +1106,10 @@ c0 03 68 69 00                   CODE, offsets 17-19: 'hi', 0
 ed 00                            END
 ```
 
+The same bytes come out of the two-pass assembler (#188), so the example is still valid:
+its only local label, `DATA0020`, is reached by an absolute reference (`.mv`) from a relocatable
+section, so it keeps its fix and its `LABEL`, and the code has no relative jump to fill.
+
 How the bytes were derived: the instructions are what the host compiler writes for this `main`
 today. `bc` compiles it (built textually with `stdio.b`) to `.mv csci, :DATA0020`,
 `mov a, 0x00`, `cal :stackvar8st16`, `cal :FPUTS0013`, `mov cs, 0x00`, `mov ci, 0x00`, `ret`
@@ -1123,14 +1130,48 @@ object, a dead-code root) reaches `F_main`, which keeps it. Linked at
 **Size.** A variable access is 5 bytes of code (`mov a, off` + `cal`) plus 1 fix byte. With
 one fix record per patch it would be 11–12 bytes, because each fix would also split the
 `CODE` record. The estimate for a whole `.o` was about 1.2–1.3 × the code size. Measured
-with `bc81asmc --obj` in #115 it is **1.7–1.9 ×**: `bcos.basm` 3435 → 6082 bytes (1.77),
-`boot.basm` 128 → 242 (1.89), the compiler output of `helloworld` 500 → 834 (1.67). Most of
-the overhead is labels, not fixes: every local label is a 4-byte `LABEL` record and splits
-the `CODE` record (2 more bytes), about 6 bytes a label (1,380 bytes in bcOS), and every
-`jmr` is a 3-byte `REL7` entry. Filling backward relative jumps in place would save about 1%.
-A two-pass BASM (reading the source twice) could fill every relative jump inside a section
-and leave out the `LABEL`s nothing else uses, for about 1.4–1.5 ×, with no format change.
-Kept one-pass in #115 (A14); the two-pass design is open for the owner to choose.
+with `bc81asmc --obj` in #115 (one pass) it was **1.7–1.9 ×** for assembly sources:
+`bcos.basm` 3435 → 6082 bytes (1.77), `boot.basm` 128 → 242 (1.89), the compiler output of
+`helloworld` 500 → 834 (1.67). Most of the overhead was labels, not fixes: every local label
+was a 4-byte `LABEL` record and split the `CODE` record (2 more bytes), about 6 bytes a label
+(1,380 bytes in bcOS), and every `jmr` was a 3-byte `REL7` entry.
+
+#188 made `--obj` two-pass (A14): a relative jump to a label of its own section is filled in
+place, every reference in an `.org` file is filled in place, and only a label that a remaining
+fix targets gets a `LABEL`. Measured on 2026-12-05 with `docs/analysis/07-measurements/objsize.py`
+(code = bytes of the `CODE` records, the same before and after; before = `bc81asmc_obj.py` of
+`origin/master` before #188, after = this change; BASM2 writes the same bytes as the host):
+
+| Object | Code | `.o` before | `.o` after | Ratio before | Ratio after | `LABEL` / fixes after |
+|---|---:|---:|---:|---:|---:|---:|
+| `bcos.basm` (`.org`) | 3,435 | 6,082 | 3,480 | 1.77 | 1.01 | 0 / 0 |
+| `boot.basm` (`.org`) | 128 | 242 | 147 | 1.89 | 1.15 | 0 / 0 |
+| `helloworld` (`bc --obj`) | 82 | 384 | 384 | 4.68 | 4.68 | 1 / 16 |
+| `bdos` (B, `bdos.b`) | 2,086 | 3,839 | 3,499 | 1.84 | 1.68 | 17 / 284 |
+| `strings` (B library) | 1,268 | 1,978 | 1,769 | 1.56 | 1.40 | 0 / 142 |
+| `bdio` (B library) | 9,959 | 15,489 | 14,150 | 1.56 | 1.42 | 1 / 1,461 |
+| `texted` (B) | 6,351 | 9,972 | 9,193 | 1.57 | 1.45 | 21 / 890 |
+| `runtime.basm` (relocatable) | 628 | 2,062 | 1,973 | 3.28 | 3.14 | 0 / 45 |
+
+The two `helloworld` numbers are different compiles. The 500 B code and 834 B `.o` (1.67) of #115 is the flat compile
+with the library code pasted in, before #126 split the libraries. Today's `bc --obj` object holds only `main` and its
+string (82 B of code); the library code is in separate objects that blink links. So 4.68 is not a regression from 1.67.
+The ratio is high because the `.o` is mostly `NEED`, `GLOBL` and `EXTRN` records and call fixes for only 82 B of code.
+
+The `.org` files lose nearly everything: bcos is now 45 bytes over its code (headers and the
+`SECTABS` record), 1.01 ×. The B objects gain about 8–11 %. `helloworld` does not change: it is 82
+bytes of code, and its `.o` is made of the `NEED` and `GLOBL` records, 9 `EXTRN` symbols and 16
+fixes of calls to library functions (references to `.extern` names stay `EXTRN` fixes by
+design), one `LABEL` for the string, and no relative jump inside its section. The same holds
+for the other B objects: their size is mostly `EXTRN` and fix records (`strings` has 142 fixes
+and no `LABEL`), which two passes cannot remove. `runtime.basm` is mostly exported names (`GLOBL`,
+one section per routine). So the estimate of 1.4–1.5 × is beaten by the `.org` files (1.0–1.15 ×),
+and the B objects stay at 1.4–1.7 × of their `CODE` bytes (the 1.35–1.45 above divides by the
+linked code, which leaves out unreferenced sections, so the two ratios differ in what they
+divide by). The cost: BASM2 reads the `.BAI` twice, `bcc64/basm2` grew from 21,505 to
+22,038 bytes, its name table holds 142 names of 8 characters (153 before), and pass 2 of
+`runtime.basm` takes 66.3 s on the emulator of 2026-12-05 (the fast emulator since #200,
+pass 1 185.9 s).
 
 **Section records** (decided in #113, G15). There are two kinds, and no flags byte:
 - `55` `SECTSTAT`, content `name`: a relocatable section. The linker places it after the
