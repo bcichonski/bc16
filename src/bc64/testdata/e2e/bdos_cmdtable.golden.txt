@@ -199,6 +199,7 @@ bcOS 1.2
 F0 catalog entries free; XXXX sectors free...
 A>format -q b:
 <dots>
+quick format drive B: (y/n)? y
 formatting disc B...
 format error: 15
 A>ls b:

@@ -5,7 +5,9 @@ Boots temp copies of os.bdd (A) and utils.bdd (B) and runs a table of well-forme
 BEFORE they were ported to the shared argument library (issue 43) and must never change: it
 proves that the ported tools accept exactly the same command lines with the same messages.
 
-Deliberately not in the table: bare `format` (a missing drive wipes drive A), `cat` of a .PRG
+The `y` line after `format -q b:` is the answer to format's confirmation question (issue 158).
+
+Deliberately not in the table: bare `format` (it prints the usage; see test_e2e_bdos_format), `cat` of a .PRG
 (its bytes change with the tools), tape commands and the monitor.
 """
 import os
@@ -26,7 +28,7 @@ COMMANDS = [
     "ls", "ls b:",
     "rm t1.b", "rm b:t2.b", "rm ls.prg", "rm -f b:t3.b",
     "ls", "ls -a b:",
-    "format -q b:", "ls b:",
+    "format -q b:", "y", "ls b:",
     "exit",
 ]
 
@@ -42,7 +44,7 @@ class BdosCommandTableTests(unittest.TestCase):
                                     max_instructions=LIMIT)
 
     def test_transcript_matches_golden(self):
-        markers = [b">" + c.encode("latin-1") + b"\n" for c in COMMANDS]
+        markers = [b">" + c.encode("latin-1") + b"\n" for c in COMMANDS if c != "y"]
         h.check_golden(h.golden_path(SCENARIO), self.out, masks=h.DISC_MASKS, markers=markers,
                        scenario=SCENARIO)
 

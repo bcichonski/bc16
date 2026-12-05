@@ -41,6 +41,7 @@ MODULE_AREA = {
     "test_e2e_bdos": "bdos",
     "test_e2e_bdos_args": "bdos",
     "test_e2e_bdos_cmdtable": "bdos",
+    "test_e2e_bdos_format": "bdos",
     "test_e2e_bdio_buffered": "bdos",
     "test_e2e_bdio_errors": "bdos",
     "test_e2e_alloc_gap": "bdos",

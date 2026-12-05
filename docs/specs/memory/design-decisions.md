@@ -1565,6 +1565,18 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   read-only, so a build on drive A cannot change them.
 - **Related:** C13, C16, D6, D8, D10, D14, D15.
 
+### D17. `format` needs an explicit drive, refuses the current drive and asks before it erases a disc (#158)
+- **Purpose:** a disc is never formatted by accident. `format` (full or `-q` quick) erases the target's files, so the command must name the drive, must not touch the drive it is running on, and must confirm.
+- **Rationale:** a bare `format` used to format the boot drive (A), which wiped the system disc under the user. The fix needs a rule for "boot drive": bdio keeps no boot-drive record (no such variable in `bdioh.h` or `bdos.b`), and bdos always boots from A, so "A" is not the right test. Refusing A outright would make formatting A impossible even from a system disc in B. The rule is therefore "the drive you are on" (the current drive). In the bug's scenario the current drive is A, the boot disc, so the bug is closed either way. The confirmation covers quick format too: a quick format replaces `DISC.CAT`, which loses every file on the disc as surely as a full format.
+- **Usage:**
+  - the drive is required: after an optional `-q`, the next word must be an explicit `a:` or `b:`; anything else (no word, `foo`, `c:`) prints the `-h` usage and writes nothing;
+  - the current drive is refused: a target equal to the active drive prints `error: cannot format the current drive` and writes nothing;
+  - otherwise `format` asks `format drive X: (y/n)? ` (quick: `quick format drive X: (y/n)? `) and formats only on `y` or `Y`; any other answer, including an empty line, prints `format cancelled` and writes nothing;
+  - the rules are documented in `docs/05-bdos.md` (the utilities table, `format` row) and pinned by `src/tests/test_e2e_bdos_format.py` on the booted system.
+- **Rejected alternatives:** refusing drive A always (formatting A would then be impossible, even from a system disc in B); a "boot drive" record in bdio (a new state for one command); a confirmation for full format only (a quick format destroys the catalog and the files just as well).
+- **Trade-offs:** `format` takes one more line of input, so scripts and the e2e command table answer the question (the cmdtable golden gained the question and a `y` line); the usage is printed for a missing drive too, with no separate error line.
+- **Related:** D14, D16.
+
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).
 - **Rationale:** compiler output churned every PR that touched the compiler, and the ignore list had drifted from what was tracked (37 tracked-but-ignored files).
