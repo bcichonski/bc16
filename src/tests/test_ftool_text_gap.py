@@ -1,4 +1,4 @@
-"""ftool importtext places a file in the largest free gap of sectors 192..1023 (same rule as bdio, #41)."""
+"""ftool importtext places a file in the largest free gap of sectors 192..2047 (same rule as bdio, #41)."""
 import unittest
 
 import ftool_mkdisc as mk
@@ -92,10 +92,10 @@ class GapPlacementTests(TextTestCase):
         for number in range(3):
             image[CATALOG_OFFSET + number * 16:CATALOG_OFFSET + number * 16 + 16] = bytes(16)
         self.base = bytes(image)
-        for number in range(4):
-            start = FIRST + number * 208
+        for number in range(8):
+            start = FIRST + number * 232
             image[CATALOG_OFFSET + number * 16:CATALOG_OFFSET + number * 16 + 16] = bytes(
-                [number, start // 16, start % 16, 208, 3]) + b'FULL%d   BIN' % number
+                [number, start // 16, start % 16, 232, 3]) + b'FULL%d   BIN' % number
         with open(self.disc, 'wb') as f:
             f.write(image)
         self.base = bytes(image)

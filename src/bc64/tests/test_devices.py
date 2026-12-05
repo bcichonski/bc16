@@ -73,7 +73,7 @@ class FloppyDriveTests(TempDirTestCase):
             mem.write_byte(addr + i, (pattern + i) & 0xff)
 
     def test_geometry_constants(self):
-        self.assertEqual(self.DISK_SIZE, 131072)
+        self.assertEqual(self.DISK_SIZE, 262144)
 
     def test_initial_state_is_ready(self):
         fdd, env, mem = self.create_fdd()
@@ -277,6 +277,22 @@ class FloppyDriveTests(TempDirTestCase):
             image = f.read()
         self.assertEqual(len(image), self.DISK_SIZE)
         self.assertEqual(image[-FDD.SECTOR_SIZE:], bytes(mem.mem[0x300:0x300 + FDD.SECTOR_SIZE]))
+
+    def test_track_127_is_the_last_one_and_track_128_is_out_of_range(self):
+        fdd, env, mem = self.create_fdd()
+        self.assertEqual(FDD.TRACKS, 128)
+        self.fill(mem, 0x300, 0x21)
+        self.configure_dma(fdd, 0x300)
+        self.write_sector(fdd, 127, 15)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_READY)
+        for i in range(FDD.SECTOR_SIZE):
+            mem.write_byte(0x300 + i, 0)
+        self.read_sector(fdd, 127, 15)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_READY)
+        self.assertEqual(bytes(mem.mem[0x300:0x300 + FDD.SECTOR_SIZE]),
+                         bytes((0x21 + i) & 0xff for i in range(FDD.SECTOR_SIZE)))
+        self.read_sector(fdd, 128, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_READ_FAILURE)
 
     def test_drives_a_and_b_use_separate_disks(self):
         fdd, env, mem = self.create_fdd(("diska", "diskb"))

@@ -1,4 +1,4 @@
-"""bdio allocates a new file in the largest free gap of 12/0..63/15 (issue #41), on the headless emulator.
+"""bdio allocates a new file in the largest free gap of 12/0..127/15 (issue #41), on the headless emulator.
 
 Scenarios on temp copies of the built os.bdd, pre-filled with `e2e_harness.disc_put` so the tail of
 the disc is small:
@@ -6,7 +6,7 @@ the disc is small:
   * outgrow: `cp` a file bigger than the largest gap: `disc full`, the new file keeps the sectors
     of its gap that fit, nothing outside the gap changes;
   * reserved: removing BDOS.SYS (or the boot/catalog entries) never lets bdio allocate in 0..191;
-  * ls: the free figure is 832 minus the used sectors of the allocatable area (gaps count).
+  * ls: the free figure is 1856 minus the used sectors of the allocatable area (gaps count).
 Positions are derived from the built disc, never pinned.
 """
 import os

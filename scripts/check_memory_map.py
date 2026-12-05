@@ -13,8 +13,8 @@ Checked (the values live here, not in the docs):
     bcos.map   org 0x0000, os_metacall = 0x0008, os_metatab = 0x000c, user_mem <= 0x0d80,
                image end <= 0x0d80
     boot.map   org 0x0e00, bd_end <= 0x0e80
-    bdos.map   org 0x0f00, sys_codeend < 0x5d00; a linked map (blink.py --map, no sys_codeend)
-               is checked by __end < 0x5d00 instead
+    bdos.map   org 0x0f00, sys_codeend < 0x5c00; a linked map (blink.py --map, no sys_codeend)
+               is checked by __end < 0x5c00 instead
     every other src/bdos/*.map is a program: org 0x6000 (at least one must exist)
 
 Map format (bc81asmc_listing.py): header lines "; bc81asmc map <source>" and
@@ -117,9 +117,9 @@ def check(root):
         org, end, symbols = loaded
         _expect_eq(violations, shown, "org", 0x0f00, org)
         if "sys_codeend" in symbols or "__end" not in symbols:
-            _expect_le(violations, shown, "sys_codeend", 0x5d00, symbols.get("sys_codeend"), strict=True)
+            _expect_le(violations, shown, "sys_codeend", 0x5c00, symbols.get("sys_codeend"), strict=True)
         else:
-            _expect_le(violations, shown, "__end", 0x5d00, symbols.get("__end"), strict=True)
+            _expect_le(violations, shown, "__end", 0x5c00, symbols.get("__end"), strict=True)
         checked.append("bdos")
 
     folder = os.path.join(root, BDOS_DIR)

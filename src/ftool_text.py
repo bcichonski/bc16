@@ -6,7 +6,7 @@
 A TextEd file (bdos/texted.b saveLines/readLines, decision D6) is a sequence of records
 `<decimal line number> <text>` + 0x13, then one 0x00, zero padded to whole sectors.
 importtext numbers the host lines 10, 20, 30 ... and adds a new catalog entry (attributes
-R W) in the largest free gap of sectors 192..1023 (tie: lowest start), exactly where bdio puts a new file.
+R W) in the largest free gap of sectors 192..2047 (tie: lowest start), exactly where bdio puts a new file.
 exporttext writes the text of a catalog entry back to the host, one LF-terminated line
 per record.
 

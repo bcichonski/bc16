@@ -1,7 +1,7 @@
 """`ls` free-sector figure on the headless emulator: derived from the disc layout, not pinned.
 
 The printer line `XX catalog entries free; HHHH sectors free...` is read unmasked. The expected
-figure is 1024 minus the end (track * 16 + sector + length) of the highest used catalog entry.
+figure is 2048 minus the end (track * 16 + sector + length) of the highest used catalog entry.
 """
 import os
 import re
@@ -20,7 +20,7 @@ GROWN_DATA = b"x" * 300  # 300 bytes = 3 sectors of 128 bytes
 
 
 def planned_free(entries):
-    """Free sectors derived from planned entries: 1024 minus the end of the highest one."""
+    """Free sectors derived from planned entries: 2048 minus the end of the highest one."""
     end = max(e.track * h.SECTORS_PER_TRACK + e.sector + e.length for e in entries)
     return TOTAL_SECTORS - end
 

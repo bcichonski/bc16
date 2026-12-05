@@ -121,7 +121,7 @@ class FreeSectorsTest(MkdiscTextTestCase):
         entries = mk.plan_disc(self.manifest('A.BIN a.bin RW at=13/0\n'))
         # slots: 0 (1), 1..31, 32..191, then 13*16=208 .. 209; sectors 192..207 are free
         self.assertEqual(mk.free_sectors(entries), mk.DISC_SECTORS - 194)
-        self.assertEqual(mk.free_sectors(entries), 830)
+        self.assertEqual(mk.free_sectors(entries), 1854)
 
     def test_image_agrees_with_plan(self):
         self.write('a.bin', bytes(130))

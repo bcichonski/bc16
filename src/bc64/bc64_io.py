@@ -292,7 +292,7 @@ class FloppyDriveV1(IODevice):
     DEFAULT_IO_PORT = 0x08
     SECTOR_SIZE = 128
     SECTORS = 16
-    TRACKS = 64
+    TRACKS = 128
 
     CMD_PING = 0xf0
     CMD_CFG = 0xf1

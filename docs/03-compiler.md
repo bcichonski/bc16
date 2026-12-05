@@ -92,7 +92,7 @@ The preprocessor works line by line, before parsing:
 | `#link NAME` | records `NAME` (one B identifier) as an object the program needs. Without `--obj` the line is dropped and `NAME.basm`, if one exists (main source's folder, then `src/bdos`), is pasted in: its used sections, see [Library modules](#library-modules-link-in-flat-mode). With `--obj` it becomes a `de` record. Names are kept per compile, in order, duplicates once. A malformed line is an error: `malformed #link (expected: #link NAME): <line>` |
 | `#code 0xHHHH` | address of the code (`.org`). Default `0x1000`; bdos programs use `0x6000` |
 | `#heap 0xHHHH` | start of the heap used by `malloc`. Default `0x3000` |
-| `#codelimit 0xHHHH` | optional second limit: the program's image must end below this address. Reset for every compile, so it has no default. `bdos.b` uses `0x5d00` |
+| `#codelimit 0xHHHH` | optional second limit: the program's image must end below this address. Reset for every compile, so it has no default. `bdos.b` uses `0x5c00` |
 | `// …` | a line starting with `//` is dropped |
 
 A `#define` value is not rescanned, and numbers are scanned whole, so `0x10` is never matched by a define named `x10`. `MAXLINE` is not matched by a define named `MAX`.

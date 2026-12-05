@@ -140,8 +140,9 @@ the assembler takes no char immediates.
 | `0x0e00–0x0e7f` | temporary sector buffer (the boot sector is loaded here at boot) |
 | `0x0e80–0x0eff` | catalog scan sector buffer |
 | `0x0f00–0x5b4c` | `BDOS.SYS`: shell + bdio code (`0x4c4d` bytes), followed by its B variable stack |
-| `0x5d00–0x5eff` | per-handle 128-byte buffers for buffered I/O (write handle, then 3 read handles) |
-| `0x5f00–0x5f7f` | used-sector map built by `fcreate`, 128 bytes, one bit per sector (see Allocation) |
+| `0x5c00–0x5dff` | per-handle 128-byte buffers for buffered I/O (write handle, then 3 read handles) |
+| `0x5e00–0x5eff` | used-sector map built by `fcreate`, 256 bytes, one bit per sector (see Allocation) |
+| `0x5f00–0x5fcf` | unused |
 | `0x5fd0` | bdos heap; `0x5fe0` is a temporary file-name buffer |
 | `0x6000` | **user memory**: `.PRG` programs are loaded and run here (`#code 0x6000`) |
 | `… 0xfffe` | CPU stack, growing downwards from `0xfffe` |
@@ -151,8 +152,9 @@ Free memory, as reported by `bdio_freemem()`, is `SS:SI − 0x6000`, a little un
 
 ## Disk format (BFS)
 
-A disk has 64 tracks × 16 sectors × 128 bytes (128 KB). The file system is flat, with no
-directories. Each file is one **contiguous** run of sectors.
+A disk has 128 tracks × 16 sectors × 128 bytes (256 KB). Tracks 64 to 127 are the "second side"
+in the numbers only: the emulator has no sides or heads, so they are addressed like any other track.
+The file system is flat, with no directories. Each file is one **contiguous** run of sectors.
 
 ### Layout of the system disc (`src/os.bdd`, built by `./makedisc`)
 
@@ -247,7 +249,7 @@ The default session has the system disc in A and the utilities disc in B. In hea
 
 ### Allocation
 
-Sectors are numbered linearly (track × 16 + sector, 0..1023). The reserved part is never allocated;
+Sectors are numbered linearly (track × 16 + sector, 0..2047). The reserved part is never allocated;
 the rest is the allocatable area:
 
 | Sectors | Use | Constants (`bdioh.h`) |
@@ -255,7 +257,7 @@ the rest is the allocatable area:
 | `0/0` | boot sector | `BDIO_DISC_BOOTSECT` (`0x00`) |
 | `0/1`–`1/15` | catalog (31 sectors, 248 entries) | `BDIO_DISC_FCATFIRSTSECT`–`BDIO_DISC_FCATLASTSECT` (`0x01`–`0x1f`) |
 | `2/0`–`11/15` | BDOS.SYS range that `boot.basm` loads | `BDIO_DISC_BDOSFIRSTSECT`–`BDIO_DISC_BDOSLASTSECT` (`0x20`–`0xbf`) |
-| `12/0`–`63/15` | allocatable: 832 sectors | `BDIO_DISC_ALLOCFIRSTSECT` (`0xc0`) up to the disc end `BDIO_DISC_SECTORS` (`0x0400`, exclusive) |
+| `12/0`–`127/15` | allocatable: 1,856 sectors | `BDIO_DISC_ALLOCFIRSTSECT` (`0xc0`) up to the disc end `BDIO_DISC_SECTORS` (`0x0800`, exclusive) |
 
 The reserved sectors count as used whatever the catalog says: if `BOOTSECT.BIN`, `DISC.CAT` or `BDOS.SYS` was
 removed with `rm -f`, or `BDOS.SYS` is shorter than its slot, those sectors are still never allocated.
@@ -270,7 +272,7 @@ When the catalog is read (`bdio_fcat_read`, run on every drive change), bdio fin
   as track/sector bytes. A write handle opened without `fcreate` (a program appending to an existing file)
   may write up to the disc end.
 
-**New file (`fcreate`):** bdio builds the used-sector map at `0x5f00` (`BDIO_USEDMAP_ADDR`, 128 bytes, one bit
+**New file (`fcreate`):** bdio builds the used-sector map at `0x5e00` (`BDIO_USEDMAP_ADDR`, 256 bytes, one bit
 per sector) from a fresh scan of the catalog, so a file removed by another program is seen. The reserved
 sectors are marked used; every catalog entry with a length marks its extent, clipped to the disc. The scan
 stops at the first empty entry, as before. The new file goes into the **largest free gap**: the longest run
@@ -284,8 +286,8 @@ full. `fclose` saves the catalog entry with the sectors that were actually writt
 (`0xf3`) instead of the handle. The file keeps the sectors that fit: it is never moved, no other file is
 touched, and the user can `rm` it to free them.
 
-**`ls`:** the free figure is the total number of free sectors in the allocatable area (832 minus the used
-sectors there), so gaps count too. On a disc without gaps it equals 1024 minus the end of the last used
+**`ls`:** the free figure is the total number of free sectors in the allocatable area (1,856 minus the used
+sectors there), so gaps count too. On a disc without gaps it equals 2048 minus the end of the last used
 sector, as before #41.
 
 Not part of #41: `DEFRAG` (moving files to close the gaps) is a follow-up. Creating a file while the write
@@ -687,7 +689,7 @@ files are read-only (`R`), so a build on drive A cannot change them. Its table i
 | `RANDOM.H` | `bdos/random.h` | R | 52/12 | 1 |
 
 The positions and lengths are those of a build at the time of writing; `ls -a` shows the actual values. The 192 reserved
-sectors (boot, catalog, `BDOS.SYS`) and the 653 sectors of the files after them leave **179 free sectors** of the 832
+sectors (boot, catalog, `BDOS.SYS`) and the 545 sectors of the files after them leave **1,311 free sectors** of the 1,856
 allocatable ones. `./makedisc` prints the free sectors after each build (`mkdisc: bcc.bdd: N free sectors`).
 
 The object set is closed: every module that a library object needs (its `NEED` records, its `#link`s) is also on the disc. Not on it:
@@ -698,7 +700,7 @@ The object set is closed: every module that a library object needs (its `NEED` r
 
 `work.bdd` is the empty disc for drive B, built by `./makedisc` from `src/work.bddmanifest`. It has only the three system entries
 of the other discs: the boot sector, the catalog (`DISC.CAT`, which the bdos tools open as a file) and `BDOS.SYS`. It boots, and the
-sectors 192 to 1023 (832 sectors) are free. An all-zero image does not work: `ls`, `cat` and `rm` fail on it, and `cp` corrupts the catalog.
+sectors 192 to 2047 (1,856 sectors) are free. An all-zero image does not work: `ls`, `cat` and `rm` fail on it, and `cp` corrupts the catalog.
 
 ### The assembler disc (`basm.bdd`)
 
@@ -710,8 +712,8 @@ committed; it is in the bc64 release zip. The linked images are 32,371 bytes for
 bytes for `BASM2.PRG` (3,895 below); the flat compile is 6 bytes longer each.
 
 The disc holds the boot sector, the catalog and `BDOS.SYS` as on `os.bdd`, then the table below. The positions and
-lengths are those of a build at the time of writing. The 562 sectors of the programs and headers after the 192 reserved ones
-leave **270 free sectors** of the 832 allocatable ones.
+lengths are those of a build at the time of writing. The 455 sectors of the programs and headers after the 192 reserved ones
+leave **1,401 free sectors** of the 1,856 allocatable ones.
 
 | File | Source | Attributes | Start (track/sector) | Length (sectors) |
 |---|---|---|---|---|
@@ -772,7 +774,7 @@ generated `.sectors` file is involved. `makedisc` only converts the boot loader 
 | Command | Effect |
 |---|---|
 | `btap2bin in.btap out.bin` | drop the tape preamble and decode bits to bytes |
-| `createbdd file.bdd` | make an empty 128 KB disk |
+| `createbdd file.bdd` | make an empty 256 KB disk |
 | `importsector in.bin disk.bdd track sector` | write a file to the disk starting at that sector |
 | `exportsector disk.bdd out.bin track sector` | read one sector out |
 | `dumpsector disk.bdd track sector count` | hex dump sectors |
@@ -828,7 +830,7 @@ Any error stops the build with a message on stderr (`mkdisc: error: ...`), exit 
 - `max` is over 255;
 - a role rule is broken, or the three role lines are missing or out of order;
 - an unknown or malformed option, or an option given twice;
-- a file would end past sector 1024 (the disc is full);
+- a file would end past sector 2048 (the disc is full);
 - more than 247 catalog entries are used (one must stay empty);
 - an explicit start is before the previous slot ends, or outside the disc;
 - a bad or duplicate name, an unknown attribute letter, or empty attributes;
@@ -837,7 +839,7 @@ Any error stops the build with a message on stderr (`mkdisc: error: ...`), exit 
 ### Host text files
 
 `ftool importtext` and `ftool exporttext` (`src/ftool_text.py`) copy text between a host file and a
-TextEd file on a disc image. They work on any disc image of exactly 131072 bytes (`.bdd`), and they change
+TextEd file on a disc image. They work on any disc image of exactly 262144 bytes (`.bdd`), and they change
 only the one catalog entry and the sectors of the new file (`importtext`), or only the host file (`exporttext`).
 
 ```bash

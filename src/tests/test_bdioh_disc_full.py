@@ -1,4 +1,5 @@
 """Static checks of the disc-full code and the reserved-area constants in src/bdos/bdioh.b (#41)."""
+import os
 import re
 import unittest
 
@@ -33,6 +34,19 @@ class BdiohDiscFullTests(unittest.TestCase):
         # the map sits between the last handle buffer and the bdos heap
         self.assertGreaterEqual(d["BDIO_USEDMAP_ADDR"], d["BDIO_FDESCBUF_ADDR"] + 4 * d["BDIO_SECTBUF_LEN"])
         self.assertLessEqual(d["BDIO_USEDMAP_ADDR"] + d["BDIO_USEDMAP_LEN"], 0x5fd0)
+
+    def test_used_map_does_not_overlap_the_file_buffers(self):
+        d = dict(codes.defines())
+        buffers_end = d["BDIO_FDESCBUF_ADDR"] + 4 * d["BDIO_SECTBUF_LEN"]
+        self.assertGreaterEqual(d["BDIO_USEDMAP_ADDR"], buffers_end)
+
+    def test_bdos_codelimit_is_the_file_buffer_address(self):
+        d = dict(codes.defines())
+        path = os.path.join(os.path.dirname(codes.BDIOH), "bdos.b")
+        with open(path, encoding="utf8") as f:
+            match = re.search(r"(?m)^#codelimit\s+(0x[0-9a-fA-F]+)", f.read())
+        self.assertIsNotNone(match)
+        self.assertEqual(d["BDIO_FDESCBUF_ADDR"], int(match.group(1), 16))
 
 
 if __name__ == "__main__":

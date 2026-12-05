@@ -30,8 +30,8 @@ ftool = _import_ftool()
 
 SECTOR_SIZE = bc64_io.FloppyDriveV1.SECTOR_SIZE  # 128
 SECTORS = bc64_io.FloppyDriveV1.SECTORS          # 16 per track
-TRACKS = bc64_io.FloppyDriveV1.TRACKS            # 64
-IMAGE_SIZE = SECTOR_SIZE * SECTORS * TRACKS      # 131072
+TRACKS = bc64_io.FloppyDriveV1.TRACKS            # 128
+IMAGE_SIZE = SECTOR_SIZE * SECTORS * TRACKS      # 262144
 
 
 def _encode_btap_byte(value):
@@ -437,13 +437,21 @@ class MkdiscErrorTests(MkdiscTestCase):
 
     def test_file_past_end_of_disc(self):
         self.write_file('big.bin', bytes([1]) * (SECTOR_SIZE * 255))
-        # 192 + 3 * 255 = 957; the fourth 255-sector file would end at 1212 > 1024
-        self.write_manifest('A big.bin R', 'B big.bin R', 'C big.bin R', 'D big.bin R')
-        self.assert_error(r':7: D \(255 sectors from 59/13\) does not fit: it ends past sector 1024')
+        # 192 + 7 * 255 = 1977; the eighth 255-sector file would end at 2232 > 2048
+        self.write_manifest(*['{} big.bin R'.format(n) for n in 'ABCDEFGH'])
+        self.assert_error(r':11: H \(255 sectors from 123/9\) does not fit: it ends past sector 2048')
+
+    def test_file_is_placed_on_the_second_side_tracks_64_to_127(self):
+        self.write_file('side2.bin', bytes([7]) * (SECTOR_SIZE * 2))
+        self.write_manifest('A side2.bin R at=64/0')
+        image = self.build()
+        self.assertEqual(len(image), 262144)
+        self.assertEqual(image[64 * 16 * SECTOR_SIZE:64 * 16 * SECTOR_SIZE + 2 * SECTOR_SIZE],
+                         bytes([7]) * (SECTOR_SIZE * 2))
 
     def test_file_ending_exactly_at_end_of_disc_is_accepted(self):
         self.write_file('one.bin', b'\x01')
-        self.write_manifest('A one.bin R at=63/15')
+        self.write_manifest('A one.bin R at=127/15')
         image = self.build()
         self.assertEqual(image[-SECTOR_SIZE], 1)
 
@@ -511,7 +519,7 @@ class MkdiscErrorTests(MkdiscTestCase):
 
     def test_explicit_start_outside_geometry(self):
         self.write_file('a.bin', b'x')
-        for place in ('64/0', '12/16'):
+        for place in ('128/0', '12/16'):
             with self.subTest(place=place):
                 self.write_manifest('A a.bin R at=' + place)
                 self.assert_error(r':4: start .* outside the disc')
@@ -603,8 +611,8 @@ class MkdiscOptionTests(MkdiscTestCase):
 
     def test_slot_past_the_end_of_the_disc_is_an_error(self):
         self.write_file('a.bin', b'x')
-        self.write_manifest('A a.bin R at=63/15 max=2')
-        self.assert_error(r':4: A \(2 sectors from 63/15\) does not fit')
+        self.write_manifest('A a.bin R at=127/15 max=2')
+        self.assert_error(r':4: A \(2 sectors from 127/15\) does not fit')
 
     def test_at_is_honoured_and_may_leave_a_gap(self):
         self.write_file('a.bin', b'\x07')

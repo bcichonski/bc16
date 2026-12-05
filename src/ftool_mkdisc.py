@@ -36,7 +36,7 @@ Every other file is catalogued with its real size. Files without at= follow back
 back after the previous slot.
 
 After a successful write `ftool mkdisc` prints the output file and its free sectors
-(`free_sectors`: the sectors 0..1023 outside every catalogued slot, gaps included).
+(`free_sectors`: the sectors 0..2047 outside every catalogued slot, gaps included).
 
 Everything is validated before anything is written: on any error `MkdiscError`
 is raised and the output file is neither created nor modified.
@@ -53,8 +53,8 @@ from bc64 import bc64_io
 SECTOR_SIZE = bc64_io.FloppyDriveV1.SECTOR_SIZE  # 128
 SECTORS = bc64_io.FloppyDriveV1.SECTORS          # sectors per track
 TRACKS = bc64_io.FloppyDriveV1.TRACKS
-DISC_SECTORS = SECTORS * TRACKS                  # 1024
-IMAGE_SIZE = DISC_SECTORS * SECTOR_SIZE          # 131072
+DISC_SECTORS = SECTORS * TRACKS                  # 2048
+IMAGE_SIZE = DISC_SECTORS * SECTOR_SIZE          # 262144
 
 # Catalog v1 (bdos/bdioh.b BDIO_FCAT_*): track 0 sector 1 .. track 1 sector 15.
 CATALOG_START = 1                                # linear sector 0/1
@@ -358,7 +358,7 @@ def plan_disc(manifest_path):
 
 
 def free_sectors(entries):
-    """Number of sectors of 0..1023 outside every catalogued slot (gaps count)."""
+    """Number of sectors of 0..2047 outside every catalogued slot (gaps count)."""
     taken = bytearray(DISC_SECTORS)
     for entry in entries:
         for sector in range(entry.start, min(entry.end, DISC_SECTORS)):

@@ -158,17 +158,17 @@ Unpack the zip, then `cd bc64-v0.1/src && ./run` (Python 3.10 or later is needed
 
 ### What is on the discs
 - `os.bdd` (drive A): bcOS 1.2 boot and bdos (`BDOS.SYS`), the system utilities `ls`, `cp`, `rm`, `format`, `cha` and `cat`,
-  the `hellowrd` sample and the sample file `TEST.B`. 529 sectors are free.
-- `utils.bdd` (drive B, also bootable on its own): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 677 sectors are free.
+  the `hellowrd` sample and the sample file `TEST.B`. 1,599 sectors are free.
+- `utils.bdd` (drive B, also bootable on its own): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 1,728 sectors are free.
 - `bcc.bdd` (drive A, bootable): the compiler disc. Boot, bdos (`BDOS.SYS`), the utilities `ls`, `cp` and `rm`, the editor `texted`, the runtime
   `RUNTIME.O`, the library objects (`.O`) `std`, `stdio`, `strings`, `stdmem`, `bdostls`, `bdosargs`, `bdosh`, `bdioh` and `random`,
-  and their headers (`.H`, TextEd files). 392 sectors are free. With a work disc in drive B, the tools on A work on the files on B.
+  and their headers (`.H`, TextEd files). 1,311 sectors are free. With a work disc in drive B, the tools on A work on the files on B.
   BCC and BLINK are not on it yet; they join it when they are built on the BC64.
 - `basm.bdd` (drive A, bootable): boot, bdos (`BDOS.SYS`), the assembler `basm` (`BASM.PRG`, pass 1, and `BASM2.PRG`, pass 2) and
   the nine library headers (`.H`, TextEd files), so `#include stdio.h` in a source on drive B finds the header on drive A.
-  270 sectors are free.
+  1,401 sectors are free.
 - `work.bdd` (drive B, bootable): an empty disc for your own files. It holds only the system files (boot, catalog, `BDOS.SYS`), so
-  the tools work on it; 832 sectors (192 to 1023) are free.
+  the tools work on it; 1,856 sectors (192 to 2047) are free.
 
 `bcc.bdd`, `basm.bdd` and `work.bdd` are built from source with `./makedisc` (see the build above), and the bc64 zip ships all of
 the discs built: the ROM, `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`.
@@ -241,7 +241,7 @@ memory: 64kb
 
 ### peripherals
 same as BC32 plus
-  - double drive for single side 3" floppy disks that has 64 tracks of 16 sectors of 128 bytes = 128 KB
+  - double drive for 3" floppy disks, logically double-sided: 128 tracks of 16 sectors of 128 bytes = 256 KB (tracks 64-127 are the logical second side)
   - planned monitor support later!
 
 # BC32
@@ -302,7 +302,7 @@ same as BC16 plus
       - WRITEERROR: 0xe3 (defined, not used by the emulator)
 
   - uses direct memory access to read entire sector
-  - double drive for single side 3" floppy disks that has 64 tracks of 16 sectors of 128 bytes = 128 KB
+  - double drive for 3" floppy disks, logically double-sided: 128 tracks of 16 sectors of 128 bytes = 256 KB (tracks 64-127 are the logical second side)
 
 
 # BC16

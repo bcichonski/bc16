@@ -482,8 +482,9 @@ Reading in the ready state returns `0x80`. Reading in any other state returns `0
 
 ### Port 0x8: floppy disk drive (FDD v1)
 
-There are two drives, **A** and **B**, for single-sided 3" disks. Each disk has 64 tracks ×
-16 sectors × 128 bytes = **128 KB**.
+There are two drives, **A** and **B**, for 3" disks. Each disk has 128 tracks ×
+16 sectors × 128 bytes = **256 KB** (2,048 sectors). Tracks 64 to 127 are the "second side" only in
+the numbers: the emulator has no sides or heads, so the drive addresses all 128 tracks the same way.
 
 Each disk is a host file `<name>.bdd`. The drive asks for the name on the console the first
 time a drive is used, and creates an empty (zeroed) disk file if it doesn't exist. Sectors
