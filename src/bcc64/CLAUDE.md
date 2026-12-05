@@ -22,8 +22,8 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
 
 - `basm.b` and `basm.h`: BASM.PRG (pass 1). Include `std.b`, `bdosh.b`, `rdr.b`, `pre.b` and `basmi.b`. Reads `NAME.BAS`,
   writes `NAME.BAI`.
-- `basm2.b` and `basm2.h`: BASM2.PRG (pass 2). Include `std.b`, `bdosh.b`, `bofw.b` and `basmi.b`. Reads `NAME.BAI`, writes
-  the object `NAME.O`, then deletes `NAME.BAI`.
+- `basm2.b` and `basm2.h`: BASM2.PRG (pass 2). Include `std.b`, `bdosh.b`, `bofw.b` and `basmi.b`. Reads `NAME.BAI` twice
+  (read 1 lays out and classifies, read 2 writes; #188), writes the object `NAME.O`, then deletes `NAME.BAI`.
 - `basmi.b` and `basmi.h`: the `.BAI` format, the only code the two passes share. Its `BAI_*` defines are the record kinds and
   the form ids of `bc8183_isa.FORMS`.
 - Each program's memory map is in its header as `#define`s. Keep the header comment and the addresses together, and the code
@@ -46,7 +46,7 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   `src/bc/code_size.csv`).
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
   Measure before adding.
-- **BASM.PRG has 269 bytes of room left** (the linked image is 32,371 of 32,640 bytes; the flat compile, the `bcc64/basm` row of `src/bc/code_size.csv`, is 6 bytes
-  longer; BASM2.PRG has 3,895 left, 28,745 bytes). Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
+- **BASM.PRG has 8,262 bytes of room left** (the linked image is 24,378 of 32,640 bytes; the flat compile, the `bcc64/basm` row of `src/bc/code_size.csv`, is 6 bytes
+  longer; BASM2.PRG has 10,608 left, 22,032 bytes after #188; its name table holds 142 names of 8 characters). Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
 - `blink.b` and `blink.h`: BLINK.PRG (#105, C19). Includes only the bdos libraries (no RDR, PRE or BOFW). `src/blink.py` is its spec. The memory map
   is in `blink.h`; the code must end below `#heap 0xcc00`. A change must be measured with `scripts/code_size.py` (row `bcc64/blink`).

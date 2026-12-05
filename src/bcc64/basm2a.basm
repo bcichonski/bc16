@@ -44,7 +44,7 @@ F_basm2_look:
                 mov ds, 0x00
                 mov di, a
                 add csci, dsdi
-                add csci, 0x0011
+                add csci, 0x0013
                 xor a
                 jmr z, :basm2_look_entry
                 basm2_look_found:

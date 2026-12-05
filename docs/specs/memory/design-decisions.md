@@ -670,21 +670,29 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   a label-like constant needs a `.def`; a bad value is reported at its use, not at its `#define`; a header cannot hold
   code.
 
-### A14. `--obj` writes BOF v1 object files; names are classified at first sight, declarations come first
+### A14. `--obj` writes BOF v1 object files; names are classified after a layout pass, declarations in any order
 - **Purpose:** make `bc81asmc --obj file.basm` write a relocatable `file.o` in BOF v1 (G15), the byte-exact reference
-  that BASM (phase 2) must reproduce and the input of `blink.py` (#117) (issue #115, roadmap step 33).
+  that BASM (phase 2) must reproduce and the input of `blink.py` (#117) (issue #115, roadmap step 33). Changed by #188: the
+  object is written in two passes, on the host and in BASM2, so it is smaller and the declaration order rules are gone.
 - **Rationale:**
   - one shared module `src/bof.py` holds the writer, the reader and the dump, so `blink.py` and `bc --obj` (#121) use
     the same code (the ISA module, G14, is the precedent);
   - the module name and the `NEED` names are upper case (BFS names, doc 07's `HELLO.O`); symbol and section names keep their case;
   - code before the first `.sect` goes into an implicit `SECTSTAT` named after the module, so any plain `.basm` makes a
     usable object; an `.org` file is one `SECTABS` section, and `.sect` there is an error;
-  - **declarations come first**: `.global`/`.extern` before any use or definition of the name, and a `.def` before its
-    first use. BASM reads the source once; at a forward reference it must already write the target (local label
-    `0x8000 | n` or symbol `k`), and no G15 record can later turn a local label into a global or a `.def` value.
-    Relaxing the rule needs a BASM declaration pre-scan or a format version bump, both owner decisions, so it stays;
-  - every label reference is a fix entry, numbered at first use (local labels by first appearance, `EXTRN` at first
-    use); only a local `.def` is resolved in place, as in a flat build;
+  - **names are classified after a layout pass, declarations in any order** (changed by #188; before it `.global`/`.extern`
+    had to come before any use or definition of the name and a `.def` before its first use, because BASM read the source
+    once). The host classifies after its flat pass 1; BASM2 reads the `.BAI` twice, read 1 sizing every statement and
+    classifying the names, read 2 writing the records. No BOF change, no version bump: G15 already allows a subset of
+    `LABEL` records and bytes filled in place. The remaining declaration errors stay (both `.global` and `.extern`, a
+    defined `.extern`, a `.global` never defined, duplicates);
+  - **fills**: a reference to a local label is filled in place when its value is final: a relative jump (`jmr`, `jrx`,
+    `clr`) to a label of the same section (a relocatable section moves as a whole; out of range is an assembler error with
+    the flat wording), and every reference to a local label in an `.org` file (one absolute section; owner comment on #188).
+    Every other label reference is a fix entry. References to `.global`/`.extern` names stay `EXTRN` fixes, also within one
+    section (`EXTRN` numbered at first use); a local `.def` is resolved in place, as in a flat build;
+  - **`LABEL` only where needed**: a local label gets a record only when a remaining fix targets it, numbered 0, 1, 2 … in
+    definition order. Other labels write nothing and do not split the `CODE` record;
   - `de`, `ad` and `ab` records flush the open `CODE` record too (a clarification of G15's writing rules, no layout change);
   - `.assert` naming a label is evaluated in an `.org` file and skipped with a warning in a relocatable module (the
     address exists only after linking; the linker checks the image end);
@@ -696,8 +704,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Usage:**
   - `bc81asmc --obj file.basm` writes `file.o` and no `.btap`; it cannot be combined with `--lst` or `--map`;
   - `bc81asmc --dump file.o` prints one line per record (`docs/02-assembler.md`, "Object files (`--obj`)").
-- **Trade-offs:** a source that uses a `.def` or a name before declaring it fails with `--obj` (not flat); a relative jump
-  to a local `.def` needs an `.org` file; an `.assert` on a label in a relocatable module is not checked until linking
+- **Trade-offs:** BASM2 needs two reads of the `.BAI` (more emulator time) and extra name fields (a smaller name table);
+  a relative jump to a local `.def` needs an `.org` file; an `.assert` on a label in a relocatable module is not checked until linking
   (a warning marks it); `ad` records cannot be produced from assembly yet (A15 adds the source form).
 
 ---
@@ -1048,8 +1056,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - an error prints `NAME.EXT:line: error: text`, stops at the first error and deletes the unfinished output. After a
     `basm2` error `NAME.BAI` stays, so the pass can be run again;
   - the form table is only in pass 1 and the encoding table only in pass 2, so a syntax error is found before pass 2 runs
-    and pass 2 needs no text parser. `.assert` is skipped with a warning, since it writes no bytes and checking it would
-    need the second read of the source that A14 avoids. Blank lines are accepted, since they write no bytes, and
+    and pass 2 needs no text parser. `.assert` is skipped with a warning, since pass 1 drops it and it writes no bytes
+    (pass 2 now reads the `.BAI` twice since #188, but the `.BAI` has no `.assert`). Blank lines are accepted, since they write no bytes, and
     `runtime.basm` comments are wrapped to 80 characters so the file can be read on the BC64, which changes no output;
     the same holds for the library modules `src/bdos/*a.basm` and `bdioh.h` (#122, T8);
   - `#code`, `#heap` and `#codelimit` of the main file are `ad` records (A15): pass 2 writes them in source order with the
@@ -1058,8 +1066,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     (`src/basm.bddmanifest`) is built by `./makedisc`, is not committed, and is in the bc64 release zip (D16);
   - the sizes and memory are in `docs/06-bcc64.md`, and the user commands in `docs/05-bdos.md`. The e2e tests are the
     area `bcc64` (`test_e2e_basm_*`, `test_e2e_basm2_*`).
-- **Trade-offs:** the user runs two commands and keeps a `.BAI` file between them. Every label reference is a fix (A14), so
-  the `.BAI` carries the names, and pass 2's name table caps the names at about 150 of 8 characters. `BASM.PRG` has only
+- **Trade-offs:** the user runs two commands and keeps a `.BAI` file between them. The `.BAI` carries the names, and pass 2's
+  name table caps the names at 142 of 8 characters (#188, A14). `BASM.PRG` has only
   263 bytes of code room, so any growth must be measured, and it may need to move to `basm2` or to a shared module. With
   several errors, `basm2` may report a different first one than `bc81asmc`. PRE replaces define names inside multi-character
   strings and after `:`, which the host does not do. Byte identity holds only for the sources that `bc81asmc --obj` accepts.
@@ -1697,7 +1705,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - worked example: the byte-exact `HELLO.O` of `word main() { puts("hi"); return 0; }` is in
     [07, "Object file format"](../../analysis/07-self-hosted-compiler.md#object-file-format).
 - **Trade-offs:** no index, so a linker reads every object twice (symbols, then emit); a `CODE` record holds at most 255 bytes and an
-  `ee` flushes it, so short records cost 2 bytes of header each (a `.o` measured 1.7–1.9 × the code size in #115, mostly from `LABEL` records; see 07, "Size"). A new kind of section takes a new tag and a version bump. The two section tags are the
+  `ee` flushes it, so short records cost 2 bytes of header each (a `.o` measured 1.7–1.9 × the code size in #115, mostly from `LABEL` records, and less after #188; see 07, "Size"). A new kind of section takes a new tag and a version bump. The two section tags are the
   owner's decision in #113 (they replace a flags byte).
 
 ### G16. The B calling convention is a frozen ABI, with fixed symbol names (ABI version 2, #211)

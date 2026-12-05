@@ -65,10 +65,13 @@ and the `--lst`/`--map` flags as subprocesses).
   The formatters in `bc81asmc_listing.py` (`format_listing`, `format_map`) read the bytes after pass 2, so the
   listing shows the patched values. The module does no I/O: `main()` writes the files, after the `.btap` and only
   on success.
-- **Object mode (`--obj`, #115)**, `bc81asmc_obj.py`. `main()` runs the normal pass 1 (`first_pass`), then
-  `compile_object()` classifies every name (global, external, local `.def`, local label; `.global`, `.extern` and `.sect`
-  are AST nodes that emit nothing), checks the object-mode rules, turns every label reference into a fix entry (the AST
-  marks which `hi`/`lo` references form one `ABS16` or `HILO` pair) and writes the records line by line through the shared
+- **Object mode (`--obj`, #115, two-pass since #188)**, `bc81asmc_obj.py`. `main()` runs the normal pass 1 (`first_pass`), then
+  `compile_object()` classifies every name from the whole source, so `.global`, `.extern` and `.def` may come in any order
+  (global, external, local `.def`, local label; `.global`, `.extern` and `.sect` are AST nodes that emit nothing), checks
+  the object-mode rules, fills a reference to a local label in place when its value is final (a relative jump to a label of
+  the same section; any reference in an `.org` file), turns every other label reference into a fix entry (the AST
+  marks which `hi`/`lo` references form one `ABS16` or `HILO` pair), writes a `LABEL` record only for a local label that a
+  fix targets (numbered in definition order) and writes the records line by line through the shared
   `src/bof.py` (`BofWriter`, the reader and `format_dump`, also used by `--dump`; G15, A14). The module does no I/O: `main()`
   writes `file.o`, only on success. Flat output is unchanged. Tests: `tests/bc81asmc_obj_tests.py`,
   `tests/bc81asmc_obj_cli_tests.py` (subprocesses), `tests/bc81asmc_object_directives_tests.py` (the directives) and

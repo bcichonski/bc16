@@ -1,7 +1,9 @@
 """E2E: the errors of pass 2 of the assembler, BASM2.PRG (#119 T3, area bcc64).
 
 Each source passes pass 1 (basm) and has one error that only pass 2 sees: here the names never defined (reported at
-the end, at the line of the first occurrence) and the name classes; more A14 order rules are in test_e2e_basm2_order.
+the end of its first read, at the line of the first occurrence), the name classes (declarations may come in any order,
+#188) and a relative jump to a label of the same section that is out of range (filled in place by pass 2, so it is an
+assembler error with the flat wording); more rules are in test_e2e_basm2_order.
 BASM2 prints "NAME.EXT:line: error: text" with the wording of bc81asmc --obj (checked here against the host too),
 stops, deletes the unfinished NAME.O and leaves NAME.BAI on the work disc B. basm.bdd is drive A.
 """
@@ -23,8 +25,9 @@ CASES = (
     ("U1", b"nop\ncal :nowhere\nret\n", 2, b"undefined label ':nowhere'"),
     ("G1", b".global gone\nnop\n", 1, b"'.global gone' is never defined"),
     ("X1", b".extern ext\next: nop\n", 2, b"'ext' is declared .extern (line 1) and must not be defined in this module"),
-    ("O1", b"cal :late\n.global late\nlate: ret\n", 2,
-     b"'.global late' must come before the first use or definition of 'late' (line 1)"),
+    ("X2", b"ext: nop\n.extern ext\n", 1, b"'ext' is declared .extern (line 2) and must not be defined in this module"),
+    ("F1", b"jmr z, :far\n.db '" + b"a" * 70 + b"'\n.db '" + b"b" * 70 + b"'\nfar: ret\n", 1,
+     b"label ':far' too far away for relative 7bit jump (142 bytes)"),
 )
 
 

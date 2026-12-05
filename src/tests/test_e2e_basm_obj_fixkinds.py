@@ -1,7 +1,9 @@
 """E2E: basm + basm2 write every label fix kind like bc81asmc --obj (#119 T4, area bcc64).
 
-One module uses ABS16 (jmp, cal, clr, .db :x), REL15 (jmr), REL7 (jrx), HI8 / LO8 (.db hi(:x), lo(:x)) and HILO
+One module uses ABS16 (jmp, cal, clr, .db :x), REL7 (jmr), REL15 (jrx, clr), HI8 / LO8 (.db hi(:x), lo(:x)) and HILO
 (.mv) against a local label before and after the reference, an extern, a .def and a global defined in the module.
+Relative jumps to a local label of the same section are filled in place (#188), so the REL7 / REL15 fixes come from
+the jumps to the extern and across the two sections (both ways), next to filled ones.
 The object must equal the bc81asmc --obj one up to END (see test_e2e_basm_obj).
 """
 import unittest
@@ -37,8 +39,17 @@ back:   nop
         .db hi(:back), lo(:back), hi(:ex), lo(:ex)
         .db hi(:dd), lo(:dd)
         .db hi(:fwd), lo(:fwd), hi(:gl), lo(:gl)
+        jmr z, :ex
+        jrx c, :ex
+        jmr nz, :other
+        jrx z, :other
 gl:     nop
 fwd:    ret
+.sect two
+other:  jmr z, :back
+        jrx nz, :fwd
+        jmr c, :other
+        ret
 """
 
 
