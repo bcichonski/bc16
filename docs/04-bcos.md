@@ -67,11 +67,13 @@ Example session: `s 1000 1000 filename.txt` saves 4 KB from `0x1000`.
 What `s` writes and `l` reads, before the tape's one-byte-per-bit encoding:
 
 ```
-00 FF 00 FF   BC 05   addr-hi addr-lo   len-hi len-lo   00   file name (13 bytes, 0-padded)
+FF 00 FF 00   BC 05   addr-hi addr-lo   len-hi len-lo   00   file name (13 bytes, 0-padded)
 <len bytes of data>
 ```
 
 `l` checks the preamble (`load error bad preamble`) and the data (`load error bad data`).
+A tape that ends early stops the load with one of these errors instead of crashing the emulator.
+`l <addr>` (with an address) reads the saved address as the length: bcOS bug #239.
 The assembler's `.btap` output has the same format, so assembled programs can be loaded
 with `l`.
 

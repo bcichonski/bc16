@@ -274,10 +274,11 @@ So a program that changes size needs no test or golden edit.
 
 ### Known failures
 
-Known bugs are `expectedFailure` tests, so they show as expected failures, not failures:
+There are no known failures now. Known bugs are marked as `expectedFailure` tests that name
+their issue, so they show as expected failures, not failures.
 
-- `test_tape_round_trip` (`test_e2e_bcos.py`): `s` writes a tape file, but `l` reads past the end of
-  the tape and the run stops with a Python `TypeError`. Issue #62.
+The tape round trip (`test_tape_round_trip`, `test_e2e_bcos.py`) passes. `l <addr>` still reads
+the saved address as the length, a bcOS bug: issue #239.
 
 When a fix lands, the test reports an unexpected success: remove its decorator then.
 
@@ -455,12 +456,28 @@ Status byte read from the port:
 | `0x40` | open for write |
 | `0x20` | moving |
 | `0x10` | ready |
-| `0x08` | error (e.g. file not found, wrong state transition) |
+| `0x08` | error (e.g. file not found, wrong state transition, end of tape) |
 | `0x02` | TX: a bit is available |
 | `0x01` | data bit |
 
 While moving in read mode, every `IN` reads the next bit from the file. bcOS wraps all of
 this in `tape_write8/16`, `tape_read8` and `tape_*_blk` (see [04-bcos.md](04-bcos.md)).
+
+#### End of tape
+
+A read past the end of the file is a status, not an error in the emulator. It is the same on
+both read paths: the moving read (`0x80` and `0x20`, one bit per `IN`) and the bit handshake
+(`0x01` with `TX`).
+
+- The status is `0x88`: open for read and error.
+- The motor stops (`0x20` is cleared), and no bit is available (`TX` and `DX` are cleared).
+- The state is sticky. Later reads return the same status and do not read the file.
+- Only the ready command (`0x12`) leaves it. The file is closed, the state goes back to ready
+  (`0x10`), and the error is cleared.
+
+bcOS does not crash. `tape_read8` sees that the motor has stopped, so the load fails. `l` prints
+`load error bad preamble` (the tape ends inside the 24-byte header) or `load error bad data`
+(the tape ends inside the data), and then sends `0x12`.
 
 ### Port 0x3: real-time clock
 
