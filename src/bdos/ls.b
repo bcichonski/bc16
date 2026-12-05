@@ -135,7 +135,15 @@ byte listCatalog(byte showall, byte targetdrive)
 
     //free sectors of the allocatable area, kept by bdio (gaps count too)
     freeSectors <- #(BDIO_VAR_FCAT_TOTALFREE);
-    freeEntries <- BDIO_FCAT_LASTENTRY - freeEntry;
+    //entries from the first free one to the end of the catalog, inclusive; 0 when full
+    if(freeEntry = BDIO_FCAT_FREEENTRY_FULL)
+    {
+        freeEntries <- 0;
+    }
+    else
+    {
+        freeEntries <- BDIO_FCAT_LASTENTRY - freeEntry + 1;
+    }
 
     printf("%x catalog entries free; %w sectors free...%n", freeEntries, freeSectors);
 

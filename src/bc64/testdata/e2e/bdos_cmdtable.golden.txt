@@ -39,7 +39,7 @@ bcOS 1.2
 listing files of drive A:
 HELLOWRD.PRG -R-X SIZE TT SS LL
 TEST    .B   -RW- SIZE TT SS LL
-EC catalog entries free; XXXX sectors free...
+ED catalog entries free; XXXX sectors free...
 A>ls -a
 <dots>
 listing files of drive A:
@@ -54,7 +54,7 @@ bcOS 1.2
 CHA     .PRG SR-X SIZE TT SS LL
 CAT     .PRG SR-X SIZE TT SS LL
 TEST    .B   -RW- SIZE TT SS LL
-EC catalog entries free; XXXX sectors free...
+ED catalog entries free; XXXX sectors free...
 A>ls b:
 <dots>
 listing files of drive B:
@@ -62,7 +62,7 @@ bcOS 1.2
 CALC    .PRG -R-X SIZE TT SS LL
 HELLOWRD.PRG -R-X SIZE TT SS LL
 THEODORE.PRG -R-X SIZE TT SS LL
-F0 catalog entries free; XXXX sectors free...
+F1 catalog entries free; XXXX sectors free...
 A>ls -a b:
 <dots>
 listing files of drive B:
@@ -73,7 +73,7 @@ bcOS 1.2
 CALC    .PRG -R-X SIZE TT SS LL
 HELLOWRD.PRG -R-X SIZE TT SS LL
 THEODORE.PRG -R-X SIZE TT SS LL
-F0 catalog entries free; XXXX sectors free...
+F1 catalog entries free; XXXX sectors free...
 A>cat -c test.b
 <dots>
 printing A:TEST    B   with options 10...
@@ -157,7 +157,7 @@ bcOS 1.2
 TEST    .B   -RW- SIZE TT SS LL
 T1      .B   --W- SIZE TT SS LL
 H2      .PRG -R-X SIZE TT SS LL
-EA catalog entries free; XXXX sectors free...
+EB catalog entries free; XXXX sectors free...
 A>ls b:
 <dots>
 listing files of drive B:
@@ -167,7 +167,7 @@ bcOS 1.2
 THEODORE.PRG -R-X SIZE TT SS LL
 T2      .B   -R-X SIZE TT SS LL
 T3      .B   -R-- SIZE TT SS LL
-EE catalog entries free; XXXX sectors free...
+EF catalog entries free; XXXX sectors free...
 A>rm t1.b
 <dots>
 error: E3 reading not allowed
@@ -185,7 +185,7 @@ bcOS 1.2
 TEST    .B   -RW- SIZE TT SS LL
 T1      .B   --W- SIZE TT SS LL
 H2      .PRG -R-X SIZE TT SS LL
-EA catalog entries free; XXXX sectors free...
+EB catalog entries free; XXXX sectors free...
 A>ls -a b:
 <dots>
 listing files of drive B:
@@ -196,7 +196,7 @@ bcOS 1.2
 CALC    .PRG -R-X SIZE TT SS LL
 HELLOWRD.PRG -R-X SIZE TT SS LL
 THEODORE.PRG -R-X SIZE TT SS LL
-F0 catalog entries free; XXXX sectors free...
+F1 catalog entries free; XXXX sectors free...
 A>format -q b:
 <dots>
 quick format drive B: (y/n)? y
@@ -205,7 +205,7 @@ bcOS 1.2
 A>ls b:
 <dots>
 listing files of drive B:
-F4 catalog entries free; XXXX sectors free...
+F5 catalog entries free; XXXX sectors free...
 A>exit
 bye!
 

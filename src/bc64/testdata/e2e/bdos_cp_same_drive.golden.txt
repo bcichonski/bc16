@@ -12,7 +12,7 @@ bcOS 1.2
 HELLOWRD.PRG -R-X SIZE TT SS LL
 TEST    .B   -RW- SIZE TT SS LL
 COPY    .B   -R-- SIZE TT SS LL
-EB catalog entries free; XXXX sectors free...
+EC catalog entries free; XXXX sectors free...
 A>cat -c copy.b
 <dots>
 printing A:COPY    B   with options 10...

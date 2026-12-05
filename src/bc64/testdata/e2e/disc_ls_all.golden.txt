@@ -17,7 +17,7 @@ bcOS 1.2
 CHA     .PRG SR-X SIZE TT SS LL
 CAT     .PRG SR-X SIZE TT SS LL
 TEST    .B   -RW- SIZE TT SS LL
-EC catalog entries free; XXXX sectors free...
+ED catalog entries free; XXXX sectors free...
 A>exit
 bye!
 
