@@ -495,7 +495,7 @@ Use `-h` for help in each tool. File arguments accept a drive prefix: `[d:]name.
 | Program | Usage | What it does |
 |---|---|---|
 | `ls` | `ls [-a] [d:]`; `ls -h` prints help | lists files: name, `SRWX` attributes, size in bytes, start track/sector, length in sectors; then free catalog entries and the free sectors of the allocatable area (see Allocation). `-a` includes system files |
-| `cp` | `cp [d:]src.ext [d:]dst.ext` | copy a file, also between drives |
+| `cp` | `cp [d:]src.ext [d:]dst.ext` | copy a file, also between drives; the active drive after `cp` is the same as before, whatever the source and target drives |
 | `rm` | `rm [-f] [d:]name.ext` | delete a file; `-f` is needed for system files |
 | `cat` | `cat [-b\|-c] [d:]name.ext` | print a file as a hex dump (`-b`) or as characters (`-c`) |
 | `cha` | `cha [+-][SRWX] [d:]name.ext` | set or clear attributes |

@@ -5,6 +5,10 @@ Boots temp copies of os.bdd (A) and utils.bdd (B) and runs a table of well-forme
 BEFORE they were ported to the shared argument library (issue 43) and must never change: it
 proves that the ported tools accept exactly the same command lines with the same messages.
 
+Issue 165 deliberately changed one prompt: cp now leaves the shell on the drive that was active
+before it, so the `a:` line that used to follow `cp b:hellowrd.prg h2.prg` is gone and the next
+prompt is `A>` instead of `B>`.
+
 The `y` line after `format -q b:` is the answer to format's confirmation question (issue 158).
 
 Deliberately not in the table: bare `format` (it prints the usage; see test_e2e_bdos_format), `cat` of a .PRG
@@ -22,7 +26,7 @@ COMMANDS = [
     "ls -h", "cp -h", "rm -h", "cha -h", "cat -h", "format -h",
     "ls", "ls -a", "ls b:", "ls -a b:",
     "cat -c test.b", "cat -b test.b", "cat test.b", "cat -x test.b",
-    "cp test.b t1.b", "cp test.b b:t2.b", "cp b:hellowrd.prg h2.prg", "a:", "cp a:test.b b:t3.b",
+    "cp test.b t1.b", "cp test.b b:t2.b", "cp b:hellowrd.prg h2.prg", "cp a:test.b b:t3.b",
     "cat -c b:t3.b",
     "cha +w t1.b", "cha -r t1.b", "cha +rx b:t2.b",
     "ls", "ls b:",

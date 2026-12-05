@@ -18,6 +18,7 @@
 byte copy(byte sourcedrive, word Psourcefileext, byte targetdrive, word Ptargetfileext)
 {
     byte currentDrive;
+    byte activeDrive;
     byte fHandleIn;
     byte fHandleOut;
     byte sectorsread;
@@ -28,6 +29,7 @@ byte copy(byte sourcedrive, word Psourcefileext, byte targetdrive, word Ptargetf
 
     nowritemask <- BDIO_FILE_ATTRIB_EXEC | BDIO_FILE_ATTRIB_SYSTEM | BDIO_FILE_ATTRIB_READ;
     currentDrive <- bdio_getdrive();
+    activeDrive <- currentDrive;
     currentDrive <- changeDriveIfNeeded(currentDrive, sourcedrive, FALSE);
 
     fHandleIn <- bdio_fbinopenr(Psourcefileext, BDIO_FOPEN_MODE_SECTOR);
@@ -93,6 +95,9 @@ byte copy(byte sourcedrive, word Psourcefileext, byte targetdrive, word Ptargetf
     {
         bdio_printexecres(fHandleIn);
     }
+
+    //leave the shell on the drive that was active on entry, on every path
+    bdio_setdrive(activeDrive, FALSE);
 }
 
 byte main()
