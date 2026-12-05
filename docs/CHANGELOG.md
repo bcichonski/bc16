@@ -12,6 +12,155 @@ PR on GitHub, and drafts from the diff. The format for an entry is in
 
 ---
 
+## [32] bcOS s/l/r/e load DS:DI with the prompt buffer — 2026-12-05
+
+Tags: `bcos` `tests` `docs`
+PR: [#228](https://github.com/bcichonski/bc16/pull/228)
+
+### What was built
+- `src/bc81asmc/bcOS/bcos.basm`: `os_exec_save`, `os_exec_load`, `os_exec_run` and `os_exec_exe` use `.mv dsdi, :var_promptbuf` instead of `.mv dsci, …`. The old form put the high byte in `DS` and the low byte in `CI`, and worked only because `readstr` had already left the buffer in `DS:DI`. The ROM changes in 4 bytes and no address moves.
+- New e2e test `test_e2e_bcos.py::test_exec_run_exe_and_save` with `bcos_exec_save.in.txt`/`.golden.txt`: `x` enters two programs, `r` and `e` run them (checked with `d`), and `s` writes a non-empty tape file.
+- Docs: the only "Known quirks" bullet in `docs/04-bcos.md` is removed; `docs/analysis/04-bcos.md`, `docs/01-emulator.md` and the roadmap now name only #62 as the cause of the tape round-trip failure.
+
+### Key decisions reflected in the diff
+- The `l` command is not covered past argument parsing: loading still fails on the tape bug #62, so `test_tape_round_trip` stays an expected failure.
+
+---
+
+## [166] format -q empties the catalog; a full format keeps BDOS.SYS bootable — 2026-12-05
+
+Tags: `bdos` `apps` `filesystem` `tests` `docs`
+PR: [#227](https://github.com/bcichonski/bc16/pull/227)
+Builds on: #158
+
+### What was built
+- `src/bdos/format.b`: `checksourcedrive`, `createcatalog` and `format` return 0 only on success; the non-zero "ok" codes `CHECK_BOOTBINOK`/`CHECK_ALLOK` are removed, and `format error: XX` is printed only on failure. `createcatalog()` no longer tests an unassigned local (the cause of `format error: 15`).
+- Quick format writes a fresh catalog holding `BOOT.BIN`, `DISC.CAT` and the disc's existing `BDOS.SYS` entry; on a non-system disc it prints `error: drive B: is not a system disc`, writes nothing and stays on the current drive.
+- Full format copies `BDOS.SYS` sector by sector to 02/00, where `boot.basm` loads it, instead of through bdio (which placed it at 0C/00 and left the disc unbootable). A failed boot-sector copy stops the format; `checksourcedrive` closes only a handle it opened.
+- New e2e module `test_e2e_bdos_format_quick.py` (area `bdos`): quick format on a system and a blank disc, a second quick format, and a full format whose image then boots as drive A. `bdos_cmdtable.golden.txt` regenerated.
+- Decision D18; `format` row in `docs/05-bdos.md`. `FORMAT.PRG` 7,193 → 7,994 B.
+
+### Key decisions reflected in the diff
+- A quick format keeps the `BDOS.SYS` entry, so the disc stays a system disc and can be quick-formatted again.
+
+---
+
+## [188] Two-pass --obj: same-section relative jumps filled, LABEL only when needed, declarations in any order — 2026-12-05
+
+Tags: `assembler` `bdos` `tests` `docs`
+PR: [#225](https://github.com/bcichonski/bc16/pull/225)
+Builds on: #115, #117, #122
+
+### What was built
+- `src/bc81asmc/bc81asmc_obj.py` and BASM2 (`src/bcc64/basm2.b`, `basm2.h`, `basm2a.basm`): names are classified after a layout pass, so `.global`, `.extern` and `.def` may come in any order; the A14 ordering errors are gone. BASM2 reads `NAME.BAI` twice (layout, then write).
+- `jmr`/`jrx`/`clr` to a local label in the same section, and every reference to a local label in an `.org` (`SECTABS`) file, are filled in place with no fix; an out-of-range jump is a positioned assembler error. `LABEL` records are written only for local labels a remaining fix targets, numbered in definition order.
+- Global and `.extern` names keep their `EXTRN` fixes, even within one section. BOF stays v1; flat output and linked `.prg` files are unchanged.
+- Tests: `bc81asmc_obj_tests.py` extended, new cases in `test_e2e_basm_obj.py`, updated `test_e2e_basm2_errors.py`, `_order.py` and `_obj_fixkinds.py`; BASM2 objects stay byte-identical to the host's.
+- New `docs/analysis/07-measurements/objsize.py`; `.o`/code ratio in doc 07 (bcos 1.77 → 1.01, bdio 1.56 → 1.42). Decisions A14 (rewritten) and C16, docs 02 and 06. BASM2 +533 B (22,038 B); its name table holds 142 names (was 153).
+
+---
+
+## [158] format needs a drive, refuses the current drive and asks y/n — 2026-12-05
+
+Tags: `bdos` `apps` `tests` `docs`
+PR: [#226](https://github.com/bcichonski/bc16/pull/226)
+
+### What was built
+- `src/bdos/format.b`: a bare `format`, `format -q`, or a word that is not a drive prints the usage and writes nothing. The word after `-q` is found with `strnextword` (it was read at `+3`, past the NUL).
+- Before writing, `format` asks `format drive X: (y/n)? ` (`quick format drive X: (y/n)? ` for `-q`); only `y`/`Y` proceeds, anything else prints `format cancelled`. The current drive is refused with `error: cannot format the current drive`; after any refusal the shell stays on its drive.
+- New e2e module `test_e2e_bdos_format.py` (area `bdos`): every refusal and cancel keeps both disc images byte-identical; a confirmed `format b:` gives B `BDOS.SYS` and the tools. `test_e2e_bdos_cmdtable` answers `y`, and its golden gains that line.
+- Decision D17; `format` row in `docs/05-bdos.md`. `FORMAT.PRG` 6,744 → 7,193 B.
+
+### Key decisions reflected in the diff
+- "The boot drive" is read as the current drive (bdio keeps no boot-drive record), and the confirmation also covers quick format.
+
+---
+
+## [213] Conditions branch on the CPU flags; constant compares without psh/pop — 2026-12-05
+
+Tags: `compiler` `bcos` `tests` `docs`
+PR: [#224](https://github.com/bcichonski/bc16/pull/224)
+Builds on: #211, #212, #214
+
+### What was built
+- `src/bc/bc_ast.py`: a comparison in `if`/`while` is one 16-bit `sub` plus one `jrx` to the false label, with no `cal :eq16|gt16|gteq16` and no 0/1 re-test. A constant goes into the immediate `sub csci, k` (k+1 for `>`/`<=`, the register form for k = 0xffff); `!X` flips the jump; a top-level `&&`/`||` jumps on its own flags; other expressions keep the truth test.
+- A constant-left compare is swapped and the operator mirrored in a condition (only `=`/`!=` in a value context), so it needs no `psh`/`pop`.
+- The helper contract (A = 1/0 with `Z` = 1 iff A = 0) is documented in `runtime.basm` and `bcos.basm` (comments only, ROM unchanged) and in docs 03/04.
+- New tests: `bc_condition_tests.py` (emitted shapes, unchanged value contexts, a truth table of about 2,000 cases on the CPU), `bc_compare_helpers_flags_tests.py`, and e2e `test_e2e_conditions.py` (area `compiler`, flat and `--obj`/blink). Five e2e goldens changed only in their progress-dot line.
+- Decision C22. All programs 273,127 → 254,901 B (−6.7 %), none grew; BDOS.SYS −8.2 %, BLINK −6.4 %.
+
+### Key decisions reflected in the diff
+- Value contexts are byte-identical (`!=`, `<`, `<=` still give 0/0x00ff); the operands of `&&`/`||` are not branched one by one, because B evaluates both.
+
+---
+
+## [214] Short variable access through runtime entries — 2026-12-05
+
+Tags: `compiler` `bdos` `build` `tests` `docs`
+PRs: [#222](https://github.com/bcichonski/bc16/pull/222), [#223](https://github.com/bcichonski/bc16/pull/223)
+Builds on: #105, #211
+
+### What was built
+- `src/bc/runtime.basm`: 8 entries (`vg16_m2`, `vg8_m1`, `vs16_0..2`, `vs8_0..2`), each `mov a, enc(k)` (`xor a` at 0) followed by an inlined copy of the shared `stackvar8*` body with its own `ret`, so an access is a 3-byte `cal :<entry>` that runs the same instructions as before. Entries call other sections with `cal`, not `clr`.
+- `src/bc/bc_ast.py`: table `SHORT_VAR_ENTRIES` is the single source of the ranges; programs that use no entry link none.
+- BLINK (`src/bcc64/blink.h`, `blink.b`): `#heap` 0xce00 → 0xcc00, tables moved down 0x200; `BL_SYMS` 480 → 512 B, `BL_REFS` 2,400 → 2,880 B.
+- New `docs/analysis/07-measurements/varaccess.py` (access histogram and entry choice under the BLINK-table cap); new `bc_short_var_tests.py`, updated frame/codegen/runtime-loader tests and goldens. #223 regenerated `shared_modules_ac1_run.golden.txt` after #222 merged with #212.
+- Decision C21, notes on G16 and C19, docs 03 and 06. All programs 296,348 → 281,182 B (−5.1 %).
+
+### Key decisions reflected in the diff
+- The set is capped at 8 entries by BLINK's tables (each ≤ 80 % on the BDOS.SYS link); the wider set waits for linker-provided entries (#220). Programs with few uses grow slightly (helloworld +38 B).
+
+---
+
+## [212] Block scopes in the function frame; constants loaded straight into ds:di — 2026-12-04
+
+Tags: `compiler` `tests` `docs`
+PR: [#221](https://github.com/bcichonski/bc16/pull/221)
+Builds on: #211
+
+### What was built
+- `src/bc/bc_ast.py`: every inner `{ }` block is a compile-time scope whose locals take frame slots and release them on close, so disjoint blocks share slots; the frame size is the high-water mark. Entering or leaving a block emits no code. Using a block local after its block is `Undeclared variable`.
+- An inner declaration that shadows an outer local or a parameter prints one warning on stderr (`variable x shadows an outer variable` / `… shadows parameter a`); output and exit code are unchanged.
+- A constant, char or string operand that must end in `dsdi` (the `#` peek operand, the right operand of `- / % < <= > >= << >>`) is loaded straight into it, with no `psh`/`pop` or copy through `cs:ci`.
+- New unit tests (`TestBlockScopes`, `TestShadowWarning`, codegen tests in `bc_frame_tests.py`/`bc_codegen_tests.py`) and e2e `test_e2e_blocks.py` (flat and object mode). Two goldens changed only in their progress-dot line.
+- G16, C2 and C8 amended; `docs/03-compiler.md`, `src/bc/CLAUDE.md`. All programs −2.4 %, all from the direct loads.
+
+---
+
+## [211] The callee moves the frame, not the caller (G16 ABI v2) — 2026-12-04
+
+Tags: `compiler` `abi` `bdos` `tests` `docs`
+PR: [#219](https://github.com/bcichonski/bc16/pull/219)
+Builds on: #209
+
+### What was built
+- `src/bc/bc_ast.py`: a function with a frame of F > 0 bytes does `STACKHEAD += F` at entry (long form from F ≥ 127) and `STACKHEAD -= F` before every `ret`, preserving `csci`. Callers store arguments at `STACKHEAD + 0, +1/+2, …` and `cal` with no move; a call nested in another call's argument list is wrapped by the bytes already stored.
+- Own variables are encoded at `offset − F` with the existing short/long forms; no runtime change. Assembly modules are unchanged apart from comments in `bdioa.basm` and `stdioa.basm`.
+- New `bc_frame_tests.py` (19 tests) and e2e `test_e2e_frame.py` (flat and `--obj` + blink: nested calls, recursion, `printf` with call arguments, early returns, a 142-byte frame); `bc_codegen_tests.py`/`bc_return_tests.py` updated; four goldens changed only in their progress-dot line.
+- G16 amended to ABI v2 with a history note; C2, docs 03/05/07, `src/bc/CLAUDE.md`. All programs 331,653 → 296,348 B (−10.6 %); BLINK −13.5 %, BASM gains about 4 KB of room.
+
+### Key decisions reflected in the diff
+- `STACKHEAD` points at the end of the running function's frame, so own offsets stay negative; passing the caller's frame size in a register was rejected (+2 B per call).
+
+---
+
+## [209] Re-baseline the BC64 compiler: three programs on one double-sided disc — 2026-12-03
+
+Tags: `compiler` `docs`
+PR: [#217](https://github.com/bcichonski/bc16/pull/217)
+Builds on: #105, #129
+
+### What was built
+- Doc 07 (`docs/analysis/07-self-hosted-compiler.md`): measured density (about 17 B per source line, 30 B per statement), where generated code goes and what each code-size lever saves; the compiler as exactly three programs BCC, BCC2, BCC3 with a hard budget of 30,640 B each; one double-sided development disc (#216); a speed budget (compile `helloworld` ≤ 30 M instructions, link ≤ 15 M).
+- Decision C20 (owner, 2026-12-03).
+- Roadmap 08: phase 3.1 gains the code-size steps #211–#214 and #216; phase 4 maps #106 → BCC, #107 → BCC2, #108 → BCC3.
+- New measurement scripts `docs/analysis/07-measurements/density.py` and `generated.py`.
+
+### Key decisions reflected in the diff
+- No fourth program: if BCC2 is over budget the fixes stay inside the three programs (hand-written `.basm`, moving work to BCC/BCC3, then the #17 code model).
+
+---
+
 ## [105] BLINK, the linker on the BC64 — 2026-12-02
 
 Tags: `bdos` `apps` `build` `tests` `docs`
