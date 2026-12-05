@@ -129,7 +129,7 @@ Register notation: `csci`/`dsdi` are 16-bit pairs, and `#dsdi` means "the buffer
 | `11` | `upchar` | `a` → upper-case `a` |
 | `12` | `nextword` | moves `dsdi` to the next word; `a` > 0 if one exists |
 | `13` | `nextval8` | scans `dsdi` for the value `ci`, at most `cs` bytes |
-| `14` | `fatal` | `a` = code; prints `fatal error XX at addr` and halts |
+| `14` | `fatal` | `a` = code; prints `fatal error XX at addr` and halts. Under bdos, slot `0x14` is redirected while a program runs: the program ends and the shell prompt returns (D19) |
 | `15` | `error` | `a` = code; prints `error XX` and continues |
 | `16` | `print_format` | `a` = byte; printed as hex or as a character depending on `var_param16` |
 | `17` | `str_cpy` | copy the string at `dsdi` to `csci` |
@@ -174,4 +174,5 @@ Register notation: `csci`/`dsdi` are 16-bit pairs, and `#dsdi` means "the buffer
 | `ce` | compatibility error: a routine removed in 1.2 was called |
 | `eX` | floppy drive errors (passed through from the drive status) |
 | `f0` | user quit (`q`) |
+| `fd` | division by zero in a B program (`/` or `%` by 0, C23) |
 | `ff` | unexpected system exception |

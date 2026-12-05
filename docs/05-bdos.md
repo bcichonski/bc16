@@ -126,7 +126,7 @@ the assembler takes no char immediates.
    the disc signature `BD 05 01 01`.
 3. bdos start-up:
    1. `bdio_install()` writes the address of the `bdio_call` stub into bcOS `os_metatab[0x37]` (`0x007a`), so programs
-      can call bdio through `os_metacall`;
+      can call bdio through `os_metacall`, and `bdio_fatal` into `os_metatab[0x14]` (`0x0034`, D19);
    2. prints `bDOS 1.1 shell`, `<free> bytes free`, `reading disc...`;
    3. selects drive A and reads its catalog.
 
@@ -135,7 +135,7 @@ the assembler takes no char immediates.
 | Address | Contents |
 |---|---|
 | `0x0000–0x0d6b` | bcOS 1.2 |
-| `0x0d80–0x0dd1` | bdio variables: last error, active drive, catalog scan state, free entry/track/sector (`0x0d84`–`0x0d86`), disc-full flag (`0x0d87`), gap end (`0x0d8a`, word), free sectors for `ls` (`0x0d8c`, word), `PMEMBUF_LEN` (`0x0d92`), file descriptor tables (write `0x0d94`, read `0x0da4`) |
+| `0x0d80–0x0dd1` | bdio variables: last error, active drive, catalog scan state, free entry/track/sector (`0x0d84`–`0x0d86`), disc-full flag (`0x0d87`), gap end (`0x0d8a`, word), free sectors for `ls` (`0x0d8c`, word), `PMEMBUF_LEN` (`0x0d92`), file descriptor tables (write `0x0d94`, read `0x0da4`), fatal-escape state (stack pointer `0x0dcc`, stack head `0x0dce`, original bcOS slot `0x14` `0x0dd0`, D19) |
 | `0x0dd2–0x0dfe` | shell command-line buffer (45 bytes). **Programs read their arguments from here** |
 | `0x0e00–0x0e7f` | temporary sector buffer (the boot sector is loaded here at boot) |
 | `0x0e80–0x0eff` | catalog scan sector buffer |
@@ -388,11 +388,19 @@ have one; every other code prints `unknown error` with its code.
 | `0xf1` | delete, setattr | drive (fdd) not ready | `unknown error` |
 | `0xf2` | delete, setattr | file not found | `unknown error` |
 | `0xf3` | fcreate, close | disc full: no free sector for a new file, or a write hit the end of the file's gap | `disc full` |
-| `0xf4`-`0xfe` | - | free (not assigned) | `unknown error` |
+| `0xf4`-`0xfc`, `0xfe` | - | free (not assigned) | `unknown error` |
+| `0xfd` | - | taken by the B runtime's division by zero (a bcOS fatal, not a bdio result, C23) | `fatal error fd at AAAA` |
 | `0xff` | open | no free file handle (`BDIO_FDESCRIPTOR_NUMBERFULL`) | `unknown error` |
 
 Close codes are not contiguous (`0xe2`, `0xe6`, `0xef`): `0xe7` stays the exec code, so the
 close save error moved to `0xef`.
+
+**Fatal escape (D19).** Under bdos a fatal error in a running program (a B division by zero, C23, or
+a runtime `fatal`) does not halt the machine. `bdio_run` records the CPU stack pointer and `sys_stackhead`
+in `0x0dcc` / `0x0dce`, and `bdio_install` redirects bcOS slot `0x14` to `bdio_fatal` (`bdioa.basm`),
+keeping the original address in `0x0dd0`. The handler prints `fatal error XX at AAAA`, then returns from
+`bdio_run`, so the shell prompt comes back. With no program running it runs the original `fatal`, which
+halts. The program's memory may be corrupted and its open file handles are not closed (#230).
 
 ## Shell
 

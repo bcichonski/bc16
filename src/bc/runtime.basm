@@ -10,6 +10,8 @@
 .extern sys_stackhead
 .extern sys_heaphead
 .global fatal
+.global divc
+.global modc
 .global printhex4
 .global printhex8
 .global printhex16
@@ -80,6 +82,36 @@ fatal:          psh ci
                 pop ci
                 cal :os_metacall
                 ret
+.sect divc
+;=============
+; DIVC(csci, dsdi) - checked csci / dsdi: the B operator / with a divisor
+; that may be 0 (#136, C23)
+; IN:   csci - dividend, dsdi - divisor; called with cal from the division site
+; OUT:  csci - result
+;       divisor 0 (O = 1): never returns, fatal error 0xfd; the site's return
+;       address is still on top of the stack, as for a direct cal :fatal
+;       (and sets N, so the jump into fatal is unconditional)
+divc:           div csci, dsdi
+                jrx o, :divc_zero
+                ret
+divc_zero:      mov a, 0xfd
+                and 0xfd
+                jrx n, :fatal
+.sect modc
+;=============
+; MODC(csci, dsdi) - checked csci % dsdi: the B operator % with a divisor
+; that may be 0 (#136, C23)
+; IN:   csci - dividend, dsdi - divisor; called with cal from the division site
+; OUT:  csci - result
+;       divisor 0 (O = 1): never returns, fatal error 0xfd; the site's return
+;       address is still on top of the stack, as for a direct cal :fatal
+;       (and sets N, so the jump into fatal is unconditional)
+modc:           mod csci, dsdi
+                jrx o, :modc_zero
+                ret
+modc_zero:      mov a, 0xfd
+                and 0xfd
+                jrx n, :fatal
 .sect printhex4
 ;=============
 ; PRINTHEX4(a) - prints hex number from 0 to f

@@ -102,7 +102,9 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
 - Optimisations live in `EXPRESSION_BINARY.emit` / `logic()`:
   - a constant or string-label operand that must end in `dsdi` is loaded straight into it (`context.hint_loaddsdi`,
     #212): the right operand of a binary operator, commutative or not (no push/pop), and the operand of `#` (`peek`);
-  - comparisons with `0` are short-circuited.
+  - comparisons with `0` are short-circuited;
+  - checked `/` and `%` (#136, C23): a divisor that may be 0 is `cal :divc` / `cal :modc` (runtime, fatal `0xfd`);
+    a non-zero numeric, char or string-label divisor stays inline `div`/`mod csci, dsdi` (`EXPRESSION_BINARY.emit`).
 
   The `poc/bcc-opts*` branches contain earlier optimisation experiments.
 
