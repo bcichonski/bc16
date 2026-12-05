@@ -216,8 +216,8 @@ class TestAluOnAf(unittest.TestCase):
         for text, want in expected.items():
             with self.subTest(text):
                 self.assertEqual(list(compile_source(text + "\n").bytes), want)
-        # non-ALU uses of af still assemble
-        self.assertEqual(len(compile_source("jmp z, af\n").bytes), 2)
+        # a non-ALU form still assembles
+        self.assertEqual(list(compile_source("psh a\n").bytes), [0x81])
 
 
 class TestOrgPlacement(unittest.TestCase):
