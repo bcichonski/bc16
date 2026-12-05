@@ -98,3 +98,4 @@ and the `--lst`/`--map` flags as subprocesses).
   and register forms) is rejected in `emit` with a `cannot encode` error (A8 in
   `docs/specs/memory/design-decisions.md`). Keep that check; `af` is not a 16-bit pair.
 - `clr pair` (the relative call) takes only the pairs `csci`, `dsdi` and `sssi`. `clr af` and any other non-pair are rejected in `emit` with a `cannot encode` error, because the offset from `af` would include the flags (A9 in `docs/specs/memory/design-decisions.md`). Keep that check.
+- The register forms of `cal` and `jmp` take only `csci`, `dsdi` and `sssi`, and `jrx t, r` only a register of them (`cs ci ds di ss si`). `cal af`, `jmp t, af`, `jrx t, a`, `jrx t, f` and any other non-pair are rejected in `emit` with a `cannot encode` error, before any byte (A16 in `docs/specs/memory/design-decisions.md`; the check is shared with `clr`, `check_pair_target`). Keep that check; BASM applies the same rule.

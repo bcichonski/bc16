@@ -297,9 +297,6 @@ def jump_cases():
     prog, idx = FWD_TEMPLATE('jmp z, sssi')
     cases.append(Case('jmp sssi z taken', 'mJMP', prog, 2, idx=idx, flags={'z': 1},
                       regs={'sssi': TARGET}, pc=TARGET))
-    # `af` is A:F and F holds the flags (z=1 -> F = 0x01), so with A = 0 the target is 0x0001
-    cases.append(Case('jmp af z taken', 'mJMP', ['nop', 'jmp z, af', 'nop'], 2, idx=1,
-                      flags={'z': 1}, regs={'a': 0}, pc=0x0001))
     return cases
 
 

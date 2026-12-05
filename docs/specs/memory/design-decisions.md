@@ -611,7 +611,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Usage:**
   - the register forms of `clr` take the pairs `csci`, `dsdi` and `sssi`; `clr :label` is unchanged;
   - `clr af` is a `cannot encode` diagnostic that gives the reason; any other non-pair (`clr aci`, `clr ssci`) reports `'aci' is not a pair for clr (use csci, dsdi or sssi)`. No bytes are emitted for the line, and assembly goes on (`docs/02-assembler.md`, Errors);
-  - `cal af`, `jmp t, af` and `jrx t, af` still assemble to `A:F` (unchanged here; a possible follow-up);
+  - `cal af`, `jmp t, af` and `jrx t, a` / `jrx t, f` are rejected the same way since #160 (A16);
   - BASM must apply the same rule when it exists (`docs/analysis/08-self-hosted-roadmap.md`, step 13).
 - **Trade-offs:** no CPU change: a hand-encoded `A1 1B` still runs and calls relative to `A:F`, so only the assembler refuses to produce it. Odd concatenations such as `clr ssci` that used to assemble are now errors; no repo source used them, so no program changes bytes.
 
@@ -1831,3 +1831,12 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   inline variable access, only changes how generated code reads variables, so it stays compatible). Version 2 moves the frame
   once per function instead of once per call site, which saves code (#211), but a function that is called from few places and
   has a large frame gains little. Nested calls still need a wrap. All registers being caller-saved costs extra pushes in callers.
+
+### A16. cal, jmp and jrx take no a:f target
+- **Purpose:** `cal pair`, `jmp t, pair` and `jrx t, reg` read an address or offset from a pair. The assembler rejects `a:f` there, and any other operand that is not one of the pairs `csci`, `dsdi`, `sssi`, with a positioned `cannot encode` error that says why, like `clr` (A9).
+- **Rationale:** the owner confirmed on #160 (2026-12-05: "i confirm changes, no need to stop"). `f` holds the flags, so a target or offset read from `a:f` is unpredictable (same reasoning as A8 and A9). The check also closes the silent encodings of non-pairs: `jmp z, ssci` assembled as `sssi`, and `jrx z, pc` assembled as `E2 8F`.
+- **Usage:**
+  - the register forms of `cal` and `jmp` take `csci`, `dsdi` or `sssi`; `jrx t, r` takes one register of those pairs (`cs ci ds di ss si`; the `jrx` register syntax is unchanged, it names the pair by one register, so the issue's `jrx t, af` is still a syntax error and the `a:f` forms that assembled are `jrx t, a` and `jrx t, f`). Label forms are unchanged;
+  - `cal af`, `jmp t, af`, `jrx t, a` and `jrx t, f` are `cannot encode` diagnostics that give the reason and suggest a pair; any other non-pair (`cal ssci`, `jmp z, aci`) reports `'ssci' is not a pair for cal (use csci, dsdi or sssi)`, and `jrx z, pc` reports `'pc' is not a register of a pair for jrx (...)`. The check runs before any byte is emitted, and assembly goes on (`docs/02-assembler.md`, Errors);
+  - BASM applies the same rule (its generic `bad operand` message).
+- **Trade-offs:** no CPU change: a hand-encoded `A0 10`, `60 01` or `E2 81` still runs, so only the assembler refuses to produce it. No repo source used the rejected forms, so no program changes bytes.

@@ -46,7 +46,7 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   `src/bc/code_size.csv`).
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
   Measure before adding.
-- **BASM.PRG has 8,262 bytes of room left** (the linked image is 24,378 of 32,640 bytes; the flat compile, the `bcc64/basm` row of `src/bc/code_size.csv`, is 6 bytes
+- **BASM.PRG has 8,074 bytes of room left** (the linked image is 24,566 of 32,640 bytes; the flat compile, the `bcc64/basm` row of `src/bc/code_size.csv`, is 6 bytes
   longer; BASM2.PRG has 10,608 left, 22,032 bytes after #188; its name table holds 142 names of 8 characters). Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
 - `blink.b` and `blink.h`: BLINK.PRG (#105, C19). Includes only the bdos libraries (no RDR, PRE or BOFW). `src/blink.py` is its spec. The memory map
   is in `blink.h`; the code must end below `#heap 0xcc00`. A change must be measured with `scripts/code_size.py` (row `bcc64/blink`).
