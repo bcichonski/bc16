@@ -93,6 +93,8 @@ MODULE_AREA = {
     "test_e2e_bcc64_blink_errors": "bcc64",
     "test_e2e_bcc64_blink_link": "bcc64",
     "test_e2e_bcc64_blink_bdos": "bcc64",
+    "test_e2e_bcc64_blink_basm2": "bcc64",
+    "test_e2e_bcc64_blink_basm": "bcc64",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
@@ -145,6 +147,8 @@ SLOW = (
     "test_e2e_basm_lib_1",
     "test_e2e_shared_modules",
     "test_e2e_bcc64_blink_bdos",
+    "test_e2e_bcc64_blink_basm2",
+    "test_e2e_bcc64_blink_basm",
 )
 
 # Source pins: the repo paths only one slow module checks. With --changed, the quick tier runs a
