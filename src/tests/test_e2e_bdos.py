@@ -30,7 +30,7 @@ class BdosShellTests(unittest.TestCase):
         self.check("bdos_boot", [b"bDOS 1.1 shell", b"A>exit", b"bye!"])
 
     def test_ls_lists_catalog(self):
-        self.check("bdos_ls", [b"A>ls"] + CATALOG_LINES + [b"EC catalog entries free"])
+        self.check("bdos_ls", [b"A>ls"] + CATALOG_LINES + [b"ED catalog entries free"])
 
     def test_cat_prints_text_file(self):
         self.check("bdos_cat", [b"A>cat -c test.b"] + TEST_B_TEXT)

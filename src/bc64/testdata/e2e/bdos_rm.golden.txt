@@ -9,7 +9,7 @@ bcOS 1.2
 <dots>
 listing files of drive A:
 HELLOWRD.PRG -R-X SIZE TT SS LL
-ED catalog entries free; XXXX sectors free...
+EE catalog entries free; XXXX sectors free...
 A>exit
 bye!
 
