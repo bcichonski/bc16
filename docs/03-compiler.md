@@ -123,7 +123,7 @@ From tightest to loosest binding. Operators on the same level evaluate left to r
 | Level | Operators | Notes |
 |---|---|---|
 | 1 | `#e`, `!e`, `~e` | `#` reads the 16-bit big-endian word at address e; `!` is logical not (result 0/1); `~` is bitwise not. **A unary operator applies to the whole rest of the expression**, so `!a = b` means `!(a = b)` |
-| 2 | `*` `/` `%` | 16-bit hardware mul/div/mod |
+| 2 | `*` `/` `%` | 16-bit hardware mul/div/mod. `/` and `%` check the divisor (C23): a zero divisor is fatal error `fd` at the site; under bdos the program ends and the shell prompt returns, elsewhere the machine halts. Non-zero constant divisors are not checked |
 | 3 | `+` `-` | |
 | 4 | `&` `\|` | bitwise |
 | 5 | `<<` `>>` | |
@@ -538,7 +538,7 @@ The table below lists the routines:
 | Group | Routines |
 |---|---|
 | OS bridge | `os_metacall`-based calls into bcOS (see [04-bcos.md](04-bcos.md)); `src/bc/tests/bc_runtime_bcos_tests.py` checks the runtime's `.def` addresses and metacall indices against `bcos.basm` |
-| Printing / errors | `fatal`, `printhex4/8/16`, `print_newline`, `printstr` |
+| Printing / errors | `fatal`, `divc`, `modc` (checked `/` and `%`, C23: a zero divisor is fatal `0xfd`), `printhex4/8/16`, `print_newline`, `printstr` |
 | Memory | `poke16`, `peek16`, `mfill`, `mem_cpy`, `mseek` |
 | Strings and parsing | `readstr`, `nextword`, `nextval8`, `upchar`, `str_cpy`, `str_len8`, `strncpy`, `parsehex4/8/16` |
 | Comparisons | `gt16`, `gteq16`, `eq16` (return `a` = 1/0 and `Z` = 1 iff `a` = 0, so a caller can branch on the flag right after the call; `mseek` relies on this: `clr :gteq16`, `jmr nz`) |

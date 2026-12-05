@@ -85,6 +85,7 @@
 //   disc full  0xf3 (fcreate: no free sector; fclose: a write hit the end
 //   of the file's gap)
 //   0xe5 retired (never reuse), 0xf4..0xfe free, 0xff = no free handle.
+//   Of these, 0xfd is taken: the B runtime's division-by-zero fatal (G7).
 // bdio_printexecres names only some codes; the others print "unknown error".
 #define BDIO_FOPEN_FNAME_NOTFOUND 0xe0
 #define BDIO_FOPEN_FDD_NOT_READY 0xe1
@@ -145,6 +146,17 @@
 #define BDIO_VAR_PMEMBUF_LEN 0x0d92
 #define BDIO_VAR_FDESCTAB_WRITE 0x0d94
 #define BDIO_VAR_FDESCTAB_READ 0x0da4
+// Fatal escape (metacall 0x14 while a program runs, bdioa.basm): the free
+//   tail after the read descriptor table (4 x BDIO_FDESCRIPTOR_LEN from 0x0da4
+//   = 0x0da4..0x0dcb), below BDIO_CMDPROMPTADDR.
+// word: CPU stack pointer (ss:si) at bdio_run's entry; 0 = no program runs
+#define BDIO_VAR_FATAL_SP 0x0dcc
+// word: bdos's sys_stackhead at bdio_run's entry
+#define BDIO_VAR_FATAL_STACKHEAD 0x0dce
+// word: the original bcOS slot 0x14 (fatal) address, saved by bdio_install
+#define BDIO_VAR_FATAL_ORIG 0x0dd0
+// bcOS os_metatab entry 0x14 (fatal): 0x000c + 2 * 0x14
+#define BDIO_BCOS_FATALSLOT 0x0034
 #define BDIO_FDESCBUF_ADDR 0x5d00
 
 #define BDIO_CMDPROMPTADDR 0x0dd2

@@ -106,7 +106,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Usage:**
   - `0x00` = ok;
   - error codes are grouped by high nibble: `0x0X` command errors, `0xcX` catalog,
-    `0xeX` drive/file, `0xfX` system;
+    `0xeX` drive/file, `0xfX` system (`0xfd` is the B division by zero, C23);
   - bdio results: a value `< 0xe0` is a file handle, `>= 0xe0` is an error;
   - one value per meaning: a code never has two meanings. A retired value is never reused
     (`0xe5` is retired; drive not ready on open is `0xe1`, the owner's choice, #38);
@@ -380,11 +380,11 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - test it right after the operation with `jrx o` or `jmp o`;
   - an unknown `EXT` sub-opcode prints one stderr line, `EXT at XXXX: unknown sub-opcode 0xN, CPU stopped`,
     changes nothing and stops the CPU; a headless run writes `bc64.dmp` and exits 0;
-  - code that divides must test `O` itself. The B compiler's `/` and `%` do not check it today, so
-    `x / 0` gives `x` in B (#136).
-- **Trade-offs:** the unchanged destination and the choice of `O` are provisional until the owner
-  confirms them (#136). A program that ignores `O` gets a plausible-looking result. A clean stop hides
-  the problem from the running program, but the stderr line and the dump show it.
+  - code that divides must test `O` itself. The B compiler's `/` and `%` do test it: a zero divisor is
+    a fatal error (C23, #136).
+- **Trade-offs:** the owner confirmed the destination unchanged (#136), as the rule that requires the
+  least work and is compatible with the old behaviour. A program that ignores `O` gets a plausible-looking
+  result. A clean stop hides the problem from the running program, but the stderr line and the dump show it.
 
 ### E11. `Z` and `N` describe the stored result; `C` and `O` still use the unwrapped result
 - **Purpose:** a program can test "the register became zero" with `jmp z` after an operation that wraps
@@ -1253,6 +1253,27 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     (2) the operands of `&&`/`||` are not branched on individually, because that needs short-circuit evaluation, which B does not have (both
     operands are evaluated, side effects included); only the final `&&`/`||` branches on its flags.
 
+### C23. `/` and `%` check a zero divisor through `divc` / `modc` (#136)
+- **Purpose:** a B program that divides by zero stops with a readable fatal error instead of silently
+  getting its dividend back.
+- **Rationale:** E10 gives `O` = 1 and the destination unchanged on a zero divisor, and the old
+  `div csci, dsdi` never tested it. The owner chose a runtime error (issue #136 comment, 2026-12-05),
+  consistent with the existing `fatal` (O4): the check goes through the runtime `fatal` path with code
+  `0xfd`. A shared routine per site costs one byte more than the 2-byte register `div`; an inline
+  `jrx o` would cost four.
+- **Usage:**
+  - `EXPRESSION_BINARY.emit` (`bc_ast.py`) checks a divisor unless it is a non-zero numeric or char
+    constant or a string label: those keep the inline `div csci, dsdi` / `mod csci, dsdi`;
+  - every other divisor (variable, expression, call, constant `0`) is loaded into `dsdi` as before,
+    then `cal :divc` or `cal :modc` (`runtime.basm`). The routine does the `div`/`mod`; when `O` = 1
+    it sets `a` = `0xfd` and jumps into `fatal`, so the printed address is the site's return address;
+  - the output is `fatal error fd at AAAA`; under bdos the program ends and the shell prompt returns
+    (D19), elsewhere the machine halts;
+  - the result in `csci` is the same as before for a non-zero divisor.
+- **Trade-offs:** each checked site costs one byte, and programs that divide by a variable also carry
+  the two routines. The code-size log is not recorded: the estimated change is far below 2 % (owner
+  rule #158). A constant divisor is checked only when it is `0`, which is known at compile time.
+
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at about `0x0d6b`, and bdos
   variables start at `0x0d80`).
@@ -1300,8 +1321,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   corrupted state.
 - **Usage:**
   - `error` (`0x15`) for recoverable problems such as a bad argument or a tape error;
-  - `fatal` (`0x14`) for quit (`0xf0`), compatibility (`0xce`) and unexpected errors
-    (`0xff`);
+  - `fatal` (`0x14`) for quit (`0xf0`), compatibility (`0xce`), unexpected errors
+    (`0xff`) and a B division by zero (`0xfd`, C23); under bdos a running program's `fatal` ends the
+    program and returns to the shell (D19);
   - new codes go in `bcos.md` and `docs/04-bcos.md`.
 - **Trade-offs:** messages are just codes ("error 03"); the user needs the docs to read them.
 
@@ -1596,6 +1618,29 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Rejected alternatives:** a two-entry quick catalog (`BOOT.BIN` and `DISC.CAT` only: it drops `BDOS.SYS`, so the disc is no longer a system disc and `format -q` refuses it next time); changing bdio's allocator (it never allocates below 0xc0) or the boot loader (`boot.basm` reads 0x20..0xbf): both change shared code for one tool.
 - **Trade-offs:** a quick format keeps the old `BDOS.SYS` sectors, so it does not reclaim their space; the full format copies one more file range, so `format` grows (`FORMAT.PRG` from 7193 to about 7994 bytes, +11 %, recorded in `src/bc/code_size.csv`); the golden of `test_e2e_bdos_cmdtable` shows the new quick-format output.
 - **Related:** D17, D12, the disc layout in `src/disc.bddmanifest` (`BDOS.SYS at=2/0 max=160`).
+
+### D19. Under bdos a runtime fatal ends the program and returns to the shell (#136)
+- **Purpose:** a fatal error in a B program (C23 division by zero, or any runtime `fatal`) returns the
+  user to the shell instead of halting the machine.
+- **Rationale:** the owner asked that `fatal` escape to bdos and accepted that memory may be corrupted
+  (#136). bdos loads and runs the program, so the shell is the place to return to. Outside bdos, and
+  when no program runs, the old halt stays.
+- **Usage:**
+  - `bdio_run` (`bdioa.basm`, D13) saves the CPU stack pointer (`ss:si`) in `BDIO_VAR_FATAL_SP`
+    (`0x0dcc`) and bdos's `sys_stackhead` in `BDIO_VAR_FATAL_STACKHEAD` (`0x0dce`) before it calls the
+    program. A non-zero saved stack pointer means a program runs; a normal return clears it;
+  - `bdio_install` (shell start-up) saves bcOS slot `0x14` (`fatal`, table address `0x0034`) in
+    `BDIO_VAR_FATAL_ORIG` (`0x0dd0`) and writes `bdio_fatal` into that slot, as it does for slot `0x37`;
+  - `bdio_fatal` with no program running jumps to the saved original `fatal`: the output and the halt
+    are as before. With a program running it prints `fatal error XX at AAAA` (AAAA is the caller of the
+    runtime `fatal`), restores `sys_stackhead` and the CPU stack pointer, clears the record and returns
+    as `bdio_run` does, so the shell prompt comes back;
+  - when the shell leaves to bcOS (`bcos`), `bdos.b` puts the original slot back, so a later metacall
+    `0x14` never enters an abandoned bdos image; `exit` halts anyway;
+  - bcOS's own direct `cal :fatal` (monitor `q`, `os_end`, `os12_comperror`) does not use the slot and
+    still halts.
+- **Trade-offs:** the program's memory may be corrupted after the escape, and its open file handles are
+  not closed (follow-up #230). bdos's own faults still halt, because no program is running then.
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).

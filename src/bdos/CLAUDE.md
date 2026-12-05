@@ -28,6 +28,9 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
   command line into `0x0dd2` and runs `NAME.PRG` at `0x6000`, from the active drive, else from the other
   drive (from X for `X:NAME`). It `#include`s
   `bdio.b`, the actual I/O layer (`bdio.h` and `bdio.o` in the object build).
+- **Fatal escape (D19):** `bdio_install` also redirects bcOS slot `0x14` (`fatal`) to `bdio_fatal` in `bdioa.basm`.
+  While a program runs, it ends the program and returns to the shell; the original is kept at `0x0dd0` and `bcos`
+  (`bdos.b`) puts it back.
 - **User programs** reach bdio only through `bdosh.b`. Its wrappers set `F=0x37`,
   `A=call`, `CSCI=param1`, `DSDI=param2` and call `os_metacall`. The stub `bdio_call`
   (in `bdioa.basm`, D13) passes `A`, `CSCI` and `DSDI` to the B function `bdio_dispatch` in `bdio.b`, which dispatches on `A`.
