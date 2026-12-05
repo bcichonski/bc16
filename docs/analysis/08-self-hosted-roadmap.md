@@ -253,4 +253,4 @@ double-sided (#216).
 | ~~#41~~ | ~~placement of a new file~~: decided in #41 (largest gap, `disc full`, D12); defrag later | step 25 |
 | #127 | **Decided (2026-11-30):** `asm "…"` stays as a host-only extension behind `--asm-extensions`, not usable in shared code ([C18](../specs/memory/design-decisions.md)) | step 45 |
 | [07](07-self-hosted-compiler.md#risks-and-open-questions) | ~~texted records as the official source format~~: decided in #129 — TextEd records are the official source format (D16) | phase 4 |
-| [07](07-self-hosted-compiler.md#risks-and-open-questions) | keep precedence quirks; is self-hosting a goal | phase 4 |
+| [07](07-self-hosted-compiler.md#risks-and-open-questions) | ~~keep precedence quirks~~: settled by #18 (B 1.5 uses C precedence, C24); is self-hosting a goal | phase 4 |

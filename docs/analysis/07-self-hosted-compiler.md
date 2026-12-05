@@ -386,7 +386,7 @@ What BCC2 has already done, so BCC3 doesn't have to:
   For a variadic function the argument count is stored first, as a constant.
 - **Operators are sequenced.** `a + b` is: a, `PUSH`, b, `POPD`, `BIN +`. `a - b` is: a,
   `PUSH`, b, `SWAP`, `BIN -`. `a + 5` is: a, `LDCD 5`, `BIN +`. This is where the host's
-  constant shortcuts are decided, and the precedence quirks are in the order of the
+  constant shortcuts are decided, and where B 1.5's C precedence (#18) fixes the order of the
   operations.
 - **Control flow is labels and jumps.** `if` is the condition, `JZ n`, the block, `LABEL n`;
   with `else` a `JMP` and a second label. `while` is `LABEL a`, the condition, `JZ b`, the
