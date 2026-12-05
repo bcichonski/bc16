@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 import e2e_harness as h
+import ftool_mkdisc
 
 # ~10x the measured need (about 2M instructions for a handful of commands).
 LIMIT = 50000000
@@ -57,6 +58,36 @@ class LsFreeSectorsTests(unittest.TestCase):
             expected = TOTAL_SECTORS - end
             self.assertEqual(base - added.length, expected)
             self.assertEqual(expected, run_ls(grown))
+
+
+def run_ls_entries_free(disk_path):
+    """Run `ls` on disk_path (use a temp copy); return the printed free catalog entries (an int)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        script = os.path.join(tmp, "ls_entries.in.txt")
+        with open(script, "w", newline="\n") as handle:
+            handle.write("ls\nexit\n")
+        out = h.run_session("ls_entries", script, disks={"a": disk_path}, max_instructions=LIMIT)
+    h.assert_markers(out, [b"A>ls", b"catalog entries free", b"bye!"])
+    match = FREE_LINE.search(out)
+    if match is None:
+        raise AssertionError("no free-entries line in output:\n%s" % h._tail(out))
+    return int(match.group(1), 16)
+
+
+class LsFreeEntriesTests(unittest.TestCase):
+    def test_built_os_disc_free_entries_match_layout(self):
+        expected = ftool_mkdisc.CATALOG_ENTRIES - len(h.planned_entries())
+        self.assertGreater(expected, 0)
+        self.assertEqual(expected, run_ls_entries_free(h.OS_DISK))
+
+    def test_full_catalog_reports_no_entries_free(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            full = os.path.join(tmp, "full.bdd")
+            shutil.copyfile(h.OS_DISK, full)
+            for number in range(ftool_mkdisc.CATALOG_ENTRIES - len(h.planned_entries())):
+                h.disc_put(full, "F%d.TXT" % number, b"x")
+            self.assertEqual(ftool_mkdisc.CATALOG_ENTRIES, len(h.read_catalog(full)))
+            self.assertEqual(0, run_ls_entries_free(full))
 
 
 if __name__ == "__main__":
