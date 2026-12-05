@@ -298,5 +298,7 @@ byte main()
         bdos_halt();
     }
     
+    // back to bcOS: its fatal goes into slot 0x14 again (bdio_install)
+    memcpy(BDIO_VAR_FATAL_ORIG, BDIO_BCOS_FATALSLOT, 2);
     eject();
 }

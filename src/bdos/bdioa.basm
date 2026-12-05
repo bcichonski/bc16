@@ -1,6 +1,6 @@
 ; bdioa.basm - assembly routines of bdio.b (FDD port, stack head getters,
-;   program run, slot 0x37 install + the bdio_call entry stub), one .sect
-;   per routine.
+;   program run, slot 0x37 + 0x14 install with the bdio_call entry stub and
+;   the bdio_fatal escape), one .sect per routine.
 ; Written from the compiled bodies of the former B functions with asm text, so
 ;   the bytes are the same.
 ; bc (flat build) pastes the sections a program uses (#link bdioa); bc --obj +
@@ -23,6 +23,10 @@
 .extern stackvar8st8
 .extern stackvar8st16
 .extern F_bdio_dispatch
+.extern print_newline
+.extern printstr
+.extern printhex8
+.extern printhex16
 .sect F_bdio_getstate
 F_bdio_getstate:
                 mov cs, 0x00
@@ -56,18 +60,62 @@ F_bdio_fddout:
                 out #di, a
                 ret
 .sect F_bdio_run
+; bdio_run(addr) calls the program at addr. Before the call it records bdos's
+;   sys_stackhead and the CPU stack pointer (its return frame into the caller
+;   on top) for bdio_fatal; a non-zero saved stack pointer means "a program
+;   runs". A normal return clears it.
 F_bdio_run:
+                .def bdio_run_sp, BDIO_VAR_FATAL_SP
+                .def bdio_run_sh, BDIO_VAR_FATAL_STACKHEAD
+                .mv dsdi, :sys_stackhead
+                cal :peek16
+                .mv dsdi, :bdio_run_sh
+                cal :poke16
+                mov cs, ss
+                mov ci, si
+                .mv dsdi, :bdio_run_sp
+                cal :poke16
                 mov a, 0x00
                 cal :stackvar8gt16
                 cal csci
+                mov cs, 0x00
+                mov ci, 0x00
+                .mv dsdi, :bdio_run_sp
+                cal :poke16
                 ret
 ; bdio_install writes bdio_call into bcOS slot 0x37 (BCOSMETA_BDOSCALLADDR
 ;   0x007a, bdosh.h). bdio_call is in this section, so it comes along.
+; It also saves bcOS slot 0x14 (fatal, 0x0034) in BDIO_VAR_FATAL_ORIG and
+;   writes bdio_fatal there (also in this section); the shell's bcos command
+;   puts the saved address back. A slot that already holds bdio_fatal (bdos
+;   booted again without bcos) keeps the saved original. No program runs yet.
 .sect F_bdio_install
 F_bdio_install:
                 .mv csci, :bdio_call
                 .def bdio_slotaddr, 0x007a
+                .def bdio_fatalsp, BDIO_VAR_FATAL_SP
+                .def bdio_fatalsh, BDIO_VAR_FATAL_STACKHEAD
+                .def bdio_fatalorig, BDIO_VAR_FATAL_ORIG
+                .def bdio_fatalslot, BDIO_BCOS_FATALSLOT
                 .mv dsdi, :bdio_slotaddr
+                cal :poke16
+                .mv dsdi, :bdio_fatalslot
+                cal :peek16
+                .mv dsdi, :bdio_fatal
+                mov a, cs
+                sub ds
+                jmr nz, :bdio_install_save
+                mov a, ci
+                sub di
+                jmr z, :bdio_install_slot
+bdio_install_save: .mv dsdi, :bdio_fatalorig
+                cal :poke16
+bdio_install_slot: .mv csci, :bdio_fatal
+                .mv dsdi, :bdio_fatalslot
+                cal :poke16
+                mov cs, 0x00
+                mov ci, 0x00
+                .mv dsdi, :bdio_fatalsp
                 cal :poke16
                 ret
 ; bdio_call: entered by bcOS (os_metacall, F=0x37), not by a B call. A, CSCI
@@ -92,3 +140,53 @@ bdio_call:      psh a
                 cal :stackvar8st8
                 cal :F_bdio_dispatch
                 ret
+; bdio_fatal: entered by bcOS for metacall 0x14 (fatal, A = code), not by a
+;   B call. No program runs: continue into the saved bcOS fatal with the same
+;   registers and stack (print + halt, as before). A program runs: print the
+;   bcOS fatal line, end the program and return as bdio_run returns, so the
+;   shell goes on. The address printed is the return address of the call to
+;   the runtime fatal, the 5th call frame (3 bytes: tag, hi, lo) from the top
+;   on entry: bdio_fatal <- var_oscall <- os_call <- os_metacall <- the
+;   runtime fatal (no frame of its own) <- the caller; its hi byte is at
+;   ss:si + 14. Then bdos's sys_stackhead and ss:si get their bdio_run values
+;   back (the program's memory may be corrupted; its handles stay open).
+bdio_fatal:     psh a
+                .mv dsdi, :bdio_fatalsp
+                cal :peek16
+                mov a, cs
+                or ci
+                jmr nz, :bdio_fatal_prog
+                .mv dsdi, :bdio_fatalorig
+                cal :peek16
+                pop a
+                psh ci
+                psh cs
+                ret
+bdio_fatal_prog: cal :print_newline
+                .mv dsdi, :bdio_fatal_msg
+                cal :printstr
+                pop a
+                cal :printhex8
+                .mv dsdi, :bdio_fatal_at
+                cal :printstr
+                mov ds, ss
+                mov di, si
+                add dsdi, 0x000e
+                cal :peek16
+                cal :printhex16
+                cal :print_newline
+                .mv dsdi, :bdio_fatalsh
+                cal :peek16
+                .mv dsdi, :sys_stackhead
+                cal :poke16
+                .mv dsdi, :bdio_fatalsp
+                cal :peek16
+                mov ss, cs
+                mov si, ci
+                mov cs, 0x00
+                mov ci, 0x00
+                .mv dsdi, :bdio_fatalsp
+                cal :poke16
+                ret
+bdio_fatal_msg: .db 'fatal error ', 0x00
+bdio_fatal_at:  .db ' at ', 0x00

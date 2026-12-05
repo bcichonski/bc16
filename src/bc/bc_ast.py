@@ -838,6 +838,11 @@ class EXPRESSION_BINARY(Instruction):
                 if not self.logic(context, elem[0], elem[1]):
                     raise CompilerError("Unknown binary operator '{0}'".format(elem[0]))
                 continue
+            if lib in ('div', 'mod') and not (isTermWithConst(elem[1]) and not isTermWithConstNumber(elem[1], 0)):
+                # a divisor that may be 0 (#136, C23): checked routine, fatal 0xfd on a zero divisor
+                context.emit("""
+                    cal :{0}c""".format(lib))
+                continue
             context.emit("""
                 {0} csci, dsdi""".format(lib))
 
