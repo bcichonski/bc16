@@ -40,7 +40,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - shell command line: `0x0dd2`
   - boot sector: `0x0e00`
   - bdos: `0x0f00`
-  - file buffers: `0x5d00`
+  - file buffers: `0x5c00` (`0x5c00–0x5dff`, 4 × 128 bytes)
+  - used-sector map: `0x5e00–0x5eff` (256 bytes, one bit per sector, D12)
+  - `0x5f00–0x5fcf`: unused; heap `0x5fd0`, temporary file-name buffer `0x5fe0`
   - user programs: `0x6000`
   - CPU stack: from `0xfffe`, downwards
   - `0xffff`: `KIL` (reserved, the ultimate stop)
@@ -48,7 +50,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   Constants live in `bdioh.b`, `boot.basm`, and each program's `#code`/`#heap`. A change
   to the map is a cross-cutting story: update all of them plus `docs/05-bdos.md`.
   The map is checked at build time: `boot.basm` asserts the boot sector size (`<= 0x0e80`), the
-  compiler asserts every program's image ends below its `#heap` and `bdos.b` ends below `0x5d00`
+  compiler asserts every program's image ends below its `#heap` and `bdos.b` ends below `0x5c00`
   (`#codelimit`), and bcOS's asserts follow once #30 lands (#8). The symbol maps of a build are
   checked against this table by `python3 scripts/check_memory_map.py` (its test builds fresh maps), #9.
 - **Trade-offs:** one program at a time. Growth in bcOS or bdos forces coordinated address
@@ -221,7 +223,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     `; bc81asmc map NAME.prg (linked by blink)`, then `; org 0xHHHH end 0xHHHH` (`#code` and `__end`), then one
     `0xHHHH label NAME` line per global symbol (`__end`, and `__heap` when defined), sorted by address, then name. It is
     written only by a clean link, through a temp file, so an error creates no map and leaves an old one as it was.
-    `scripts/check_memory_map.py` reads it; a linked `bdos.map` has no `sys_codeend`, so it is checked by `__end < 0x5d00`.
+    `scripts/check_memory_map.py` reads it; a linked `bdos.map` has no `sys_codeend`, so it is checked by `__end < 0x5c00`.
 - **Trade-offs:** requiring `F_main` also for an assembly-only program is the conservative reading of the issue, and `__heap`
   without a `#heap` is undefined rather than an error: both are assumptions to revisit with #121. There is no `disc full` check
   (no disc on the host; BLINK has it, phase 3), no library archive (`LIBB.L`, later) and no dependence on #188: the linker reads
@@ -725,7 +727,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - supersedes the note in A14 that `ad` records have no assembler syntax.
   - identifiers may start with `_` (A2, T5), so an object can reference the linker symbols `__end` and `__heap` (G17) with `.extern` and `:name`; flat builds are unchanged.
 - **Usage:**
-  - `#code 0x6000`, `#heap 0xf000`, `#codelimit 0x5d00` in a `.basm` (or `.b`) file; `bc81asmc --dump file.o` shows them as `ADDR`;
+  - `#code 0x6000`, `#heap 0xf000`, `#codelimit 0x5c00` in a `.basm` (or `.b`) file; `bc81asmc --dump file.o` shows them as `ADDR`;
   - the syntax and the error text are in `docs/02-assembler.md`, "`#code`, `#heap` and `#codelimit`".
 - **Trade-offs:** the assembler does not check that the addresses make sense (a `#heap` below `#code`, or a
   `#codelimit` past the heap): that is the linker's check (`blink.py`, "conflicting" and "image end" errors), not the
@@ -1396,7 +1398,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Usage:**
   - 1 write and 3 read file descriptors in fixed tables (`0x0d94`, `0x0da4`), 10 bytes
     each;
-  - one 128-byte buffer per handle at `0x5d00`;
+  - one 128-byte buffer per handle at `0x5c00` (write handle, then 3 read handles);
   - sector buffers at `0x0e00`/`0x0e80`;
   - opening more files returns an error rather than allocating;
   - `malloc` (`stdmem.b`) is for user programs, which choose their own `#heap`.
@@ -1473,8 +1475,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Purpose:** reuse the sectors that `rm` frees, so a disc no longer fills up for good after a few create and delete cycles, without moving any file.
 - **Rationale:** the size of a file is unknown when it is created, so a rule that picks a gap that fits would need the size up front, and growing a file in place would move others. Choosing the largest gap and never moving a file touches no other file; the cost is that a file that grows past its gap is cut at the gap end. The reserved area is fixed by constants, not by catalog entries, so a damaged or hand-edited catalog cannot send a write into the boot sector, the catalog or the BDOS range. The used-sector map is built only in `fcreate`, the one place that allocates, so a drive change reads only the free-sector total that `ls` shows.
 - **Usage:**
-  - reserved, never allocated: boot 0/0, catalog 0/1–1/15 and BDOS 2/0–11/15 (`BDIO_DISC_BOOTSECT`, `BDIO_DISC_FCATFIRSTSECT`/`LASTSECT`, `BDIO_DISC_BDOSFIRSTSECT`/`LASTSECT`); allocatable 12/0..63/15 (`BDIO_DISC_ALLOCFIRSTSECT` up to `BDIO_DISC_SECTORS`);
-  - `fcreate` builds the used-sector map at `0x5f00` from a fresh catalog scan, takes the longest free run (the tail of the disc counts; on a tie the lowest start wins), starts the entry at its start with length 1 and limits the write handle to the gap end; with no free sector it returns `BDIO_FILE_DISC_FULL` (`0xf3`) and writes no catalog entry;
+  - reserved, never allocated: boot 0/0, catalog 0/1–1/15 and BDOS 2/0–11/15 (`BDIO_DISC_BOOTSECT`, `BDIO_DISC_FCATFIRSTSECT`/`LASTSECT`, `BDIO_DISC_BDOSFIRSTSECT`/`LASTSECT`); allocatable 12/0..127/15, 1,856 sectors (`BDIO_DISC_ALLOCFIRSTSECT` up to `BDIO_DISC_SECTORS`, D20);
+  - `fcreate` builds the used-sector map at `0x5e00` (`BDIO_USEDMAP_ADDR`, 256 bytes) from a fresh catalog scan, takes the longest free run (the tail of the disc counts; on a tie the lowest start wins), starts the entry at its start with length 1 and limits the write handle to the gap end; with no free sector it returns `BDIO_FILE_DISC_FULL` (`0xf3`) and writes no catalog entry;
   - a write that needs a sector at or past the gap end writes nothing more; `fclose` then saves the catalog entry with the sectors that were written and returns `BDIO_FILE_DISC_FULL` instead of the handle. The file is never moved and no other file is touched;
   - `ftool importtext` uses the same rule and tie-break, and fails with `disc full` before it writes when the text does not fit the largest gap;
   - `ls` prints the total free sectors of the allocatable area (`BDIO_VAR_FCAT_TOTALFREE`), computed at catalog read; the used-sector map is not built there;
@@ -1641,6 +1643,16 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     still halts.
 - **Trade-offs:** the program's memory may be corrupted after the escape, and its open file handles are
   not closed (follow-up #230). bdos's own faults still halt, because no program is running then.
+
+### D20. Every disc has 128 tracks (256 KB, 1,856 allocatable sectors); tracks 64–127 are a logical second side (#216)
+- **Purpose:** give one disc room for the development disc of phase 3.1 (the compiler passes, BLINK, the library objects and headers, about 900–985 sectors), which does not fit in the 832 allocatable sectors of a 64-track disc.
+- **Rationale:** the emulator has no sides or heads, so a second side is only a range of track numbers. Doubling the tracks to 128 keeps the linear sector numbering (`track × 16 + sector`) and bdio's unsigned word compares, which now go up to `0x8000`. The owner's comment on #216 is that old 128 KB release discs need not work here, so the emulator needs no read-past-end or grow-on-write logic: every disc this repo builds or creates is 256 KB.
+- **Usage:**
+  - the drive has 128 tracks (`FloppyDriveV1.TRACKS`): 128 × 16 × 128 B = 262,144 B per disc. `ftool`, `ftool mkdisc` and the e2e harness derive their sizes from it, and a new empty disc is 256 KB;
+  - bdio geometry (`bdioh.h`): `FDD_TRACKS` `0x80`, `BDIO_DISC_SECTORS` `0x0800` (2,048), `BDIO_DISC_ALLOCSECTORS` `0x0740` (1,856, allocatable 12/0..127/15), `BDIO_DISC_ENDTRACKSECT` `0x8000`. The constants are literal hex, so BASM reads them as written; `test_bdioh_disc_full` keeps them consistent;
+  - `ls` on an empty disc shows 1,856 free sectors (`0740`);
+  - the file buffers move down to `0x5c00` and the 256-byte used-sector map sits at `0x5e00` (G2, D12); bdos code must end below `0x5c00`.
+- **Trade-offs:** a 128 KB image from an older release is not supported; reads past its end return whatever the host file gives. The roadmap row 48k in doc 08 still says old images keep working; the status PR that follows fixes it. Addressing beyond 128 tracks (#40, linear 80 × 32) is a later geometry change.
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).

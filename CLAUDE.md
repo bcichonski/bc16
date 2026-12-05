@@ -189,7 +189,8 @@ without the other and the system breaks silently.
   - shell command line: `0x0dd2`
   - boot sector: `0x0e00`
   - bdos: `0x0f00`
-  - file buffers: `0x5d00`
+  - file buffers: `0x5c00` (`0x5c00–0x5dff`)
+  - used-sector map: `0x5e00–0x5eff` (256 bytes, `BDIO_USEDMAP_ADDR`)
   - user programs: `0x6000`
   - CPU stack: grows down from `0xfffe`
   - `0xffff`: `KIL` (reserved, written by the emulator at start-up)

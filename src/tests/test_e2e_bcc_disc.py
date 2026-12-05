@@ -107,7 +107,7 @@ class WorkDiscTests(unittest.TestCase):
         self.assertEqual([_field(n) for n in ("BOOTSECT.BIN", "DISC.CAT", "BDOS.SYS")], names)
 
     def test_work_bdd_has_all_data_sectors_free(self):
-        self.assertEqual(832, mk.free_sectors_of_image(self.image))
+        self.assertEqual(1856, mk.free_sectors_of_image(self.image))
 
     def test_boot_sector_and_system_bytes_equal_those_of_os_bdd(self):
         os_image = h.read_bytes(h.OS_DISK)

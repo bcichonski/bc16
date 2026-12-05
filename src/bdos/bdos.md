@@ -93,8 +93,9 @@ bcos 0x37 (os_metatab entry at 0x007a): bdio_call() - allows to call every bdio 
 0x0e00..0x0e7f - bdos boot sector at boot, later temporary sector buffer
 0x0e80..0x0eff - catalog scan sector buffer
 0x0f00..0x5b4c - bdos 1.1 shell + bdio, followed by its variable stack
-0x5d00..0x5eff - buffers for buffered file io (128 bytes per handle)
-0x5f00..0x5f7f - used-sector map built by fcreate (128 bytes, one bit per sector)
+0x5c00..0x5dff - buffers for buffered file io (128 bytes per handle)
+0x5e00..0x5eff - used-sector map built by fcreate (256 bytes, one bit per sector)
+0x5f00..0x5fcf - unused
 0x5fd0..0x5fff - bdos heap and temporary file name buffer
 0x6000..[ST]   - user mem (programs are loaded and called here)
 [ST]..0xfffe   - cpu stack

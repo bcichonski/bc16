@@ -15,6 +15,7 @@ import unittest
 from collections import namedtuple
 
 import ftool_mkdisc
+from bc64 import bc64_io
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BC64_PY = os.path.join(SRC, "bc64.py")
@@ -34,7 +35,7 @@ DIFF_CAP = 4000
 
 SECTOR_SIZE = 128
 SECTORS_PER_TRACK = 16
-TRACKS = 64
+TRACKS = bc64_io.FloppyDriveV1.TRACKS
 CAT_FIRST_SECTOR = 1          # linear sector: track 0 sector 1
 CAT_SECTORS = 31
 ENTRY_SIZE = 16

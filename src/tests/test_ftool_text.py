@@ -294,11 +294,11 @@ class ImportErrorTests(TextTestCase):
 
     def test_disc_full(self):
         image = bytearray(self.base)
-        # four 208-sector files cover the whole allocatable area 12/0..63/15: no free sector is left
-        for number in range(4):
-            start = 192 + number * 208
+        # eight 232-sector files cover the whole allocatable area 12/0..127/15: no free sector is left
+        for number in range(8):
+            start = 192 + number * 232
             image[CATALOG_OFFSET + (3 + number) * 16:CATALOG_OFFSET + (4 + number) * 16] = bytes(
-                [3 + number, start // 16, start % 16, 208, 3]) + b'FULL%d   BIN' % number
+                [3 + number, start // 16, start % 16, 232, 3]) + b'FULL%d   BIN' % number
         with open(self.disc, 'wb') as f:
             f.write(image)
         self.base = bytes(image)

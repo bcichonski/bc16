@@ -123,7 +123,7 @@ class SyntheticMaps(unittest.TestCase):
         self.assert_fails("boot.map", "org")
 
     def test_sys_codeend_at_limit(self):
-        self.put("bdos", sys_codeend=0x5d00)
+        self.put("bdos", sys_codeend=0x5c00)
         self.assert_fails("bdos.map", "sys_codeend")
 
     def test_bdos_org_moved(self):
@@ -166,7 +166,7 @@ class SyntheticMaps(unittest.TestCase):
 
 
 class LinkedBdosMap(unittest.TestCase):
-    """A blink.py --map bdos.map has no sys_codeend: __end < 0x5d00 is checked instead."""
+    """A blink.py --map bdos.map has no sys_codeend: __end < 0x5c00 is checked instead."""
 
     setUp = SyntheticMaps.setUp
     path = SyntheticMaps.path
@@ -179,12 +179,12 @@ class LinkedBdosMap(unittest.TestCase):
             handle.write(text)
 
     def test_linked_map_passes(self):
-        self.put_linked(0x5cff)
+        self.put_linked(0x5bff)
         code, out = run_check(self.root)
         self.assertEqual(code, 0, out)
 
     def test_linked_map_end_at_limit_fails(self):
-        self.put_linked(0x5d00)
+        self.put_linked(0x5c00)
         self.assert_fails("bdos.map", "__end")
 
     def test_linked_map_end_over_limit_fails(self):

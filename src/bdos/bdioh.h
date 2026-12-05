@@ -1,5 +1,5 @@
 #define FDD_PORT 0x08
-#define FDD_TRACKS 0x40
+#define FDD_TRACKS 0x80
 #define FDD_SECTORS 0x10
 
 #define FDD_CMD_CONFIG 0x0f1
@@ -36,23 +36,23 @@
 // Reserved, never allocated (whatever the catalog says): boot sector 0/0,
 //   catalog 0/1..1/15,
 // the BDOS range 2/0..11/15 that boot.basm loads (sectors 0x20..0xbf).
-// Allocatable area: 12/0..63/15 (linear 0xc0..0x3ff, 0x340 sectors).
+// Allocatable area: 12/0..127/15 (linear 0xc0..0x7ff, 0x740 sectors).
 #define BDIO_DISC_BOOTSECT 0x00
 #define BDIO_DISC_FCATFIRSTSECT 0x01
 #define BDIO_DISC_FCATLASTSECT 0x1f
 #define BDIO_DISC_BDOSFIRSTSECT 0x20
 #define BDIO_DISC_BDOSLASTSECT 0xbf
 #define BDIO_DISC_ALLOCFIRSTSECT 0xc0
-#define BDIO_DISC_SECTORS 0x0400
-#define BDIO_DISC_ALLOCSECTORS 0x0340
-#define BDIO_DISC_ENDTRACKSECT 0x4000
+#define BDIO_DISC_SECTORS 0x0800
+#define BDIO_DISC_ALLOCSECTORS 0x0740
+#define BDIO_DISC_ENDTRACKSECT 0x8000
 
 // Used-sector map built by bdio_fcreate: one bit per sector (byte = sector
 //   >> 3, bit 0x80 >> (sector & 7)),
 // 1 = used. The first BDIO_USEDMAP_RESERVEDLEN bytes cover the reserved
 //   sectors 0..0xbf.
-#define BDIO_USEDMAP_ADDR 0x5f00
-#define BDIO_USEDMAP_LEN 0x80
+#define BDIO_USEDMAP_ADDR 0x5e00
+#define BDIO_USEDMAP_LEN 0x100
 #define BDIO_USEDMAP_RESERVEDLEN 0x18
 #define BDIO_FNAME_NOTFOUND 0x0000
 #define BDIO_FNAME_ENDOFCAT 0x0001
@@ -157,7 +157,7 @@
 #define BDIO_VAR_FATAL_ORIG 0x0dd0
 // bcOS os_metatab entry 0x14 (fatal): 0x000c + 2 * 0x14
 #define BDIO_BCOS_FATALSLOT 0x0034
-#define BDIO_FDESCBUF_ADDR 0x5d00
+#define BDIO_FDESCBUF_ADDR 0x5c00
 
 #define BDIO_CMDPROMPTADDR 0x0dd2
 #define BDIO_CMDPROMPTLEN 0x2d

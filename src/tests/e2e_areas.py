@@ -48,6 +48,7 @@ MODULE_AREA = {
     "test_e2e_bdio_errors": "bdos",
     "test_e2e_bdos_fatal": "bdos",
     "test_e2e_alloc_gap": "bdos",
+    "test_e2e_double_sided": "bdos",
     "test_e2e_rm_alloc": "bdos",
     "test_e2e_ls_free": "bdos",
     "test_e2e_compile_cycles": "bdos",
