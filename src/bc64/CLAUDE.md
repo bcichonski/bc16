@@ -51,8 +51,8 @@ bdos sessions that load system-disc programs are compared under `DISC_MASKS` and
 length. Long scenarios need `BC64_E2E_SLOW=1`. Scripts
 must not use `q` or a bad-argument command followed by more commands. `q` ends the session with
 `fatal error F0 at FF0C` and a bcOS `KIL` (exit 0); a bad-argument command such as `d 00` ends it with an
-empty-stack `RET` stop (exit 0, a stderr line). Either one may only be the last command. The known
-failure (tape round trip) is an `expectedFailure` test; see `docs/01-emulator.md`.
+empty-stack `RET` stop (exit 0, a stderr line). Either one may only be the last command. There are no known failures now. Known bugs are `expectedFailure` tests that name their issue;
+see `docs/01-emulator.md`.
 
 ## How it works
 

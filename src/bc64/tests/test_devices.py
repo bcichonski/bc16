@@ -552,25 +552,81 @@ class TapeRecorderTests(TempDirTestCase):
         tape.write_byte(TR.TX)
         self.assertFalse(tape.state.get_flag(TR.F_DX))
 
-    def test_end_of_tape_raises_type_error_today(self):
-        # pinned (D7 finding): at end of file env.read_byte returns b"" and ord(b"") raises TypeError;
-        # there is no end-of-tape status, the exception reaches the CPU run loop.
-        self.make_tape_file("tape", [1])
+    EOF_STATUS = TR.TAPE4READ | TR.ERROR
+
+    def start_moving_read(self, bits):
+        self.make_tape_file("tape", bits)
         tape, env = self.create_tape()
         tape.write_byte(TR.TAPE4READ | TR.TX)
         tape.write_byte(TR.MOVE | TR.TX)
-        tape.read_byte()
-        with self.assertRaises(TypeError):
-            tape.read_byte()
+        return tape, env
 
-    def test_end_of_tape_in_bit_handshake_raises_type_error_today(self):
-        # pinned (D7 finding), same cause as above
+    def test_end_of_tape_sets_error_status(self):
+        tape, env = self.start_moving_read([1])
+        self.assertTrue(tape.read_byte() & TR.DX)
+        status = tape.read_byte()
+        self.assertEqual(status, self.EOF_STATUS)
+        self.assertFalse(status & (TR.MOVE | TR.TX | TR.DX))
+
+    def test_end_of_tape_mid_byte_keeps_bits_before_end(self):
+        bits = [1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0]  # not a multiple of 8
+        tape, env = self.start_moving_read(bits)
+        got = [bool(tape.read_byte() & TR.DX) for _ in bits]
+        self.assertEqual(got, [bool(b) for b in bits])
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+
+    def test_end_of_tape_is_sticky_and_does_not_read_file_again(self):
+        tape, env = self.start_moving_read([1])
+        tape.read_byte()
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        reads = []
+        tape.env.read_byte = lambda handle: reads.append(handle) or b""
+        for _ in range(3):
+            self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        tape.write_byte(TR.MOVE | TR.TX)
+        tape.write_byte(TR.TX)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        self.assertEqual(reads, [])
+
+    def test_ready_command_after_end_of_tape_recovers(self):
+        tape, env = self.start_moving_read([1])
+        tape.read_byte()
+        tape.read_byte()
+        handle = tape.file_handle
+        tape.write_byte(TR.READY | TR.TX)
+        self.assertIsNone(tape.file_handle)
+        self.assertTrue(handle.closed)
+        status = tape.read_byte()
+        self.assertTrue(status & TR.READY)
+        self.assertFalse(status & (TR.ERROR | TR.TAPE4READ | TR.MOVE))
+        env.answers.append(self.path("tape2"))
+        self.make_tape_file("tape2", [1, 0])
+        tape.write_byte(TR.TAPE4READ | TR.TX)
+        self.assertTrue(tape.read_byte() & TR.TAPE4READ)
+        self.assertFalse(tape.read_byte() & TR.ERROR)
+        tape.write_byte(TR.MOVE | TR.TX)
+        self.assertTrue(tape.read_byte() & TR.DX)
+        self.assertFalse(tape.read_byte() & TR.DX)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+
+    def test_end_of_tape_in_bit_handshake_sets_error_status(self):
         self.make_tape_file("tape", [1])
         tape, env = self.create_tape()
         tape.write_byte(TR.TAPE4READ | TR.TX)
         tape.write_byte(TR.TX)
-        with self.assertRaises(TypeError):
-            tape.write_byte(TR.TX)
+        self.assertTrue(tape.read_byte() & TR.DX)
+        tape.write_byte(TR.TX)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        tape.write_byte(TR.TX)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        tape.write_byte(TR.READY | TR.TX)
+        self.assertIsNone(tape.file_handle)
+        self.assertTrue(tape.read_byte() & TR.READY)
+
+    def test_empty_tape_file_reports_end_of_tape_on_first_read(self):
+        tape, env = self.start_moving_read([])
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
 
     def test_write_path_creates_tape_file(self):
         tape, env = self.create_tape(("out",))

@@ -70,6 +70,15 @@ class SessionRunnerTests(TempCase):
             h.run_session("bad", session, rom=self.path("missing.b81"))
         self.assertIn("exited with", str(caught.exception))
 
+    def test_tapes_are_put_in_the_tape_dir_before_the_run(self):
+        session = self.session(b"ls\n")
+        seen = {}
+        def inspect(paths):
+            for name in os.listdir(paths["tape"]):
+                seen[name] = h.read_bytes(os.path.join(paths["tape"], name))
+        h.run_session("tapes", session, no_floppy=True, tapes={"a.btap": b"\x01\x00"}, inspect=inspect)
+        self.assertEqual({"a.btap": b"\x01\x00"}, seen)
+
     def test_disc_put_then_boot_shows_file_in_ls(self):
         disk = self.path("copy.bdd")
         shutil.copyfile(h.OS_DISK, disk)
