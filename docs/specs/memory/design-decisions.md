@@ -1132,12 +1132,18 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - an existing `NAME.PRG` is an error and is never touched; the user deletes it first (owner decision, #105 A2). Disc full is
     decided from the gap that `bdio_fcreate` chose for the new file, and BLINK then deletes that new empty file. BLINK has no
     copy of bdio's allocation rule, so it cannot drift from it. BLINK deletes only a file it created;
-  - the tables are at fixed addresses (`blink.h`: `BL_VARS` at `0xce00` up to the name table at `0xfc00`), sized from a
-    `BDOS.SYS` link with about 30 % to spare; a full table is `too many <what>` and nothing is written;
+  - the tables are at fixed addresses (`blink.h`: `BL_VARS` at `0xb600` up to the name table's end at `0xfc00`), sized from the
+    BASM link, the largest measured (#207, D2/D3): modules 32 × 40 B, sections 250 × 10 B, symbols 512 (1,024 B), labels 200
+    (600 B), references and relative fixes 4,608 B, names 6,596 B; a full table is `too many <what>` and nothing is written;
   - #214 (A5/A6) moved `#heap` (`0xce00` → `0xcc00`) and the tables up to `BL_REFS` down by `0x200` into the code room #211/#214
     freed, so the 8 short variable-access entries (C21) fit the `BDOS.SYS` link at ≤ 80 % per table: `BL_SYMS` 480 → 512 bytes, `BL_REFS` 2,400 → 2,880;
+  - #207 (owner, D1) moved `#heap` (`0xcc00` → `0xb400`) and the tables down by `0x1800` into the code room #211–#214 freed, and
+    re-sized them to the measured BASM link: `BL_MODS` 17 → 32 modules, `BL_SECS` 170 → 250 sections, `BL_SYMS` 512 → 1,024 B,
+    `BL_LABS` 1,200 → 600 B, `BL_REFS` 2,880 → 4,608 B, `BL_NAMES` 3,492 → 6,596 B. The 80 % cap binds the `BDOS.SYS` link only;
+    the tool links may fill a table up to 100 % (owner). Section numbers stay bytes (at most 250; the structural maximum is 254),
+    so a link beyond that needs word section indices;
   - module names are at most 8 characters (a catalog name has 8 + 3).
-- **Trade-offs:** the code is 27,217 bytes, far above the 8–11 KB estimate, with 5,423 bytes left below the limit of one PRG.
+- **Trade-offs:** the code is 20,026 bytes today (27,217 at #105), far above the 8–11 KB estimate, with 12,614 bytes left below the limit of one PRG.
   An object is read twice from disc, which is slow on the emulator (26 s for a two-module program, 133 s for `BDOS.SYS`). The
   overlap message of `blink.py` is not ported, since a SECTABS section with bytes is already an error. The messages are shorter than
   those of `blink.py` (no byte distance for a relative jump). The user must delete the old `.PRG`, instead of the link replacing it.
