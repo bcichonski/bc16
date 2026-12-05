@@ -113,6 +113,36 @@ class BdosCpRegressionTests(unittest.TestCase):
         self.assertNotIn(("COPY", "B"), [(e.name, e.ext) for e in seen["a"]])
         self.assertEqual(original, [e for e in seen["b"] if (e.name, e.ext) != ("COPY", "B")])
 
+    def run_cp_session(self, lines):
+        """Run a temp session script on A=os.bdd, B=utils.bdd (B is the disc with hellowrd.prg)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            script = os.path.join(tmp, "bdos_cp_drive.in.txt")
+            with open(script, "w", newline="\n") as handle:
+                handle.write("\n".join(lines) + "\n")
+            return h.run_session("bdos_cp_drive", script,
+                                 disks={"a": h.OS_DISK, "b": h.UTILS_DISK}, max_instructions=LIMIT)
+
+    def test_cp_keeps_active_drive_a(self):
+        """Issue #165: after any cp the shell is still on the drive that was active before it."""
+        out = self.run_cp_session([
+            "cp b:hellowrd.prg h2.prg", "ls",
+            "cp b:hellowrd.prg a:h3.prg",
+            "cp b:hellowrd.prg b:h4.prg",
+            "cp test.b b:t.b",
+            "cp b:nosuch.x y.x",
+            "ls", "exit"])
+        h.assert_markers(out, [b"A>cp b:hellowrd.prg h2.prg\n", b"A>ls\n", b"H2      .PRG",
+                               b"A>cp b:hellowrd.prg a:h3.prg\n", b"A>cp b:hellowrd.prg b:h4.prg\n",
+                               b"A>cp test.b b:t.b\n", b"A>cp b:nosuch.x y.x\n", b"A>exit", b"bye!"])
+        self.assertEqual(0, out.count(b"B>"))
+        self.assertIn(b"H3      .PRG", out)
+        self.assertIn(b"error: E0 file not found", out)
+
+    def test_cp_keeps_active_drive_b(self):
+        out = self.run_cp_session(["b:", "cp a:test.b t.b", "ls", "exit"])
+        h.assert_markers(out, [b"B>cp a:test.b t.b\n", b"B>ls\n", b"T       .B", b"B>exit", b"bye!"])
+        self.assertEqual(0, out.count(b"A>cp"))
+
 
 class OsDiscHasNoTextEdTests(unittest.TestCase):
     def test_os_catalog_has_no_texted(self):
