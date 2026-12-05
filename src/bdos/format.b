@@ -355,6 +355,13 @@ byte format(byte sourcedrive, byte targetdrive, byte options)
     return result;
 }
 
+byte printformatusage()
+{
+    printusage("format disc",
+        "d: drive",
+        "-q quick");
+}
+
 byte main()
 {
     word Pargs;
@@ -363,6 +370,7 @@ byte main()
     byte sourcedrv;
     byte targetdrv;
     byte options;
+    byte answer;
 
     upstring(BDIO_CMDPROMPTADDR);
     Pargs <- strnextword(BDIO_CMDPROMPTADDR);
@@ -373,28 +381,53 @@ byte main()
 
     if(options = FORMATMODE_HELP)
     {
-        printusage("format disc",
-            "d: drive",
-            "-q quick");
+        printformatusage();
+        return 0;
+    }
+
+    if(options & FORMATMODE_QUICK)
+    {
+        Pargs <- strnextword(Pargs);
+    }
+
+    //the drive must be given explicitly as A: or B:
+    result <- getdrive(Pargs);
+    if(!(result & DRIVEPRESENT))
+    {
+        printformatusage();
+        return 0;
+    }
+
+    targetdrv <- result & 0xff;
+    if(targetdrv = bdio_getdrive())
+    {
+        putsnl("error: cannot format the current drive");
+        return 0;
+    }
+
+    if(options & FORMATMODE_QUICK)
+    {
+        printf("quick format drive %s: (y/n)? ", getdriveletter(targetdrv));
     }
     else
     {
-        if(options & FORMATMODE_QUICK)
-        {
-            Pargs <- Pargs + 3;
-        }
-
-        result <- getdrive(Pargs);
-        
-        targetdrv <- result;
-        sourcedrv <- BDIO_DRIVEB - targetdrv;
-        
-        printf("formatting disc %s...%n", getdriveletter(targetdrv));
-        result <- format(sourcedrv, targetdrv, options);
-        if(result > 0)
-        {
-            printf("format error: %x", result);
-        }
-        putnl();
+        printf("format drive %s: (y/n)? ", getdriveletter(targetdrv));
     }
+    readsn(FILEBUFSECT_ADDR, 2);
+    answer <- peek8(FILEBUFSECT_ADDR);
+    if((answer != 'y') && (answer != 'Y'))
+    {
+        putsnl("format cancelled");
+        return 0;
+    }
+
+    sourcedrv <- BDIO_DRIVEB - targetdrv;
+
+    printf("formatting disc %s...%n", getdriveletter(targetdrv));
+    result <- format(sourcedrv, targetdrv, options);
+    if(result > 0)
+    {
+        printf("format error: %x", result);
+    }
+    putnl();
 }

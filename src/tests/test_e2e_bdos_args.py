@@ -4,8 +4,8 @@ Contract of `strnextword`: it never returns 0. At the end of the line it returns
 the terminating NUL, so a tool detects a missing argument by an empty word, not by a null pointer.
 Each tool below is run without its argument(s) and must report the same error as before.
 
-`format` without a drive is deliberately NOT tested: a missing drive makes it wipe drive A.
-That is a pre-existing bug (plan D-3 of issue 82), out of scope and not pinned here.
+`format` without a drive is deliberately NOT tested here: it prints the usage and writes nothing
+(issue 158); that behaviour is pinned by its own e2e module.
 """
 import os
 import tempfile
