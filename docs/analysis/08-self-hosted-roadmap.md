@@ -211,8 +211,8 @@ every development tool on one disc, so a compile needs no disc swaps; #40 is not
 that. 48k is independent of 48g–48j and can run in parallel.
 
 Optional in this phase: #198 (`.assert` in BASM; needs room in `BASM.PRG`), #32/#62 (the bcOS
-tape round trip, the one expected failure since phase 0; #32 is fixed by #228, the round trip
-still fails on #62), #160.
+tape round trip, the one expected failure since phase 0; #32 is fixed by #228, #62 is fixed by the
+end-of-tape status, and the round trip's `l <addr>` problem is #239), #160.
 
 **Exit:** doc 07 has measured pass sizes, a pass count with headroom, a disc plan and a speed
 budget, and #106–#108 carry them in their criteria; #17, #136 and #188 are decided (done or

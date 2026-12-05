@@ -483,6 +483,16 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `58 ro` is the register encoding of every 8-bit op; the short alias `5(o|8) r0` is CPU-only and exists only for sub/and/or/xor.
 - **Trade-offs:** the short alias stays, so hand-encoded programs and tests (`59 40`) still run. CPU behaviour and every emitted byte are unchanged, so no built program changes. Only the misleading "this is a bug" comment in `op_CLC` is rewritten.
 
+### E16. End of tape is a status: error set, motor stopped, sticky until ready
+- **Purpose:** a read past the end of a tape file is a normal device status that bcOS can report.
+- **Rationale:** the tape device raised a Python `TypeError` at the end of the file (#62). [G7](#g7-errors-are-returned-as-status-codes-never-raised) says errors are returned as status codes, never raised. The end of the tape is set as `TAPE4READ` + `ERROR` (`0x88`), with `MOVE`, `TX`, `DX` and `READY` cleared. bcOS already fails a load whose 8th status lacks `MOVE`, so bcOS needs no change.
+- **Usage:**
+  - the state is entered from the moving read and from the bit handshake, when the file has no more bytes;
+  - while in it, reads return `0x88` and do not read the file again;
+  - only the ready command `0x12` leaves it: the file is closed, the state goes back to `READY`, and `ERROR` is cleared;
+  - no new status bit: `0x04` stays unused.
+- **Trade-offs:** the status does not say why the read stopped, and bcOS does not test `ERROR`; it sees the stopped motor instead. The state follows [E5](#e5-multi-byte-device-protocols-are-explicit-state-machines-with-a-readable-status): explicit, and left only by a known command.
+
 ---
 
 ## Assembler (`src/bc81asmc/`)

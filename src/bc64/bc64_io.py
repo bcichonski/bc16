@@ -54,18 +54,36 @@ class TapeRecorder(IODevice):
         self.state.set_flag(TapeRecorder.F_DX, 0x0)
         self.intstate = TapeRecorder.READY
         self.env = env
+        self.end_of_tape = False
+        self.file_handle = None
         self.set_state(TapeRecorder.READY)
         self.io_port = TapeRecorder.DEFAULT_IO_PORT
         random.seed()
 
     def read_byte(self):
-        if self.intstate == TapeRecorder.MOVE and self.state.get_flag(TapeRecorder.F_TAPE4READ):
-           byte = ord(self.env.read_byte(self.file_handle))
-           self.state.set_flag(TapeRecorder.F_TX, True)
-           self.state.set_flag(TapeRecorder.F_DX, byte > 0)
+        if not self.end_of_tape and self.intstate == TapeRecorder.MOVE and self.state.get_flag(TapeRecorder.F_TAPE4READ):
+           data = self.env.read_byte(self.file_handle)
+           if not data:
+               self.enter_end_of_tape()
+           else:
+               self.state.set_flag(TapeRecorder.F_TX, True)
+               self.state.set_flag(TapeRecorder.F_DX, ord(data) > 0)
         return self.state.get()
     
+    def enter_end_of_tape(self):
+        # sticky end-of-tape status (TAPE4READ + ERROR); only the ready command leaves it
+        self.end_of_tape = True
+        self.state.set_flag(TapeRecorder.F_ERROR, True)
+        self.state.set_flag(TapeRecorder.F_READY, False)
+        self.state.set_flag(TapeRecorder.F_MOVE, False)
+        self.state.set_flag(TapeRecorder.F_TX, False)
+        self.state.set_flag(TapeRecorder.F_DX, False)
+
     def write_byte(self,byte):
+        if self.end_of_tape:
+            leaves = (byte & TapeRecorder.TX) and not (byte & (TapeRecorder.TAPE4WRITE | TapeRecorder.TAPE4READ | TapeRecorder.MOVE)) and (byte & TapeRecorder.READY)
+            if not leaves:
+                return
         tx = bool(byte & TapeRecorder.TX == TapeRecorder.TX)
         if(tx):
             tape4write = bool(byte & TapeRecorder.TAPE4WRITE == TapeRecorder.TAPE4WRITE)
@@ -94,8 +112,11 @@ class TapeRecorder(IODevice):
 
     def read_bit(self):
         if(self.state.get_flag(TapeRecorder.F_TX)==True):
-            byte = ord(self.env.read_byte(self.file_handle))
-            self.state.set_flag(TapeRecorder.F_DX, byte > 0)
+            data = self.env.read_byte(self.file_handle)
+            if not data:
+                self.enter_end_of_tape()
+                return
+            self.state.set_flag(TapeRecorder.F_DX, ord(data) > 0)
             self.state.set_flag(TapeRecorder.F_TX, False)
     def get_random(self, up=0xff):
         return random.randint(0,up)
@@ -114,8 +135,9 @@ class TapeRecorder(IODevice):
         if self.intstate != newstate:
             self.env.log("tape recorder state changed from 0x{0:02x} to 0x{1:02x}".format(self.intstate, newstate))
         if newstate == TapeRecorder.READY:
-            if self.intstate == TapeRecorder.MOVE:
+            if self.intstate == TapeRecorder.MOVE or self.end_of_tape:
                 self.close()
+            self.end_of_tape = False
             ready = True
             write = False
             read = False

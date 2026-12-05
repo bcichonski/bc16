@@ -1,0 +1,4 @@
+# Amendment requests — 62 Tape: reading past the end of the tape raises TypeError
+
+## A1 — 2026-12-05 — requested by T2
+test-conflict — add `src/tests/e2e_harness.py :: run_session` to T2's `Tests to modify` (additive only: a new optional `tapes={name: bytes}` kwarg that writes prepared .btap files into the tape dir before the run and implies `tape_dir`; existing callers and behaviour unchanged) — D7 already decides "If the harness can't put a prepared `.btap` in the tape dir yet, extend `run_session` additively", but test-guard protects `src/tests/e2e_harness.py` as a test file and counts the two touched lines (the signature line wrapped to add the kwarg, and `if tape_dir:` → `if tape_dir or tapes:`) as changes; `run_session` today has no way to pre-populate the tape dir (only `tape_dir=True` + `inspect` after the run), and the end-of-tape scenario needs a tape whose data is shorter than its header length, which `s` cannot write.

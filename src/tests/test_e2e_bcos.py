@@ -30,12 +30,10 @@ class BcosMonitorTests(unittest.TestCase):
                        markers=[b"> d 0000 0010", b"2000 68 65 6C 6C 6F", b"> p 2000 0005",
                                 b"2000 hello"])
 
-    # Known bug, found by #49: the tape round trip fails. `s` writes the tape file, but `l`
-    # prints "load 3000 for 2000" and then reads past the end of the tape (TypeError in
-    # TapeRecorder.read_byte, exit non-zero). Related: #32 (s/l register quirk), #62 (reading
-    # past the tape end). No golden is committed: the correct output can't be generated while
-    # the bug exists, so only markers are asserted.
-    @unittest.expectedFailure
+    # `l 3000` still prints "load 3000 for 2000": bcOS reads the saved address as the length (bug
+    # #239). It loads the 5 bytes, then the tape ends and `l` stops with "load error bad data"
+    # (the emulator no longer crashes at the tape end, #62). No golden is committed, because the
+    # output is still wrong; only markers are asserted.
     def test_tape_round_trip(self):
         out = self.run_scenario("bcos_tape", tape_dir=True)
         h.assert_markers(out, [b"> s 2000 0005 hello.txt", b"> l 3000", b"> p 3000 0005",
@@ -44,7 +42,7 @@ class BcosMonitorTests(unittest.TestCase):
     def test_exec_run_exe_and_save(self):
         # `x` enters two tiny programs that each store a marker byte (the first at 2100, the second
         # at 2101). `r` and `e` run them and return to the prompt; `s` writes a non-empty tape
-        # file. `l` is left out: it hits #62 (reading past the tape end crashes the emulator).
+        # file. `l` is left out.
         tapes = {}
 
         def inspect(paths):
@@ -60,6 +58,17 @@ class BcosMonitorTests(unittest.TestCase):
         self.assertIn(b"2100 5A 00", out)
         self.assertIn(b"2100 5A 6B", out)
         self.assertTrue(any(len(data) > 0 for data in tapes.values()), tapes)
+
+    def test_load_past_end_of_tape_reports_bad_data(self):
+        # a tape whose header announces 0x20 bytes but holds 3: `l` reaches the end of the tape,
+        # reports the error, and the monitor keeps working
+        header = bytes([0xFF, 0x00, 0xFF, 0x00, 0xBC, 0x05, 0x30, 0x00, 0x00, 0x20, 0x00]) \
+            + b"short.bin".ljust(13, b"\x00")
+        raw = header + b"abc"
+        tape = b"".join(bytes((byte >> bit) & 1 for bit in range(8)) for byte in raw)
+        out = self.run_scenario("bcos_tape_end", tapes={"short.btap": tape})
+        h.assert_markers(out, [b"> l", b"load error bad data", b"load 3000 for 0020 short.bin", b"> p 3000 0002", b"3000 ab"])
+        self.assertNotIn(b"Traceback", out)
 
     def test_quit_ends_session_cleanly(self):
         out = self.run_scenario("bcos_quit")

@@ -74,7 +74,8 @@ def write_blank_disc(path):
 
 
 def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_floppy=False,
-                max_instructions=DEFAULT_MAX_INSTRUCTIONS, inspect=None, seed=None, timeout=600):
+                max_instructions=DEFAULT_MAX_INSTRUCTIONS, inspect=None, seed=None, timeout=600,
+                tapes=None):
     """Boot the emulator headless with the keys of the session file; return the printer bytes.
 
     disks: {"a": path, "b": path}; each image is copied to a temp dir and the copy is used. Without
@@ -84,6 +85,8 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
     inspect: optional callable(paths) run before cleanup; paths has "tmp", "a", "b", "tape".
     seed: optional int passed as --random-seed (reproducible port 0x05 random numbers).
     timeout: seconds after which the emulator subprocess is stopped (default 600).
+    tapes: optional {name: bytes} of tape files (.btap, one byte per bit) put in the tape dir before
+    the run; implies tape_dir.
     Raises AssertionError on an instruction-limit stop (exit 3) or any other non-zero exit,
     and when a source image changed or a cpudebug.log appeared.
     """
@@ -107,9 +110,12 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
             paths["b"] = os.path.join(tmp, "disk_b.bdd")
             write_blank_disc(paths["b"])
             cmd += ["--disk-b", paths["b"]]
-        if tape_dir:
+        if tape_dir or tapes:
             paths["tape"] = os.path.join(tmp, "tapes")
             os.makedirs(paths["tape"])
+            for name, data in (tapes or {}).items():
+                with open(os.path.join(paths["tape"], name), "wb") as handle:
+                    handle.write(data)
             cmd += ["--tape-dir", paths["tape"]]
         result = subprocess.run(cmd, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
         actual = read_bytes(output) if os.path.exists(output) else b""
