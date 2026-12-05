@@ -41,6 +41,25 @@ class BcosMonitorTests(unittest.TestCase):
         h.assert_markers(out, [b"> s 2000 0005 hello.txt", b"> l 3000", b"> p 3000 0005",
                                b"3000 hello"])
 
+    def test_exec_run_exe_and_save(self):
+        # `x` enters two tiny programs that each store a marker byte (the first at 2100, the second
+        # at 2101). `r` and `e` run them and return to the prompt; `s` writes a non-empty tape
+        # file. `l` is left out: it hits #62 (reading past the tape end crashes the emulator).
+        tapes = {}
+
+        def inspect(paths):
+            for name in os.listdir(paths["tape"]):
+                with open(os.path.join(paths["tape"], name), "rb") as f:
+                    tapes[name] = f.read()
+
+        out = self.run_scenario("bcos_exec_save", tape_dir=True, inspect=inspect)
+        h.check_golden(h.golden_path("bcos_exec_save"), out, scenario="bcos_exec_save",
+                       markers=[b"> r 2000", b"> e 2020", b"> s 2100 0002 mark.bin"])
+        # marker bytes appear only after the matching run, and the prompt is back after each
+        self.assertIn(b"2100 00 00", out)
+        self.assertIn(b"2100 5A 00", out)
+        self.assertIn(b"2100 5A 6B", out)
+        self.assertTrue(any(len(data) > 0 for data in tapes.values()), tapes)
 
     def test_quit_ends_session_cleanly(self):
         out = self.run_scenario("bcos_quit")

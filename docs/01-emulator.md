@@ -277,7 +277,7 @@ So a program that changes size needs no test or golden edit.
 Known bugs are `expectedFailure` tests, so they show as expected failures, not failures:
 
 - `test_tape_round_trip` (`test_e2e_bcos.py`): `s` writes a tape file, but `l` reads past the end of
-  the tape and the run stops with a Python `TypeError`. Issues #32 and #62.
+  the tape and the run stops with a Python `TypeError`. Issue #62.
 
 When a fix lands, the test reports an unexpected success: remove its decorator then.
 

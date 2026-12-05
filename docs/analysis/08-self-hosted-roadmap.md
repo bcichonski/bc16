@@ -69,7 +69,7 @@ freed space; every program is smaller after #16 and the sizes are recorded.
 
 **Exit check (2026-11-24, master `5f78ace`):** all three criteria are met. The full
 `run_tests.py` passes (1248 unit and 133 e2e tests), with one expected failure: the bcOS
-tape round trip in `test_e2e_bcos.py` (#32, #62), which is not a phase 0 step.
+tape round trip in `test_e2e_bcos.py` (#62), which is not a phase 0 step.
 `test_e2e_rm_alloc` and `test_e2e_alloc_gap` cover `rm` then create.
 All 18 programs in `src/bc/code_size.csv` are smaller after #16 (total 105367 → 77385 bytes).
 Two steps were still open then: 6a (#161) and 24 (#34, see above). 6a changes the flags, so it
