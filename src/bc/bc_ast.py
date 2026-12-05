@@ -812,34 +812,27 @@ class EXPRESSION_BINARY(Instruction):
             ret += ' {1} {0}'.format(elem[0], elem[1])
         return ret
 
-    def emit(self, context):
-        self.operand1.emit(context)
-        for elem in self.arguments:
+    def emit(self, context, condition = False):
+        '''Value code: the result in csci. With condition (#213, C22), a trailing && leaves its
+        result only in A and the flags (Z = false) and skips the word conversion.'''
+        first = self.arguments[0] if self.arguments else None
+        if first is not None and first[0] in ('=', '!=') and isTermWithConst(self.operand1) \
+                and not isTermWithConst(first[1]):
+            # constant left operand of = / != (#213, D2): swapped, same value, no psh/pop
+            first[1].emit(context)
+            emit_dsdi_const(context, self.operand1)
+            self.logic(context, first[0], first[1])
+            arguments = self.arguments[1:]
+        else:
+            self.operand1.emit(context)
+            arguments = self.arguments
+        for index, elem in enumerate(arguments):
             if elem[0] not in oper2lib or elem[0] not in opercommutative:
                 raise CompilerError("Unknown binary operator '{0}'".format(elem[0]))
-            if opercommutative[elem[0]]:
-                if(isTermWithConst(elem[1])):
-                    emit_dsdi_const(context, elem[1])
-                else:
-                    context.emit("""
-                        psh cs
-                        psh ci""")
-                    elem[1].emit(context)
-                    context.emit("""
-                        pop di
-                        pop ds""")
-            elif isTermWithConst(elem[1]):
-                emit_dsdi_const(context, elem[1])
-            else:
-                context.emit("""
-                    psh cs
-                    psh ci""")
-                elem[1].emit(context)
-                context.emit("""
-                    mov ds, cs
-                    mov di, ci
-                    pop ci
-                    pop cs""")
+            self.emit_right_operand(context, elem)
+            if condition and elem[0] == '&&' and index == len(arguments) - 1:
+                self.emit_and(context)
+                continue
             lib = oper2lib[elem[0]]
             if not lib:
                 if not self.logic(context, elem[0], elem[1]):
@@ -847,6 +840,47 @@ class EXPRESSION_BINARY(Instruction):
                 continue
             context.emit("""
                 {0} csci, dsdi""".format(lib))
+
+    def emit_right_operand(self, context, elem):
+        '''Loads the right operand elem[1] into dsdi; the left one stays in csci (for a commutative
+        operator with a non-constant right operand it ends in dsdi and the right one in csci).'''
+        if opercommutative[elem[0]]:
+            if(isTermWithConst(elem[1])):
+                emit_dsdi_const(context, elem[1])
+            else:
+                context.emit("""
+                    psh cs
+                    psh ci""")
+                elem[1].emit(context)
+                context.emit("""
+                    pop di
+                    pop ds""")
+        elif isTermWithConst(elem[1]):
+            emit_dsdi_const(context, elem[1])
+        else:
+            context.emit("""
+                psh cs
+                psh ci""")
+            elem[1].emit(context)
+            context.emit("""
+                mov ds, cs
+                mov di, ci
+                pop ci
+                pop cs""")
+
+    @staticmethod
+    def emit_and(context):
+        '''&& of csci and dsdi into A: 1 or 0, Z set when 0 (false).'''
+        context.emit("""
+                mov a, cs
+                or ci
+                mov ci, f
+                mov a, ds
+                or di
+                mov a, f
+                or ci
+                not a
+                and 0x01""")
 
     def logic(self, context, oper, arg):
         if oper == '=':
@@ -896,16 +930,8 @@ class EXPRESSION_BINARY(Instruction):
                 mov ci, a""")
             return True
         if oper == '&&':
+            self.emit_and(context)
             context.emit("""
-                mov a, cs
-                or ci
-                mov ci, f
-                mov a, ds
-                or di
-                mov a, f
-                or ci
-                not a
-                and 0x01
                 mov cs, 0x00
                 mov ci, a""")
             return True
@@ -930,6 +956,117 @@ class EXPRESSION_BINARY(Instruction):
                 shr csci, dsdi""")
             return True
         return False
+
+# Conditions (#213, C22): if/while branch on the CPU flags. emit_condition emits an expression
+# "as a condition" up to, but not including, its jump to the false label, and returns the jump
+# test: 'z', 'nz', 'c' or 'nc' (jrx <test> to the false label), None (always true: no jump) or
+# 'always' (always false: unconditional jump). The caller allocates the label and emits the jump.
+
+CONDITION_MIRROR = {'=': '=', '!=': '!=', '<': '>', '>': '<', '<=': '>=', '>=': '<='}
+
+NEGATED_TEST = {'z': 'nz', 'nz': 'z', 'c': 'nc', 'nc': 'c', None: 'always', 'always': None}
+
+# operator -> (L and R swapped in the sub, jump test to the false label); L - R borrows (C) iff L < R
+COMPARE_TEST = {
+    '=': (False, 'nz'),
+    '!=': (False, 'z'),
+    '<': (False, 'nc'),
+    '>=': (False, 'c'),
+    '>': (True, 'nc'),
+    '<=': (True, 'c'),
+}
+
+def unwrap_condition(expr):
+    '''Drops parentheses and the single-operand levels of the precedence chain.'''
+    while True:
+        if isinstance(expr, EXPRESSION_BINARY) and len(expr.arguments) == 0:
+            expr = expr.operand1
+        elif isinstance(expr, EXPRESSION_TERM) and isinstance(expr.term, (EXPRESSION_BINARY, EXPRESSION_UNARY)):
+            expr = expr.term
+        else:
+            return expr
+
+def const_number(expr):
+    '''The 16-bit value of a numeric constant (a char too), else None.'''
+    expr = unwrap_condition(expr)
+    if isinstance(expr, EXPRESSION_TERM) and isinstance(expr.term, EXPRESSION_CONSTANT):
+        expr = expr.term
+    if isinstance(expr, EXPRESSION_CONSTANT):
+        return expr.i16 & 0xffff
+    return None
+
+def emit_condition(context, expr, negate = False):
+    '''Emits expr as a condition (see above) and returns the jump test to the false label.'''
+    expr = unwrap_condition(expr)
+    if isinstance(expr, EXPRESSION_UNARY) and expr.operator == '!':
+        return emit_condition(context, expr.operand, not negate)
+    if isinstance(expr, EXPRESSION_BINARY) and len(expr.arguments) == 1 \
+            and expr.arguments[0][0] in COMPARE_TEST:
+        test = emit_compare_condition(context, expr.operand1, expr.arguments[0][0], expr.arguments[0][1])
+    elif isinstance(expr, EXPRESSION_BINARY) and expr.arguments and expr.arguments[-1][0] in ('&&', '||'):
+        # B semantics: both operands evaluated, no short-circuit; branch on the flags of the
+        # final && (and 0x01) or || (or csci, dsdi): Z = false
+        expr.emit(context, condition = True)
+        test = 'z'
+    else:
+        expr.emit(context)
+        context.emit("""
+                mov a, cs
+                or ci""")
+        test = 'z'
+    return NEGATED_TEST[test] if negate else test
+
+def emit_compare_condition(context, left, oper, right):
+    '''L oper R as one 16-bit sub (unsigned, as the eq16/gt16/gteq16 helpers) and a jump test.'''
+    if isTermWithConst(left) and not isTermWithConst(right):
+        left, right, oper = right, left, CONDITION_MIRROR[oper]
+    k = const_number(right)
+    left.emit(context)
+    if k == 0 and oper != '<':
+        if oper == '>=':
+            return None
+        context.emit("""
+                mov a, cs
+                or ci""")
+        return 'nz' if oper in ('=', '<=') else 'z'
+    swapped, test = COMPARE_TEST[oper]
+    if k is not None and (not swapped or k < 0xffff):
+        if swapped:
+            # L > k <=> L >= k + 1;  L <= k <=> L < k + 1
+            k += 1
+            test = 'c' if oper == '>' else 'nc'
+        context.emit("""
+                sub csci, 0x{0:04x}""".format(k))
+        return test
+    if isTermWithConst(right):
+        emit_dsdi_const(context, right)
+        lpair, rpair = 'csci', 'dsdi'
+    else:
+        context.emit("""
+                psh cs
+                psh ci""")
+        right.emit(context)
+        context.emit("""
+                pop di
+                pop ds""")
+        lpair, rpair = 'dsdi', 'csci'
+    if swapped:
+        lpair, rpair = rpair, lpair
+    context.emit("""
+                sub {0}, {1}""".format(lpair, rpair))
+    return test
+
+def emit_condition_jump(context, test, label):
+    '''The jump to the false label for a test returned by emit_condition.'''
+    if test is None:
+        return
+    if test == 'always':
+        context.emit("""
+                xor a
+                jrx z, :{0}""".format(label))
+        return
+    context.emit("""
+                jrx {0}, :{1}""".format(test, label))
 
 @dataclass
 class VARIABLE_DECLARATION(Instruction):
@@ -1021,13 +1158,9 @@ class STATEMENT_IFELSE(Instruction):
         return "IF({0})[{1}]else[{2}]".format(self.expr, self.code, self.last)
 
     def emit(self, context):
-        self.expr.emit(context)
+        test = emit_condition(context, self.expr)
         label = context.get_next_label()
-
-        context.emit("""
-                mov a, cs
-                or ci
-                jrx z, :{0}""".format(label))
+        emit_condition_jump(context, test, label)
         self.code.emit(context)
 
         if self.last is None:
@@ -1057,11 +1190,7 @@ class STATEMENT_WHILE(Instruction):
         label2 = context.get_next_label()
         context.emit("""
 {0}:""".format(label1))
-        self.expr.emit(context)
-        context.emit("""
-                mov a, cs
-                or ci
-                jrx z, :{0}""".format(label2))
+        emit_condition_jump(context, emit_condition(context, self.expr), label2)
         self.code.emit(context)
         context.emit("""
                 xor a

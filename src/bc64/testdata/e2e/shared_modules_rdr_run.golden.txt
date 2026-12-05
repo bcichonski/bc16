@@ -1,4 +1,4 @@
-.......
+......
 == TEXTED.TXT
 TEXTED.TXT:10:first line
 TEXTED.TXT:20: 

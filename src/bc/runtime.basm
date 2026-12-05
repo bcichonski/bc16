@@ -281,6 +281,7 @@ printstr:       mov a, 0x02
 ;       dsdi - argument 2
 ; OUT:  a - 1 if csci > dsdi
 ;       a - 0 otherwise
+;       z - 1 iff a = 0 (callers may jmr z/nz)
 gt16:           mov a, 0x21
                 psh a
                 pop f
@@ -293,6 +294,7 @@ gt16:           mov a, 0x21
 ;       dsdi - argument 2
 ; OUT:  a - 1 if csci >= dsdi
 ;       a - 0 otherwise
+;       z - 1 iff a = 0 (callers may jmr z/nz)
 gteq16:         mov a, 0x22
                 psh a
                 pop f
@@ -305,6 +307,7 @@ gteq16:         mov a, 0x22
 ;       dsdi - argument 2
 ; OUT:  a - 1 if csci == dsdi
 ;       a - 0 otherwise
+;       z - 1 iff a = 0 (callers may jmr z/nz)
 eq16:           mov a, 0x23
                 psh a
                 pop f

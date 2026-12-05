@@ -429,6 +429,30 @@ $ echo $?
   binary operator in `dsdi`. Intermediate values are pushed on the CPU stack. A constant or
   string operand that must end in `dsdi` is loaded straight into it, with no push/pop: the right operand of a
   binary operator (commutative or not; the left value stays in `csci`) and the operand of `#` (`peek`). Comparisons with constant `0` are shortened.
+- **Conditions** (#213, C22): the expression of `if` and `while` is emitted as a condition, which branches on the CPU
+  flags instead of building a 0/1 word. A comparison is one 16-bit `sub` and one `jrx` to the false label; there is no
+  `cal :eq16|gt16|gteq16`, no word in `csci` and no `mov a, cs` / `or ci` re-test. The comparison is unsigned, as the helpers are:
+
+  | Operator | Registers (L in `csci`, R in `dsdi`) | Immediate k | Jump to the false label |
+  | :--- | :--- | :--- | :--- |
+  | `=` | `sub csci, dsdi` | `sub csci, k` | `jrx nz` |
+  | `!=` | `sub csci, dsdi` | `sub csci, k` | `jrx z` |
+  | `<` | `sub csci, dsdi` | `sub csci, k` | `jrx nc` |
+  | `>=` | `sub csci, dsdi` | `sub csci, k` | `jrx c` |
+  | `>` | `sub dsdi, csci` | `sub csci, k+1` | `jrx nc` (immediate: `jrx c`) |
+  | `<=` | `sub dsdi, csci` | `sub csci, k+1` | `jrx c` (immediate: `jrx nc`) |
+
+  A numeric constant on the right is an immediate (`sub csci, 0x0023`, 4 bytes, no load into `dsdi`); for `>` and `<=` it is
+  `k+1`, and the register form is used when `k` = 0xffff. A string constant uses `dsdi` and the register form. Two
+  non-constant operands are loaded as for a commutative operator (the left one ends in `dsdi`, the right one in `csci`),
+  and the `sub` direction is flipped to match, so `>` and `<=` swap the pairs. Comparisons with constant `0` keep the short forms:
+  `x = 0` / `x <= 0` is the truth test (`mov a, cs`, `or ci`, `jrx nz`), `x != 0` / `x > 0` the same with `jrx z`, `x >= 0`
+  is always true (no jump), and `x < 0` is always false. `!` in a condition inverts the jump and
+  nothing else. A top-level `&&` or `||` branches on the flags of its own last instruction (`and 0x01`, or `or csci, dsdi`)
+  without the word conversion; both operands are still evaluated, there is no short-circuit. Any other expression keeps the truth
+  test. A constant on the left is swapped: mirrored in a condition (`0x23 = x` is `x = 0x23`, `3 < x` is `x > 3`), and for `=` / `!=`
+  also in a value context, so no `psh`/`pop` is emitted for it. A chained comparison falls back to the value code. A comparison
+  in a value context (assignment, `return`, argument) is unchanged: `0`/`1` for `=`, `>`, `>=`, `0`/`0x00ff` for `!=`, `<`, `<=`.
 - **Variables:** variables don't live on the CPU stack. They live in a separate **software
   stack** whose pointer is `sys_stackhead`, placed just after the program image and growing
   upwards. A function moves `sys_stackhead` forward by its own frame size in its prologue
@@ -517,7 +541,7 @@ The table below lists the routines:
 | Printing / errors | `fatal`, `printhex4/8/16`, `print_newline`, `printstr` |
 | Memory | `poke16`, `peek16`, `mfill`, `mem_cpy`, `mseek` |
 | Strings and parsing | `readstr`, `nextword`, `nextval8`, `upchar`, `str_cpy`, `str_len8`, `strncpy`, `parsehex4/8/16` |
-| Comparisons | `gt16`, `gteq16`, `eq16` |
+| Comparisons | `gt16`, `gteq16`, `eq16` (return `a` = 1/0 and `Z` = 1 iff `a` = 0, so a caller can branch on the flag right after the call; `mseek` relies on this: `clr :gteq16`, `jmr nz`) |
 | Variable stack | `stackoffscalc`, `stackoffsclc8`, `stackheadroll`, `stackheadrll8`, `stackvarget8/16`, `stackvarset8/16`, `stackvar8gt8/16`, `stackvar8st8/16` |
 | Runtime data | `sys_stdprntf`, `sys_seektmp`, `sys_heaphead`, `sys_stackhead` |
 
