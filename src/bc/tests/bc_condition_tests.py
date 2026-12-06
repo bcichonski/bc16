@@ -173,13 +173,13 @@ class TestConditionNegation(ConditionShapeTestCase):
     def test_not_inverts_comparison_jump(self):
         for oper, test in (('=', 'z'), ('!=', 'nz'), ('<', 'c'), ('>=', 'nc'), ('>', 'nc'), ('<=', 'c')):
             with self.subTest(oper=oper):
-                lines = main_lines('byte main() {{ word x; x <- 1; if (!x {0} 0x23) {{ x <- 2; }} return x; }}'
+                lines = main_lines('byte main() {{ word x; x <- 1; if (!(x {0} 0x23)) {{ x <- 2; }} return x; }}'
                                    .format(oper))
                 self.assertBranchesOnce(lines, test)
                 self.assertNotIn('and csci, 0x0001', lines)
 
     def test_double_not_restores_jump(self):
-        lines = main_lines('byte main() { word x; x <- 1; if (!!x = 0x23) { x <- 2; } return x; }')
+        lines = main_lines('byte main() { word x; x <- 1; if (!!(x = 0x23)) { x <- 2; } return x; }')
         self.assertBranchesOnce(lines, 'nz')
         self.assertContiguous(lines, ['sub csci, 0x0023', jumps(lines)[0]])
 
@@ -216,7 +216,7 @@ class TestConditionLogic(ConditionShapeTestCase):
 
     def test_chain_ending_in_and_keeps_earlier_or_value(self):
         lines = main_lines('byte main() { word a; word b; word c; a <- 1; b <- 2; c <- 3; '
-                           'while (a || b && c) { a <- 0; } return a; }')
+                           'while ((a || b) && c) { a <- 0; } return a; }')
         self.assertSequence(lines, ['or csci, dsdi', 'and 0x01'])
         self.assertContiguous(lines, ['and 0x01', next(l for l in lines if l.startswith('jrx z, :LABEL0003'))])
 

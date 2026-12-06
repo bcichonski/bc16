@@ -395,7 +395,7 @@ def report_parse_error(input, ex, verbose):
         traceback.print_exc()
 
 def main():
-    parser = argparse.ArgumentParser(description='bc - b language compiler for bc8183 cpu v 1.4 (B 1.4)')
+    parser = argparse.ArgumentParser(description='bc - b language compiler for bc8183 cpu v 1.5 (B 1.5)')
     parser.add_argument('infile', type=str,
         help='input file name')
     parser.add_argument('--verbose', action='store_true',

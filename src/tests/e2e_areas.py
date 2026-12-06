@@ -34,6 +34,7 @@ MODULE_AREA = {
     "test_e2e_div_zero": "compiler",
     "test_e2e_blocks": "compiler",
     "test_e2e_conditions": "compiler",
+    "test_e2e_precedence": "compiler",
     "test_e2e_blink": "compiler",
     "test_e2e_bc_obj": "compiler",
     "test_e2e_bcos": "bcos",

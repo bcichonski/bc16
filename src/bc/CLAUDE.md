@@ -122,6 +122,11 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   `os.bdd`, and smoke-test `ls`, `cat` and `texted`.
 - An intended change to the generated code should be recorded in `src/bc/code_size.csv` in the same commit
   (`python3 scripts/code_size.py --record`); this is recommended, not enforced.
-- Language quirks to keep in mind, both when writing B and when changing the grammar:
-  - comparisons bind looser than `&&`/`||`;
-  - a unary operator applies to the whole rest of the expression.
+- Operator precedence (B 1.5, #18) is C's, both when writing B and when changing the grammar (`bc_grammar.py`, one level each):
+  - tightest to loosest: unary `#` `!` `~` > `* / %` > `+ -` > `<< >>` > `< <= > >=` > `= !=` > `&` > `|` > `&&` > `||`, every
+    binary level left-associative; `=` is equality;
+  - a unary operator applies to one operand only (`!x + 1` is `(!x) + 1`, `#p + 1` is `(#p) + 1`; `!!x`, `#~x` nest);
+  - `&` and `|` bind looser than `=`/`!=` as in C: `x & 1 = 0` is `x & (1 = 0)`, so write mask tests as `(x & 1) = 0`;
+  - `&&` and `||` give 0/1; both operands are always evaluated (no short-circuit). A `||` chain is normalised once, after its
+    last `||`, only where the value is used (assignment, `return`, argument, operand of another operator); the top-level `||` of
+    an `if`/`while` condition and a `||` chain that is directly an operand of `&&`, `||` or `!` keep the raw `or csci, dsdi`.

@@ -715,7 +715,7 @@ class EXPRESSION_UNARY(Instruction):
                 mov di, ci
                 cal :peek16""")
         elif self.operator == '!':
-            self.operand.emit(context)
+            emit_truth(context, self.operand)
             context.emit("""
                 mov a, cs
                 or  ci
@@ -812,9 +812,11 @@ class EXPRESSION_BINARY(Instruction):
             ret += ' {1} {0}'.format(elem[0], elem[1])
         return ret
 
-    def emit(self, context, condition = False):
+    def emit(self, context, condition = False, truth = False):
         '''Value code: the result in csci. With condition (#213, C22), a trailing && leaves its
-        result only in A and the flags (Z = false) and skips the word conversion.'''
+        result only in A and the flags (Z = false) and skips the word conversion. A || chain gives
+        0/1 (B 1.5, #18), normalised once after its last ||; with condition or truth (the value is
+        only tested for non-zero: an operand of &&, || or !) it keeps the raw or csci, dsdi.'''
         first = self.arguments[0] if self.arguments else None
         if first is not None and first[0] in ('=', '!=') and isTermWithConst(self.operand1) \
                 and not isTermWithConst(first[1]):
@@ -824,7 +826,7 @@ class EXPRESSION_BINARY(Instruction):
             self.logic(context, first[0], first[1])
             arguments = self.arguments[1:]
         else:
-            self.operand1.emit(context)
+            self.emit_operand(context, self.operand1, first)
             arguments = self.arguments
         for index, elem in enumerate(arguments):
             if elem[0] not in oper2lib or elem[0] not in opercommutative:
@@ -845,6 +847,26 @@ class EXPRESSION_BINARY(Instruction):
                 continue
             context.emit("""
                 {0} csci, dsdi""".format(lib))
+        if arguments and arguments[-1][0] == '||' and not (condition or truth):
+            self.emit_or_value(context)
+
+    @staticmethod
+    def emit_operand(context, expr, elem):
+        '''An operand of the operator in elem: one of && / || only needs its truth value.'''
+        if elem is not None and elem[0] in ('&&', '||'):
+            emit_truth(context, expr)
+        else:
+            expr.emit(context)
+
+    @staticmethod
+    def emit_or_value(context):
+        '''The value of a || chain: csci = 1 when csci is non-zero, else 0.'''
+        context.emit("""
+                mov a, cs
+                or ci
+                mov ci, f
+                not csci
+                and csci, 0x0001""")
 
     def emit_right_operand(self, context, elem):
         '''Loads the right operand elem[1] into dsdi; the left one stays in csci (for a commutative
@@ -856,7 +878,7 @@ class EXPRESSION_BINARY(Instruction):
                 context.emit("""
                     psh cs
                     psh ci""")
-                elem[1].emit(context)
+                self.emit_operand(context, elem[1], elem)
                 context.emit("""
                     pop di
                     pop ds""")
@@ -990,6 +1012,14 @@ def unwrap_condition(expr):
             expr = expr.term
         else:
             return expr
+
+def emit_truth(context, expr):
+    '''Emits expr where only its truth (non-zero) counts: a || chain keeps its raw or csci, dsdi.'''
+    inner = unwrap_condition(expr)
+    if isinstance(inner, EXPRESSION_BINARY) and inner.arguments and inner.arguments[-1][0] == '||':
+        inner.emit(context, truth = True)
+    else:
+        expr.emit(context)
 
 def const_number(expr):
     '''The 16-bit value of a numeric constant (a char too), else None.'''
@@ -1211,7 +1241,7 @@ class STATEMENT_ASM(Instruction):
 
     def emit(self, context):
         if not context.asm_extensions:
-            context.add_error("asm \"{0}\" is not part of B 1.4: use the raw form 'asm item, ...;' "
+            context.add_error("asm \"{0}\" is not part of B 1.5: use the raw form 'asm item, ...;' "
                               "(numbers, :name, hi(:name), lo(:name)) or a .basm module (#link); "
                               "the text form is a host-only extension behind --asm-extensions".format(self.expr))
             return

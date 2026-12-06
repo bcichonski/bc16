@@ -105,7 +105,8 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
 - **`#define` in a module:** the flat build pastes define values into the assembly, so write them in a form bc81asmc
   accepts. `BCOSMETA_BDOSCALLNO` is `0x37` in `bdosh.h` (it was `55`, a decimal number the assembler rejects).
 - B quirks used throughout these sources:
-  - put each comparison in parentheses (`(a > 0) && (b = 1)`);
+  - comparisons need no parentheses around `&&`/`||` (B 1.5 has C precedence, #18): `a > 0 && b = 1` is `(a > 0) && (b = 1)`;
+    parentheses are still fine style, but keep them around a bitwise mask before `=`/`!=` (`(x & 1) = 0`, since `&` binds looser than `=`);
   - `=` is equality and `<-` is assignment;
   - early `return` works (from any depth, see C8); existing code that assigns a `result`
     variable and returns it at the end may stay.

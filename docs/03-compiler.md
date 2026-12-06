@@ -1,7 +1,7 @@
 # bc: compiler for the B language
 
 `src/bc/` compiles **B**, a small C-like language, into bc81asmc assembly (`.basm`) for the
-bc8183 CPU. The current version is **v1.4 (B 1.4)**. It is written in Python with
+bc8183 CPU. The current version is **v1.5 (B 1.5)**. It is written in Python with
 [parsy](https://pypi.org/project/parsy/). bdos, all of its utilities and the user apps are
 written in B.
 
@@ -64,7 +64,7 @@ python bc81asmc/bc81asmc.py bdos/helloworld.basm  # -> bdos/helloworld.btap
 
 ### Host-only extension: `--asm-extensions`
 
-`bc --asm-extensions` also accepts the text form `asm "…";`. It is not part of B 1.4. It exists for the host's
+`bc --asm-extensions` also accepts the text form `asm "…";`. It is not part of B 1.5. It exists for the host's
 own tests and ad-hoc runs, and it is never used in shared code.
 
 - The text between the quotes is copied verbatim into the `.basm`. `#define` names inside it are replaced
@@ -78,7 +78,7 @@ own tests and ad-hoc runs, and it is never used in shared code.
   writing a `.basm`:
 
   ```
-  file.b: error: asm "mov a, #csci" is not part of B 1.4: use the raw form 'asm item, ...;' (numbers, :name, hi(:name), lo(:name)) or a .basm module (#link); the text form is a host-only extension behind --asm-extensions
+  file.b: error: asm "mov a, #csci" is not part of B 1.5: use the raw form 'asm item, ...;' (numbers, :name, hi(:name), lo(:name)) or a .basm module (#link); the text form is a host-only extension behind --asm-extensions
   ```
 
 ## Preprocessor
@@ -118,22 +118,23 @@ takes; assigning to a `byte` stores the low byte. Types aren't checked otherwise
 
 ### Operators
 
-From tightest to loosest binding. Operators on the same level evaluate left to right.
+From tightest to loosest binding. Operators on the same level evaluate left to right. Since B 1.5 (#18) the precedence is C's.
 
 | Level | Operators | Notes |
 |---|---|---|
-| 1 | `#e`, `!e`, `~e` | `#` reads the 16-bit big-endian word at address e; `!` is logical not (result 0/1); `~` is bitwise not. **A unary operator applies to the whole rest of the expression**, so `!a = b` means `!(a = b)` |
+| 1 | `#e`, `!e`, `~e` | a unary operator applies to **one operand** only: `!x + 1` is `(!x) + 1`, `#p + 1` is `(#p) + 1`, and `!!x`, `#~x` nest. `#` reads the 16-bit big-endian word at address e; `!` is logical not (result 0/1); `~` is bitwise not |
 | 2 | `*` `/` `%` | 16-bit hardware mul/div/mod. `/` and `%` check the divisor (C23): a zero divisor is fatal error `fd` at the site; under bdos the program ends and the shell prompt returns, elsewhere the machine halts. Non-zero constant divisors are not checked |
 | 3 | `+` `-` | |
-| 4 | `&` `\|` | bitwise |
-| 5 | `<<` `>>` | |
-| 6 | `&&` `\|\|` | `&&` gives 0/1; `\|\|` is a bitwise OR (truthy, not normalised to 1) |
-| 7 | `<` `<=` `>` `>=` | unsigned, result 0/1 |
-| 8 | `=` `!=` | `=` is **equality**, result 0/1 |
+| 4 | `<<` `>>` | |
+| 5 | `<` `<=` `>` `>=` | unsigned, result 0/1 |
+| 6 | `=` `!=` | `=` is **equality**, result 0/1 |
+| 7 | `&` | bitwise and |
+| 8 | `\|` | bitwise or |
+| 9 | `&&` | gives 0/1 |
+| 10 | `\|\|` | gives 0/1; both operands are always evaluated (no short-circuit) |
 
-> The precedence is unusual: comparisons bind *looser* than `&&`/`||`, and shifts bind
-> looser than `&`/`|`. Write `(a > 0) && (b = 1)` with parentheses; that's what the bdos
-> sources do.
+> Precedence is C's since B 1.5 (#18, C24). Like C, `&` and `\|` bind looser than `=` and `!=`, so
+> `x & 1 = 0` means `x & (1 = 0)`: write mask tests as `(x & 1) = 0`.
 
 Function calls are written `name(arg, arg, …)`. The argument list can span several lines.
 
@@ -449,7 +450,7 @@ $ echo $?
   `x = 0` / `x <= 0` is the truth test (`mov a, cs`, `or ci`, `jrx nz`), `x != 0` / `x > 0` the same with `jrx z`, `x >= 0`
   is always true (no jump), and `x < 0` is always false. `!` in a condition inverts the jump and
   nothing else. A top-level `&&` or `||` branches on the flags of its own last instruction (`and 0x01`, or `or csci, dsdi`)
-  without the word conversion; both operands are still evaluated, there is no short-circuit. Any other expression keeps the truth
+  without the word conversion; both operands are still evaluated, there is no short-circuit. In a value context `||` gives 0/1 (B 1.5, normalised once per chain); as an operand of `&&`, `||` or `!` its raw `or csci, dsdi` is kept, since only its truth counts. Any other expression keeps the truth
   test. A constant on the left is swapped: mirrored in a condition (`0x23 = x` is `x = 0x23`, `3 < x` is `x > 3`), and for `=` / `!=`
   also in a value context, so no `psh`/`pop` is emitted for it. A chained comparison falls back to the value code. A comparison
   in a value context (assignment, `return`, argument) is unchanged: `0`/`1` for `=`, `>`, `>=`, `0`/`0x00ff` for `!=`, `<`, `<=`.
