@@ -44,7 +44,7 @@ Development stopped on 2025-01-04, in the middle of item 4.
 | Metric | Value | Why it matters |
 |---|---|---|
 | Emulator speed | about 130k instructions/s | intentionally slow; performance work is deferred (see [01-emulator.md](01-emulator.md#performance-deferred)) |
-| bcOS headroom | **21 bytes** (image ends at `0x0d6b`, bdio variables start at `0x0d80`) | almost any bcOS change forces the memory map to move |
+| bcOS headroom | **71 bytes** after #31 (was 21; image ends at `0x0d39`, bdio variables start at `0x0d80`) | almost any bcOS change forces the memory map to move |
 | bdos kernel | 18,466 bytes (`0x0f00–0x5722`); 1.5 KB left before the file buffers | bdos growth soon collides with fixed buffers |
 | User memory | 40,959 bytes (`0x6000–0xfffe`, shared with the CPU stack; `0xffff` is reserved for `KIL`) | fine today; the limit for self-hosting (items 8–9) |
 | "Hello world" | **1,665 bytes** | every program carries the whole runtime and every included library; item 5 is the fix |

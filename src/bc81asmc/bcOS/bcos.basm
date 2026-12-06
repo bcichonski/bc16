@@ -47,9 +47,10 @@ data_help:        .db 'commands:', 0x0a, 0x0d
                   .db ' e addr:h4 - runs code from addr as JMP', 0x0a, 0x0d
                   .db ' q - quits the os', 0x0a, 0x0d
                   .db ' h - prints this help', 0x0a, 0x0d, 0x00
-data_tape_check1: .db 'recorder not ready: ', 0x00
-data_tape_check2: .db 'recorder write failure: ', 0x00
-data_tape_check3: .db 'recorder read failure: ', 0x00
+data_tape_check0: .db 'recorder ', 0x00
+data_tape_check1: .db 'not ready: ', 0x00
+data_tape_check2: .db 'write failure: ', 0x00
+data_tape_check3: .db 'read failure: ', 0x00
 data_load_prbad1: .db 'load error bad preamble', 0x0a, 0x0d, 0x00
 data_load_dtbad1: .db 'load error bad data', 0x0a, 0x0d, 0x00
 data_load_prinf1: .db 'load ', 0x00
@@ -483,7 +484,13 @@ tape_check:    psh ci
                and cs
                sub cs
                jmr z, :tape_check_ok
-tape_check_bad:cal :printstr
+tape_check_bad:psh ds
+               psh di
+               .mv dsdi, :data_tape_check0
+               cal :printstr
+               pop di
+               pop ds
+               cal :printstr
                mov a, cs
                cal :printhex8
                cal :print_space
@@ -1013,8 +1020,7 @@ exec_xwrt_strt:.mv dsdi, :var_promptbuf
                mov a, cs
                sub 0x21
                jmr nz,:exec_xwrt_copy
-               .mv csci, :exec_xwrt_fin
-               jmp z, csci
+               jmr z, :exec_xwrt_fin
 exec_xwrt_copy:.mv dsdi, :var_promptbuf
                jmr nz,:exec_xwrt_loop
 exec_xwrt_nr1j:jmr z, :exec_xwrt_nr1
@@ -1409,9 +1415,8 @@ bdos_boot_read:mov a, 0xf2
                cal :error
                xor a
                jmr z, :os_hello_nxt
-bdos_boot_run: .mv csci, :bdos_bootaddr
-               xor a
-               jmp z, csci
+bdos_boot_run: xor a
+               jrx z, :bdos_bootaddr
 ; #2d: OS_HELLO_NXT continue bcos
 os_hello_nxt:  .mv dsdi, :data_free
                cal :printstr
@@ -1462,9 +1467,8 @@ os_parse_notq: mov a, ci
                jmr nz, :os_parse_noth
 os_exec_help:  .mv dsdi, :data_help
                cal :printstr
-               .mv csci, :os_goto_parse
                xor a
-               jmp z, csci
+               jmr z, :os_exec_back
 os_parse_noth: mov a, ci
                sub 0x44
                jmr nz, :os_parse_notd
@@ -1473,9 +1477,8 @@ os_exec_dump:  mov cs, 0x00
                cal :setvarparam16
                mov a, 0x10
                cal :exec_dump
-               .mv csci, :os_goto_parse
                xor a
-               jmp z, csci
+               jmr z, :os_exec_back
 os_parse_notd: mov a, ci
                sub 0x50
                jmr nz, :os_parse_notp
@@ -1484,62 +1487,54 @@ os_exec_print: mov cs, 0x00
                cal :setvarparam16
                mov a, 0x40
                cal :exec_dump
-               .mv csci, :os_goto_parse
                xor a
-               jmp z, csci
+os_exec_back: jmr z, :os_goto_parse
 os_parse_notp: mov a, ci
                sub 0x57
                jmr nz, :os_parse_notw
 os_exec_write: .mv dsdi, :var_promptbuf
                cal :exec_write
-               .mv csci, :os_goto_parse
                xor a
-               jmp z, csci
+               jmr z, :os_goto_parse
 os_parse_notw: mov a, ci
                sub 0x58
                jmr nz, :os_parse_notx
 os_exec_xwrite:.mv dsdi, :var_promptbuf
                cal :exec_xwrite
-               .mv csci, :os_goto_parse
                xor a
-               jmp z, csci
+               jmr z, :os_goto_parse
 os_parse_notx: mov a, ci
                sub 0x53
                jmr nz, :os_parse_nots
 os_exec_save:  .mv dsdi, :var_promptbuf
                cal :exec_save
                xor a
-               .mv csci, :os_goto_parse
-               jmp z, csci
+               jmr z, :os_goto_parse
 os_parse_nots: mov a, ci
                sub 0x4C
                jmr nz, :os_parse_notl
 os_exec_load:  .mv dsdi, :var_promptbuf
                cal :exec_load
                xor a
-               .mv csci, :os_goto_parse
-               jmp z, csci
+               jmr z, :os_goto_parse
 os_parse_notl: mov a, ci
                sub 0x52
                jmr nz, :os_parse_notr
 os_exec_run:   .mv dsdi, :var_promptbuf
                cal :exec_run
                xor a
-               .mv csci, :os_goto_parse
-               jmp z, csci
+               jmr z, :os_goto_parse
 os_parse_notr: mov a, ci
                sub 0x45
                jmr nz, :os_parse_unrec
 os_exec_exe:   .mv dsdi, :var_promptbuf
                cal :exec_exe
                xor a
-               .mv csci, :os_goto_parse
-               jmp z, csci           
+               jmr z, :os_goto_parse
 os_parse_unrec:mov a, 0x01
                cal :error               
-os_goto_parse: .mv csci, :os_prompt
-               xor a
-               jmp z, csci
+os_goto_parse: xor a
+               jrx z, :os_prompt
 ; #30: OS_END
 os_end:        mov a, 0xff
                cal :fatal

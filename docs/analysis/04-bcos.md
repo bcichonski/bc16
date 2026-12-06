@@ -27,7 +27,7 @@ Reference: [../04-bcos.md](../04-bcos.md). Decisions: O1–O5, G1, G7 in
 
 | # | Problem | Evidence | Impact | Issue |
 |---|---|---|---|---|
-| 1 | **21 bytes of headroom** | the image ends at `0x0d6b`; bdio variables start at `0x0d80` (`bdioh.b`) | nearly any new routine forces bdos addresses and every program to move | #30, #31 |
+| 1 | **71 bytes of headroom after #31** (was 21) | the image ends at `0x0d39` (was `0x0d6b`); bdio variables start at `0x0d80` (`bdioh.b`) | a sizeable new routine still forces bdos addresses and every program to move | #30, #31 |
 | 2 | No build-time check of the fixed addresses | `os_metacall` (`0x0008`) and the table at `0x000c` are hard-coded in `boot.basm`, `bdosh.b` and `bc_stdlib.py` | a code change in front of them breaks every caller silently | #30 |
 | 3 | Duplicated code with the compiler runtime | `printhex*`, `poke16`/`peek16`, `readstr`, `nextword`, `upchar`, `str_cpy`, `strncpy`, `gt16`/`gteq16`/`eq16`, `mfill` exist both in the ROM and in `bc_stdlib.py` | wasted RAM in every program; two implementations to keep in sync | #33, #34 |
 | 4 | ~~Odd register load in the dispatcher~~ (fixed) | was `.mv dsci, :var_promptbuf` in the `s/l/r/e` command paths (sets `DS`+`CI`); now `.mv dsdi` | was only correct because `DS:DI` already pointed at the buffer | #32 |
@@ -48,15 +48,7 @@ Reference: [../04-bcos.md](../04-bcos.md). Decisions: O1–O5, G1, G7 in
    - `:user_mem <= 0x0d80`
 
    This turns the headroom problem into a build error instead of a crash.
-2. **Win back bytes without moving the memory map** (#31):
-   - replace `.mv csci, :x` + `xor a` + `jmp z, csci` with `jrx z, :x` (4 bytes) or `jmr`
-     (2 bytes) where in range; there are 14 such jumps;
-   - deduplicate the error-message strings.
-
-   Measure with the listing output (#9). The stub at `0x0000` must stay 8 bytes so
-   `os_metacall` stays at `0x0008`, and `os_metatab`, slot `0x37` and `os_vartab` (`0x007c`)
-   must not move. Routine addresses after the table may move, because callers only use
-   table indices (no source hard-codes another ROM address).
+2. ~~**Win back bytes without moving the memory map** (#31)~~ Done (#31): 11 long jumps became `jmr z` / `jrx z` (after `xor a` where the flags are not known), and the `recorder ` message prefix is shared. `user_mem` went from `0x0d6a` to `0x0d38` (image end `0x0d39`), so the headroom grew from 21 to 71 bytes (50 saved: 44 from jumps, 6 from strings). Sharing the `load error bad ` prefix saved nothing, so it was not done. The 8-byte `os_start` stub, `os_metacall` (`0x0008`), `os_metatab` (`0x000c`), slot `0x37` (`0x007a`) and `os_vartab` (`0x007c`) did not move; the `bcos.basm` asserts (#30) check them at build time.
 3. ~~**Fix `.mv dsci`** → `.mv dsdi` (#32), and check that the binary changes only there.~~ Done (#32): the ROM differs from master in those four bytes only.
 
 ### Improvements
