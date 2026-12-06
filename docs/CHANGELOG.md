@@ -12,6 +12,183 @@ PR on GitHub, and drafts from the diff. The format for an entry is in
 
 ---
 
+## [31] bcOS wins back 50 ROM bytes (short jumps, shared recorder prefix) — 2026-12-06
+
+Tags: `bcos` `docs`
+PR: [#244](https://github.com/bcichonski/bc16/pull/244)
+Builds on: #30
+
+### What was built
+- `src/bc81asmc/bcOS/bcos.basm`: 11 long jumps (`.mv csci, :x` + `xor a` + `jmp z, csci`) become `jmr z` or `jrx z` (`exec_xwrite`, `bdos_boot_run`, the nine `os_parse` dispatch paths, `os_goto_parse`); the help and dump paths share the print path's jump through the new label `os_exec_back`. Every site keeps `xor a`, so A = 0 and Z = 1 as before.
+- The three `recorder …: ` messages share one prefix: `tape_check_bad` prints `recorder ` and then the caller's suffix (−6 B).
+- `user_mem` moves `0x0d6a` → `0x0d38`; the image ends at `0x0d39`, 71 B under `0x0d80` (was 21 B). The fixed addresses `os_metacall`, `os_metatab`, slot `0x37` and `os_vartab` are unchanged, checked by #30's asserts.
+- Five bcOS goldens updated (the banner's free-memory line; `bcos_dump_write_print` also its `0000` dump line). New end address and headroom in `docs/04-bcos.md`, `docs/05-bdos.md`, `README.md`, the root and bcOS `CLAUDE.md`, the analysis docs and `design-decisions.md`.
+
+### Key decisions reflected in the diff
+- The 8-byte `os_start` stub and `exec_exe`'s computed `jmp z, csci` stay long: the first keeps `os_metacall` at `0x0008`, the second jumps to the user's address.
+- The `load error bad ` prefix is not shared: it was measured at 0 bytes saved net.
+
+---
+
+## [30] bcOS build-time asserts for the ROM contract addresses — 2026-12-06
+
+Tags: `bcos` `abi` `tests` `docs`
+PR: [#243](https://github.com/bcichonski/bc16/pull/243)
+
+### What was built
+- `src/bc81asmc/bcOS/bcos.basm`: slot `0x37` of `os_metatab` gets the label `os_bdiocall_slot`, and after `user_mem` five `.assert`s check `:os_metacall = 0x0008`, `:os_metatab = 0x000c`, `:os_bdiocall_slot = 0x007a`, `:os_vartab = 0x007c` and `:user_mem <= 0x0d80`. The ROM is byte-identical.
+- New unit test `src/bc81asmc/tests/bc81asmc_bcos_asserts_tests.py`: on the committed source, one byte before `os_metacall`, one byte before slot `0x37`, or padding past `0x0d80` fails the build with an `assertion failed` message.
+- Docs: `docs/04-bcos.md`, `src/bc81asmc/bcOS/CLAUDE.md`, G1/G2, the root `CLAUDE.md` memory-map note and `docs/analysis/04-bcos.md` (next step 1 done).
+
+---
+
+## [198] BASM evaluates .assert on the BC64 — 2026-12-06
+
+Tags: `assembler` `tests` `docs`
+PR: [#242](https://github.com/bcichonski/bc16/pull/242)
+Builds on: #119, #188
+
+### What was built
+- `src/bcc64/basm.b` (pass 1) parses `.assert left OP right` and writes it to the `.BAI` as the new directive kind `BAI_D_ASSERT` (`0x87`, `basmi.h`) with left, right, operator and the source text; it no longer prints `.assert not checked by basm`.
+- `src/bcc64/basm2.b` (pass 2) evaluates each assert in read 2 like `bc81asmc --obj`: relocatable operands skip it with the host's warning; `.def` constants and literals are compared unsigned with all six operators; a false assert prints `assertion failed: …`, stops and deletes the unfinished `.O`; in an `.org` file labels (forward ones too) are evaluated; an unknown name gives `undefined label ':x'`. Asserts emit no bytes and no references.
+- New e2e module `src/tests/test_e2e_basm_assert.py` (area `bcc64`) compares BASM/BASM2 with `bc81asmc --obj`; `test_e2e_basm_parse.py` now checks that no warning is printed.
+- `code_size.csv`: BASM.PRG 24,378 → 25,606 B, BASM2.PRG 22,032 → 23,790 B. Docs 02/05/06 and decision C16 updated.
+
+### Key decisions reflected in the diff
+- Pass 1 parses the assert fully (pass 2 needs no text parser); the room exists since #211–#214.
+- A `#define` name as an operand is already replaced by PRE, so BASM's message prints the value where the host prints the name (a documented BASM difference).
+
+---
+
+## [18] C-like operator precedence, one-operand unary, || gives 0/1 (B 1.5) — 2026-12-06
+
+Tags: `compiler` `tests` `docs`
+PR: [#241](https://github.com/bcichonski/bc16/pull/241)
+
+### What was built
+- `src/bc/bc_grammar.py`: one level per C precedence step, tightest to loosest: unary `#` `!` `~` › `* / %` › `+ -` › `<< >>` › `< <= > >=` › `= !=` › `&` › `|` › `&&` › `||`, every binary level left-associative. A unary operator takes one operand (`!x + 1` is `(!x) + 1`), and `&`/`|` no longer take the first character of `&&`/`||`.
+- `src/bc/bc_ast.py`: a `||` chain is normalised to 0/1 once, where its value is used (assignment, `return`, argument, operand of another operator); the top-level `||` of an `if`/`while` and a `||` directly under `&&`, `||` or `!` keep the raw `or`. Still no short-circuit.
+- `bc.py` reports v1.5 (B 1.5); decision C24; new operator table in `docs/03-compiler.md`; `src/bc/CLAUDE.md`, `src/bdos/CLAUDE.md` and analysis docs 03/07/08 updated.
+- `docs/analysis/07-measurements/precedence_audit.py` parses every B source with the old and new grammar and reports trees that differ; the only `.b` hit, `stdmem.b:98`, means the same under both parses and is unchanged.
+- New tests `src/bc/tests/bc_precedence_tests.py` (28 tests) and `src/tests/test_e2e_precedence.py`; three AST-depth tests and four condition tests changed (parenthesised to keep their meaning).
+
+### Key decisions reflected in the diff
+- `&` and `|` bind looser than `=`, as in C: `x & 1 = 0` means `x & (1 = 0)`; the docs recommend `(x & 1) = 0`.
+- Generated code grows by 68 B in total (`||` as a value in BASM, bdos and PRE), so no `code_size.csv` row. The BC64 compiler (#106–#108) must implement B 1.5.
+
+---
+
+## [62] End of tape is a status (error, motor stopped), not a TypeError — 2026-12-05
+
+Tags: `emulator` `devices` `tests` `docs`
+PR: [#240](https://github.com/bcichonski/bc16/pull/240)
+
+### What was built
+- `src/bc64/bc64_io.py` (`TapeRecorder`, port 0x2): a read past the end of the `.btap`, on the moving read or the bit handshake, calls `enter_end_of_tape()`: status `0x88` (open for read + `ERROR`; `MOVE`, `TX`, `DX` and `READY` cleared). The state is sticky; only the ready command (`0x12`) leaves it.
+- bcOS is unchanged: `l` now prints `load error bad data` (or `bad preamble`) instead of crashing the emulator.
+- Tests: the two pinned `TypeError` tests now assert the status; new unit tests for an end mid-byte, stickiness, recovery and an empty tape; new e2e test `test_load_past_end_of_tape_reports_bad_data` with `bcos_tape_end.in.txt`; `test_tape_round_trip` is no longer an expected failure. `run_session` gains a `tapes={name: bytes}` option with a harness self-test.
+- Decision E16; port 0x2 end-of-tape rules in `docs/01-emulator.md`; the preamble byte order in `docs/04-bcos.md` fixed to `FF 00 FF 00`.
+
+### Key decisions reflected in the diff
+- No new status bit (`0x04` stays free): the end of tape reuses `ERROR` with the motor stopped.
+- `l <addr>` reading the saved address as the length is left to #239 (a ROM change).
+
+---
+
+## [216] Logically double-sided discs (128 tracks, 1,856 free sectors) — 2026-12-05
+
+Tags: `bdos` `filesystem` `devices` `abi` `build` `tests` `docs`
+PR: [#238](https://github.com/bcichonski/bc16/pull/238)
+Builds on: #41
+
+### What was built
+- `src/bdos/bdioh.h`: `FDD_TRACKS 0x80`, `BDIO_DISC_SECTORS 0x0800`, `BDIO_DISC_ALLOCSECTORS 0x0740` (1,856), `BDIO_DISC_ENDTRACKSECT 0x8000`, `BDIO_USEDMAP_LEN 0x100`.
+- Memory map: the file buffers move to `0x5c00–0x5dff` and the 256-byte used-sector map to `0x5e00–0x5eff`; bdos `#codelimit` and `scripts/check_memory_map.py` use `0x5c00`.
+- Emulator `FloppyDriveV1.TRACKS = 128`; `ftool`, `ftool mkdisc`, `makedisc` and the e2e harness derive their sizes from it, so every disc is 262,144 B.
+- New e2e test `test_e2e_double_sided.py`: with side one full, `cp` places a file at track 64, it runs, copies back identically, and `ls` shows the right free count. Tests that pinned the old geometry were updated.
+- Decision D20 (G2 and D12 amended); README and `docs/05-bdos.md` give measured free counts (os 1,599, utils 1,728, bcc 1,311, basm 1,401, work 1,856).
+
+### Key decisions reflected in the diff
+- Sides are logical only (no heads emulated), and old 128 KB images are not supported (owner, D20).
+
+---
+
+## [207] BLINK links BASM2 and BASM on the BC64 (tables moved into freed code room) — 2026-12-05
+
+Tags: `assembler` `tests` `docs`
+PR: [#237](https://github.com/bcichonski/bc16/pull/237)
+Builds on: #105, #214
+
+### What was built
+- `src/bcc64/blink.b`: `#heap` lowered from `0xcc00` to `0xb400`, into the room #211–#214 freed (about 1.4 KB left for code).
+- `src/bcc64/blink.h`: new memory map and capacities, 10,464 → 16,608 B of tables: modules 17 → 32, sections 170 → 250, `BL_SYMS` 512 → 1,024 B, `BL_LABS` 1,200 → 600 B, `BL_REFS` 2,880 → 4,608 B, `BL_NAMES` 3,492 → 6,596 B. Output bytes and error texts unchanged.
+- New e2e tests `test_e2e_bcc64_blink_basm2` and `test_e2e_bcc64_blink_basm` (slow, shared helper `src/tests/blink_tool_link.py`) check the image against `blink.py`; new unit test `test_bcc64_blink_map.py` checks the tables are contiguous, end at `0xfc00` and hold `BL_VARS`.
+- `docs/06-bcc64.md` (memory map, fill per link), C19 updated, new `docs/analysis/07-measurements/blinkfill.py`.
+
+### Key decisions reflected in the diff
+- Fix order per the owner: smaller code (already paid by #211–#214), then denser tables; streaming and a second program were not needed. The fullest table on the BASM link is sections at 78 %.
+- Section numbers stay one byte (at most 254 per link); two-byte numbers are follow-up #236.
+
+---
+
+## [160] Reject cal af, jmp t, af and jrx t, a|f (bc81asmc and BASM) — 2026-12-05
+
+Tags: `assembler` `tests` `docs`
+PR: [#235](https://github.com/bcichonski/bc16/pull/235)
+
+### What was built
+- `src/bc81asmc/bc81asmc_ast.py`: the register forms of `cal`/`jmp` take only `csci`, `dsdi`, `sssi`, and `jrx t, r` only a register of those pairs. `cal af`, `jmp t, af`, `jrx t, a`/`f` give a positioned `cannot encode` error naming the flags; other non-pairs get `'x' is not a pair for cal|jmp (use csci, dsdi or sssi)`. The check (`check_pair_target`) is shared with `clr` and runs before any byte is emitted.
+- `src/bcc64/basm.b`: BASM rejects the same lines with `bad operand` (`jmp`/`cal` pair operand shape `C`, new `jrx` shape `J`); BASM.PRG +146 B.
+- New tests `bc81asmc_pair_target_tests.py` and `src/tests/test_e2e_basm_af_pairs.py`; the `jmp af z taken` agreement case removed and one diag test line changed.
+- Decision A16 (A9 points to it); `docs/02-assembler.md`, `docs/06-bcc64.md` and both `CLAUDE.md` rules.
+
+### Key decisions reflected in the diff
+- The CPU is unchanged; hand-encoded bytes still run. Non-pairs that used to assemble silently (`jmp z, ssci` as `sssi`, `jrx z, pc`) are rejected too.
+
+---
+
+## [165] cp leaves the shell on the drive that was active before it — 2026-12-05
+
+Tags: `bdos` `apps` `tests` `docs`
+PR: [#234](https://github.com/bcichonski/bc16/pull/234)
+
+### What was built
+- `src/bdos/cp.b`: `copy()` saves the active drive on entry and reselects it with `bdio_setdrive(activeDrive, FALSE)` at the end, on every path (success, missing source, create/open failure, disc full), like `rm` and `cha`.
+- New e2e tests in `BdosCpRegressionTests` (`test_e2e_bdos.py`): copies from, to and within the other drive, and a missing source, each end at the original prompt.
+- `test_e2e_bdos_cmdtable`: the `a:` workaround line is removed (golden −1 line); `docs/05-bdos.md` `cp` row updated.
+
+---
+
+## [136] B / and % check a zero divisor; a runtime fatal returns to the bdos shell — 2026-12-05
+
+Tags: `compiler` `bdos` `abi` `tests` `docs`
+PR: [#233](https://github.com/bcichonski/bc16/pull/233)
+Builds on: #4
+
+### What was built
+- `src/bc/bc_ast.py`: a divisor that may be 0 (variable, expression, call, constant `0`) compiles to `cal :divc` / `cal :modc`; a non-zero numeric, char or string-label constant stays inline `div`/`mod`.
+- `src/bc/runtime.basm`: new sections `divc` and `modc`; on `O` = 1 (E10) they jump to the runtime `fatal` with code `0xfd`, the error address being the division site.
+- `src/bdos/bdioa.basm`, `bdioh.h`, `bdos.b`: `bdio_install` redirects bcOS metacall slot `0x14` (`fatal`) to `bdio_fatal`; `bdio_run` saves the stack pointer and `sys_stackhead` (`0x0dcc`/`0x0dce`, original slot at `0x0dd0`). A fatal in a running program prints `fatal error XX at AAAA` and returns to the shell; with no program running the original bcOS `fatal` halts as before; the `bcos` command restores the slot.
+- New tests: `bc_div_check_tests.py`, `bc_runtime_line_length_tests.py` (BASM's 80-character line limit), `test_bdioh_fatal_vars.py`, e2e `test_e2e_div_zero.py` and `test_e2e_bdos_fatal.py`.
+- Decisions C23 and D19, E10 confirmed, error `fd` in G7/O4; docs 03/04/05/06 and the `src/bc` and `src/bdos` `CLAUDE.md`.
+
+### Key decisions reflected in the diff
+- A divisor check costs 1 byte per possibly-zero site; constant divisors pay nothing.
+- The escape accepts that memory may be corrupted and does not close the killed program's open files.
+
+---
+
+## [159] ls counts the last free catalog entry, prints 00 when full — 2026-12-05
+
+Tags: `bdos` `apps` `filesystem` `tests`
+PR: [#231](https://github.com/bcichonski/bc16/pull/231)
+
+### What was built
+- `src/bdos/ls.b`: free entries are `BDIO_FCAT_LASTENTRY - freeEntry + 1` (the constant is the last entry's index), and `0` when the catalog is full (`BDIO_FCAT_FREEENTRY_FULL`) instead of a wrapped subtraction.
+- New tests in `test_e2e_ls_free.py`: the count on the built `os.bdd` matches the manifest, and a disc with all 248 entries used shows `00`. `test_e2e_bdos.py` marker `EC` → `ED`; seven goldens and the smoke transcript change only on the `catalog entries free` line.
+
+---
+
 ## [32] bcOS s/l/r/e load DS:DI with the prompt buffer — 2026-12-05
 
 Tags: `bcos` `tests` `docs`
