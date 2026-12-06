@@ -108,6 +108,8 @@ it just before the call.
 | … | strings, routines, variables |
 | ~`0x0d6b` | `user_mem`: end of the image, start of free RAM |
 
+`bcos.basm` asserts these addresses at build time: `:os_metacall = 0x0008`, `:os_metatab = 0x000c`, `:os_bdiocall_slot = 0x007a` (the label on table entry `0x37`), `:os_vartab = 0x007c` (guards the table length) and `:user_mem <= 0x0d80`. A moved address, or an image past `0x0d80`, fails the ROM build.
+
 ### Function table
 
 Register notation: `csci`/`dsdi` are 16-bit pairs, and `#dsdi` means "the buffer at

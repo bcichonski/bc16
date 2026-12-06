@@ -197,7 +197,7 @@ without the other and the system breaks silently.
 
   These values are spread over `boot.basm`, `bdioh.h`, `bdos.b`, and the `#code`/`#heap`
   line of every program. The map is asserted at build time: `boot.basm` and the compiler (image end
-  below `#heap`, `bdos.b` via `#codelimit`); bcOS follows in #30.
+  below `#heap`, `bdos.b` via `#codelimit`); bcOS asserts its contract addresses and `user_mem <= 0x0d80` in `bcos.basm`.
   `bc81asmc` writes a `.lst` (listing) and a `.map` (symbol map) next to each `.btap` in the build (`--lst`/`--map`, #9,
   format in `docs/02-assembler.md`): `bcos.map`, `boot.map`. `BDOS.SYS` and every disc program are linked, so their `.map` comes from
   `blink.py --map` (same format, G17); `bdos.map` has no `sys_codeend`, it is checked by `__end`. `python3 scripts/check_memory_map.py`

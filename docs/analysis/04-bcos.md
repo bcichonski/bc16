@@ -39,11 +39,12 @@ Reference: [../04-bcos.md](../04-bcos.md). Decisions: O1–O5, G1, G7 in
 
 ### Next steps
 
-1. **Contract asserts** (#30; needs `.assert` in the assembler, #8, see
+1. **Contract asserts** (Done (#30), with an extra `:os_vartab` assert; needs `.assert` in the assembler, #8, see
    [02-assembler.md](02-assembler.md)):
    - `:os_metacall = 0x0008`
    - `:os_metatab = 0x000c`
    - `:os_bdiocall_slot = 0x007a` (a new label in front of slot `0x37`)
+   - `:os_vartab = 0x007c` (added in #30, guards the table length)
    - `:user_mem <= 0x0d80`
 
    This turns the headroom problem into a build error instead of a crash.
