@@ -24,6 +24,8 @@
 //                An operand is a type byte (BAI_O_*) and then a word (BAI_O_VALUE: a number, a register number,
 //                a pair, a condition) or a name (BAI_O_REF the :name reference, BAI_O_HI hi(:name), BAI_O_LO
 //                lo(:name), BAI_O_NAME a bare name of .global / .extern / .sect / .def, BAI_O_STR a quoted string).
+//                BAI_D_ASSERT has 4 operands: left and right (BAI_O_REF name or BAI_O_VALUE), the operator index
+//                (BAI_O_VALUE: = 0, != 1, < 2, <= 3, > 4, >= 5) and the text 'left op right' (BAI_O_STR).
 //   BAI_K_END    empty: the end of the statements.
 //   BAI_K_ADDR   3 bytes: a #code / #heap / #codelimit of the main file: the kind (byte, 0 code, 1 heap, 2 codelimit,
 //                the BOF ADDR kinds) and the address (word); pass 2 writes it as an ad record at that position.
@@ -66,6 +68,7 @@
 #define BAI_D_GLOBAL 0x84
 #define BAI_D_EXTERN 0x85
 #define BAI_D_SECT 0x86
+#define BAI_D_ASSERT 0x87
 #define BAI_D_NONE 0xff
 
 #define BAI_FORMS 67

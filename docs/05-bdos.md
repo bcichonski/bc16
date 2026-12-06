@@ -575,7 +575,9 @@ is printed.
 - `#code`, `#heap` and `#codelimit` of the main file are written as `ad` records, in source order, as `bc81asmc --obj` does.
   In an included header such a line is the error `unexpected line in a header`, as on the host.
 - Names (labels, `:refs`, and the names of `.def`, `.global`, `.extern` and `.sect`) may start with `_`, as on the host.
-- `.assert` is not checked. `basm` prints the warning `.assert not checked by basm`.
+- `.assert` is checked as on the host. A relocatable operand (an `.extern`, or a label outside an `.org` file) gives the
+  warning `.assert not checked with --obj: ':x' is relocatable` and the assert is skipped. A false assert is an error that
+  stops `basm2` and deletes the `.O`.
 - Blank lines are accepted.
 - Only the first error is reported. With several errors `basm2` may report a different first one than `bc81asmc`, which
   sorts them by line.

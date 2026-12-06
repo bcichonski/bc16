@@ -22,50 +22,57 @@ byte basm2_usage()
         "run basm [d:]name first");
 }
 
-byte basm2_fail(word line, word Ptext, word Pname, word n)
+byte basm2_say(word line, word Pkind, word Ptext, word Pname, word n)
 {
-    //prints "FILE:line: error: text" once (in Ptext % is the name Pname, @ the signed number n, ` a quote); returns BASM2_ERR
+    //prints "FILE:line:", Pkind (" error: " or " warning: ") and Ptext (% is the name Pname, @ the signed number n,
+    //` a quote)
     byte char;
 
-    if(peek8(BASM2_FAILED) = 0)
+    basmi_putname(BASM2_FILE);
+    putc(':');
+    putdecw(line);
+    putc(':');
+    puts(Pkind);
+    char <- peek8(Ptext);
+    while(char)
     {
-        poke8(BASM2_FAILED, 1);
-        basmi_putname(BASM2_FILE);
-        putc(':');
-        putdecw(line);
-        putc(':');
-        puts(" error: ");
-        char <- peek8(Ptext);
-        while(char)
+        if(char = '%')
         {
-            if(char = '%')
+            puts(Pname);
+        }
+        else
+        {
+            if(char = '@')
             {
-                puts(Pname);
+                if(n >= 0x8000)
+                {
+                    putc('-');
+                    n <- 0 - n;
+                }
+                putdecw(n);
             }
             else
             {
-                if(char = '@')
+                if(char = '`')
                 {
-                    if(n >= 0x8000)
-                    {
-                        putc('-');
-                        n <- 0 - n;
-                    }
-                    putdecw(n);
+                    char <- 0x27;
                 }
-                else
-                {
-                    if(char = '`')
-                    {
-                        char <- 0x27;
-                    }
-                    putc(char);
-                }
+                putc(char);
             }
-            Ptext <- Ptext + 1;
-            char <- peek8(Ptext);
         }
-        putnl();
+        Ptext <- Ptext + 1;
+        char <- peek8(Ptext);
+    }
+    putnl();
+}
+
+byte basm2_fail(word line, word Ptext, word Pname, word n)
+{
+    //prints "FILE:line: error: text" once (see basm2_say); returns BASM2_ERR
+    if(peek8(BASM2_FAILED) = 0)
+    {
+        poke8(BASM2_FAILED, 1);
+        basm2_say(line, " error: ", Ptext, Pname, n);
     }
     return BASM2_ERR;
 }
@@ -544,6 +551,106 @@ byte basm2_label(word line, word Plab)
     return BASM2_OK;
 }
 
+byte basm2_assert(word line, word P)
+{
+    //read 2: an .assert (operands at P: left, right, the operator index, the text) as bc81asmc --obj: a .def is its
+    //value, a label in an .org file its address; the first .extern or other label skips it with a warning; then an
+    //undefined name or a false unsigned compare is the error
+    word F;
+    word Pundef;
+    word Pv;
+    word value;
+    byte i;
+    byte flags;
+    byte op;
+    byte n;
+    byte ok;
+
+    Pundef <- 0;
+    i <- 0;
+    while(i < 2)
+    {
+        if(peek8(P) = BAI_O_REF)
+        {
+            F <- basm2_name(P + 1);
+            flags <- peek8(F);
+            if(((flags & BASM2_N_DEF) = 0) && ((flags & BASM2_N_EXTERN) || ((flags & BASM2_N_LABEL) && (peek8(BASM2_ORG) = 0))))
+            {
+                basm2_say(line, " warning: ", ".assert not checked with --obj: `:%` is relocatable", #(BASM2_CUR), 0);
+                return BASM2_OK;
+            }
+            if(flags & (BASM2_N_DEF | BASM2_N_LABEL))
+            {
+                poke16(BASM2_OPV + (i << 1), #(F + BASM2_E_VALUE));
+            }
+            else
+            {
+                if(Pundef = 0)
+                {
+                    Pundef <- #(BASM2_CUR);
+                }
+            }
+            P <- P + 2 + peek8(P + 1);
+        }
+        else
+        {
+            P <- P + 3;
+        }
+        i <- i + 1;
+    }
+    if(Pundef)
+    {
+        return basm2_fail(line, "undefined label `:%`", Pundef, 0);
+    }
+
+    //= 0, != 1, < 2, <= 3, > 4, >= 5
+    op <- peek8(P + 1);
+    value <- #(BASM2_OPV + 2);
+    ok <- (#(BASM2_OPV)) = value;
+    if(op >= 2)
+    {
+        ok <- (#(BASM2_OPV)) < value;
+        if((op = 3) || (op = 4))
+        {
+            ok <- ok || ((#(BASM2_OPV)) = value);
+        }
+    }
+    if((op = 1) || (op >= 4))
+    {
+        ok <- ok = 0;
+    }
+    if(ok)
+    {
+        return BASM2_OK;
+    }
+
+    //the message "text (0xLLLL op 0xRRRR)" in BASM2_UNIT
+    n <- peek8(P + 4);
+    memcpy(P + 5, BASM2_UNIT, n);
+    Pv <- BASM2_UNIT + n;
+    memcpy(" (0x", Pv, 4);
+    Pv <- Pv + 4;
+    n <- 1 + (op & 1);
+    i <- 0;
+    while(i < 8)
+    {
+        value <- #(BASM2_OPV + ((i >> 2) << 1));
+        poke8(Pv, peek8("0123456789abcdef" + ((value >> (12 - ((i & 3) << 2))) & 0x0f)));
+        Pv <- Pv + 1;
+        i <- i + 1;
+        if(i = 4)
+        {
+            poke8(Pv, ' ');
+            memcpy("=  != <  <= >  >= " + (op * 3), Pv + 1, n);
+            memcpy(" 0x", Pv + n + 1, 3);
+            Pv <- Pv + n + 4;
+        }
+    }
+    poke8(Pv, ')');
+    poke8(Pv + 1, 0);
+    return basm2_fail(line, "assertion failed: %", BASM2_UNIT, 0);
+}
+
 byte basm2_stmt(word Pbai)
 {
     //one STMT record: its records and bytes in the order of bc81asmc_obj; BASM2_OK, or BASM2_ERR (printed)
@@ -662,6 +769,13 @@ byte basm2_stmt(word Pbai)
     if(kind = BAI_D_DEF)
     {
         if(basm2_def(line, Pname) != BASM2_OK)
+        {
+            return BASM2_ERR;
+        }
+    }
+    if((kind = BAI_D_ASSERT) && peek8(BASM2_READ))
+    {
+        if(basm2_assert(line, Pops) != BASM2_OK)
         {
             return BASM2_ERR;
         }

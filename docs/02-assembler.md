@@ -653,8 +653,8 @@ gives `FILE: error: cannot read the file: <reason>`, also exit status `1`.
 `basm` and `basm2` on the assembler disc (`basm.bdd`) assemble a `.BAS` source on the BC64 itself and write the same `.o` as
 `bc81asmc --obj` for a source that this assembler accepts. Commands, errors and limits are in [05-bdos.md](05-bdos.md), the
 design and the sizes in [06-bcc64.md](06-bcc64.md). BASM2 reads the `.BAI` twice (a layout read, then the write read), so
-it follows the same two-pass rules as this page. The differences from this page: `.assert` is skipped with a warning,
-blank lines are accepted, and only the first error is reported.
+it follows the same two-pass rules as this page. The differences from this page: blank lines are accepted, and only the
+first error is reported.
 
 ## Known quirks
 
