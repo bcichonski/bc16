@@ -18,8 +18,9 @@ os_metatab:      .db :print_newline, :print_space, :printstr, :printhex4, :print
                  .db :exec_dump, :exec_write, :exec_xwrite, :exec_save, :exec_load, :exec_run, :exec_exe, :os_boot
                  .db :os_init, :os_hello_nxt, :os_prompt, :os_parse, :os_end
                  .db :mfill, :mem_xcpy, :strncpy, 0x00, 0x00, 0x00, 0x00, 0x00 
-                 .db 0x00, 0x00, 0x00
-;                    ^^^^^^^^^^ injected by bdos for address of its bdos_call
+                 .db 0x00
+os_bdiocall_slot: .db 0x00, 0x00
+;                     ^^^^^^^^^^ slot 0x37: injected by bdos for address of its bdos_call
 os_vartab:       .db :var_param16, 0x00, 0x00, :var_user_mem, :var_top_mem, :var_promptbuf, :var_oscall, :var_oscalladdr
                  .db :user_mem
                  .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
@@ -1562,6 +1563,13 @@ var_oscalladdr:.db 0x00, 0x00
                .db 0xb0
 ; #07
 user_mem:      nop
+;
+; build-time contract: addresses used by boot, bdos and the runtime, image must end before 0x0d80
+                 .assert :os_metacall = 0x0008
+                 .assert :os_metatab = 0x000c
+                 .assert :os_bdiocall_slot = 0x007a
+                 .assert :os_vartab = 0x007c
+                 .assert :user_mem <= 0x0d80
 ; 3.write prompt
 ; 4.read command
 ; 5.parse & exec command

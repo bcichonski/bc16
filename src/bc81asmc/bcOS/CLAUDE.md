@@ -26,11 +26,13 @@ from the tree: the bc32 ROM (v1.1.1) ships in the `bc32-v1.0` release zip.
   - Keep the `; #NN:` comment above each routine equal to its real table index.
 - Slot `0x37` (`0x007a`) must stay empty in the ROM, because bdos writes `bdio_call` there.
   The fixed addresses `os_metacall = 0x0008` and `os_metatab = 0x000c` are hard-coded in
-  `boot.basm` and `bdosh.b`, so code in front of them must not change size.
+  `boot.basm` and `bdosh.b`, so code in front of them must not change size. `bcos.basm` asserts
+  both addresses, so a move fails the ROM build.
 - Each routine's header comment lists its IN/OUT registers. Callers rely on which
   registers are preserved, so update the header when the register use changes.
 - The image ends at `user_mem` (about `0x0d6b`). bdos variables start at `0x0d80`, so
-  bcOS can grow only by about 20 bytes before bdos addresses have to move.
+  bcOS can grow only by about 20 bytes before bdos addresses have to move. `bcos.basm` asserts
+  `user_mem <= 0x0d80`, so a bigger image fails the ROM build instead of breaking bdos silently.
 - The boot sequence (`os_init` → `os_boot`) loads track 0 sector 0 to `bdos_bootaddr`
   (`0x0e00`). That must match `.org` in `src/bdos/boot.basm`.
 - The file has CRLF line endings. After an edit that should only touch comments, check that

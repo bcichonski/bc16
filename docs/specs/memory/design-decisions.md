@@ -26,7 +26,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `F` = function number, then `cal :os_metacall`;
   - never reorder or remove entries; add new ones at the end or in free slots;
   - retired routines point at `os12_comperror`;
-  - slot `0x37` is reserved for bdos.
+  - slot `0x37` is reserved for bdos; `bcos.basm` asserts `os_bdiocall_slot = 0x007a`, and the
+    metacall and metatab addresses (`os_metacall = 0x0008`, `os_metatab = 0x000c`).
 - **Trade-offs:** about 10 extra instructions per call, and `F` must be loaded right before
   the `cal`.
 
@@ -51,7 +52,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   to the map is a cross-cutting story: update all of them plus `docs/05-bdos.md`.
   The map is checked at build time: `boot.basm` asserts the boot sector size (`<= 0x0e80`), the
   compiler asserts every program's image ends below its `#heap` and `bdos.b` ends below `0x5c00`
-  (`#codelimit`), and bcOS's asserts follow once #30 lands (#8). The symbol maps of a build are
+  (`#codelimit`), and bcOS asserts its contract addresses (`os_metacall`, `os_metatab`, `os_bdiocall_slot`,
+  `os_vartab`) and `user_mem <= 0x0d80` in `bcos.basm` (#30, #8). The symbol maps of a build are
   checked against this table by `python3 scripts/check_memory_map.py` (its test builds fresh maps), #9.
 - **Trade-offs:** one program at a time. Growth in bcOS or bdos forces coordinated address
   moves.
