@@ -15,6 +15,7 @@ python3 scripts/code_size.py                      # code size of every program: 
 python3 scripts/code_size.py --check              # optional, local: exit 1 if a program differs from its latest CSV row
 python3 scripts/code_size.py --record             # after an intended codegen change: append the changed rows to the CSV
 cd src && python3 bc/bc.py --obj bdos/helloworld.b   # object mode (#121, C13): -> bdos/helloworld.obj.basm, then bdos/helloworld.o
+cd src && python3 bc/bc.py --tok bdos/ls.b        # token mode (#130, C25): -> bdos/ls.tok (the .TOK stream), lexing only
 cd src && python3 bc81asmc/bc81asmc.py --obj bc/runtime.basm   # runtime.basm -> bc/runtime.o (module RUNTIME; ./buildos does this)
 cd src && python3 bc81asmc/bc81asmc.py --obj bdos/stda.basm    # library module (#122) -> bdos/stda.o (module STDA; ./buildos does every module)
 cd src && python3 bc81asmc/bc81asmc.py --dump bc/runtime.o     # print the object
@@ -46,6 +47,9 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   (reset on every `preprocess()`, so it does not leak between compiles), `#link NAME` (one identifier;
   recorded in `linkNames`, reset per compile, traced with `--verbose`, dropped from the source; a flat build
   pastes `NAME.basm` when it finds one (main folder, then `src/bdos`; no effect when it finds none, C14), `--obj` makes it a `de` record; a malformed one is an error), and drops `//` lines.
+- Token mode (`--tok`, #130): `bc.py tokenize()` walks the main file and its includes line by line with the same
+  `read_directive` / `apply_defines` rules as object mode (C13), keeps each line's file and line (10 × host line), and
+  `bc_tok.py` lexes the text and writes or reads the `.TOK` bytes (`encode`, `decode`; format in `docs/03-compiler.md`, C25).
 - `bc_grammar.py` (parsy) builds the AST from `bc_ast.py`. Each node's `emit(context)`
   appends assembly text to `Context.basm`. `PROGRAM.emit` prepends the entry point; then the
   data segment and the asm runtime (`runtime.basm`, loaded by `bc_stdlib.py`) are appended. The per-program
