@@ -2,7 +2,7 @@
 
 basm.bdd is drive A and a copy of utils.bdd the work disc B. The .BAI is read back from the disc image and decoded here
 with a small reader of the format of src/bcc64/basmi.h: records (kind, length, payload); a STMT is line number,
-label, kind (a form id of bc8183_isa.FORMS below 0x80, a directive 0x80..0x86, 0xff label only), operand count and
+label, kind (a form id of bc8183_isa.FORMS below 0x80, a directive 0x80..0x87, 0xff label only), operand count and
 the operands (VALUE word, or REF / HI / LO / NAME / STR text). The all-forms source is generated from FORMS, so a
 form added on the host without BASM support fails here (D3).
 """
@@ -19,7 +19,7 @@ MAX_INSTRUCTIONS = 900000000
 
 K_FILE, K_NEED, K_STMT, K_END = 1, 2, 3, 4
 O_VALUE, O_REF, O_HI, O_LO, O_NAME, O_STR = 1, 2, 3, 4, 5, 6
-D_ORG, D_DB, D_MV, D_DEF, D_GLOBAL, D_EXTERN, D_SECT, D_NONE = 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0xff
+D_ORG, D_DB, D_MV, D_DEF, D_GLOBAL, D_EXTERN, D_SECT, D_ASSERT, D_NONE = 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0xff
 
 
 def decode_bai(data):
@@ -178,9 +178,8 @@ class BasmParseTests(unittest.TestCase):
         out, found = self.session([("DEV.H", header), ("RELOC.BAS", reloc), ("ABS.BAS", absolute)],
                                   ["basm b:reloc", "basm b:abs"])
 
-        h.assert_markers(out, [b"RELOC.BAS:18: warning: .assert not checked by basm",
-                               b"RELOC.BAS:19: warning: .assert not checked by basm"])
         self.assertNotIn(b"error", out)
+        self.assertNotIn(b"warning", out)
         self.assertEqual([
             ("FILE", "RELOC   BAS"),
             ("FILE", "DEV     H  "),
@@ -200,7 +199,8 @@ class BasmParseTests(unittest.TestCase):
             (15, "", 53, [isa.CONDITIONS["nz"], (O_REF, "loop")]),
             (16, "", D_MV, [pair("csci"), (O_REF, "msg")]),
             (17, "", D_DB, [(O_HI, "msg"), (O_LO, "msg"), (O_REF, "start")]),
-            (19, "done", D_NONE, []),
+            (18, "", D_ASSERT, [(O_REF, "start"), 0x1000, 2, (O_STR, ":start < 0x1000")]),
+            (19, "done", D_ASSERT, [(O_REF, "start"), 0x1000, 2, (O_STR, ":start < 0x1000")]),
             (20, "msg", D_DB, [(O_STR, "a;b,c"), 0x0a, ord("x"), 0x00]),
             ("END",),
         ], decode_bai(found["RELOC.BAI"]))
@@ -212,6 +212,58 @@ class BasmParseTests(unittest.TestCase):
             (4, "end", D_NONE, []),
             ("END",),
         ], decode_bai(found["ABS.BAI"]))
+
+    def test_assert_operators_and_operands_make_assert_records(self):
+        cases = [
+            (".assert :a = :b", [(O_REF, "a"), (O_REF, "b"), 0, (O_STR, ":a = :b")]),
+            (".assert :a=:b", [(O_REF, "a"), (O_REF, "b"), 0, (O_STR, ":a = :b")]),
+            (".assert :a != 5", [(O_REF, "a"), 5, 1, (O_STR, ":a != 5")]),
+            (".assert 5!=:a", [5, (O_REF, "a"), 1, (O_STR, "5 != :a")]),
+            (".assert 7 < 0x10", [7, 0x10, 2, (O_STR, "7 < 0x10")]),
+            (".assert 7<0x10", [7, 0x10, 2, (O_STR, "7 < 0x10")]),
+            (".assert 0xff <= 255", [0xff, 255, 3, (O_STR, "0xff <= 255")]),
+            (".assert 0xff<=255", [0xff, 255, 3, (O_STR, "0xff <= 255")]),
+            (".assert 'a' > 0x60", [ord("a"), 0x60, 4, (O_STR, "'a' > 0x60")]),
+            (".assert 'a'>0x60", [ord("a"), 0x60, 4, (O_STR, "'a' > 0x60")]),
+            (".assert 0x1234  >=   4660   ; c", [0x1234, 4660, 5, (O_STR, "0x1234 >= 4660")]),
+            (".assert 0x1234>=4660", [0x1234, 4660, 5, (O_STR, "0x1234 >= 4660")]),
+            ("lbl:   .assert :lbl < 'z'", [(O_REF, "lbl"), ord("z"), 2, (O_STR, ":lbl < 'z'")]),
+        ]
+        source = "".join(text + "\n" for text, _ in cases)
+        out, found = self.session([("ASRT.BAS", source.encode())], ["basm b:asrt"])
+        self.assertNotIn(b"error", out)
+        self.assertNotIn(b"warning", out)
+        expected = [("FILE", "ASRT    BAS")]
+        for number, (text, operands) in enumerate(cases, 1):
+            expected.append((number, "lbl" if text.startswith("lbl:") else "", D_ASSERT, operands))
+        expected.append(("END",))
+        self.assertEqual(expected, decode_bai(found["ASRT.BAI"]))
+
+    def test_assert_does_not_count_as_code_before_org(self):
+        out, found = self.session([("ASRT.BAS", b".assert 1 = 1\n.org 0x0100\n")], ["basm b:asrt"])
+        self.assertNotIn(b"error", out)
+        self.assertEqual([
+            ("FILE", "ASRT    BAS"),
+            (1, "", D_ASSERT, [1, 1, 0, (O_STR, "1 = 1")]),
+            (2, "", D_ORG, [0x0100]),
+            ("END",),
+        ], decode_bai(found["ASRT.BAI"]))
+
+    def test_labelled_assert_or_code_then_assert_before_org_is_rejected(self):
+        for source in [b"x: .assert 1 = 1\n.org 0x0100\n", b"nop\n.assert 1 = 1\n.org 0x0100\n"]:
+            with self.subTest(source=source):
+                out, found = self.session([("ORG.BAS", source)], ["basm b:org"])
+                h.assert_markers(out, [b"ORG.BAS:%d: error: .org must come before any code or label" % (source.count(b"\n"))])
+                self.assertNotIn("ORG.BAI", found)
+
+    def test_malformed_assert_is_a_pass_1_error(self):
+        for number, text in enumerate([".assert 1 2", ".assert 1 == 2", ".assert 1 ! 2", ".assert 1 =", ".assert = 2",
+                                       ".assert a = 2", ".assert 1 = 2 3", ".assert 1 = 2,", ".assert", ".assert 1 =< 2",
+                                       ".assert #a = 2", ".assert 0x = 1"]):
+            with self.subTest(text=text):
+                out, found = self.session([("BAD.BAS", ("nop\n" + text + "\n").encode())], ["basm b:bad"])
+                h.assert_markers(out, [b"BAD.BAS:2: error: malformed .assert"])
+                self.assertNotIn("BAD.BAI", found)
 
 
 if __name__ == "__main__":

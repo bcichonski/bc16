@@ -88,6 +88,7 @@ MODULE_AREA = {
     "test_e2e_basm_lib_6": "bcc64",
     "test_e2e_basm2_errors": "bcc64",
     "test_e2e_basm2_order": "bcc64",
+    "test_e2e_basm_assert": "bcc64",
     "test_e2e_basm_workflow": "bcc64",
     "test_e2e_basm_user_errors": "bcc64",
     "test_e2e_basm_disc_headers": "bcc64",

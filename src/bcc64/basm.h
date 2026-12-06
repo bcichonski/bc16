@@ -10,7 +10,8 @@
 // "label:", a mnemonic or directive and its operands. The operands are parsed into typed slots (BASM_OPS) and the
 // (mnemonic, operand shapes) pair is looked up in the form table of basm_match, which gives the form id of
 // bc8183_isa.FORMS or the directive kind of the STMT record. A line of an included file (a B header) may only be
-// blank, a // comment or a byte / word prototype; it is skipped. .assert is skipped with a warning.
+// blank, a // comment or a byte / word prototype; it is skipped. .assert is a BAI_D_ASSERT statement
+// (left, right, operator index, text; pass 2 evaluates it).
 // #link gives a NEED record and #code / #heap / #codelimit of the main file an ADDR record (in a header it is an error).
 //
 // Form table (basm_match): entries of 4 characters, grouped by mnemonic ('A' + its position in the list of
@@ -72,6 +73,7 @@ word basm_find(word Plist, word Pword, word len)
 word basm_identend(word P)
 word basm_operand(word P)
 byte basm_operands(word P)
+byte basm_assert(word P)
 byte basm_fits(word Pcode, word Pop)
 byte basm_match(byte mn, byte nops)
 byte basm_strip(word P)

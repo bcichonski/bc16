@@ -256,6 +256,73 @@ byte basm_operands(word P)
     return n;
 }
 
+byte basm_assert(word P)
+{
+    //.assert left op right at P: fills the slots of BASM_OPS with left, right, the operator index (B) and the text
+    //'left op right' (S, in BASM_MSG, each operand as written); returns 4, or 0xff when malformed
+    word Pstart;
+    word Pt;
+    word len;
+    byte i;
+    byte class;
+    byte n;
+    byte op;
+
+    Pt <- BASM_MSG;
+    op <- 0xff;
+    i <- 0;
+    while(i < 2)
+    {
+        P <- pre_skipblanks(P);
+        Pstart <- P;
+        P <- basm_operand(P);
+        class <- peek8(BASM_CUR);
+        if((P = 0) || ((class != 'L') && (class != 'B') && (class != 'W')))
+        {
+            return 0xff;
+        }
+        len <- P - Pstart;
+        if((Pt - BASM_MSG) + len > 120)
+        {
+            return 0xff;
+        }
+        memcpy(Pstart, Pt, len);
+        Pt <- Pt + len;
+        memcpy(BASM_CUR, BASM_OPS + (i * BASM_OPLEN), BASM_OPLEN);
+        if(i = 0)
+        {
+            //the operator: = < > or ! and then =
+            P <- pre_skipblanks(P);
+            n <- 1;
+            if((peek8(P) != '=') && (peek8(P + 1) = '='))
+            {
+                n <- 2;
+            }
+            op <- basm_find("= != < <= > >=", P, n);
+            if(op = 0xff)
+            {
+                return 0xff;
+            }
+            poke8(Pt, ' ');
+            memcpy(P, Pt + 1, n);
+            poke8(Pt + n + 1, ' ');
+            Pt <- Pt + n + 2;
+            P <- P + n;
+        }
+        i <- i + 1;
+    }
+    if(peek8(pre_skipblanks(P)) != 0)
+    {
+        return 0xff;
+    }
+    poke8(BASM_OPS + (2 * BASM_OPLEN), 'B');
+    poke16(BASM_OPS + (2 * BASM_OPLEN) + 2, op);
+    poke8(BASM_OPS + (3 * BASM_OPLEN), 'S');
+    poke16(BASM_OPS + (3 * BASM_OPLEN) + 4, BASM_MSG);
+    poke8(BASM_OPS + (3 * BASM_OPLEN) + 6, Pt - BASM_MSG);
+    return 4;
+}
+
 byte basm_fits(word Pcode, word Pop)
 {
     //TRUE when the operand in the slot Pop has the shape code at Pcode (see basm.h)
@@ -388,11 +455,8 @@ byte basm_line(word Ppre)
         }
         if(mn = BASM_MN_ASSERT)
         {
-            rdr_warning(Ppre, ".assert not checked by basm");
-            if(Plabel = 0)
-            {
-                return BASM_OK;
-            }
+            nops <- basm_assert(P);
+            kind <- BAI_D_ASSERT;
         }
         else
         {
@@ -402,14 +466,14 @@ byte basm_line(word Ppre)
             {
                 kind <- basm_match(mn, nops);
             }
-            if(kind = 0xff)
+        }
+        if((kind = 0xff) || (nops = 0xff))
+        {
+            if(peek8(Pmn) = '.')
             {
-                if(peek8(Pmn) = '.')
-                {
-                    return basm_say(Ppre, "malformed ", Pmn, P - Pmn);
-                }
-                return basm_say(Ppre, "bad operand: ", Pmn, pre_len(Pmn));
+                return basm_say(Ppre, "malformed ", Pmn, P - Pmn);
             }
+            return basm_say(Ppre, "bad operand: ", Pmn, pre_len(Pmn));
         }
     }
 
@@ -419,7 +483,7 @@ byte basm_line(word Ppre)
     {
         return basm_error(Ppre, ".org must come before any code or label");
     }
-    poke8(BASM_STATE, seen || (Plabel != 0) || (kind != BAI_D_DEF));
+    poke8(BASM_STATE, seen || (Plabel != 0) || ((kind != BAI_D_DEF) && (kind != BAI_D_ASSERT)));
     basmi_wstmt(BASM_BAI, rdr_lineno(Ppre), Plabel, kind);
     i <- 0;
     while(i < nops)

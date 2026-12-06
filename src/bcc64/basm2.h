@@ -34,7 +34,14 @@
 //   - the errors the oracle reports for a valid pass-1 source: in read 1 a duplicate label / symbol / section, both
 //     .global and .extern on one name, .sect in an .org file, and at its end the first (lowest line) of an undefined
 //     label (at its first reference), a .global that is never defined and a defined .extern; in read 2 a relative jump
-//     to a constant outside an .org file or a relative jump out of range.
+//     to a constant outside an .org file or a relative jump out of range;
+//   - .assert (BAI_D_ASSERT, #198) emits no bytes and makes no reference (the object is the same without it; a label
+//     on its line is a label-only line). Read 2 checks it at its statement, operands left then right: a .def (local or
+//     .global) is its value; an .extern, or a label outside an .org file, is relocatable: the first one prints
+//     "NAME.EXT:line: warning: .assert not checked with --obj: ':x' is relocatable" and the assert is skipped; a label
+//     in an .org file is its address (forward labels too, read 1 laid them out); any other name is the error
+//     "undefined label ':x'". Then the unsigned 16-bit compare; false is the error
+//     "assertion failed: left op right (0xLLLL op 0xRRRR)".
 //
 // Name table (BASM2_NAMES, BASM2_NAMESLEN bytes): entries "length, characters, NUL, BASM2_E_LEN bytes of fields", a
 // length of 0 ends it. An entry takes 19 + the length of the name bytes, so the table holds 142 names of 8 characters
@@ -109,6 +116,7 @@
 #define BASM2_N_SECT 0x80
 
 byte basm2_usage()
+byte basm2_say(word line, word Pkind, word Ptext, word Pname, word n)
 byte basm2_fail(word line, word Ptext, word Pname, word n)
 word basm2_look(word Pkey, word Ptable)
 word basm2_name(word Pname)
@@ -120,6 +128,7 @@ byte basm2_refs(word line)
 byte basm2_decl(word line, byte kind, word Pname)
 byte basm2_def(word line, word Pname)
 byte basm2_label(word line, word Plab)
+byte basm2_assert(word line, word P)
 byte basm2_stmt(word Pbai)
 byte basm2_finish()
 byte basm2_read()
