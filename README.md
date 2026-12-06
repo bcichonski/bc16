@@ -237,7 +237,7 @@ one extension slot (basically allows a device to use memory directly)
 
 ## memory
 memory: 64kb
-~3.5kb bcos (0x0000-0x0d6b) + bdos with its buffers (0x0d80-0x5fff, ~21kb), user programs are loaded at 0x6000 leaving about 40kb free (up to the cpu stack at the top of memory)
+~3.5kb bcos (0x0000-0x0d39) + bdos with its buffers (0x0d80-0x5fff, ~21kb), user programs are loaded at 0x6000 leaving about 40kb free (up to the cpu stack at the top of memory)
 
 ### peripherals
 same as BC32 plus

@@ -134,7 +134,7 @@ the assembler takes no char immediates.
 
 | Address | Contents |
 |---|---|
-| `0x0000–0x0d6b` | bcOS 1.2 |
+| `0x0000–0x0d39` | bcOS 1.2 |
 | `0x0d80–0x0dd1` | bdio variables: last error, active drive, catalog scan state, free entry/track/sector (`0x0d84`–`0x0d86`), disc-full flag (`0x0d87`), gap end (`0x0d8a`, word), free sectors for `ls` (`0x0d8c`, word), `PMEMBUF_LEN` (`0x0d92`), file descriptor tables (write `0x0d94`, read `0x0da4`), fatal-escape state (stack pointer `0x0dcc`, stack head `0x0dce`, original bcOS slot `0x14` `0x0dd0`, D19) |
 | `0x0dd2–0x0dfe` | shell command-line buffer (45 bytes). **Programs read their arguments from here** |
 | `0x0e00–0x0e7f` | temporary sector buffer (the boot sector is loaded here at boot) |

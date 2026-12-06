@@ -106,7 +106,7 @@ it just before the call.
 | `0x007a` | table entry `0x37`, the `bdio_call` slot that bdos fills in |
 | after the table | `os_vartab`: pointers to `var_param16`, `var_user_mem`, `var_top_mem`, `var_promptbuf`, `var_oscall`, `var_oscalladdr`, `user_mem` |
 | … | strings, routines, variables |
-| ~`0x0d6b` | `user_mem`: end of the image, start of free RAM |
+| `0x0d38` | `user_mem`: end of the image (`0x0d39`), start of free RAM |
 
 `bcos.basm` asserts these addresses at build time: `:os_metacall = 0x0008`, `:os_metatab = 0x000c`, `:os_bdiocall_slot = 0x007a` (the label on table entry `0x37`), `:os_vartab = 0x007c` (guards the table length) and `:user_mem <= 0x0d80`. A moved address, or an image past `0x0d80`, fails the ROM build.
 

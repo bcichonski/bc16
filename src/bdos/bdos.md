@@ -85,7 +85,7 @@ bcos 0x37 (os_metatab entry at 0x007a): bdio_call() - allows to call every bdio 
   F = 0x37, A = call number, CSCI = param1, DSDI = param2, then cal :os_metacall
 
 ## memory map (bc64, bcos 1.2, bdos 1.1)
-0x0000..0x0d6b - bcos 1.2
+0x0000..0x0d39 - bcos 1.2
   0x0008         - os_metacall
   0x000c..0x007b - os_metatab
 0x0d80..0x0dd1 - bdio variables and file descriptor tables

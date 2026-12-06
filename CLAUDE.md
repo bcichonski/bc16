@@ -184,7 +184,7 @@ without the other and the system breaks silently.
 - **The bdio hook:** bdos writes the stub `bdio_call` (`bdioa.basm`, D13) into bcOS table slot `0x37` (`0x007a`) at
   start-up (`bdio_install()`); the stub calls the B function `bdio_dispatch` in `bdio.b`.
 - **Memory map:**
-  - bcOS: `0x0000–0x0d6b`
+  - bcOS: `0x0000–0x0d39`
   - bdio variables: from `0x0d80`
   - shell command line: `0x0dd2`
   - boot sector: `0x0e00`

@@ -30,12 +30,14 @@ from the tree: the bc32 ROM (v1.1.1) ships in the `bc32-v1.0` release zip.
   both addresses, so a move fails the ROM build.
 - Each routine's header comment lists its IN/OUT registers. Callers rely on which
   registers are preserved, so update the header when the register use changes.
-- The image ends at `user_mem` (about `0x0d6b`). bdos variables start at `0x0d80`, so
-  bcOS can grow only by about 20 bytes before bdos addresses have to move. `bcos.basm` asserts
+- The image ends at `0x0d39` (`user_mem` is `0x0d38`). bdos variables start at `0x0d80`, so
+  bcOS can grow only by about 70 bytes before bdos addresses have to move. `bcos.basm` asserts
   `user_mem <= 0x0d80`, so a bigger image fails the ROM build instead of breaking bdos silently.
 - The boot sequence (`os_init` → `os_boot`) loads track 0 sector 0 to `bdos_bootaddr`
   (`0x0e00`). That must match `.org` in `src/bdos/boot.basm`.
 - The file has CRLF line endings. After an edit that should only touch comments, check that
   the output is unchanged: assemble before and after, then `cmp` the two `.btap` files.
-- There is no "always" condition: unconditional jumps are `xor a` followed by `jmp z, …` or
-  `jmr z, …`. Long jumps are `.mv csci, :label` + `xor a` + `jmp z, csci`.
+- There is no "always" condition. Unconditional jumps set Z with `xor a` (where the flags are not
+  already known), then use `jmr z, …` (±127 bytes) or `jrx z, :label` (any distance, 4 bytes).
+  `.mv csci, :label` + `jmp z, csci` is used only where the target is computed or the 8-byte
+  `os_start` stub must keep its size.

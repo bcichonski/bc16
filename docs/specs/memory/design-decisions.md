@@ -1319,7 +1319,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   compiler code existed, so nothing is built twice.
 
 ### O1. The ROM stays minimal; features go to libraries or bdos
-- **Purpose:** keep bcOS under its fixed ceiling (it ends at about `0x0d6b`, and bdos
+- **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
   variables start at `0x0d80`).
 - **Rationale:** the ROM can't be updated by programs, and its size directly limits RAM
   for bdos and apps.

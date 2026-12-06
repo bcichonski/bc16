@@ -1,5 +1,5 @@
 bcOS 1.2
-free F294 from 0D6A to FFFE
+free F2C6 from 0D38 to FFFE
 type h for help
 > z
 
