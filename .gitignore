@@ -137,3 +137,5 @@ src/bc/code/*.basm
 # ROMs and discs are build outputs (run_tests.py builds them)
 *.b81
 *.bdd
+# token streams (bc --tok writes NAME.tok, #130)
+*.tok

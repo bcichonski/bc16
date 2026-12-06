@@ -1318,6 +1318,30 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   "keep the quirks in B 1.4" recommendation (08, 07 open decision 2) is overridden by the owner running #18 before any BC64
   compiler code existed, so nothing is built twice.
 
+### C25. The `.TOK` token stream of `bc --tok` (#130)
+- **Purpose:** BCC (#106) is compared byte for byte with the host compiler, so the `.TOK` format is fixed once, in one place, before
+  BCC is written. `bc --tok f.b` writes `f.tok` as the oracle.
+- **Context:** the design in `docs/analysis/07-self-hosted-compiler.md` left four points open or wrong: an `#include X.b` in token
+  mode, the `FILE` marker timing (headers that only `#define`), the host file name, and the line numbers. The design table also
+  lists 17 binary operators in 16 codes.
+- **Decision:**
+  - **Include and link (D2):** token mode follows the object-mode rule of C13. `#include X.b` reads `X.h` from the main file's
+    folder and is a `LINK X` token on the include line, deduplicated with the explicit `#link` lines in first-seen order.
+  - **Lazy markers (D4):** a `FILE` (then a `LINE`) is written before a token whose file differs from the last `FILE` written; a
+    `LINE` is written when the line differs from the last one. A header with only `#define`s writes no marker.
+  - **File names (D5):** `FILE` holds the base name of the file as opened, upper-cased, 1 to 255 bytes, with no 8.3 check.
+  - **Line numbers (D6):** 10 × the host line, per file, blank lines counted; a line number above 65535 is an error.
+  - **Operator codes (D3):** `*` `/` `%` `+` `-` `&` `|` `<<` `>>` `<=` `>=` `>` `<` `&&` `||` `=` are `40`–`4f` in this order,
+    and `!=` is `50`.
+  - **Long strings (D11):** a string of 0 to 255 bytes is `STR` (`07 len(1) bytes`); one of 256 bytes or more is `STRW`
+    (`09 len(2) bytes`, length big-endian).
+  - The header is `54 01`, payloads of two bytes are big-endian, identifiers are interned (`NEWID`, `80+n`, `IDW` for n ≥ 128).
+- **Usage:** `docs/03-compiler.md`, "Token stream: `bc --tok`", is the reference for the codes and the rules. The decoder
+  (`src/bc/bc_tok.py`, `decode`) reads a `.tok` back for the tests and for BCC2.
+- **Consequences:** BCC (#106) must follow D2–D6 and D11 exactly. The 17 binary operators do not fit the design's `40`–`4f`, so the
+  IR's `BIN`/`BINZ` codes must be laid out for 17 operators in #131. The code size of every program is unchanged (no codegen change),
+  so the code-size log is not recorded.
+
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
   variables start at `0x0d80`).

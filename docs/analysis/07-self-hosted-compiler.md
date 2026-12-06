@@ -284,17 +284,18 @@ token, and a few tokens with a payload. The file starts with `'T'` and a version
 |---|---|---|---|
 | `00` | `EOF` | – | end of the stream |
 | `01` | `LINE` | `n(2)` | the tokens that follow are from texted line n. Written before the first token of every line that has tokens |
-| `02` | `FILE` | `len name` | the tokens that follow are from this file. Written at the start, when an `#include` is entered and when it ends; always followed by a `LINE` |
+| `02` | `FILE` | `len name` | the tokens that follow are from this file. Written lazily, before the next token, when its file differs from the last `FILE` written (entering or leaving an `#include`); always followed by a `LINE`. A header with only `#define`s writes none (#130, D4) |
 | `03` | `LINK` | `len name` | a `#link name` line |
 | `08` | `ADDR` | `kind(1) value(2)` | a `#code` (kind 0), `#heap` (1) or `#codelimit` (2) line |
 | `04` | `NEWID` | `len text` | an identifier seen for the first time. It gets the next number (0, 1, 2…) and counts as a use |
 | `05` | `IDW` | `n(2)` | identifier number n, for n ≥ 128 |
 | `06` | `NUM` | `value(2)` | a number: decimal, hex or `'c'`. All constants are 16-bit in B, so the spelling isn't kept |
-| `07` | `STR` | `len bytes` | a string literal, without the quotes (B strings have no escapes) |
+| `07` | `STR` | `len bytes` | a string literal, without the quotes (B strings have no escapes), of 0 to 255 bytes |
+| `09` | `STRW` | `len(2) bytes` | a string literal of 256 bytes or more, the length big-endian (#130, D11). `texted.b` has one such string |
 | `10`–`16` | keywords | – | `word` `byte` `if` `else` `while` `return` `asm` |
 | `20`–`28` | punctuation | – | `(` `)` `{` `}` `,` `;` `:` `<-` `***` |
 | `30`–`32` | unary operators | – | `#` `!` `~` |
-| `40`–`4f` | binary operators | – | `*` `/` `%` `+` `-` `&` `\|` `<<` `>>` `<=` `>=` `>` `<` `&&` `\|\|` `=` `!=` |
+| `40`–`4f` | binary operators | – | the first 16 in this order: `*` `/` `%` `+` `-` `&` `\|` `<<` `>>` `<=` `>=` `>` `<` `&&` `\|\|` `=`; `!=` is `50` (#130, D3) |
 | `80`–`ff` | `ID` | – | identifier number (byte − `0x80`): the first 128 names take one byte per use |
 
 - **Identifiers are interned inside the stream.** BCC2 rebuilds the same name table from
@@ -332,6 +333,14 @@ That is 44 bytes against 41 for the texted record: a one-line file gains nothing
 of the header, the file name and two new names. A later `puts` in the same file is the
 single byte `81`. Expected size for real sources: about half of the source text, because
 comments, indentation and repeated names go away.
+
+The host writes this stream as `bc --tok` (#130). The reference for the byte codes, the marker rule, the
+file names and the include rule is [docs/03-compiler.md](../03-compiler.md#token-stream-bc---tok); the decision
+is [C25](../specs/memory/design-decisions.md#c25-the-tok-token-stream-of-bc---tok-130).
+
+**Open for #131:** the binary operators are 17 (`*` … `=`, `!=`) and this table has 16 codes, `40`–`4f`. #130 numbers the
+first 16 as above and `!=` as `50`. The IR's `BIN` (`40`–`4f`) and `BINZ` (`50`–`5f`) codes use the same numbers, so #131
+must lay out the IR operator codes for 17 operators, not reuse these.
 
 #### `.IR`: stack-machine IR (BCC2 → BCC3)
 

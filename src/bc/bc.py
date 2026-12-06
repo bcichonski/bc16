@@ -8,6 +8,7 @@ import tempfile
 import traceback
 from pathlib import Path
 import bc_log
+import bc_tok
 from bc_ast import *
 from bc_grammar import program
 from parsy import ParseError, line_info_at
@@ -272,11 +273,70 @@ def apply_defines(line, defines, asm_extensions=False):
     out.append(substitute_tokens(line[code_start:], defines))
     return ''.join(out)
 
+ADDR_SET_TRACE = {'codelimit': 'Code limit', 'code': 'Code segment', 'heap': 'Heap segment'}
+
+def read_directive(newline, defines, defaultdir, obj):
+    """The preprocessing directive on one stripped source line, with the checks shared by preprocess() and
+    token mode (tokenize, --tok): None for a code line, else one of
+        ('define',)                   the define is already in `defines` (redefinition warns, last wins)
+        ('link', NAME)                a valid #link NAME
+        ('include', FILE, LINK)       read FILE from `defaultdir`; LINK is NAME for an object-mode #include NAME.b (C13)
+        ('addr', KIND, VALUE)         #codelimit / #code / #heap, KIND 'codelimit' / 'code' / 'heap'
+        ('comment',)                  a line starting with //
+    A malformed #define / #link or a missing object-mode header is an error (exit 1); a malformed address
+    raises ValueError."""
+    if(newline.startswith('#define')):
+        parsed = parse_define(newline)
+        if parsed is None:
+            bc_log.error('malformed #define (expected: #define NAME value): {}'.format(newline))
+            sys.exit(1)
+        name, value = parsed
+        if name in defines and defines[name] != value:
+            bc_log.warning("'{0}' redefined: '{1}' replaces '{2}'".format(name, value, defines[name]))
+        defines[name] = value
+        return ('define',)
+
+    if(re.match(r'#link(\s|$)', newline)):
+        parts = newline[len('#link'):].split()
+        if len(parts) != 1 or IDENTIFIER.fullmatch(parts[0]) is None:
+            bc_log.error('malformed #link (expected: #link NAME): {}'.format(newline))
+            sys.exit(1)
+        return ('link', parts[0])
+
+    if(newline.startswith('#include')):
+        fname = newline[9:].strip()
+        link = None
+        if obj and fname.endswith('.b'):
+            # object mode (C13): a library is linked, not pasted: read NAME.h and link NAME.o
+            stem = fname[:-2]
+            header = stem + '.h'
+            if not os.path.isfile(os.path.join(defaultdir, header)):
+                bc_log.error('object mode: #include {0} needs {1}'.format(fname, header))
+                sys.exit(1)
+            if IDENTIFIER.fullmatch(stem) is not None:
+                link = stem
+            fname = header
+        return ('include', fname, link)
+
+    if(newline.startswith('#codelimit')):
+        return ('addr', 'codelimit', int(newline[11:], 16))
+
+    if(newline.startswith('#code')):
+        return ('addr', 'code', int(newline[6:], 16))
+
+    if(newline.startswith('#heap')):
+        return ('addr', 'heap', int(newline[6:], 16))
+
+    if(newline.startswith('//')):
+        return ('comment',)
+
+    return None
+
 def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
     bc_log.set_verbose(verbose)
     bc_log.trace('Preprocessing file')
 
-    global codeLimit
+    global codeLimit, codeSegment, heapSegment
     codeLimit = None  # #codelimit is per compile, unlike #code/#heap
     linkNames.clear()  # so is the #link list
     global linkDir
@@ -292,43 +352,23 @@ def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
     i = 0
     while(i < len(lines)):
         newline = lines[i].strip()
+        directive = read_directive(newline, defines, defaultdir, obj)
 
-        if(newline.startswith('#define')):
-            parsed = parse_define(newline)
-            if parsed is None:
-                bc_log.error('malformed #define (expected: #define NAME value): {}'.format(newline))
-                sys.exit(1)
-            name, value = parsed
-            if name in defines and defines[name] != value:
-                bc_log.warning("'{0}' redefined: '{1}' replaces '{2}'".format(name, value, defines[name]))
-            defines[name] = value
-            i += 1
-            continue
-
-        if(re.match(r'#link(\s|$)', newline)):
-            parts = newline[len('#link'):].split()
-            if len(parts) != 1 or IDENTIFIER.fullmatch(parts[0]) is None:
-                bc_log.error('malformed #link (expected: #link NAME): {}'.format(newline))
-                sys.exit(1)
-            if parts[0] not in linkNames:
-                linkNames.append(parts[0])
-            bc_log.trace('Link {}'.format(parts[0]))
-            i += 1
-            continue
-
-        if(newline.startswith('#include')):
-            fname = newline[9:].strip()
-            if obj and fname.endswith('.b'):
-                # object mode (C13): a library is linked, not pasted: read NAME.h and link NAME.o
-                stem = fname[:-2]
-                header = stem + '.h'
-                if not os.path.isfile(os.path.join(defaultdir, header)):
-                    bc_log.error('object mode: #include {0} needs {1}'.format(fname, header))
-                    sys.exit(1)
-                if IDENTIFIER.fullmatch(stem) is not None and stem not in linkNames:
-                    linkNames.append(stem)
-                bc_log.trace('Link {} (from #include {})'.format(stem, fname))
-                fname = header
+        if directive is None:
+            newline = apply_defines(newline, defines, asm_extensions)
+            if(len(newline) > 0):
+                newlines.append(newline)
+                neworigins.append(origins[i])
+        elif directive[0] == 'link':
+            if directive[1] not in linkNames:
+                linkNames.append(directive[1])
+            bc_log.trace('Link {}'.format(directive[1]))
+        elif directive[0] == 'include':
+            fname, link = directive[1], directive[2]
+            if link is not None:
+                if link not in linkNames:
+                    linkNames.append(link)
+                bc_log.trace('Link {} (from #include {}.b)'.format(link, link))
             bc_log.trace('Including file {}'.format(fname))
             content = read_input_file(os.path.join(defaultdir, fname))
             j = 1
@@ -336,50 +376,85 @@ def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
                 lines.insert(i + j, contentline)
                 origins.insert(i + j, False)
                 j += 1
-            i += 1
-            continue
-
-        if(newline.startswith('#codelimit')):
-            addr = newline[11:]
-            codeLimit = int(addr, 16)
-            addrDirectives.append(('codelimit', codeLimit))
-            bc_log.trace('Code limit was set to 0x{0:04x}'.format(codeLimit))
-            i += 1
-            continue
-
-        if(newline.startswith('#code')):
-            addr = newline[6:]
-            global codeSegment
-            codeSegment = int(addr, 16)
-            addrDirectives.append(('code', codeSegment))
-            bc_log.trace('Code segment was set to 0x{0:04x}'.format(codeSegment))
-            i += 1
-            continue
-        
-        if(newline.startswith('#heap')):
-            addr = newline[6:]
-            global heapSegment
-            heapSegment = int(addr, 16)
-            addrDirectives.append(('heap', heapSegment))
-            bc_log.trace('Heap segment was set to 0x{0:04x}'.format(heapSegment))
-            i += 1
-            continue
-
-        if(newline.startswith('//')):
-            i += 1
-            continue
-
-        newline = apply_defines(newline, defines, asm_extensions)
-
-        if(len(newline) > 0):
-            newlines.append(newline)
-            neworigins.append(origins[i])
+        elif directive[0] == 'addr':
+            kind, value = directive[1], directive[2]
+            if kind == 'codelimit':
+                codeLimit = value
+            elif kind == 'code':
+                codeSegment = value
+            else:
+                heapSegment = value
+            addrDirectives.append((kind, value))
+            bc_log.trace('{0} was set to 0x{1:04x}'.format(ADDR_SET_TRACE[kind], value))
         i += 1
 
     mainFunctions.clear()
     mainFunctions.update(find_main_functions(newlines, neworigins))
     return """
 """.join(newlines)
+
+def tokenize(infile, verbose=False, asm_extensions=False):
+    """Token mode (--tok, #130): the `.TOK` bytes of `infile` and the files it #includes. The same
+    directive rules as preprocess() in object mode (read_directive, apply_defines); every line keeps its
+    file and its texted line number (10 x host line, blank lines counted). A #link and the link of an
+    #include NAME.b become one LINK token each (first-seen order), #code/#heap/#codelimit an ADDR token.
+    Any error is reported and exits 1."""
+    bc_log.set_verbose(verbose)
+    defaultdir = os.path.dirname(infile)
+    defines = {}
+    links = []
+    items = []
+
+    def fail(path, number, message):
+        bc_log.error('{0}, line {1}: {2}'.format(path, number, message))
+        sys.exit(1)
+
+    def walk(path, stack):
+        try:
+            content = read_input_file(path)
+        except (OSError, UnicodeDecodeError) as ex:
+            bc_log.error('cannot read {0}: {1}'.format(path, ex))
+            sys.exit(1)
+        name = os.path.basename(path).upper()
+        for number, line in enumerate(content.splitlines(), 1):
+            where = (name, number * 10)
+            newline = line.strip()
+            try:
+                directive = read_directive(newline, defines, defaultdir, True)
+            except ValueError:
+                fail(path, number, 'malformed address: {}'.format(newline))
+            if directive is None:
+                try:
+                    tokens = bc_tok.lex(apply_defines(newline, defines, asm_extensions))
+                except bc_tok.TokError as ex:
+                    fail(path, number, ex)
+                items.extend(where + (token,) for token in tokens)
+            elif directive[0] == 'link' or (directive[0] == 'include' and directive[2] is not None):
+                link = directive[1] if directive[0] == 'link' else directive[2]
+                if link not in links:
+                    links.append(link)
+                    items.append(where + (('LINK', link),))
+                bc_log.trace('Link {}'.format(link))
+            if directive is not None and directive[0] == 'include':
+                child = os.path.join(defaultdir, directive[1])
+                if not os.path.isfile(child):
+                    fail(path, number, '#include {} not found'.format(directive[1]))
+                real = os.path.realpath(child)
+                if real in stack:
+                    fail(path, number, '#include cycle through {}'.format(directive[1]))
+                bc_log.trace('Including file {}'.format(directive[1]))
+                walk(child, stack + [real])
+            elif directive is not None and directive[0] == 'addr':
+                if directive[2] > 0xffff:
+                    fail(path, number, 'address above 0xffff: {}'.format(newline))
+                items.append(where + (('ADDR', (bc_tok.ADDR_KINDS[directive[1]], directive[2])),))
+
+    walk(infile, [os.path.realpath(infile)])
+    try:
+        return bc_tok.encode(items)
+    except bc_tok.TokError as ex:
+        bc_log.error(str(ex))
+        sys.exit(1)
 
 def report_parse_error(input, ex, verbose):
     (line, col) = line_info_at(input, ex.index)  # 0-based, in the preprocessed source
@@ -406,12 +481,27 @@ def main():
         help='Write a BOF v1 object FILE.o (through FILE.obj.basm and bc81asmc --obj) for blink.py')
     parser.add_argument('--asm-extensions', action='store_true',
         help='Host-only extension: accept the text form asm "..." (an error otherwise; not for shared code)')
+    parser.add_argument('--tok', action='store_true',
+        help='Only lex: write the .TOK token stream FILE.tok (#130), no .basm')
     args = parser.parse_args()
     if args.obj and args.btap:
         parser.error('--obj cannot be combined with --btap')
+    if args.tok and (args.obj or args.btap):
+        parser.error('--tok cannot be combined with --obj or --btap')
     infile = args.infile
     verbose = args.verbose
     bc_log.configure(verbose, infile)
+    if args.tok:
+        outfile = Path(infile).with_suffix('.tok')
+        if outfile.exists():
+            outfile.unlink()  # no stale .tok is left behind when this run fails
+        data = tokenize(infile, verbose, args.asm_extensions)
+        bc_log.trace('Saving token stream {}'.format(outfile))
+        with open(outfile, 'wb') as file_handle:
+            file_handle.write(data)
+        if not verbose:
+            bc_log.info('bc: {0} -> {1}'.format(infile, outfile))
+        return
     bc_log.trace('Reading input file {}'.format(infile))
     input = read_input_file(infile)
     input = preprocess(input, verbose, os.path.dirname(infile), args.obj, args.asm_extensions)
