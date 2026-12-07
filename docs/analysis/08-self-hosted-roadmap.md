@@ -216,7 +216,7 @@ are one byte, so a link holds at most 250 sections, and a ~30 KB compiler pass i
 
 *48k (#216).* Discs are 256 KB; the used-sector map is 256 B at `0x5e00`, the file buffers
 moved to `0x5c00` (D20). Measured free sectors on the built discs: os 1,599, utils 1,728,
-bcc 1,311, basm 1,401, work 1,856.
+bcc 987, basm 1,401, work 1,856.
 
 *48d (#188).* Decided and done: two-pass `--obj` (#225). `.o`/code ratio is now 1.01 for `.org`
 files and 1.42–1.68 for B objects (was 1.56–1.89).

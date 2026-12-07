@@ -698,13 +698,15 @@ files are read-only (`R`), so a build on drive A cannot change them. Its table i
 | `RANDOM.H` | `bdos/random.h` | R | 52/12 | 1 |
 
 The positions and lengths are those of a build at the time of writing; `ls -a` shows the actual values. The 192 reserved
-sectors (boot, catalog, `BDOS.SYS`) and the 545 sectors of the files after them leave **1,311 free sectors** of the 1,856
-allocatable ones. `./makedisc` prints the free sectors after each build (`mkdisc: bcc.bdd: N free sectors`).
+sectors (boot, catalog, `BDOS.SYS`) and the files after them leave **987 free sectors** of the 1,856 allocatable ones, measured by
+`./makedisc` with BCC and BCC2 on the disc (`mkdisc: bcc.bdd: N free sectors`, printed after each build).
 
 The object set is closed: every module that a library object needs (its `NEED` records, its `#link`s) is also on the disc. Not on it:
 `bdio`, `bdioa` and `bdosa` (BDOS-internal) and `fddtesta` (fddtest only). Each library header is a TextEd file (`kind=text`).
 `BLINK.PRG` (`build/asm/blink.prg`, attributes `RX`, 27,217 bytes) is on it, built by `./buildasm` like the assembler programs (#105). `BCC.PRG` (`build/asm/bcc.prg`, attributes `RX`, 20,836 bytes, 163 sectors) is on it too, after `BLINK.PRG` (C26); the table above
-is the list at the time of writing and does not show it. BCC2 and BCC3 (#107, #108) will join it.
+is the list at the time of writing and does not show it. `BCC2.PRG` (`build/asm/bcc2.prg`, attributes `RX`, 20,095 bytes, 157 sectors, #107)
+is on it too, after `BCC.PRG` (C28). `BCC2.PRG` (20,095 bytes linked, 157 sectors) is measured by `./makedisc` with the 987 free
+sectors above. BCC3 (#108) will join it.
 
 ### The work disc (`work.bdd`)
 
@@ -803,6 +805,51 @@ deleted, so no `.TOK` is left behind.
 - **Catalog hole (#247).** A failed compile deletes its unfinished `NAME.TOK` with `bdio_fdelete`, which does not compact the
   catalog. A later catalog scan stops at that empty entry, so files after it are not found until the catalog is compacted.
   This is a BDOS issue (#247), not BCC's; the BASM and BLINK error paths behave the same way.
+
+## The compiler, pass 2: `bcc2`
+
+`BCC2.PRG` is pass 2 of the B compiler on the BC64 (#107, C28): it reads `NAME.TOK` and writes the stack-machine IR `NAME.IR`,
+the bytes of `bc --ir` (C27). It is on the compiler disc `bcc.bdd`, after `BCC.PRG`. The design, the size and the speed are in
+[06-bcc64.md](06-bcc64.md), and the format is the one of `bc --ir` ([03-compiler.md](03-compiler.md#stack-machine-ir-bc---ir),
+decision [C28](specs/memory/design-decisions.md#c28-bcc2-pass-2-on-the-bc64-bcc2-dname-writes-the-byte-identical-ir-107)).
+
+### Command
+
+```
+bcc2 [d:]name     NAME.TOK -> NAME.IR on the same drive, deletes NAME.TOK, then prints ok
+```
+
+- `name` is the file name without its extension (an extension given is ignored). `d:` selects the drive; the default is the
+  active drive. With no argument `bcc2` prints the usage line `usage: bcc2 [d:]name` and writes nothing.
+- The `.TOK` is read twice: the first read collects the `LINK` and `ADDR` tokens, the declarations, the frame sizes and the
+  global flags; the second reads the bodies and writes the IR. No function's IR is kept in memory.
+- A `NAME.TOK` that is not there is reported as `NAME.TOK:0: error: file not found`.
+
+### Errors and warnings
+
+```
+HELLO.B:12: error: undeclared variable x
+LS.B:40: warning: shadowing ... x
+```
+
+The format is `NAME.EXT:line: error: text`, the file and line of the offending token (before the first `FILE` marker of the
+`.TOK`, the line is 0 and the file is `NAME.TOK`). The errors are the checks of the compiler (D7 of #107): an undeclared variable or
+function, a duplicate parameter or a duplicate variable in one scope, a wrong argument count (more **or fewer** arguments for a
+non-variadic function; the host accepts fewer), a variable outside a function, a top-level variable, a syntax error, a raw `asm`
+item error, and every table, arena or nesting overflow (`table full`). The first error stops the compile, every file is closed, and
+the unfinished `NAME.IR` is deleted; `NAME.TOK` is kept, so the compile can be run again.
+
+A block declaration that hides a parameter or an outer local is a warning (`shadowing`, #212): the compile goes on, and `ok` is
+printed when it succeeds.
+
+### Limits
+
+- Identifiers: 256 names in 3,072 bytes of names (the corpus needs 160 names, 1,696 bytes). Functions: 128 entries (the corpus has at
+  most 71). Parameter names: a pool of 384 bytes (the corpus needs 129). Expression arena: 64 nodes per statement. Statement strings:
+  384 bytes. The constants and the memory map are in [`src/bcc64/bcc2.h`](../src/bcc64/bcc2.h).
+- **Catalog hole (#247).** Deleting `NAME.TOK` (and an unfinished `NAME.IR`) with `bdio_fdelete` does not compact the catalog, so a
+  file listed after the deleted entry is not found again in the same session. The tests read results back after the session. #247
+  must be fixed before `bcc3` runs after `bcc2` in one session (#108).
 
 ## Building the system disc
 

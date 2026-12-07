@@ -411,6 +411,11 @@ the stream BCC2 must write and BCC3 must turn into the same `.o` as `bc --obj` (
 [07-self-hosted-compiler.md](analysis/07-self-hosted-compiler.md#ir-stack-machine-ir-bcc2--bcc3) and the standing decision
 is [C27](specs/memory/design-decisions.md#c27-the-ir-stack-machine-ir-of-bc---ir-131).
 
+`BCC2.PRG` on the BC64 (`bcc2 [d:]name`, #107, [C28](specs/memory/design-decisions.md#c28-bcc2-pass-2-on-the-bc64-bcc2-dname-writes-the-byte-identical-ir-107))
+reads the `.TOK` of `bcc` and writes the same `.IR` bytes for the corpus; the command and its errors are in
+[05-bdos.md](05-bdos.md#the-compiler-pass-2-bcc2). The differences from `bc --ir` (a char literal as a raw asm item, a `main`
+without `#heap`, and the hidden variadic count word, which a body cannot name) are listed in C28.
+
 ```bash
 cd src && python3 bc/bc.py --ir bdos/helloworld.b            # -> bdos/helloworld.ir; prints: bc: bdos/helloworld.b -> bdos/helloworld.ir
 cd src && python3 bc/bc_ir.py --dump bdos/helloworld.ir      # one op per line

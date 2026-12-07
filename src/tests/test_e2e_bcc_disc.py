@@ -43,7 +43,7 @@ class BccDiscStructureTests(unittest.TestCase):
         check_disc_structure(self.image, self.planned)
 
     def test_catalog_is_exactly_the_planned_list(self):
-        expected = ["BOOTSECT.BIN", "DISC.CAT", "BDOS.SYS", "LS.PRG", "CP.PRG", "RM.PRG", "TEXTED.PRG", "BLINK.PRG", "BCC.PRG",
+        expected = ["BOOTSECT.BIN", "DISC.CAT", "BDOS.SYS", "LS.PRG", "CP.PRG", "RM.PRG", "TEXTED.PRG", "BLINK.PRG", "BCC.PRG", "BCC2.PRG",
                     "RUNTIME.O"] + ["%s.O" % n for n in OBJECTS] + ["%s.H" % n for n in HEADERS]
         names = [r[5] for r in _catalog_rows(self.image)]
         self.assertEqual([_field(n) for n in expected], names)
