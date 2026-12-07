@@ -63,8 +63,8 @@ ROM and boot loader (./bcc, flat):   .b ──bc──► .basm ──bc81asmc�
   People who only want to run the machine use the bc64 Release zip, which holds the built ROM and the discs `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`. `debug`,
   `fddtest` and `src/bc/code/*` are not part of the pipeline: build them on demand with `./bcc` (flat).
 - **Shell scripts:** all of them live in `src/` and must be run from there (`bcc`, `bcl`,
-  `buildos`, `buildtools`, `buildapps`, `buildasm`, `makedisc`, `run`, `run_tests`, `ftool`; `run_tests` only wraps the root `run_tests.py`). The ones that call
-  Python (`bcc`, `bcl`, `buildos`, `buildasm`, `ftool`, `run`) pick the interpreter themselves: `winpty python` when
+  `buildos`, `buildtools`, `buildapps`, `buildasm`, `makedisc`, `makesrcdisc` (the source discs, `docs/05-bdos.md`), `run`, `run_tests`, `ftool`; `run_tests` only wraps the root `run_tests.py`). The ones that call
+  Python (`bcc`, `bcl`, `buildos`, `buildasm`, `makesrcdisc`, `ftool`, `run`) pick the interpreter themselves: `winpty python` when
   `winpty` is on `PATH` (Git Bash), otherwise `python3`, otherwise `python`. They are
   executable and pinned to LF endings via `.gitattributes`.
 - **Python imports are flat** (`from bc64 import …`, `from bc_ast import *`), so the
