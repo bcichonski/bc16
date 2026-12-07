@@ -59,6 +59,10 @@ byte bdio_printexecres(byte execres)
     {
         errorMessage <- "disc full";
     }
+    if(execres = BDIO_FILE_WRITEERR)
+    {
+        errorMessage <- "write error";
+    }
 
     printf("error: %x %s%n", execres, errorMessage);
 }

@@ -154,7 +154,8 @@ class FloppyDriveTests(TempDirTestCase):
                         self.configure_dma(fdd, 0x100)
                         track, sector = (value, 0) if as_track else (0, value)
                         self.send(fdd, command, track, sector)
-                        self.assertEqual(fdd.read_byte(), FDD.STATE_READ_FAILURE)
+                        expected = FDD.STATE_WRITE_FAILURE if command == FDD.CMD_WRITESECT else FDD.STATE_READ_FAILURE
+                        self.assertEqual(fdd.read_byte(), expected)
                         self.assertEqual(fdd.active_drive, 'A')
 
     def test_ping_after_completed_sequence_reports_fdd_v1(self):
@@ -321,19 +322,25 @@ class FloppyDriveTests(TempDirTestCase):
         self.read_sector(fdd, 0, FDD.SECTORS)
         self.assertEqual(fdd.read_byte(), FDD.STATE_READ_FAILURE)
 
-    def test_write_with_out_of_range_track_reports_read_failure(self):
-        # pinned (D7 finding): check() always reports STATE_READ_FAILURE; STATE_WRITE_FAILURE is never used
+    def test_write_with_out_of_range_track_reports_write_failure(self):
         fdd, env, mem = self.create_fdd()
         self.configure_dma(fdd, 0x100)
         self.write_sector(fdd, 0xff, 0)
-        self.assertEqual(fdd.read_byte(), FDD.STATE_READ_FAILURE)
-        self.assertNotEqual(fdd.read_byte(), FDD.STATE_WRITE_FAILURE)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_WRITE_FAILURE)
+        self.assertEqual(env.prompts, [])  # failure is detected before any disk is asked for
+        self.assertFalse(os.path.exists(self.path("diska.bdd")))
 
-    def test_write_with_out_of_range_sector_reports_read_failure(self):
+    def test_read_with_out_of_range_track_still_reports_read_failure(self):
+        fdd, env, mem = self.create_fdd()
+        self.configure_dma(fdd, 0x100)
+        self.read_sector(fdd, 0xff, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_READ_FAILURE)
+
+    def test_write_with_out_of_range_sector_reports_write_failure(self):
         fdd, env, mem = self.create_fdd()
         self.configure_dma(fdd, 0x100)
         self.write_sector(fdd, 0, 0xff)
-        self.assertEqual(fdd.read_byte(), FDD.STATE_READ_FAILURE)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_WRITE_FAILURE)
 
     def test_ping_recovers_from_failure(self):
         fdd, env, mem = self.create_fdd()
@@ -415,18 +422,72 @@ class FloppyDriveTests(TempDirTestCase):
         with open(self.path("new.bdd"), "rb") as f:
             self.assertEqual(f.read(), bytes(self.DISK_SIZE))
 
-    def test_short_write_raises_disk_write_error(self):
-        # pinned: the host-level failure surfaces as a plain Exception
-        fdd, env, mem = self.create_fdd()
-        self.configure_dma(fdd, 0x100)
-        env.write_bytes = lambda handle, data: 0
+    def open_tracking(self, env):
         opened = []
         real_open = env.open_file_to_readwrite
         env.open_file_to_readwrite = lambda name: opened.append(real_open(name)) or opened[-1]
         self.addCleanup(lambda: [h.close() for h in opened])
-        with self.assertRaises(Exception) as ctx:
-            self.write_sector(fdd, 0, 0)
-        self.assertEqual(str(ctx.exception), "Disk write error")
+
+    def test_short_write_sets_write_failure_without_raising(self):
+        fdd, env, mem = self.create_fdd()
+        self.configure_dma(fdd, 0x100)
+        env.write_bytes = lambda handle, data: 0
+        self.open_tracking(env)
+        self.write_sector(fdd, 0, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_WRITE_FAILURE)
+
+    def test_oserror_on_host_write_sets_write_failure(self):
+        fdd, env, mem = self.create_fdd()
+        self.configure_dma(fdd, 0x100)
+        self.open_tracking(env)
+        self.write_sector(fdd, 0, 0)  # creates the disk image
+        self.assertEqual(fdd.read_byte(), FDD.STATE_READY)
+        def failing_write(handle, data):
+            raise OSError("disk full")
+        env.write_bytes = failing_write
+        self.write_sector(fdd, 0, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_WRITE_FAILURE)
+
+    def test_oserror_on_host_seek_sets_write_failure(self):
+        fdd, env, mem = self.create_fdd()
+        self.configure_dma(fdd, 0x100)
+        def failing_seek(handle, position):
+            raise OSError("seek failed")
+        env.move_file_handle = failing_seek
+        self.open_tracking(env)
+        self.write_sector(fdd, 0, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_WRITE_FAILURE)
+
+    def test_drive_recovers_after_write_failure(self):
+        fdd, env, mem = self.create_fdd()
+        self.configure_dma(fdd, 0x100)
+        self.open_tracking(env)
+        self.write_sector(fdd, 0, 0)  # creates the disk image
+        self.assertEqual(fdd.read_byte(), FDD.STATE_READY)
+        real_write = env.write_bytes
+        env.write_bytes = lambda handle, data: 0
+        self.write_sector(fdd, 0, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_WRITE_FAILURE)
+        handle, name = fdd.fileA_handle, fdd.fileA_name
+        self.assertIsNotNone(handle)
+        env.write_bytes = real_write
+        self.send(fdd, FDD.CMD_SETDRVA)  # a failure state is left with a drive command, as after a read failure
+        self.assertEqual(fdd.read_byte(), FDD.STATE_READY)
+        self.write_sector(fdd, 0, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_READY)
+        self.read_sector(fdd, 0, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_READY)
+        self.assertEqual((fdd.fileA_handle, fdd.fileA_name), (handle, name))
+
+    def test_drive_b_short_write_sets_write_failure(self):
+        fdd, env, mem = self.create_fdd(("diska", "diskb"))
+        self.configure_dma(fdd, 0x100)
+        self.send(fdd, FDD.CMD_SETDRVB)
+        env.write_bytes = lambda handle, data: 0
+        self.open_tracking(env)
+        self.write_sector(fdd, 0, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_WRITE_FAILURE)
+        self.assertEqual(fdd.active_drive, 'B')
 
     def test_unknown_command_sets_drive_failure_state(self):
         fdd, env, mem = self.create_fdd()

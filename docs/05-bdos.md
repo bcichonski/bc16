@@ -286,6 +286,11 @@ full. `fclose` saves the catalog entry with the sectors that were actually writt
 (`0xf3`) instead of the handle. The file keeps the sectors that fit: it is never moved, no other file is
 touched, and the user can `rm` it to free them.
 
+A failed data-sector write (the FDD status is not ready after the write) stops the handle the same way: that
+sector is not counted, the handle writes nothing more, and `fclose` returns `write error` (`0xf4`) after saving the
+catalog entry. The handle keeps one pending stop code (`0xf3` or `0xf4`) and the first stop wins. `cp` and
+`format` print any `fclose` error, e.g. `error: F4 write error`.
+
 **`ls`:** the free figure is the total number of free sectors in the allocatable area (1,856 minus the used
 sectors there), so gaps count too. On a disc without gaps it equals 2048 minus the end of the last used
 sector, as before #41.
@@ -311,6 +316,7 @@ In B, `#include bdosh.b` and use the wrappers:
 |---|---|---|---|
 | `0x00` | `bdio_readsect(track, sector, Pbuf)` | 128 bytes from disk to `Pbuf` | FDD status (`0` = ok) |
 | `0x01` | `bdio_writesect(track, sector, Pbuf)` | 128 bytes from `Pbuf` to disk | FDD status |
+| | | | Calls `0x00` and `0x01` return the FDD status (`0x10` ready, `0xe1`-`0xe3` FDD failures), a separate domain from the bdio results below: `0xe1`-`0xe3` there are FDD codes, not bdio results. bdio maps an FDD failure to its own code and never passes it on as a result. |
 | `0x02` | `bdio_setdrive(drive, silent)` | `0` = A, `1` = B; if not silent, re-reads the catalog | status |
 | `0x03` | `bdio_getdrive()` | | active drive |
 | `0x10` | `bdio_fbinopenr(Pname, mode)` | open for reading (needs R). Mode `0` = sector, `1` = buffered | handle, or error ≥ `0xe0` |
@@ -390,7 +396,8 @@ have one; every other code prints `unknown error` with its code.
 | `0xf1` | delete, setattr | drive (fdd) not ready | `unknown error` |
 | `0xf2` | delete, setattr | file not found | `unknown error` |
 | `0xf3` | fcreate, close | disc full: no free sector for a new file, or a write hit the end of the file's gap | `disc full` |
-| `0xf4`-`0xfc`, `0xfe` | - | free (not assigned) | `unknown error` |
+| `0xf4` | close | a data-sector write failed (the file keeps the sectors written before it) | `write error` |
+| `0xf5`-`0xfc`, `0xfe` | - | free (not assigned) | `unknown error` |
 | `0xfd` | - | taken by the B runtime's division by zero (a bcOS fatal, not a bdio result, C23) | `fatal error fd at AAAA` |
 | `0xff` | open | no free file handle (`BDIO_FDESCRIPTOR_NUMBERFULL`) | `unknown error` |
 

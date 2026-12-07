@@ -513,16 +513,21 @@ are moved by **DMA**, straight between the disk file and emulator memory.
 | `0xf1` configure | addr-hi, addr-lo | set the DMA address for sector transfers | `0x10` |
 | `0xfa` / `0xfb` | – | make drive A / B active | `0x10` |
 | `0xf2` read | track, sector | copy 128 bytes from the disk to memory at the DMA address | `0x10` or `0xe2` |
-| `0xf3` write | track, sector | copy 128 bytes from memory at the DMA address to the disk | `0x10` or `0xe2` |
+| `0xf3` write | track, sector | copy 128 bytes from memory at the DMA address to the disk | `0x10` or `0xe3` |
 | `0xf4` eject | – | close the active drive's disk file (the next access asks for a name again) | – |
 
 Bytes sent while a command waits for its extra bytes (the address, track and sector bytes) are
 always data, whatever their value, even `0xf0` to `0xfb`; a track or sector out of range
-gives `0xe2`.
+gives `0xe2` for a read and `0xe3` for a write.
+
+A write ends in `0x10`, or in `0xe3` when the track or sector is out of range, the host wrote
+fewer than 128 bytes, or the host seek or write raised `OSError`. The emulator keeps running:
+the failure is a status, never an exception. The status stays until the next command.
 
 Status codes (read with `IN`): `0x10` ready, `0x01` FDD v1 version bit, `0xe1` drive
-failure, `0xe2` read failure (also used for a track or sector out of range), `0xe3` write
-failure. Software checks for errors with `status & 0xe0`.
+failure, `0xe2` read failure (also used for a track or sector out of range on a read), `0xe3` write
+failure (also used for a track or sector out of range on a write, a short write, or a host
+`OSError`). Software checks for errors with `status & 0xe0`.
 
 ## Known quirks
 
