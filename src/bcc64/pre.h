@@ -19,6 +19,13 @@
 //                         zeroes the context, empties the define table (capacity bytes at Ptable) and opens the
 //                         main file Pcatname (11 characters, as bdio_fnormalize gives them) on drive through
 //                         rdr_open. PRE_OK, or PRE_ERR (printed).
+//   pre_objmode(Pctx, on) object-mode include, off after pre_open (BASM never turns it on); call it right after
+//                         pre_open. With on = 1, #include X.b (extension B) reads X.H instead (same drive
+//                         search; a missing header is "file not found: X.H" at the include line) and pre_next
+//                         first returns PRE_EV_LINK with pre_text = X as spelled in the source (any A:/B:
+//                         prefix and the extension left out), while rdr_lineno / rdr_catname still report the
+//                         include line; the next pre_next continues with the lines of X.H. Other includes are
+//                         unchanged. This is the rule of bc --obj / --tok on the host (C13).
 //   pre_next(Pctx)        handles lines until one is for the caller. The result is:
 //                         PRE_LINE          an expanded line is ready: pre_text, with rdr_lineno / rdr_catname;
 //                         PRE_EV_LINK       #link NAME: pre_text holds NAME;
@@ -63,7 +70,7 @@
 #define PRE_EV_CODELIMIT 0x07
 
 #define PRE_MAXLINE 120
-#define PRE_CTX_LEN 728
+#define PRE_CTX_LEN 730
 
 #define PRE_D_NONE 0
 #define PRE_D_INCLUDE 1
@@ -87,6 +94,7 @@
 #define PRE_C_WORD 594
 #define PRE_C_INCNAME 596
 #define PRE_C_LINE 608
+#define PRE_C_OBJ 729
 
 byte pre_isblank(byte char)
 byte pre_isstart(byte char)
@@ -110,6 +118,7 @@ byte pre_define(word Pctx)
 byte pre_link(word Pctx)
 byte pre_hex(word Pctx)
 byte pre_include(word Pctx)
+byte pre_objmode(word Pctx, byte on)
 byte pre_open(word Pctx, word Ptable, word capacity, byte drive, word Pcatname)
 byte pre_next(word Pctx)
 byte pre_close(word Pctx)

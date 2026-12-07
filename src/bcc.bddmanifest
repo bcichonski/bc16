@@ -17,6 +17,7 @@ CP.PRG        bdos/cp.prg               SRX
 RM.PRG        bdos/rm.prg               SRX
 TEXTED.PRG    bdos/texted.prg           RX
 BLINK.PRG     build/asm/blink.prg       RX
+BCC.PRG       build/asm/bcc.prg         RX
 # The runtime and the library objects (a program's #include X.b reads X.h and links X.o).
 RUNTIME.O     bc/runtime.o              R
 STD.O         bdos/std.o              R

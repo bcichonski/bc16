@@ -509,6 +509,10 @@ spikes of #106–#108, after #211–#214, replace them.
 | BCC3 | `.IR` reader, code templates, raw `asm`, BOFW | `.IR` → `NAME.O` | 23.8–27.2 KB | **16.7–20.1 KB** | 131–158 | ≥ 10.5 KB | symbol list 1 KB, one function's strings, stacks 1 KB |
 | total | | | 96.5–113.5 KB | **66.3–82.6 KB** | 519–647 | | |
 
+**Measured (#106, 2026-12-07):** `BCC.PRG` is **20,836 bytes** linked (20,842 flat), 5,104 bytes under the 25,940-byte target and
+9,804 under the 30,640-byte hard budget. It is below the low end of the BCC estimate (22.0 KB) of the table above. The measured
+figure replaces that estimate; BCC2 and BCC3 are still estimates.
+
 Before the step **no three-program cut fits**: BCC alone is 32.0–35.5 KB, BASM's first
 pass plus a lexer (`BASM.PRG` is already 32,371 B), and BCC2 is far over the file limit. So
 the code-size step is a prerequisite of phase 4 (the exit of phase 3.1). BCC still fits

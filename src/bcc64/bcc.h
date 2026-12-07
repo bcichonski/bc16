@@ -1,0 +1,95 @@
+// bcc.h - BCC.PRG, pass 1 of the B compiler on the BC64 (issue 106): NAME.B to the token stream NAME.TOK.
+//
+// A bdos program, built from the bdos libraries (src/bdos) and RDR and PRE (src/bcc64):
+//   bcc [d:]name        reads NAME.B from drive d (default: the active drive) and the headers it includes (the
+//                       main file's drive, then A), writes NAME.TOK on the same drive and prints "ok".
+// The extension of the argument is ignored. No argument prints the usage. The .TOK format and its oracle are host
+// bc --tok (C25, docs/03-compiler.md "Token stream"): the output is byte-identical to it.
+// PRE runs in object mode (pre_objmode): #include X.b reads X.H and gives a LINK X. #link and those LINKs are
+// written once per compile, in first-seen order, as spelled in the source; #code / #heap / #codelimit give an ADDR
+// token (kind 0 / 1 / 2) each time. Every expanded line is lexed as bc_tok.lex does (keywords, identifiers,
+// numbers up to 0xffff, 'c', "string", symbols by longest match). Identifiers are numbered in order of first
+// appearance over the whole compile: NEWID the first time, then 80+n (n < 128) or IDW n. A FILE marker (the
+// catalog name as NAME.EXT) and a LINE marker are written lazily before a token, as bc_tok.encode does.
+// An error prints "NAME.EXT:line: error: text" for the offending line (RDR/PRE's diagnostics), stops, closes every
+// file and deletes the unfinished NAME.TOK.
+//
+// Identifier table (BCC_IDS): entries next (word, the chain), number (word), length (byte), the name. 64 hash chains
+// (BCC_HASH, by length + character sum). The keywords are entries too, with the number BCC_KEY | their code.
+// LINK list (BCC_LINKS): entries length (byte), the name.
+//
+// Memory (G2): the code is at 0x6000 and must end below #heap 0xc800 (the build asserts it), the PRG is at most
+// 32,640 bytes. The B variable stack grows up from the end of the code, below 0xcc00. The data is above it, up to the
+// CPU stack that grows down from 0xfffe:
+//   BCC_PRE     0xcc00  PRE context (PRE_CTX_LEN, its RDR context is the first part)
+//   BCC_TABLE   0xcf00  the PRE define table, BCC_TABLELEN bytes (5,120; the corpus needs 4,152, texted)
+//   BCC_IDS     0xe300  the identifier table, BCC_IDSLEN bytes (5,120: 256 names of 15 characters; the corpus
+//                       needs 160 identifiers, 1,696 bytes of names)
+//   BCC_HASH    0xf700  64 chain heads (words) of the identifier table
+//   BCC_LINKS   0xf780  the LINK list, BCC_LINKSLEN bytes (256: 16 names of 15 characters)
+//   BCC_BUF     0xf880  the output buffer, BCC_BUFLEN bytes (one bdio write each time it is full)
+//   BCC_NAME    0xf900  catalog name of the source; BCC_OUT the .TOK name; BCC_FILE the file of the last FILE marker
+//   BCC_FNAME   0xf930  the FILE marker being built (length, NAME.EXT)
+//   BCC_LINE    0xf940  the line of the last LINE marker
+//   BCC_HANDLE  0xf942  the .TOK handle; BCC_FAILED 1 after an error; BCC_POS bytes in BCC_BUF
+//   BCC_IDUSED  0xf946  bytes used in BCC_IDS; BCC_IDNEXT the number of the next identifier; BCC_LINKUSED the
+//                       bytes used in BCC_LINKS; BCC_DRIVE (0xf94c) the drive of the .TOK; up to BCC_VARSEND (main zeroes BCC_HASH..BCC_VARSEND)
+// That leaves 1,712 bytes (0xf94e-0xfffe) for the CPU stack.
+
+#define BCC_OK 0x00
+#define BCC_ERR 0x03
+
+#define BCC_PRE 0xcc00
+#define BCC_TABLE 0xcf00
+#define BCC_TABLELEN 0x1400
+#define BCC_IDS 0xe300
+#define BCC_IDSLEN 0x1400
+#define BCC_HASH 0xf700
+#define BCC_LINKS 0xf780
+#define BCC_LINKSLEN 0x100
+#define BCC_BUF 0xf880
+#define BCC_BUFLEN 0x80
+#define BCC_NAME 0xf900
+#define BCC_OUT 0xf910
+#define BCC_FILE 0xf920
+#define BCC_FNAME 0xf930
+#define BCC_LINE 0xf940
+#define BCC_HANDLE 0xf942
+#define BCC_FAILED 0xf943
+#define BCC_POS 0xf944
+#define BCC_IDUSED 0xf946
+#define BCC_IDNEXT 0xf948
+#define BCC_LINKUSED 0xf94a
+#define BCC_DRIVE 0xf94c
+#define BCC_VARSEND 0xf94e
+
+#define BCC_KEY 0x8000
+
+#define BCC_T_EOF 0x00
+#define BCC_T_LINE 0x01
+#define BCC_T_FILE 0x02
+#define BCC_T_LINK 0x03
+#define BCC_T_NEWID 0x04
+#define BCC_T_IDW 0x05
+#define BCC_T_NUM 0x06
+#define BCC_T_STR 0x07
+#define BCC_T_ADDR 0x08
+#define BCC_T_ID 0x80
+
+byte bcc_usage()
+byte bcc_fail(word Ptext)
+byte bcc_drive(byte on)
+byte bcc_flush()
+byte bcc_put(byte value)
+byte bcc_put16(word value)
+byte bcc_putn(word Psrc, word len)
+byte bcc_mark()
+byte bcc_hash(word P, word len)
+word bcc_newid(word P, word len, word number)
+word bcc_lookup(word P, word len)
+byte bcc_ident(word P, word len)
+byte bcc_link(word Pname)
+byte bcc_number(word P, word Pend)
+word bcc_symbol(word P)
+byte bcc_line(word P)
+byte bcc_pass(byte drive)

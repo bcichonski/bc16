@@ -23,13 +23,15 @@ byte changeattributes(byte sourcedrive, word Psourcefileext, byte options)
     word Pfcatentry;
     byte attrmask;
 
-    //printf("changing attributes %s:%s with options %x...%n", getdriveletter(sourcedrive), Psourcefileext, options);
+    //printf("changing attributes %s:%s with options %x...%n",
+    //    getdriveletter(sourcedrive), Psourcefileext, options);
 
     activeDrive <- bdio_getdrive();
     currentDrive <- changeDriveIfNeeded(activeDrive, sourcedrive, FALSE);
 
     fHandleIn <- bdio_fbinopenr(Psourcefileext, BDIO_FOPEN_MODE_SECTOR);
-    attrmask <- BDIO_FILE_ATTRIB_EXEC | BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_SYSTEM | BDIO_FBINWRITE;
+    attrmask <- BDIO_FILE_ATTRIB_EXEC | BDIO_FILE_ATTRIB_READ |
+        BDIO_FILE_ATTRIB_SYSTEM | BDIO_FBINWRITE;
 
     if(fHandleIn < BDIO_FOPEN_FNAME_NOTFOUND)
     {
@@ -76,7 +78,9 @@ byte getoptions(word Poptions)
 
         if(val = '-')
         {
-            result <- MODE_UNSET | BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE | BDIO_FILE_ATTRIB_EXEC | BDIO_FILE_ATTRIB_SYSTEM;
+            result <- MODE_UNSET | BDIO_FILE_ATTRIB_READ |
+                BDIO_FILE_ATTRIB_WRITE | BDIO_FILE_ATTRIB_EXEC |
+                BDIO_FILE_ATTRIB_SYSTEM;
             Poptions <- Poptions + 1;
         }
         else

@@ -35,6 +35,9 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   `src/buildasm` copies both into `build/asm/` and assembles them with `bc81asmc --obj`. There is no text `asm "…"` in this folder (`src/tests/test_no_text_asm.py`).
   A module section that calls a B function names it `F_name` (C17).
 - Function names start with `basm_`, `basm2_` or `basmi_`. `main` is the entry point of each program and is not a library function.
+- `bcc.b` and `bcc.h`: BCC.PRG (#106, C26), pass 1 of the compiler. Includes `std.b`, `bdosh.b`, `strings.b`, `bdostls.b`,
+  `bdosargs.b`, `rdr.b` and `pre.b` (`pre_objmode` on: `#include X.b` is a `LINK`); `#link stdio`. Writes `NAME.TOK` (the `bc --tok` format, C25). Its memory map is in `bcc.h` and the code
+  must end below `#heap 0xc800`. Function names start with `bcc_`. Its size is `bcc64/bcc` in `src/bc/code_size.csv`.
 
 ## Tests and size
 

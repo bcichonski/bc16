@@ -143,6 +143,11 @@ From tightest to loosest binding. Operators on the same level evaluate left to r
 
 Function calls are written `name(arg, arg, …)`. The argument list can span several lines.
 
+A binary operator (any operator in the table above, including `=` and `!=`) may be followed by a line break and blanks, so a long
+expression can be split after the operator: `x <- a |` newline `b;`. This works wherever an expression is parsed (assignments,
+`return`, call arguments, `if` and `while` conditions) and changes neither the syntax tree nor the generated code. A line break
+before an operator, inside a two-character operator, after a unary operator or after `<-` is still a syntax error.
+
 ### Statements
 
 | Statement | Syntax |
@@ -309,7 +314,8 @@ To link a program: `python3 blink.py NAME [--lib DIR] [--map FILE]`, where `NAME
 ## Token stream: `bc --tok`
 
 `bc --tok file.b` lexes a program and the headers it includes, and writes `file.tok` beside the source. It is the
-`.TOK` stream that BCC (the BC64 lexer, #106) must reproduce byte for byte; the design rationale is in
+`.TOK` stream that BCC must reproduce byte for byte. `BCC.PRG` on the BC64 (`bcc [d:]name`, #106, [C26](specs/memory/design-decisions.md#c26-bcc-pass-1-on-the-bc64-bcc-dname-writes-the-byte-identical-tok-106)) writes the same bytes for the
+corpus. The design rationale is in
 [07-self-hosted-compiler.md](analysis/07-self-hosted-compiler.md#tok-token-stream-bcc--bcc2) and the standing decision
 is [C25](specs/memory/design-decisions.md#c25-the-tok-token-stream-of-bc---tok-130).
 

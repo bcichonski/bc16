@@ -163,7 +163,7 @@ Unpack the zip, then `cd bc64-v0.1/src && ./run` (Python 3.10 or later is needed
 - `bcc.bdd` (drive A, bootable): the compiler disc. Boot, bdos (`BDOS.SYS`), the utilities `ls`, `cp` and `rm`, the editor `texted`, the runtime
   `RUNTIME.O`, the library objects (`.O`) `std`, `stdio`, `strings`, `stdmem`, `bdostls`, `bdosargs`, `bdosh`, `bdioh` and `random`,
   and their headers (`.H`, TextEd files). 1,311 sectors are free. With a work disc in drive B, the tools on A work on the files on B.
-  BCC and BLINK are not on it yet; they join it when they are built on the BC64.
+  BLINK (`BLINK.PRG`) and BCC (`BCC.PRG`, pass 1: `.B` to `.TOK`) are on it too; BCC2 and BCC3 join when they are built on the BC64.
 - `basm.bdd` (drive A, bootable): boot, bdos (`BDOS.SYS`), the assembler `basm` (`BASM.PRG`, pass 1, and `BASM2.PRG`, pass 2) and
   the nine library headers (`.H`, TextEd files), so `#include stdio.h` in a source on drive B finds the header on drive A.
   1,401 sectors are free.
