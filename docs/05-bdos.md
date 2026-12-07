@@ -712,6 +712,16 @@ is the list at the time of writing and does not show it. BCC2 and BCC3 (#107, #1
 of the other discs: the boot sector, the catalog (`DISC.CAT`, which the bdos tools open as a file) and `BDOS.SYS`. It boots, and the
 sectors 192 to 2047 (1,856 sectors) are free. An all-zero image does not work: `ls`, `cat` and `rm` fail on it, and `cp` corrupts the catalog.
 
+### The source discs (`srcbdos.bdd`, `srcbasm.bdd`, `srcbcc.bdd`)
+
+`./makesrcdisc` (no arguments, after `./buildos && ./makedisc`) runs `scripts/make_source_discs.py`, which writes three bootable
+discs to `src/` with the sources as TextEd files (D16, attributes `RW`): `srcbdos.bdd` holds `src/bdos` (`*.b`, `*.basm`, the headers
+that are not on `bcc.bdd`) and `bc/runtime.basm`; `srcbasm.bdd` the assembler sources of `src/bcc64` (basm, basm2, basmi, basma, basm2a,
+rdr, pre, bofw); `srcbcc.bdd` the compiler and linker sources (bcc, blink, rdr, pre). `X.basm` is stored as `X.BAS`, `helloworld.b` as
+`HELLOWRD.B`. Each disc starts with the system lines of `work.bddmanifest`. Only git-tracked files are taken. `bdio.b` and `blink.b`
+are left off (over 255 sectors, #252), and a source that breaks a TextEd rule (a line over 80 characters) is skipped and listed;
+the build still succeeds. The source discs are not part of `./makedisc` or the release zip.
+
 ### The assembler disc (`basm.bdd`)
 
 `basm.bdd` is built by `./makedisc` from `src/basm.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the
@@ -803,6 +813,7 @@ From `src/` (the scripts pick the interpreter themselves: `winpty python` on Git
 ./buildtools   # ls cp format rm cha cat (./bcl: bdos/NAME.o, NAME.prg, NAME.map)
 ./buildapps    # helloworld texted theodore calc (./bcl), and the assembler programs (buildasm)
 ./makedisc     # convert the boot loader to a sector, then build a fresh os.bdd (src/disc.bddmanifest), utils.bdd (src/utils.bddmanifest), bcc.bdd (src/bcc.bddmanifest) and basm.bdd (src/basm.bddmanifest) from the .prg files, and work.bdd (src/work.bddmanifest)
+./makesrcdisc  # optional: the source discs srcbdos.bdd, srcbasm.bdd and srcbcc.bdd (scripts/make_source_discs.py)
 ./run          # start the emulator; enter "os.bdd" when asked for the disk name
 ```
 
