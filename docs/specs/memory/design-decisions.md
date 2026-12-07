@@ -114,6 +114,10 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - bdio results: a value `< 0xe0` is a file handle, `>= 0xe0` is an error;
   - one value per meaning: a code never has two meanings. A retired value is never reused
     (`0xe5` is retired; drive not ready on open is `0xe1`, the owner's choice, #38);
+  - FDD statuses (`0x10`, `0xe1`-`0xe3`) are a separate domain from bdio results and share values with them
+    (FDD `0xe3` write failure, bdio `0xe3` reading not allowed): bdio maps an FDD failure to a bdio code of its
+    own (a failed data-sector write is `0xf4`, #60) and never passes the raw status on as a bdio result; the raw
+    sector calls `0x00`/`0x01` return the FDD status (see E17);
   - bcOS: `error` prints and continues; `fatal` prints and halts;
   - B functions return a `result` byte that callers compare against named constants in
     `bdioh.b`;
@@ -494,6 +498,17 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - only the ready command `0x12` leaves it: the file is closed, the state goes back to `READY`, and `ERROR` is cleared;
   - no new status bit: `0x04` stays unused.
 - **Trade-offs:** the status does not say why the read stopped, and bcOS does not test `ERROR`; it sees the stopped motor instead. The state follows [E5](#e5-multi-byte-device-protocols-are-explicit-state-machines-with-a-readable-status): explicit, and left only by a known command.
+
+### E17. A failed FDD write is a status, and an out-of-range write reports `0xe3`
+- **Purpose:** an FDD write that the host cannot complete is a normal device status that software can check, and the write status says that a write failed.
+- **Rationale:** a short host write raised a Python exception (`Disk write error`), and an `OSError` from the host seek or write escaped the emulator (#60). [G7](#g7-errors-are-returned-as-status-codes-never-raised) says errors are returned as status codes, never raised, as [E16](#e16-end-of-tape-is-a-status-error-set-motor-stopped-sticky-until-ready) does for the end of tape. `0xe2` is the read failure, and G7 gives each value one meaning, so an out-of-range write reports `0xe3`, the write failure. Issue #60 asked for this decision.
+- **Usage:**
+  - a write ends in `0x10`, or in `0xe3` when the track or sector is out of range, the host wrote fewer than 128 bytes, or the host seek or write raised `OSError`;
+  - the emulator keeps running, and the failure is never raised;
+  - an out-of-range read still reports `0xe2`, and `0xe2` is a read failure only;
+  - the status stays until the next command;
+  - bcOS never writes, and bdos compares the status with ready only, so neither needs a change.
+- **Trade-offs:** the status does not say which cause it was (range, short write or host error), and only `OSError` is caught; other exceptions still propagate.
 
 ---
 

@@ -77,7 +77,11 @@ byte copy(byte sourcedrive, word Psourcefileext, byte targetdrive, word Ptargetf
                 }
 
                 currentDrive <- changeDriveIfNeeded(currentDrive, targetdrive, TRUE);
-                bdio_fclose(fHandleOut);
+                result <- bdio_fclose(fHandleOut);
+                if(result >= 0xe0)
+                {
+                    bdio_printexecres(result);
+                }
                 bdio_fsetattr(Psourcefileext, fAttribsIn & nowritemask);
                 result <- FALSE;
             }

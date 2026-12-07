@@ -79,7 +79,7 @@ byte copy(byte srcdrive, word Psrcfileext, byte tgtdrive, word Ptgtfileext)
                 currentDrive <- changeDriveIfNeeded(currentDrive,
                     tgtdrive, TRUE);
                 result <- bdio_fclose(fHandleOut);
-                if(result = BDIO_FILE_DISC_FULL)
+                if(result >= 0xe0)
                 {
                     bdio_printexecres(result);
                 }

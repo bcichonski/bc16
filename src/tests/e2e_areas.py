@@ -65,6 +65,7 @@ MODULE_AREA = {
     "test_e2e_texted": "bdos",
     "test_e2e_texted_commands": "bdos",
     "test_e2e_texted_disc_full": "bdos",
+    "test_e2e_write_error": "bdos",
     "test_e2e_texted_flows": "bdos",
     "test_e2e_calc": "bdos",
     "test_e2e_theodore": "bdos",

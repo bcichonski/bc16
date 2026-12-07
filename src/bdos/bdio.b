@@ -631,7 +631,7 @@ byte bdio_getfree_fdesc_internal(word PfcatEntry, word Pfdesc, byte maxfdesc, by
         {
             fdescMode <- BDIO_FDESCRIPTOR_NUMBERWRITE;
             sectlen <- 0x00;
-            poke8(BDIO_VAR_DISCFULL, FALSE);
+            poke8(BDIO_VAR_DISCFULL, 0);
         }
         else
         {
@@ -764,7 +764,8 @@ byte bdio_fbin_internal(byte fhandle, word Pmembuf, byte sectors, byte descMode)
 {
     //reads (writes) at most specified number of sectors for open fhandle into (from) given Pmembuf
     //returns number of actually read sectors (EOF may be reached first)
-    //or written sectors (a write stops at BDIO_VAR_FCAT_GAPEND and sets BDIO_VAR_DISCFULL)
+    //or written sectors (a write stops at BDIO_VAR_FCAT_GAPEND or at a failed sector write, and stores
+    //BDIO_FILE_DISC_FULL or BDIO_FILE_WRITEERR in BDIO_VAR_DISCFULL, the first stop wins)
     byte result;
     result <- 0;
 
@@ -785,7 +786,8 @@ byte bdio_fbin_internal(byte fhandle, word Pmembuf, byte sectors, byte descMode)
         track <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_CURRTRACK);
         sector <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_CURRSECT);
         byte discfull;
-        discfull <- FALSE;
+        byte wres;
+        discfull <- 0;
         if(descMode = BDIO_FDESCRIPTOR_NUMBERWRITE)
         {
             discfull <- peek8(BDIO_VAR_DISCFULL);
@@ -803,14 +805,23 @@ byte bdio_fbin_internal(byte fhandle, word Pmembuf, byte sectors, byte descMode)
                 if(((track << 8) | sector) < #(BDIO_VAR_FCAT_GAPEND))
                 {
                     //printf("iowrite %x %x %w%n", track, sector, Pmembuf);
-                    bdio_iosec(FDD_CMD_WRITE, track, sector, Pmembuf);
-                    tracksector <- bdio_getfreesect();
-                    poke16(BDIO_VAR_FCAT_TOTALFREE, (#(BDIO_VAR_FCAT_TOTALFREE)) - 1);
+                    wres <- bdio_iosec(FDD_CMD_WRITE, track, sector, Pmembuf);
+                    if(wres = FDD_RESULT_OK)
+                    {
+                        tracksector <- bdio_getfreesect();
+                        poke16(BDIO_VAR_FCAT_TOTALFREE, (#(BDIO_VAR_FCAT_TOTALFREE)) - 1);
+                    }
+                    else
+                    {
+                        //an FDD status is mapped to a bdio code, never passed on
+                        discfull <- BDIO_FILE_WRITEERR;
+                        poke8(BDIO_VAR_DISCFULL, BDIO_FILE_WRITEERR);
+                    }
                 }
                 else
                 {
-                    discfull <- TRUE;
-                    poke8(BDIO_VAR_DISCFULL, TRUE);
+                    discfull <- BDIO_FILE_DISC_FULL;
+                    poke8(BDIO_VAR_DISCFULL, BDIO_FILE_DISC_FULL);
                 }
             }
 
@@ -930,7 +941,7 @@ byte bdio_fclose(byte fhandle)
                     result <- fdescNo;
                     if(peek8(BDIO_VAR_DISCFULL))
                     {
-                        result <- BDIO_FILE_DISC_FULL;
+                        result <- peek8(BDIO_VAR_DISCFULL);
                     }
                 }
                 else

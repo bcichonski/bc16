@@ -84,7 +84,8 @@
 //   create     0xeb..0xee             delete/setattr  0xf0..0xf2
 //   disc full  0xf3 (fcreate: no free sector; fclose: a write hit the end
 //   of the file's gap)
-//   0xe5 retired (never reuse), 0xf4..0xfe free, 0xff = no free handle.
+//   file write 0xf4 write error (fclose: a data-sector write failed)
+//   0xe5 retired (never reuse), 0xf5..0xfe free, 0xff = no free handle.
 //   Of these, 0xfd is taken: the B runtime's division-by-zero fatal (G7).
 // bdio_printexecres names only some codes; the others print "unknown error".
 #define BDIO_FOPEN_FNAME_NOTFOUND 0xe0
@@ -115,6 +116,7 @@
 #define BDIO_FILE_FDD_NOT_READY 0xf1
 #define BDIO_FILE_FNAME_NOTFOUND 0xf2
 #define BDIO_FILE_DISC_FULL 0xf3
+#define BDIO_FILE_WRITEERR 0xf4
 #define BDIO_FILE_OK 0x00
 
 #define BDIO_FILE_INTERNALMODE_DELETE 0xd0
@@ -132,8 +134,10 @@
 #define BDIO_VAR_FCAT_FREEENTRY 0x0d84
 #define BDIO_VAR_FCAT_FREETRACK 0x0d85
 #define BDIO_VAR_FCAT_FREESECT 0x0d86
-// TRUE once a write on the write handle hit BDIO_VAR_FCAT_GAPEND (reset
-//   when a write handle is opened)
+// pending write-stop code of the write handle (reset to 0 when a write
+//   handle is opened): BDIO_FILE_DISC_FULL once a write hit
+//   BDIO_VAR_FCAT_GAPEND, BDIO_FILE_WRITEERR once a sector write failed;
+//   the first stop wins and fclose returns it
 #define BDIO_VAR_DISCFULL 0x0d87
 #define BDIO_VAR_FCAT_PLASTFOUND 0x0d88
 // word, track << 8 | sector: the write handle never writes at or past it

@@ -75,7 +75,7 @@ def write_blank_disc(path):
 
 def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_floppy=False,
                 max_instructions=DEFAULT_MAX_INSTRUCTIONS, inspect=None, seed=None, timeout=600,
-                tapes=None):
+                tapes=None, launcher=None, extra_env=None):
     """Boot the emulator headless with the keys of the session file; return the printer bytes.
 
     disks: {"a": path, "b": path}; each image is copied to a temp dir and the copy is used. Without
@@ -87,6 +87,8 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
     timeout: seconds after which the emulator subprocess is stopped (default 600).
     tapes: optional {name: bytes} of tape files (.btap, one byte per bit) put in the tape dir before
     the run; implies tape_dir.
+    launcher: optional test-only script run instead of bc64.py (same arguments), e.g. to inject a host
+    failure with a monkeypatch; extra_env: optional {name: value} added to the emulator's environment.
     Raises AssertionError on an instruction-limit stop (exit 3) or any other non-zero exit,
     and when a source image changed or a cpudebug.log appeared.
     """
@@ -95,7 +97,7 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
     with tempfile.TemporaryDirectory() as tmp:
         paths = {"tmp": tmp}
         output = os.path.join(tmp, "out.txt")
-        cmd = [sys.executable, BC64_PY, rom, "--input", session, "--output", output,
+        cmd = [sys.executable, launcher or BC64_PY, rom, "--input", session, "--output", output,
                "--max-instructions", str(max_instructions)]
         if seed is not None:
             cmd += ["--random-seed", str(seed)]
@@ -117,7 +119,9 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
                 with open(os.path.join(paths["tape"], name), "wb") as handle:
                     handle.write(data)
             cmd += ["--tape-dir", paths["tape"]]
-        result = subprocess.run(cmd, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+        env = dict(os.environ, **extra_env) if extra_env else None
+        result = subprocess.run(cmd, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+                                env=env)
         actual = read_bytes(output) if os.path.exists(output) else b""
         if result.returncode == EXIT_INSTRUCTION_LIMIT:
             raise AssertionError(
