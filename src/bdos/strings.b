@@ -38,7 +38,8 @@ byte strncmp(word Pstring1, word Pstring2, word maxlen)
         char1 <- strpeek8(Pstring1);
         char2 <- strpeek8(Pstring2);
         
-        loop <- (result = 0) && (char1 != NULLCHAR) && (char2 != NULLCHAR) && (i < maxlen);
+        loop <- (result = 0) && (char1 != NULLCHAR) && (char2 != NULLCHAR) &&
+            (i < maxlen);
     }
 
     if((result = 0) && (i < maxlen))
@@ -123,10 +124,11 @@ byte upstring(word Pstring)
     }
 }
 
-// Returns the address of the next word in the string: the word after the one at Pstring and
-// the spaces after it. When there is no next word it returns the address of the terminating
-// NUL. It never returns 0. Callers detect a missing word by testing the first byte of the
-// result for NULLCHAR, not the pointer.
+// Returns the address of the next word in the string: the word after the one
+// at Pstring and the spaces after it. When there is no next word it returns
+// the address of the terminating NUL. It never returns 0. Callers detect a
+// missing word by testing the first byte of the result for NULLCHAR, not the
+// pointer.
 byte strndecw(word value, word Pbuf, byte maxlen)
 {
     byte digit;

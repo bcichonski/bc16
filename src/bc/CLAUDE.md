@@ -129,6 +129,7 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
 - Operator precedence (B 1.5, #18) is C's, both when writing B and when changing the grammar (`bc_grammar.py`, one level each):
   - tightest to loosest: unary `#` `!` `~` > `* / %` > `+ -` > `<< >>` > `< <= > >=` > `= !=` > `&` > `|` > `&&` > `||`, every
     binary level left-associative; `=` is equality;
+  - a binary operator may be followed by a line break (`binop` in `bc_grammar.py`, #106 D14); a break anywhere else in an expression stays a syntax error;
   - a unary operator applies to one operand only (`!x + 1` is `(!x) + 1`, `#p + 1` is `(#p) + 1`; `!!x`, `#~x` nest);
   - `&` and `|` bind looser than `=`/`!=` as in C: `x & 1 = 0` is `x & (1 = 0)`, so write mask tests as `(x & 1) = 0`;
   - `&&` and `||` give 0/1; both operands are always evaluated (no short-circuit). A `||` chain is normalised once, after its

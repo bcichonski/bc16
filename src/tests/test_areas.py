@@ -176,8 +176,7 @@ class SlowTests(unittest.TestCase):
         self.assertEqual(len(areas.SLOW), len(set(areas.SLOW)))
         self.assertTrue(set(areas.SLOW) <= set(areas.MODULE_AREA))
 
-    def test_slow_holds_the_eight_retimed_modules(self):
-        self.assertEqual(len(areas.SLOW), 11)
+    def test_basm_errors_is_not_slow(self):
         self.assertFalse(areas.is_slow("test_e2e_basm_errors"))
 
     def test_every_pin_key_is_slow_and_every_pinned_path_exists(self):

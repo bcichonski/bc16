@@ -1,0 +1,20 @@
+..............
+== OMAIN.TXT
+OMAIN.TXT:1:link stdx
+STDX.H:1:stdx header 1
+STDX.H:2:stdx header 2
+OMAIN.TXT:2:after stdx
+OMAIN.TXT:3:link Util
+UTIL.H:1:util header
+OPLAIN.TXT:1:plain include
+OMAIN.TXT:5:end main
+-- eof
+== OERR.TXT
+OERR.TXT:1:first
+OERR.TXT:2: error: file not found: NOHDR.H
+-- stop
+== OMAIN.TXT
+OMAIN.TXT:1: error: file not found: STDX.B
+-- stop
+done
+

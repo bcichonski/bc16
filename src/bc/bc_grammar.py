@@ -42,17 +42,19 @@ conststring = lexeme(quotedstr)\
     .map(EXPRESSION_CONST_STR)\
     .desc("Constant string")
 
+# B 1.5 / D14: a binary operator may be followed by a line break (and blanks); nowhere else in an expression
+binop = lambda p: lexeme(p) << nl.optional() << ignore
 unary_operator = lexeme(string('#') | string('!') | string('~'))
-binary_factor = lexeme(string('*') | string('/') | string('%'))
-binary_sum = lexeme(string('+') | string('-'))
-binary_shift = lexeme(string('<<') | string('>>'))
-binary_comp = lexeme(string('<=') | string('>=') | string('>') | string('<'))
-binary_eq = lexeme(string('=') | string('!='))
+binary_factor = binop(string('*') | string('/') | string('%'))
+binary_sum = binop(string('+') | string('-'))
+binary_shift = binop(string('<<') | string('>>'))
+binary_comp = binop(string('<=') | string('>=') | string('>') | string('<'))
+binary_eq = binop(string('=') | string('!='))
 # '&' and '|' must not take the first character of '&&' / '||' (C precedence, B 1.5)
-binary_bitand = lexeme(regex(r'&(?!&)'))
-binary_bitor = lexeme(regex(r'\|(?!\|)'))
-binary_and = lexeme(string('&&'))
-binary_or = lexeme(string('||'))
+binary_bitand = binop(regex(r'&(?!&)'))
+binary_bitor = binop(regex(r'\|(?!\|)'))
+binary_and = binop(string('&&'))
+binary_or = binop(string('||'))
 expression = forward_declaration()
 expression_functioncall = seq(function_name = ident, params = ignore >> leftpar >> ignore >> nl.optional() >> ignore >> expression.sep_by(nl.optional() >> comma << nl.optional()) << ignore << nl.optional() << ignore << rightpar << ignore).combine_dict(EXPRESSION_CALL).desc("function call")
 expression_nested = (leftpar >> ignore >> expression << ignore << rightpar).desc('nested expression')

@@ -15,7 +15,7 @@
 #define INFILEBDIONAME_ADDR 0xf0f0
 #define OUTFILEBDIONAME_ADDR 0xf0e0
 
-byte copy(byte sourcedrive, word Psourcefileext, byte targetdrive, word Ptargetfileext)
+byte copy(byte srcdrive, word Psrcfileext, byte tgtdrive, word Ptgtfileext)
 {
     byte currentDrive;
     byte activeDrive;
@@ -27,40 +27,48 @@ byte copy(byte sourcedrive, word Psourcefileext, byte targetdrive, word Ptargetf
     word Pfcatentry;
     byte nowritemask;
 
-    nowritemask <- BDIO_FILE_ATTRIB_EXEC | BDIO_FILE_ATTRIB_SYSTEM | BDIO_FILE_ATTRIB_READ;
+    nowritemask <- BDIO_FILE_ATTRIB_EXEC | BDIO_FILE_ATTRIB_SYSTEM |
+        BDIO_FILE_ATTRIB_READ;
     currentDrive <- bdio_getdrive();
     activeDrive <- currentDrive;
-    currentDrive <- changeDriveIfNeeded(currentDrive, sourcedrive, FALSE);
+    currentDrive <- changeDriveIfNeeded(currentDrive, srcdrive, FALSE);
 
-    fHandleIn <- bdio_fbinopenr(Psourcefileext, BDIO_FOPEN_MODE_SECTOR);
+    fHandleIn <- bdio_fbinopenr(Psrcfileext, BDIO_FOPEN_MODE_SECTOR);
     if(fHandleIn < BDIO_FOPEN_FNAME_NOTFOUND)
     {
         Pfcatentry <- #(BDIO_VAR_FCAT_PLASTFOUND);
         fAttribsIn <- peek8(Pfcatentry + BDIO_FCAT_ENTRYOFF_ATTRIBS);
        
-        currentDrive <- changeDriveIfNeeded(currentDrive, targetdrive, FALSE);
+        currentDrive <- changeDriveIfNeeded(currentDrive, tgtdrive, FALSE);
 
-        result <- bdio_fcreate(Ptargetfileext, fAttribsIn);
+        result <- bdio_fcreate(Ptgtfileext, fAttribsIn);
         if(!result)
         {
-            fHandleOut <- bdio_fbinopenw(Ptargetfileext, BDIO_FOPEN_MODE_SECTOR);
+            fHandleOut <- bdio_fbinopenw(Ptgtfileext,
+                BDIO_FOPEN_MODE_SECTOR);
 
             if(fHandleOut < BDIO_FOPEN_FNAME_NOTFOUND)
             {
-                currentDrive <- changeDriveIfNeeded(currentDrive, sourcedrive, TRUE);
-                sectorsread <- bdio_fbinread(fHandleIn, FILEBUFSECT_ADDR, FILEBUFSECT_LEN);
+                currentDrive <- changeDriveIfNeeded(currentDrive,
+                    srcdrive, TRUE);
+                sectorsread <- bdio_fbinread(fHandleIn, FILEBUFSECT_ADDR,
+                    FILEBUFSECT_LEN);
                 result <- 1;
 
                 while(sectorsread && result)
                 {
-                    currentDrive <- changeDriveIfNeeded(currentDrive, targetdrive, TRUE);
+                    currentDrive <- changeDriveIfNeeded(currentDrive,
+                        tgtdrive, TRUE);
 
-                    result <- bdio_fbinwrite(fHandleOut, FILEBUFSECT_ADDR, sectorsread);
+                    result <- bdio_fbinwrite(fHandleOut, FILEBUFSECT_ADDR,
+                        sectorsread);
 
                     if(result)
                     {
-                        currentDrive <- changeDriveIfNeeded(currentDrive, sourcedrive, TRUE);
-                        sectorsread <- bdio_fbinread(fHandleIn, FILEBUFSECT_ADDR, FILEBUFSECT_LEN);
+                        currentDrive <- changeDriveIfNeeded(currentDrive,
+                            srcdrive, TRUE);
+                        sectorsread <- bdio_fbinread(fHandleIn,
+                            FILEBUFSECT_ADDR, FILEBUFSECT_LEN);
                     }
                     else
                     {
@@ -68,7 +76,8 @@ byte copy(byte sourcedrive, word Psourcefileext, byte targetdrive, word Ptargetf
                     }
                 }
 
-                currentDrive <- changeDriveIfNeeded(currentDrive, targetdrive, TRUE);
+                currentDrive <- changeDriveIfNeeded(currentDrive,
+                    tgtdrive, TRUE);
                 result <- bdio_fclose(fHandleOut);
                 if(result = BDIO_FILE_DISC_FULL)
                 {
@@ -76,7 +85,7 @@ byte copy(byte sourcedrive, word Psourcefileext, byte targetdrive, word Ptargetf
                 }
 
                 fAttribsIn <- fAttribsIn & nowritemask;
-                bdio_fsetattr(Ptargetfileext, fAttribsIn);
+                bdio_fsetattr(Ptgtfileext, fAttribsIn);
             }
             else
             {
@@ -88,7 +97,7 @@ byte copy(byte sourcedrive, word Psourcefileext, byte targetdrive, word Ptargetf
             bdio_printexecres(result);
         }
 
-        currentDrive <- changeDriveIfNeeded(currentDrive, sourcedrive, FALSE);
+        currentDrive <- changeDriveIfNeeded(currentDrive, srcdrive, FALSE);
         bdio_fclose(fHandleIn);
     }
     else

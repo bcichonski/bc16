@@ -122,7 +122,8 @@ byte printfile(byte sourcedrive, word Psourcefileext, byte options)
     word reladdr;
     word linelen;
 
-    printf("printing %s:%s with options %x...%n", getdriveletter(sourcedrive), Psourcefileext, options);
+    printf("printing %s:%s with options %x...%n",
+        getdriveletter(sourcedrive), Psourcefileext, options);
 
     activeDrive <- bdio_getdrive();
     currentDrive <- changeDriveIfNeeded(activeDrive, sourcedrive, FALSE);

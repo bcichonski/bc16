@@ -3,7 +3,8 @@
 
 word bdio_tracksector_add(byte track, byte sector, byte sectorlen)
 {
-    //calculates track sector that is a result of adding sectorlen sectors to given track/sector
+    //calculates track sector that is a result of adding sectorlen sectors to
+    //given track/sector
     //returns word value in which first byte is track, second is sector
     word result;
     word sectors;

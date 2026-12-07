@@ -696,7 +696,8 @@ allocatable ones. `./makedisc` prints the free sectors after each build (`mkdisc
 
 The object set is closed: every module that a library object needs (its `NEED` records, its `#link`s) is also on the disc. Not on it:
 `bdio`, `bdioa` and `bdosa` (BDOS-internal) and `fddtesta` (fddtest only). Each library header is a TextEd file (`kind=text`).
-`BLINK.PRG` (`build/asm/blink.prg`, attributes `RX`, 27,217 bytes) is on it, built by `./buildasm` like the assembler programs (#105). BCC is not on it yet: #106–#108 add it to `bcc.bddmanifest`.
+`BLINK.PRG` (`build/asm/blink.prg`, attributes `RX`, 27,217 bytes) is on it, built by `./buildasm` like the assembler programs (#105). `BCC.PRG` (`build/asm/bcc.prg`, attributes `RX`, 20,836 bytes, 163 sectors) is on it too, after `BLINK.PRG` (C26); the table above
+is the list at the time of writing and does not show it. BCC2 and BCC3 (#107, #108) will join it.
 
 ### The work disc (`work.bdd`)
 
@@ -744,6 +745,47 @@ the drive prefix names the work disc:
 basm b:prog        PROG.BAS on B -> PROG.BAI on B
 basm2 b:prog       PROG.BAI on B -> PROG.O on B
 ```
+
+## The compiler: `bcc`
+
+`BCC.PRG` is pass 1 of the B compiler on the BC64 (C20, #106): it reads `NAME.B` and the headers it includes, and writes the
+token stream `NAME.TOK`. It is on the compiler disc `bcc.bdd`. The design, the sizes and the speed are in
+[06-bcc64.md](06-bcc64.md), and the format is the one of `bc --tok` ([03-compiler.md](03-compiler.md#token-stream-bc---tok),
+decision [C26](specs/memory/design-decisions.md#c26-bcc-pass-1-on-the-bc64-bcc-dname-writes-the-byte-identical-tok-106)).
+
+### Command
+
+```
+bcc [d:]name      NAME.B -> NAME.TOK on the same drive, then prints ok
+```
+
+- `name` is the file name without its extension (an extension given is ignored). `d:` selects the drive; the default is the
+  active drive. With no argument `bcc` prints the usage line `usage: bcc [d:]name` and writes nothing.
+- The headers that the source includes (`#include NAME.H`) are looked up on the source's drive, then on drive A.
+- A `NAME.TOK` left by an earlier run is deleted before the new one is created.
+
+### Errors
+
+```
+MANY.B:770: error: define table full
+```
+
+The format is `NAME.EXT:line: error: text`, the file and line of the offending line (an included header when the error is in one).
+For a main file that is not found, the line is 0 (`CHR.B:0: error: file not found`). The errors are the reader's and the
+preprocessor's (`file not found`, `include nested too deep`, `define table full`, `malformed #define`, `unterminated string`,
+`unterminated char literal`, `character starts no token`, `malformed number`, `number above 0xffff`, `identifier table full`,
+`link table full`, `line too long`, `expanded line too long`, `disc full`, `cannot create file`). The first error stops the compile, every file is closed, and the unfinished `NAME.TOK` is
+deleted, so no `.TOK` is left behind.
+
+### Limits
+
+- A line is at most 80 characters (TextEd lines); a preprocessed line at most 120. `#include` nests at most 3 levels.
+- `#define` table 5,120 bytes (the corpus needs 4,152 bytes, 165 defines, `texted`); identifier table 5,120 bytes, 256 names of
+  up to 15 characters (the corpus needs 160 identifiers); LINK list 256 bytes, 16 names. Numbers are at most `0xffff`.
+- Only `NAME.TOK` is written, and it is written through the buffered write handle.
+- **Catalog hole (#247).** A failed compile deletes its unfinished `NAME.TOK` with `bdio_fdelete`, which does not compact the
+  catalog. A later catalog scan stops at that empty entry, so files after it are not found until the catalog is compacted.
+  This is a BDOS issue (#247), not BCC's; the BASM and BLINK error paths behave the same way.
 
 ## Building the system disc
 

@@ -63,6 +63,8 @@ def plain_fixtures():
 
 PRE_PROGRAM = os.path.join(h.GOLDEN_DIR, "shared_modules_pre_prog.b")
 PRE_SCENARIO = "shared_modules_pre_run"
+PREOBJ_PROGRAM = os.path.join(h.GOLDEN_DIR, "shared_modules_preobj_prog.b")
+PREOBJ_SCENARIO = "shared_modules_preobj_run"
 LONG_VALUE = b"v" * 59
 PRE_MAIN_LINES = [
     b"#define MAX 10", b"x <- MAX + y;", b"#include pincb.txt", b"#include pinca.txt",
@@ -381,6 +383,44 @@ class SharedModulesTests(unittest.TestCase):
                          [b"malformed #code", b"malformed #codelimit", b"malformed #define", b"malformed #heap",
                           b"malformed #include", b"malformed #link"])
         h.check_golden(h.golden_path(PRE_SCENARIO), body, scenario=PRE_SCENARIO)
+
+    def test_pre_object_mode_include_reports_link_then_header(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            disk_a = os.path.join(tmp, "a.bdd")
+            shutil.copyfile(h.OS_DISK, disk_a)
+            self.build_program(tmp, PREOBJ_PROGRAM, disk_a)
+            fixtures = [
+                ("OMAIN.TXT", b"#include stdx.b\nafter stdx\n#include a:Util.B\n#include oplain.txt\nend main\n"),
+                ("OERR.TXT", b"first\n#include nohdr.b\nnever\n"),
+                ("STDX.H", b"stdx header 1\nstdx header 2\n"),
+                ("UTIL.H", b"util header\n"),
+                ("OPLAIN.TXT", b"plain include\n"),
+            ]
+            for name, data in fixtures:
+                h.disc_put(disk_a, name, data, ATTR_R)
+            session = os.path.join(tmp, "session.txt")
+            with open(session, "wb") as handle:
+                handle.write(b"e2eprog\nexit\n")
+            out = h.run_session(PREOBJ_SCENARIO, session, disks={"a": disk_a},
+                                max_instructions=MAX_INSTRUCTIONS)
+        match = SECTION.search(out)
+        self.assertIsNotNone(match, "no program output between A>e2eprog and the next prompt:\n%s"
+                             % out.decode("latin-1")[-1500:])
+        body = match.group(1)
+        h.assert_markers(body, [
+            # on: the LINK (stem as spelled, no drive prefix) at the include line, then the header's lines
+            b"OMAIN.TXT:1:link stdx", b"STDX.H:1:stdx header 1", b"STDX.H:2:stdx header 2",
+            b"OMAIN.TXT:2:after stdx", b"OMAIN.TXT:3:link Util", b"UTIL.H:1:util header",
+            # a non-.b include is unchanged
+            b"OPLAIN.TXT:1:plain include", b"OMAIN.TXT:5:end main",
+            # a missing header: the include line, the header's name
+            b"OERR.TXT:1:first", b"OERR.TXT:2: error: file not found: NOHDR.H",
+            # off: the .b file is read as given
+            b"OMAIN.TXT:1: error: file not found: STDX.B",
+            b"done"])
+        for bad in (b"drive changed", b"depth bad", b"never", b"link nohdr"):
+            self.assertNotIn(bad, body)
+        h.check_golden(h.golden_path(PREOBJ_SCENARIO), body, scenario=PREOBJ_SCENARIO)
 
     def dump_object(self, tmp, name, data):
         path = os.path.join(tmp, name)

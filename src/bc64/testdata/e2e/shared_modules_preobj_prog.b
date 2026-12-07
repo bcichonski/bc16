@@ -1,0 +1,101 @@
+#code 0x6000
+#heap 0xbf00
+
+#include std.b
+#include bdosh.b
+#include rdr.b
+#include pre.b
+
+#define CTX 0xc000
+#define TABLE 0xc400
+
+byte putwhere(word Pctx)
+{
+    rdr_putname(rdr_catname(Pctx));
+    putc(':');
+    putdecw(rdr_lineno(Pctx));
+    putc(':');
+}
+
+// Runs one main file with PRE's object-mode include on or off;
+// runs one main file through PRE (define table of capacity bytes) and prints every expanded line as
+// NAME.EXT:<line>:<text> and every event as NAME.EXT:<line>:link <name> or NAME.EXT:<line>:addr <kind> <value>.
+byte scan(byte drive, word Pname, word capacity, byte objmode)
+{
+    byte entry;
+    byte result;
+    byte running;
+
+    puts("== ");
+    rdr_putname(Pname);
+    putnl();
+
+    entry <- bdio_getdrive();
+    result <- pre_open(CTX, TABLE, capacity, drive, Pname);
+    running <- 0;
+    if(result = PRE_OK)
+    {
+        pre_objmode(CTX, objmode);
+        running <- 1;
+    }
+
+    while(running)
+    {
+        result <- pre_next(CTX);
+        if(result = PRE_LINE)
+        {
+            putwhere(CTX);
+            putsnl(pre_text(CTX));
+        }
+        else
+        {
+            if(result = PRE_EV_LINK)
+            {
+                putwhere(CTX);
+                puts("link ");
+                putsnl(pre_text(CTX));
+            }
+            else
+            {
+                if((result >= PRE_EV_CODE) && (result <= PRE_EV_CODELIMIT))
+                {
+                    putwhere(CTX);
+                    puts("addr ");
+                    putdecw(result - PRE_EV_CODE);
+                    putc(' ');
+                    putwnl(pre_value(CTX));
+                }
+                else
+                {
+                    running <- 0;
+                    if(result = PRE_EOF)
+                    {
+                        putsnl("-- eof");
+                    }
+                    else
+                    {
+                        putsnl("-- stop");
+                    }
+                }
+            }
+        }
+    }
+
+    pre_close(CTX);
+    if(rdr_depth(CTX) != 0)
+    {
+        putsnl("depth bad");
+    }
+    if(bdio_getdrive() != entry)
+    {
+        putsnl("drive changed");
+    }
+}
+
+byte main()
+{
+    scan(BDIO_DRIVEA, "OMAIN   TXT", 0x0400, 1);
+    scan(BDIO_DRIVEA, "OERR    TXT", 0x0400, 1);
+    scan(BDIO_DRIVEA, "OMAIN   TXT", 0x0400, 0);
+    putsnl("done");
+}

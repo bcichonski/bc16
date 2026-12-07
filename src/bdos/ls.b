@@ -45,7 +45,9 @@ byte listCatalogItem(word Pitem, byte showall)
     {
         fcatAttribs <- peek8(Pitem + BDIO_FCAT_ENTRYOFF_ATTRIBS);
 
-        if(showall || ((fcatAttribs & BDIO_FILE_ATTRIB_SYSTEM) != BDIO_FILE_ATTRIB_SYSTEM))
+        if(showall ||
+            ((fcatAttribs & BDIO_FILE_ATTRIB_SYSTEM) !=
+                BDIO_FILE_ATTRIB_SYSTEM))
         {
             fcatStartTrack <- peek8(Pitem + BDIO_FCAT_ENTRYOFF_STARTTRACK);
             fcatStartSector <- peek8(Pitem + BDIO_FCAT_ENTRYOFF_STARTSECTOR);
@@ -53,7 +55,8 @@ byte listCatalogItem(word Pitem, byte showall)
             PfcatFileName <- Pitem + BDIO_FCAT_ENTRYOFF_FNAME;
 
             strncpy(PfcatFileName, FNAMESTRING_ADDR, FNAME_LEN);
-            strncpy(PfcatFileName + FNAME_LEN, FNAMESTRING_ADDR + FNAME_LEN + 1, 3);
+            strncpy(PfcatFileName + FNAME_LEN,
+                FNAMESTRING_ADDR + FNAME_LEN + 1, 3);
 
             poke8(FNAMESTRING_ADDR + FNAME_LEN, '.');
             poke8(FNAMESTRING_ADDR + BDIO_FCAT_ENTRY_NAMELEN + 1, BNULL);
@@ -63,10 +66,14 @@ byte listCatalogItem(word Pitem, byte showall)
             PfcatAttribString <- FCATATTRIBSTRING_ADDR;
             mfill(PfcatAttribString, 4, '-');
 
-            setAttrib(PfcatAttribString, fcatAttribs, BDIO_FILE_ATTRIB_SYSTEM, 'S');
-            setAttrib(PfcatAttribString + 1, fcatAttribs, BDIO_FILE_ATTRIB_READ, 'R');
-            setAttrib(PfcatAttribString + 2, fcatAttribs, BDIO_FILE_ATTRIB_WRITE, 'W');
-            setAttrib(PfcatAttribString + 3, fcatAttribs, BDIO_FILE_ATTRIB_EXEC, 'X');
+            setAttrib(PfcatAttribString, fcatAttribs,
+                BDIO_FILE_ATTRIB_SYSTEM, 'S');
+            setAttrib(PfcatAttribString + 1, fcatAttribs,
+                BDIO_FILE_ATTRIB_READ, 'R');
+            setAttrib(PfcatAttribString + 2, fcatAttribs,
+                BDIO_FILE_ATTRIB_WRITE, 'W');
+            setAttrib(PfcatAttribString + 3, fcatAttribs,
+                BDIO_FILE_ATTRIB_EXEC, 'X');
 
             poke8(PfcatAttribString + 4, BNULL);
 
@@ -135,7 +142,8 @@ byte listCatalog(byte showall, byte targetdrive)
 
     //free sectors of the allocatable area, kept by bdio (gaps count too)
     freeSectors <- #(BDIO_VAR_FCAT_TOTALFREE);
-    //entries from the first free one to the end of the catalog, inclusive; 0 when full
+    //entries from the first free one to the end of the catalog, inclusive;
+    //0 when full
     if(freeEntry = BDIO_FCAT_FREEENTRY_FULL)
     {
         freeEntries <- 0;
@@ -145,7 +153,8 @@ byte listCatalog(byte showall, byte targetdrive)
         freeEntries <- BDIO_FCAT_LASTENTRY - freeEntry + 1;
     }
 
-    printf("%x catalog entries free; %w sectors free...%n", freeEntries, freeSectors);
+    printf("%x catalog entries free; %w sectors free...%n",
+        freeEntries, freeSectors);
 
     changeDriveIfNeeded(currentdrive, activedrive, FALSE);
 }

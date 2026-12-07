@@ -34,7 +34,8 @@ byte remove(byte sourcedrive, word Psourcefileext, byte options)
     byte fcattrack2;
     byte fcatsector2;
 
-    //printf("removing %s:%s with options %x...%n", getdriveletter(sourcedrive), Psourcefileext, options);
+    //printf("removing %s:%s with options %x...%n",
+    //    getdriveletter(sourcedrive), Psourcefileext, options);
     activeDrive <- bdio_getdrive();
     currentDrive <- changeDriveIfNeeded(activeDrive, sourcedrive, FALSE);
 
@@ -57,12 +58,14 @@ byte remove(byte sourcedrive, word Psourcefileext, byte options)
             if(fcatentryno = fcatLastEntryNo)
             {
                 poke8(Pfcatentry + BDIO_FCAT_ENTRYOFF_SECTLEN, 0x00);
-                result <- bdio_writesect(fcattrack2, fcatsector2, BDIO_TAB_SCANSECTBUF);
+                result <- bdio_writesect(fcattrack2, fcatsector2,
+                    BDIO_TAB_SCANSECTBUF);
             }
             else 
             {
                 fcatsector <- fcatLastEntryNo >> 3;
-                tracksector <- bdio_tracksector_add(BDIO_FCAT_STARTTRACK, BDIO_FCAT_STARTSECTOR, fcatsector);
+                tracksector <- bdio_tracksector_add(BDIO_FCAT_STARTTRACK,
+                    BDIO_FCAT_STARTSECTOR, fcatsector);
                 fcattrack <- tracksector >> 8;
                 fcatsector <- tracksector & 0xff;
 
@@ -74,7 +77,8 @@ byte remove(byte sourcedrive, word Psourcefileext, byte options)
                     Pfcatentry <- FCATBUF_ADDR + Pfcatentry;
 
                     //copy fcat record without fno to temp buf
-                    memcpy(Pfcatentry + 1, FCAT_COPY_ADDR, BDIO_FCAT_ENTRY_LENGTH - 1);
+                    memcpy(Pfcatentry + 1, FCAT_COPY_ADDR,
+                        BDIO_FCAT_ENTRY_LENGTH - 1);
                     poke8(Pfcatentry + BDIO_FCAT_ENTRYOFF_SECTLEN, 0x00);
 
                     if ((fcatsector = fcatsector2) && (fcattrack = fcattrack2))
@@ -84,33 +88,41 @@ byte remove(byte sourcedrive, word Psourcefileext, byte options)
                         Pfcatentry <- (result & 0x07) << 4;
                         Pfcatentry <- FCATBUF_ADDR + Pfcatentry;
 
-                        memcpy(FCAT_COPY_ADDR, Pfcatentry + 1, BDIO_FCAT_ENTRY_LENGTH - 1);
+                        memcpy(FCAT_COPY_ADDR, Pfcatentry + 1,
+                            BDIO_FCAT_ENTRY_LENGTH - 1);
 
-                        result <- bdio_writesect(fcattrack, fcatsector, FCATBUF_ADDR);
+                        result <- bdio_writesect(fcattrack, fcatsector,
+                            FCATBUF_ADDR);
 
                         if(result != FDD_RESULT_OK)
                         {
-                            printf("error while saving fcat update: %x%n", result);
+                            printf("error while saving fcat update: %x%n",
+                                result);
                         }
                     }
                     else 
                     {
-                        result <- bdio_writesect(fcattrack, fcatsector, FCATBUF_ADDR);
+                        result <- bdio_writesect(fcattrack, fcatsector,
+                            FCATBUF_ADDR);
                         if(result = FDD_RESULT_OK)
                         {
                             Pfcatentry <- #(BDIO_VAR_FCAT_PLASTFOUND);
-                            memcpy(FCAT_COPY_ADDR, Pfcatentry + 1, BDIO_FCAT_ENTRY_LENGTH - 1);
+                            memcpy(FCAT_COPY_ADDR, Pfcatentry + 1,
+                                BDIO_FCAT_ENTRY_LENGTH - 1);
 
-                            result <- bdio_writesect(fcattrack2, fcatsector2, BDIO_TAB_SCANSECTBUF);
+                            result <- bdio_writesect(fcattrack2, fcatsector2,
+                                BDIO_TAB_SCANSECTBUF);
 
                             if(result != FDD_RESULT_OK)
                             {
-                                printf("error while saving fcat update: %x%n", result);
+                                printf("error while saving fcat update: %x%n",
+                                    result);
                             }
                         }
                         else
                         {
-                            printf("error while saving fcat update: %x%n", result);
+                            printf("error while saving fcat update: %x%n",
+                                result);
                         }
                     }
                 }

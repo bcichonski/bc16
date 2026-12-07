@@ -514,7 +514,7 @@ byte pre_hex(word Pctx)
 
 byte pre_include(word Pctx)
 {
-    //#include [A:|B:]NAME.EXT: pushes the file into RDR; PRE_OK or PRE_ERR (printed)
+    //#include [A:|B:]NAME.EXT: pushes the file into RDR; PRE_OK, PRE_ERR (printed) or, in object mode, PRE_EV_LINK
     word Pname;
     word Pend;
     word Pcat;
@@ -524,6 +524,9 @@ byte pre_include(word Pctx)
     byte pos;
     byte limit;
     byte result;
+    byte stemLen;
+    byte link;
+    word Pstem;
 
     Pname <- pre_skipblanks(#(Pctx + PRE_C_ARGS));
     Pend <- pre_wordend(Pname);
@@ -562,6 +565,8 @@ byte pre_include(word Pctx)
     poke8(Pcat + 11, 0);
     pos <- 0;
     limit <- 8;
+    Pstem <- Pname;
+    stemLen <- 0;
     while(Pname < Pend)
     {
         char <- peek8(Pname);
@@ -571,6 +576,7 @@ byte pre_include(word Pctx)
             {
                 return pre_malformed(Pctx);
             }
+            stemLen <- pos;
             pos <- 8;
             limit <- 11;
         }
@@ -594,6 +600,14 @@ byte pre_include(word Pctx)
         return pre_malformed(Pctx);
     }
 
+    //object mode: X.b reads X.h, and the link X is reported once the header is pushed
+    link <- 0;
+    if(peek8(Pctx + PRE_C_OBJ) && (stemLen != 0) && (peek8(Pcat + 8) = 'B') && (peek8(Pcat + 9) = ' ') && (peek8(Pcat + 10) = ' '))
+    {
+        poke8(Pcat + 8, 'H');
+        link <- 1;
+    }
+
     result <- rdr_push(Pctx, drive, Pcat);
     if((result = RDR_NOTFOUND) && (explicit = 0) && (drive != BDIO_DRIVEA))
     {
@@ -607,7 +621,18 @@ byte pre_include(word Pctx)
     {
         return PRE_ERR;
     }
+    if(link)
+    {
+        memcpy(Pstem, Pctx + PRE_C_LINE, stemLen);
+        poke8(Pctx + PRE_C_LINE + stemLen, 0);
+        return PRE_EV_LINK;
+    }
     return PRE_OK;
+}
+
+byte pre_objmode(word Pctx, byte on)
+{
+    poke8(Pctx + PRE_C_OBJ, on);
 }
 
 byte pre_open(word Pctx, word Ptable, word capacity, byte drive, word Pcatname)
@@ -648,7 +673,12 @@ byte pre_next(word Pctx)
         }
         if(directive = PRE_D_INCLUDE)
         {
-            if(pre_include(Pctx) != PRE_OK)
+            result <- pre_include(Pctx);
+            if(result = PRE_EV_LINK)
+            {
+                return PRE_EV_LINK;
+            }
+            if(result != PRE_OK)
             {
                 return PRE_ERR;
             }

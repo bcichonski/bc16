@@ -11,8 +11,10 @@
 //0x0004: data(of requested length)
 //stores go through poke16 (std.b, include it before this file)
 
-//allocator helpers of the stdmema module (#link above), not library API (each returns one value in csci):
-//mseeknode(size) - the node the runtime's mseek(size) stops at: a node whose gap fits size, or the terminal node
+//allocator helpers of the stdmema module (#link above), not library API
+//(each returns one value in csci):
+//mseeknode(size) - the node the runtime's mseek(size) stops at: a node whose
+//gap fits size, or the terminal node
 //mstackptr() - the hardware stack pointer as the calling function sees it
 word mseeknode(word size)
 word mstackptr()
@@ -20,14 +22,17 @@ word mstackptr()
 word malloc(word size)
 {
     //allocates new chunk of given size if possible
-    //returns pointer to that chunk(+4 from start of chunk to point straight to data)
+    //returns pointer to that chunk(+4 from start of chunk to point straight
+    //to data)
     //can return 0 which means it is impossible to allocate of given size
     word PlastNode;
     word PfirstFree;
 
     //node <- mseeknode(size + 4), next <- #(node + 2):
-    //next = 0 (terminal node, end of the heap): PlastNode = PfirstFree = node + 4
-    //otherwise (the gap after node fits):       PlastNode = node, PfirstFree = next
+    //next = 0 (terminal node, end of the heap):
+    //PlastNode = PfirstFree = node + 4
+    //otherwise (the gap after node fits):
+    //PlastNode = node, PfirstFree = next
     PlastNode <- mseeknode(size + 4);
     PfirstFree <- #(PlastNode + 2);
     if (PfirstFree = 0) {

@@ -72,7 +72,9 @@ word findPreviousLine(word PtextedVars, word lineNumber)
     currLineNumber <- #(PcurrLine + TELINE_NUMBER);
     prevLineNumber <- currLineNumber;
 
-    //printf("PcurrLine: %w PprevLine: %w currLineNumber: %w prevLineNumber: %w%n", PcurrLine, PprevLine, currLineNumber, prevLineNumber);
+    //printf("PcurrLine: %w PprevLine: %w currLineNumber: %w "
+    //    "prevLineNumber: %w%n", PcurrLine, PprevLine, currLineNumber,
+    //    prevLineNumber);
     
     while(PcurrLine && (currLineNumber < lineNumber)) 
     {
@@ -82,7 +84,9 @@ word findPreviousLine(word PtextedVars, word lineNumber)
         PcurrLine <- #(PcurrLine + TELINE_PNEXT);
         currLineNumber <- #(PcurrLine + TELINE_NUMBER);
 
-        //printf("PcurrLine: %w PprevLine: %w currLineNumber: %w prevLineNumber: %w%n", PcurrLine, PprevLine, currLineNumber, prevLineNumber);
+        //printf("PcurrLine: %w PprevLine: %w currLineNumber: %w "
+        //    "prevLineNumber: %w%n", PcurrLine, PprevLine, currLineNumber,
+        //    prevLineNumber);
     }
 
     if((PcurrLine = NULL) || (currLineNumber >= lineNumber))
@@ -379,7 +383,8 @@ byte memStat(word PinputBuf, word PtextedVars)
 
     puts("total lines: "); putdecwnl(totalLines);
     puts("from: ");putdecw(firstLineNumber);
-    printf(" (%w) last byte: %w%nestimated free memory: ", PfirstLine, PlastLineLastByte);
+    printf(" (%w) last byte: %w%nestimated free memory: ", PfirstLine,
+        PlastLineLastByte);
     putdecw(memtotal);putsnl(" bytes");
 }
 
@@ -403,7 +408,8 @@ byte saveLines(word PtextedVars, byte fHandleOut, word Ptextbuf)
         lineLen <- strnlen8(PlineText, MAXLINELENGTH);
         poke8(PlineText + lineLen, CHAR_LF);
 
-        result <- strndecw(currentLineNumber, Ptextbuf, BDIO_FCAT_ENTRY_NAMELEN);
+        result <- strndecw(currentLineNumber, Ptextbuf,
+            BDIO_FCAT_ENTRY_NAMELEN);
         poke8(Ptextbuf + result, ' ');
         poke8(Ptextbuf + result + 1, NULLCHAR);
         
@@ -432,7 +438,8 @@ byte saveLines(word PtextedVars, byte fHandleOut, word Ptextbuf)
 word fileArg(word PinputBuf, word bufLen, word Pverb)
 {
     //parses the <file> argument, prints "<verb> <file>..."
-    //returns a new buffer of bufLen bytes holding the normalized file name, or NULL on error
+    //returns a new buffer of bufLen bytes holding the normalized file name,
+    //or NULL on error
     word Pwstart;
     word Pwend;
     word Pbuf;
@@ -475,7 +482,8 @@ byte saveFile(word PinputBuf, word PtextedVars)
 
     if(Ptextbuf)
     {
-        result <- bdio_fcreate(Ptextbuf, BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE);
+        result <- bdio_fcreate(Ptextbuf,
+            BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE);
 
         if(!result)
         {
@@ -504,9 +512,12 @@ byte saveFile(word PinputBuf, word PtextedVars)
 
 byte readLines(word PtextedVars, byte fHandleIn, word Pbuf)
 {
-    //file format: records "<line number> <text>" ended by CHAR_LF, NULLCHAR after the last one
-    //records are parsed while the chunks are read, so they may span chunk boundaries
-    //textLen is 0 while the line number is parsed, the text is stored from Pline + 1
+    //file format: records "<line number> <text>" ended by CHAR_LF,
+    //NULLCHAR after the last one
+    //records are parsed while the chunks are read, so they may span chunk
+    //boundaries
+    //textLen is 0 while the line number is parsed, the text is stored from
+    //Pline + 1
     word Pline;
     word count;
     word i;
@@ -534,7 +545,8 @@ byte readLines(word PtextedVars, byte fHandleIn, word Pbuf)
 
             if((char = NULLCHAR) || (char = CHAR_LF))
             {
-                //records without a valid line number or without text are skipped
+                //records without a valid line number or without text
+                //are skipped
                 if(digits && (textLen > 1))
                 {
                     poke8(Pline + textLen, NULLCHAR);
@@ -565,7 +577,8 @@ byte readLines(word PtextedVars, byte fHandleIn, word Pbuf)
                     {
                         char <- char - '0';
 
-                        if((char > 9) || (lineNumber > 6553) || ((lineNumber = 6553) && (char > 5)))
+                        if((char > 9) || (lineNumber > 6553) ||
+                            ((lineNumber = 6553) && (char > 5)))
                         {
                             digits <- 0;
                         }
@@ -594,7 +607,8 @@ byte loadFile(word PinputBuf, word PtextedVars)
     byte fHandleIn;
 
     //chunk buffer followed by the line buffer, the file name goes first
-    Pbuf <- fileArg(PinputBuf, BDIO_SECTBUF_LEN + MAXLINELENGTH + 2, "loading");
+    Pbuf <- fileArg(PinputBuf, BDIO_SECTBUF_LEN + MAXLINELENGTH + 2,
+        "loading");
 
     if(Pbuf)
     {
@@ -674,7 +688,13 @@ byte mainLoop(word PinputBuf, word PtextedVars)
 
         if(choice = 'H')
         {
-            printf("i <n> <s> - insert new lines starting from line number <n> with step <s>%np <n> <m> - print lines from <n> to <m>%nd <n> <m> - delete lines from <n> to <m>%nl <fname> - loads file (replaces the buffer)%ns <fname> - saves file%nm - memory stats%nh - help%nq - quit%n");
+            printf("i <n> <s> - insert new lines starting from line number ");
+            printf("<n> with step <s>%n");
+            printf("p <n> <m> - print lines from <n> to <m>%n");
+            printf("d <n> <m> - delete lines from <n> to <m>%n");
+            printf("l <fname> - loads file (replaces the buffer)%n");
+            printf("s <fname> - saves file%n");
+            printf("m - memory stats%nh - help%nq - quit%n");
             knownCommand <- 1;
         }
 

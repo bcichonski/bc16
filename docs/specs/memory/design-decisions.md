@@ -1342,6 +1342,36 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   IR's `BIN`/`BINZ` codes must be laid out for 17 operators in #131. The code size of every program is unchanged (no codegen change),
   so the code-size log is not recorded.
 
+### C26. BCC (pass 1) on the BC64: `bcc [d:]name` writes the byte-identical `.TOK` (#106)
+- **Purpose:** the first of the three compiler programs (C20) runs on the BC64, reads `NAME.B` and its headers from TextEd
+  discs and writes `NAME.TOK`, the stream of C25, so BCC2 can start from it on the BC64.
+- **Context:** `bc --tok` (C25) is the oracle. BCC has to match it byte for byte for the corpus (the 7 programs and 9 libraries
+  of the compiler disc), within the code-size budget of C20 and the speed of the helloworld session.
+- **Decision:**
+  - **Command (D6):** `bcc [d:]name`, the argument as `basm` reads it (`bdosargs`); the extension is ignored. The source is
+    `NAME.B` on drive d (default the active drive), the output `NAME.TOK` on the same drive. No argument prints the usage
+    `usage: bcc [d:]name`. Success prints `ok`.
+  - **Object-mode include (D1):** PRE (shared with BASM) gets an opt-in object mode, which BCC turns on and BASM does not. With
+    it, `#include X.b` reads `X.H` and gives a `LINK X` (C25 D2) before the header's lines, the spelling of the source. Other
+    includes are read as given. BASM's behaviour is unchanged.
+  - **Errors:** each is `NAME.EXT:line: error: text` through RDR/PRE, with the file and line of the offending line (line 0 for a
+    main file that is not found). The compile stops, every handle is closed and the unfinished `NAME.TOK` is deleted, so no
+    `.TOK` is left. The BDOS catalog hole that a delete can leave is not fixed here (#247).
+  - **Capacities (D7):** the `#define` table 5,120 bytes, the identifier table 5,120 bytes (256 names; the corpus needs 160 names,
+    1,696 bytes), the LINK list 256 bytes (16 names). They are the constants of `bcc.h`.
+  - **Size and speed (D8, D5):** `BCC.PRG` is 20,836 bytes linked (flat 20,842), 9,804 bytes under the 30,640-byte hard budget
+    and within the 25,940-byte target of AC 3. The helloworld BCC step runs within 12 M instructions; the figures are in
+    `docs/06-bcc64.md`.
+  - **Line length (D2, D14):** the corpus sources are reflowed to TextEd lines of at most 80 characters, and the host grammar
+    accepts a line break after a binary operator; the code generated for every existing source is unchanged.
+- **Trade-offs:** BCC writes the `.TOK` only, so the compile cannot run on the BC64 yet (BCC2, BCC3 and chaining are later).
+  Identifiers are interned over the whole compile, so the token bytes depend on the header order, as they do on the host.
+  Because BDOS's delete leaves a catalog hole (#247), a failed compile with an old `NAME.TOK` can hide the files after it until
+  the catalog is compacted.
+- **Consequences:** `docs/05-bdos.md` ("The compiler: `bcc`"), `docs/06-bcc64.md` (BCC section), `docs/03-compiler.md`
+  ("Token stream") and `src/bcc64/CLAUDE.md` describe it. The `bcc64/bcc` row of `src/bc/code_size.csv` records the flat size
+  (D12); the BASM, texted and shared-module rows are not recorded by #106 (their growth is D1's PRE option and D2's formatting).
+
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
   variables start at `0x0d80`).
