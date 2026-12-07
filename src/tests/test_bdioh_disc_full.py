@@ -18,7 +18,8 @@ class BdiohDiscFullTests(unittest.TestCase):
     def test_header_comment_lists_disc_full_and_free_range(self):
         text = codes.read_text()
         self.assertRegex(text, r"(?m)^//.*disc full\s+0xf3")
-        self.assertRegex(text, r"(?m)^//.*0xf4\.\.0xfe free")
+        self.assertRegex(text, r"(?m)^//.*0xf4 write error")
+        self.assertRegex(text, r"(?m)^//.*0xf5\.\.0xfe free")
 
     def test_reserved_area_constants(self):
         d = dict(codes.defines())

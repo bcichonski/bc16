@@ -368,12 +368,12 @@ class FloppyDriveV1(IODevice):
         
         return (handle, name)
     
-    def check(self, handle, name):
+    def check(self, handle, name, failure_state=STATE_READ_FAILURE):
         if self.sector < 0 or self.sector >= FloppyDriveV1.SECTORS:
-            return (handle, name, FloppyDriveV1.STATE_READ_FAILURE)
+            return (handle, name, failure_state)
         
         if self.track < 0 or self.track >= FloppyDriveV1.TRACKS:
-            return (handle, name, FloppyDriveV1.STATE_READ_FAILURE)
+            return (handle, name, failure_state)
         
         if name is None:
             name = self.env.get_string('Disk {} name:'.format(self.active_drive))
@@ -405,7 +405,7 @@ class FloppyDriveV1(IODevice):
         return (handle, name, FloppyDriveV1.STATE_READY)
     
     def write_sector(self, handle, name):
-        (handle, name, state) = self.check(handle, name)
+        (handle, name, state) = self.check(handle, name, FloppyDriveV1.STATE_WRITE_FAILURE)
         if state != FloppyDriveV1.STATE_READY:
             return (handle, name, state)
 
@@ -417,10 +417,13 @@ class FloppyDriveV1(IODevice):
             i += 1
 
         position = self.track * FloppyDriveV1.SECTORS * FloppyDriveV1.SECTOR_SIZE + self.sector * FloppyDriveV1.SECTOR_SIZE
-        self.env.move_file_handle(handle, position)
-        res = self.env.write_bytes(handle, bytes)
+        try:
+            self.env.move_file_handle(handle, position)
+            res = self.env.write_bytes(handle, bytes)
+        except OSError:
+            return (handle, name, FloppyDriveV1.STATE_WRITE_FAILURE)
         if res != FloppyDriveV1.SECTOR_SIZE:
-            raise Exception("Disk write error")
+            return (handle, name, FloppyDriveV1.STATE_WRITE_FAILURE)
 
         return (handle, name, FloppyDriveV1.STATE_READY)
     

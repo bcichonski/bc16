@@ -292,14 +292,14 @@ same as BC16 plus
     - 0xfa - set active drive A returns READY
     - 0xfb - set active drive B returns READY
     - 0xf2 <imm8:t> <imm8:s> - reads sector s from track t returns READY or READERROR
-    - 0xf3 <imm8:t> <imm8:s> - writes sector s from track t returns READY or READERROR
+    - 0xf3 <imm8:t> <imm8:s> - writes sector s from track t returns READY or WRITEERROR
     - 0xf4 - eject active drive
     - response codes:
       - READY: 0x10
       - FDVER1: 0x01
       - DRIVEERROR: 0xe1
-      - READERROR: 0xe2 (also returned for track/sector out of range, for reads and writes)
-      - WRITEERROR: 0xe3 (defined, not used by the emulator)
+      - READERROR: 0xe2 (also returned for a read with track/sector out of range)
+      - WRITEERROR: 0xe3 (returned for a write with track/sector out of range, a short write, or a host OSError)
 
   - uses direct memory access to read entire sector
   - double drive for 3" floppy disks, logically double-sided: 128 tracks of 16 sectors of 128 bytes = 256 KB (tracks 64-127 are the logical second side)
