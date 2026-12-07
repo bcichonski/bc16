@@ -489,6 +489,10 @@ spikes of #106–#108, after #211–#214, replace them.
 9,804 under the 30,640-byte hard budget. It is below the low end of the BCC estimate (22.0 KB) of the table above. The measured
 figure replaces that estimate; BCC2 and BCC3 are still estimates.
 
+**Measured (#107, 2026-12-07):** `BCC2.PRG` is **20,095 bytes** linked (20,101 flat), 10,545 bytes under the 30,640-byte hard budget and about
+7.5 KB under the low end of the BCC2 estimate (27.6 KB) of the table above. No remedy was needed (no `bcc2a.basm` module). The
+measured figure replaces that estimate; BCC3 is still an estimate.
+
 Before the step **no three-program cut fits**: BCC alone is 32.0–35.5 KB, BASM's first
 pass plus a lexer (`BASM.PRG` is already 32,371 B), and BCC2 is far over the file limit. So
 the code-size step is a prerequisite of phase 4 (the exit of phase 3.1). BCC still fits

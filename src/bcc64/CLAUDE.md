@@ -38,6 +38,9 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
 - `bcc.b` and `bcc.h`: BCC.PRG (#106, C26), pass 1 of the compiler. Includes `std.b`, `bdosh.b`, `strings.b`, `bdostls.b`,
   `bdosargs.b`, `rdr.b` and `pre.b` (`pre_objmode` on: `#include X.b` is a `LINK`); `#link stdio`. Writes `NAME.TOK` (the `bc --tok` format, C25). Its memory map is in `bcc.h` and the code
   must end below `#heap 0xc800`. Function names start with `bcc_`. Its size is `bcc64/bcc` in `src/bc/code_size.csv`.
+- `bcc2.b` and `bcc2.h`: BCC2.PRG (#107, C28), pass 2 of the compiler. A bdos program (no RDR or PRE): reads `NAME.TOK` twice and
+  writes `NAME.IR` (the `bc --ir` format, C27). Its memory map is in `bcc2.h` and the code must end below `#heap 0xd800`. Function
+  names start with `bcc2_`. Its size is `bcc64/bcc2` in `src/bc/code_size.csv`.
 
 ## Tests and size
 

@@ -1415,6 +1415,43 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   template in the compiler is a new op in `bc_ir.py`, and the strict switch finds code written outside the layer. The code size of
   every program is unchanged (a byte-identical `.basm`), so the code-size log is not recorded.
 
+### C28. BCC2 (pass 2) on the BC64: `bcc2 [d:]name` writes the byte-identical `.IR` (#107)
+- **Purpose:** the second of the three compiler programs (C20) runs on the BC64, reads `NAME.TOK` (C25, written by BCC, C26) and
+  writes `NAME.IR`, the stack-machine IR of C27, so BCC3 can start from it on the BC64.
+- **Context:** `bc --ir` (C27) is the oracle. BCC2 has to match it byte for byte for the corpus (the seven programs and the nine
+  compiler-disc libraries, `bdio.b` excluded as BDOS-internal), within the 30,640-byte hard budget of C20 and within 10 M
+  instructions for the BCC2 step of the helloworld session.
+- **Decision:**
+  - **Command (D10):** `bcc2 [d:]name`, the argument read as `bcc` reads it (`bdosargs`); the extension is ignored. The source is
+    `NAME.TOK` on drive d (default the active drive), the output `NAME.IR` on the same drive. No argument prints the usage
+    `usage: bcc2 [d:]name`. Success prints `ok`.
+  - **Two reads (D2):** read 1 writes the `LINK` and `ADDR` ops, collects one `SYM` per declared function (in declaration order,
+    before the first `FUNC`), the frame sizes (the host's `frame_high_water` rule) and the global flags; read 2 parses the bodies
+    and writes their ops as it reads them. No function's IR is held in memory. The main file is the file of the last `FILE`
+    marker of read 1.
+  - **Checks and warning (D7):** errors print `NAME.EXT:line: error: text` (the format of C26) for an undeclared variable or
+    function, a duplicate parameter (checked on the first declaration), a duplicate variable in one scope, a wrong argument count
+    for a non-variadic function (more **or fewer** arguments), a variable outside a function, a top-level variable (its own error;
+    the host gives a syntax error), a syntax error, raw asm item errors, and every table, arena and nesting overflow. A block
+    declaration that hides a parameter or an outer local prints `NAME.EXT:line: warning: shadowing ... x` and the compile goes on
+    (#212 A1).
+  - **Delete rules (D11):** on success `NAME.TOK` is deleted; on error the unfinished `NAME.IR` is deleted and `NAME.TOK` is kept.
+    The first error stops the compile and closes every file. A missing `NAME.TOK` prints `NAME.TOK:0: error: file not found`.
+  - **Capacities (D9):** the constants of `bcc2.h`: identifiers 256 (names 3,072 bytes), functions 128, parameter-name pool 384
+    bytes, locals 64, expression arena 64 nodes, statement strings 384 bytes. The corpus needs 160 identifiers, at most 71
+    functions, 129 parameter names, 55 string bytes in one statement.
+  - **Size and speed (D9, D6):** `BCC2.PRG` is 20,095 bytes linked (flat 20,101), 10,545 bytes under the 30,640-byte hard budget and about 7.5 KB
+    under the low end of its 27.6–36.6 KB estimate. No remedy was needed (no `bcc2a.basm`). The helloworld BCC2 step is
+    4,029,569 instructions (session 11,468,129 minus 7,438,560 without `bcc2`). The figures are in `docs/06-bcc64.md`.
+  - **Known differences from `bc --ir` (D1, documented, not fixed):** a char literal as a raw asm item is accepted (the `.TOK`
+    stores it as a number); `main` without `#heap` still writes the `.IR` (the host refuses it); the variadic hidden count word
+    cannot be named in a body; duplicate parameters are checked on the first declaration.
+- **Trade-offs:** BCC2 deletes its `NAME.TOK`, and BDOS's delete leaves a catalog hole (#247), so within one session a file listed
+  after the deleted entry is not found again until the catalog is compacted. #247 must be fixed before BCC3 (#108) runs after BCC2
+  in one session. No BDOS change is made here.
+- **Consequences:** `docs/05-bdos.md` ("The compiler, pass 2: `bcc2`"), `docs/06-bcc64.md` (BCC2 section), `docs/03-compiler.md`
+  ("Stack-machine IR") and `src/bcc64/CLAUDE.md` describe it. The `bcc64/bcc2` row of `src/bc/code_size.csv` records the size.
+
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
   variables start at `0x0d80`).
