@@ -16,6 +16,9 @@ python3 scripts/code_size.py --check              # optional, local: exit 1 if a
 python3 scripts/code_size.py --record             # after an intended codegen change: append the changed rows to the CSV
 cd src && python3 bc/bc.py --obj bdos/helloworld.b   # object mode (#121, C13): -> bdos/helloworld.obj.basm, then bdos/helloworld.o
 cd src && python3 bc/bc.py --tok bdos/ls.b        # token mode (#130, C25): -> bdos/ls.tok (the .TOK stream), lexing only
+cd src && python3 bc/bc.py --ir bdos/ls.b         # IR mode (#131, C27): object-mode compile that writes only bdos/ls.ir (the .IR stream)
+cd src && python3 bc/bc_ir.py --dump bdos/ls.ir      # print the .IR, one op per line
+cd src && python3 bc/bc_ir.py --expand bdos/ls.ir    # -> bdos/ls.ir.basm: the object-mode .basm of the IR (assembles to the same .o)
 cd src && python3 bc81asmc/bc81asmc.py --obj bc/runtime.basm   # runtime.basm -> bc/runtime.o (module RUNTIME; ./buildos does this)
 cd src && python3 bc81asmc/bc81asmc.py --obj bdos/stda.basm    # library module (#122) -> bdos/stda.o (module STDA; ./buildos does every module)
 cd src && python3 bc81asmc/bc81asmc.py --dump bc/runtime.o     # print the object
@@ -50,6 +53,14 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
 - Token mode (`--tok`, #130): `bc.py tokenize()` walks the main file and its includes line by line with the same
   `read_directive` / `apply_defines` rules as object mode (C13), keeps each line's file and line (10 × host line), and
   `bc_tok.py` lexes the text and writes or reads the `.TOK` bytes (`encode`, `decode`; format in `docs/03-compiler.md`, C25).
+- Op layer (`--ir`, #131, C27): every piece of generated code text goes through `Context.op(name, *payload, ref=…)`, which
+  records `(name, payload)` per function (`ir_functions`) and appends the op's template from `bc_ir.py` (`OPS`, one table of
+  codes, payloads and templates) to `Context.basm`, so the `.basm` is byte-identical to the one before the layer. Comment
+  lines (`;FUNCTION`, `;depth`, `;//`) are not ops: they are plain `Context.emit`. `Context.strict_ops = True` makes `emit`
+  raise on code text, which the tests use to find code written outside an op. `bc.py --ir` is an `--obj` compile whose
+  `Context` is written as `NAME.ir` (`bc_ir.encode_context`); `bc_ir.expand` rebuilds the object `.basm` from the bytes with
+  the same templates and the shared `object_declarations` / `object_section` / `object_entry_text` of `bc_ast.py`
+  (format in `docs/03-compiler.md`). A new template is a new op in the table.
 - `bc_grammar.py` (parsy) builds the AST from `bc_ast.py`. Each node's `emit(context)`
   appends assembly text to `Context.basm`. `PROGRAM.emit` prepends the entry point; then the
   data segment and the asm runtime (`runtime.basm`, loaded by `bc_stdlib.py`) are appended. The per-program

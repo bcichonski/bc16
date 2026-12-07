@@ -2,6 +2,9 @@ import re
 import bc_log
 from bc_labels import LABEL_DEF, DEF_DIRECTIVE, LABEL_REF, strip_asm_comment, asm_labels
 from bc_stdlib import runtime_banner, runtime_head, runtime_fragments, runtime_tail
+import bc_ir
+# the short variable access table and helpers live with the templates (bc_ir.py, #131); re-exported here
+from bc_ir import SHORT_VAR_ENTRIES, offset8, short_var_entry_name, short_var_entry, short_var_text
 from array import array
 from dataclasses import dataclass
 
@@ -36,44 +39,51 @@ def _runtime_defs():
                 defs.setdefault(match.group(1), match.group(2))
     return defs
 
-# Short variable access (#214, C21): the one table of the runtime entries in runtime.basm. Per shared
-# routine: (entry prefix, lowest offset, highest offset). An access whose offset is in the range is
-# `cal :<prefix>_<k>` (k decimal, `m<n>` for a negative offset); the entry loads the encoded offset into a
-# and runs its own copy of the shared routine. Other offsets keep `mov a, k` + `cal :<routine>`.
-# The ranges are capped (D2, A6: at most 8 entries, and the BDOS.SYS link fills each BLINK table to at most 80 %;
-# measured by docs/analysis/07-measurements/varaccess.py); a routine without a range has no entries.
-SHORT_VAR_ENTRIES = {
-    'stackvar8gt16': ('vg16', -2, -2),
-    'stackvar8gt8': ('vg8', -1, -1),
-    'stackvar8st16': ('vs16', 0, 2),
-    'stackvar8st8': ('vs8', 0, 2),
-}
+def object_entry_text(main_label):
+    '''Object mode (C13, D4/D5): the text of the entry stub and the program cells at the head of F_main's
+    section (shared by Context.object_entry and the .IR expander, #131).'''
+    heap, heap_text = '.mv csci, :{0}'.format(HEAP_SYMBOL), HEAP_SYMBOL
+    return """;MAIN ENTRYPOINT (falls through from runtime_entry)
+;&STACKHEAD <- {0}
+                .mv csci, :{0}
+                .mv dsdi, :{1}
+                cal :poke16
+;&HEAPHEAD <- {3}
+                {4}
+                .mv dsdi, :{2}
+                cal :poke16
+                cal :{5}
+                ret
+{1}: .db 0x00, 0x00
+{2}: .db 0x00, 0x00
+""".format(END_SYMBOL, STACKHEAD, HEAPHEAD, heap_text, heap, main_label)
 
-def offset8(offset):
-    '''The 8-bit offset of the stackvar8* routines (G16): bit 7 = negative, the magnitude in bits 0-6.'''
-    return -offset | 0x80 if offset < 0 else offset
+def object_section(label, head, code, data):
+    '''Object mode: one function's section: the entry head (main only), its code, then its strings.'''
+    return '.sect {0}\n{1}{2}{3}\n'.format(label, head, code, data)
 
-def short_var_entry_name(prefix, offset):
-    return '{0}_{1}{2}'.format(prefix, 'm' if offset < 0 else '', abs(offset))
-
-def short_var_entry(routine, offset):
-    '''The runtime entry for an access through `routine` at `offset`, or None when the offset is not in its set.'''
-    if routine not in SHORT_VAR_ENTRIES:
-        return None
-    prefix, lo, hi_ = SHORT_VAR_ENTRIES[routine]
-    if lo <= offset <= hi_:
-        return short_var_entry_name(prefix, offset)
-    return None
+def object_declarations(text, addr_directives, link_names, globals_, prototype_externs):
+    '''Object mode (C13, A14): the declarations before the sections `text`: #code/#heap/#codelimit and #link
+    lines, .global for `globals_`, .extern for the prototypes without a body (declaration order) and then for
+    every other label the code references (sorted), .def copies of referenced runtime constants.'''
+    defined, referenced = object_refs(text)
+    externs = list(prototype_externs)
+    runtime_defs = _runtime_defs()
+    defs = []
+    for label in sorted(referenced - defined):
+        if label in runtime_defs:
+            defs.append('.def {0}, {1}\n'.format(label, runtime_defs[label]))
+        elif label not in externs:
+            externs.append(label)
+    decls = ['#{0} 0x{1:04x}\n'.format(kind, value) for kind, value in addr_directives]
+    decls += ['#link {0}\n'.format(name) for name in link_names]
+    decls += ['.global {0}\n'.format(label) for label in dict.fromkeys(globals_)]
+    decls += ['.extern {0}\n'.format(label) for label in externs]
+    return ''.join(decls) + ''.join(defs)
 
 def short_var_access(context, routine, offset):
     '''The code of an access with |offset| < 127: the entry call when the offset is in the set, else the 5-byte form.'''
-    entry = short_var_entry(routine, offset)
-    if entry is not None:
-        return """
-                cal :{0}""".format(entry)
-    return """
-                {0}
-                cal :{1}""".format(context.load_a(offset8(offset)), routine)
+    return short_var_text(routine, offset)
 
 def hi(b):
     return (b >> 8) & 0xff
@@ -241,17 +251,53 @@ class Context:
         self.hardkill = hardkill
         self.hint_loaddsdi = False
         self.chunks = []
+        # the op layer (#131, bc_ir.py): every piece of code text is one op, recorded per function
+        self.strict_ops = False  # True: code text outside an op (Context.emit) raises CompilerError
+        self.ir_functions = []   # [{'name', 'label', 'global', 'ops': [(op, payload)]}] in emission order
+        self.ir_loose = []       # ops emitted outside a function (an expression emitted alone, e.g. by a test)
+        self.ir_labels = {}      # local label text -> IR number (0, 1, 2... in allocation order)
+        self.ir_directives = []  # LINK / ADDR ops of the source, in source order (set by bc.py --ir)
+        self.text_asm = []       # asm "..." texts (host-only, no IR form)
+        self._ir_function = None
 
     def emit(self, code):
+        '''Appends text that is not an op: comments (and, unless strict_ops, anything a caller writes directly).'''
+        if self.strict_ops and bc_ir.is_code_text(code):
+            raise CompilerError('code text outside an op: {0!r}'.format(code))
         self.basm += code
+
+    def emit_host(self, code):
+        '''Appends host-only text that has no IR form (asm "...", the data segment, the runtime paste).'''
+        self.basm += code
+
+    def op(self, name, *payload, ref = None, indent = None):
+        '''Emits one IR op (#131): records (name, payload) in the current function and appends its
+        template text. ref is the text name the op refers to (label, called function, string label);
+        indent is host layout only (the same instructions are indented differently at some sites).'''
+        text = bc_ir.render(name, payload, ref, indent)
+        if name == 'FUNC':
+            self._ir_function = {'name': payload[0], 'label': ref, 'global': bool(payload[1] & 1), 'ops': []}
+            self.ir_functions.append(self._ir_function)
+        ops = self._ir_function['ops'] if self._ir_function is not None else self.ir_loose
+        ops.append((name, tuple(payload)))
+        if name == 'ENDF':
+            self._ir_function = None
+        self.basm += text
+
+    def ir_label(self, label):
+        '''The IR number of a local label (a new one for a label not seen before).'''
+        return self.ir_labels.setdefault(label, len(self.ir_labels))
+
+    def is_global_function(self, name):
+        '''Object mode: a function's label is .global (main, and the functions of the main source file).'''
+        return name == 'main' or self.main_functions is None or name in self.main_functions
 
     def prepend(self, code):
         self.basm = code + self.basm
 
     def emit_data(self, data):
         label = self.get_next_data_label()
-        self.data += """
-{0}:      .db '{1}', 0x00""".format(label, data)
+        self.data += bc_ir.string_text(label, data)
         return label
     
     def load_a(self, i8):
@@ -283,7 +329,9 @@ class Context:
 
     def get_next_label(self):
         self.nextident += 1
-        return "LABEL{0:04x}".format(self.nextident)
+        label = "LABEL{0:04x}".format(self.nextident)
+        self.ir_label(label)
+        return label
 
     def get_next_data_label(self):
         self.nextident += 1
@@ -339,21 +387,9 @@ class Context:
     def emit_stackhead_up(self, scopeoffset, depth):
         '''Emit STACKHEAD += scopeoffset (nothing for 0). csci is preserved.'''
         if scopeoffset > 0:
-            if scopeoffset < 127:
-                self.emit("""
-    ;depth {2}: STACKHEAD += {1}
-                    {0}
-                    cal :stackheadrll8""".format(self.load_a(scopeoffset & 0x7f), scopeoffset, depth))
-            else:
-                self.emit("""
-    ;depth {2}: STACKHEAD += {1}
-                    psh cs
-                    psh ci
-                    {0}
-                    xor a
-                    cal :stackheadroll
-                    pop ci
-                    pop cs""".format(self.load_csci(scopeoffset), scopeoffset, depth))
+            self.emit("""
+    ;depth {1}: STACKHEAD += {0}""".format(scopeoffset, depth))
+            self.op('ENTER', scopeoffset)
 
     def pop_scope(self, caller):
         oldscope = self.scope
@@ -369,21 +405,9 @@ class Context:
     def emit_stackhead_down(self, scopeoffset, depth):
         '''Emit STACKHEAD -= scopeoffset (nothing for 0). csci is preserved, so a return value survives.'''
         if scopeoffset > 0:
-            if scopeoffset < 127:
-                self.emit("""
-    ;depth {2}: STACKHEAD -= {1}
-                    {0}
-                    cal :stackheadrll8""".format(self.load_a(scopeoffset | 0x80), scopeoffset, depth))
-            else:
-                self.emit("""
-    ;depth {2}: STACKHEAD -= {1}
-                    psh cs
-                    psh ci
-                    {0}
-                    mov a, 0x01
-                    cal :stackheadroll
-                    pop ci
-                    pop cs""".format(self.load_csci(scopeoffset), scopeoffset, depth))
+            self.emit("""
+    ;depth {1}: STACKHEAD -= {0}""".format(scopeoffset, depth))
+            self.op('LEAVE', scopeoffset)
 
     def get_function_call_label(self, function_name):
         if self.obj:
@@ -505,7 +529,7 @@ class Context:
         if len(self.data) > 0:
             self.emit("""
 ;>>>>>>>>>>DATA SEGMENT<<<<<<<<<<<<<""")
-            self.emit(self.data)
+            self.emit_host(self.data)
 
     def stdlib_closure(self, text):
         '''Keys ('runtime', name) / (module path, name) of the runtime and module fragments that the
@@ -539,23 +563,23 @@ class Context:
         '''Appends the runtime: only the fragments referenced by the kept output plus the closure of
         their declared dependencies, in template order; then the heap/stack head data and sys_codeend.'''
         kept = self.stdlib_closure(self.basm)
-        self.emit(runtime_banner)
-        self.emit(runtime_head)
+        self.emit_host(runtime_banner)
+        self.emit_host(runtime_head)
         for fragment in runtime_fragments:
             if ('runtime', fragment.name) in kept:
-                self.emit(fragment.text)
+                self.emit_host(fragment.text)
             else:
                 bc_log.trace('Dropped unused runtime routine {0}'.format(fragment.name))
         for path, fragment in self.module_fragments:
             if (path, fragment.name) in kept:
-                self.emit(fragment.text)
+                self.emit_host(fragment.text)
             else:
                 bc_log.trace('Dropped unused module routine {0} ({1})'.format(fragment.name, path))
-        self.emit(runtime_tail.format(STACKHEAD, HEAPHEAD, hi(self.heap_segment_addr), lo(self.heap_segment_addr)))
+        self.emit_host(runtime_tail.format(STACKHEAD, HEAPHEAD, hi(self.heap_segment_addr), lo(self.heap_segment_addr)))
         # End-of-image label on the first assert line (costs no bytes), then the optional #codelimit assert
-        self.emit('sys_codeend: .assert :sys_codeend < 0x{0:04x}\n'.format(self.heap_segment_addr))
+        self.emit_host('sys_codeend: .assert :sys_codeend < 0x{0:04x}\n'.format(self.heap_segment_addr))
         if self.code_limit_addr is not None:
-            self.emit('.assert :sys_codeend < 0x{0:04x}\n'.format(self.code_limit_addr))
+            self.emit_host('.assert :sys_codeend < 0x{0:04x}\n'.format(self.code_limit_addr))
 
     def object_entry(self, main_label):
         '''Object mode (C13, D4/D5): the entry stub and the program cells at the head of F_main's
@@ -564,21 +588,7 @@ class Context:
         #heap (A3): without it the default heap would lie inside bdos, so it is an error and no object is written.'''
         if not any(kind == 'heap' for kind, _ in self.addr_directives):
             self.add_error('object mode: a module with main needs #heap (the default heap would lie inside bdos)')
-        heap, heap_text = '.mv csci, :{0}'.format(HEAP_SYMBOL), HEAP_SYMBOL
-        return """;MAIN ENTRYPOINT (falls through from runtime_entry)
-;&STACKHEAD <- {0}
-                .mv csci, :{0}
-                .mv dsdi, :{1}
-                cal :poke16
-;&HEAPHEAD <- {3}
-                {4}
-                .mv dsdi, :{2}
-                cal :poke16
-                cal :{5}
-                ret
-{1}: .db 0x00, 0x00
-{2}: .db 0x00, 0x00
-""".format(END_SYMBOL, STACKHEAD, HEAPHEAD, heap_text, heap, main_label)
+        return object_entry_text(main_label)
 
     def object_basm(self):
         '''Object mode (C13): the whole object-mode .basm (without the generated header) after every
@@ -600,22 +610,10 @@ class Context:
                 globals_ += [label, STACKHEAD, HEAPHEAD]
             elif self.main_functions is None or name in self.main_functions:
                 globals_.append(label)
-            sections.append('.sect {0}\n{1}{2}{3}\n'.format(label, head, code, data))
+            sections.append(object_section(label, head, code, data))
         text = ''.join(sections)
-        defined, referenced = object_refs(text)
         externs = [data['label'] for data in self.function_dict.values() if not data['code']]
-        runtime_defs = _runtime_defs()
-        defs = []
-        for label in sorted(referenced - defined):
-            if label in runtime_defs:
-                defs.append('.def {0}, {1}\n'.format(label, runtime_defs[label]))
-            elif label not in externs:
-                externs.append(label)
-        decls = ['#{0} 0x{1:04x}\n'.format(kind, value) for kind, value in self.addr_directives]
-        decls += ['#link {0}\n'.format(name) for name in self.link_names]
-        decls += ['.global {0}\n'.format(label) for label in dict.fromkeys(globals_)]
-        decls += ['.extern {0}\n'.format(label) for label in externs]
-        return ''.join(decls) + ''.join(defs) + text
+        return object_declarations(text, self.addr_directives, self.link_names, globals_, externs) + text
 
 class Instruction:
     def __str__(self):
@@ -632,12 +630,7 @@ class EXPRESSION_CONSTANT(Instruction):
         return "CONST(0x{0:04x})".format(self.i16)
 
     def emit(self, context):
-        if context.hint_loaddsdi:
-            context.emit("""
-                {0}""".format(context.load_dsdi(self.i16)))
-        else:
-            context.emit("""
-                {0}""".format(context.load_csci(self.i16)))
+        context.op('LDCD' if context.hint_loaddsdi else 'LDC', self.i16 & 0xffff)
 
 @dataclass
 class EXPRESSION_CONST_STR(Instruction):
@@ -648,12 +641,7 @@ class EXPRESSION_CONST_STR(Instruction):
 
     def emit(self, context):
         label = context.emit_data(self.value)
-        if context.hint_loaddsdi:
-            context.emit("""
-                .mv dsdi, :{0}""".format(label))
-        else:
-            context.emit("""
-                .mv csci, :{0}""".format(label))
+        context.op('LDSD' if context.hint_loaddsdi else 'LDS', self.value.encode('latin-1', 'replace'), ref = label)
         
 @dataclass
 class EXPRESSION_TERM(Instruction):
@@ -667,29 +655,8 @@ class EXPRESSION_TERM(Instruction):
         if isinstance(self.term, str):
             var = context.get_variable(self.term)
             bc_log.trace('TERM {0} IS VAR {1}'.format(self.term, var))
-            offset = var['offset']
-
-            if abs(offset) < 127:
-                varget = 'stackvar8gt16'
-                if var['type'] == 'byte':
-                    varget = 'stackvar8gt8'
-                
-                context.emit(short_var_access(context, varget, offset))
-                return
-            
-            varget = 'stackvarget16'
-            if var['type'] == 'byte':
-                varget = 'stackvarget8'
-            
-            oper = 'xor a'
-            if offset < 0:
-                oper = 'mov a, 0x01'
-                offset = -offset
-
-            context.emit("""
-            {0}
-            {1}
-            cal :{2}""".format(context.load_dsdi(offset), oper, varget))
+            # the template picks the entry / short / long form from the offset (C21)
+            context.op('LDVB' if var['type'] == 'byte' else 'LDVW', var['offset'])
             return
         
         self.term.emit(context)        
@@ -706,25 +673,16 @@ class EXPRESSION_UNARY(Instruction):
         if self.operator == '#':
             if isTermWithConst(self.operand):
                 emit_dsdi_const(context, self.operand)
-                context.emit("""
-                cal :peek16""")
+                context.op('PEEK')
             else:
                 self.operand.emit(context)
-                context.emit("""
-                mov ds, cs
-                mov di, ci
-                cal :peek16""")
+                context.op('DEREF')
         elif self.operator == '!':
             emit_truth(context, self.operand)
-            context.emit("""
-                mov a, cs
-                or  ci
-                mov ci, f
-                and csci, 0x0001""")
+            context.op('NOT')
         elif self.operator == '~':
             self.operand.emit(context)
-            context.emit("""
-                not csci""")
+            context.op('INV')
         else:
             context.add_error(
                 "Unknown unary operator '{0}'".format(self.operator))
@@ -842,11 +800,9 @@ class EXPRESSION_BINARY(Instruction):
                 continue
             if lib in ('div', 'mod') and not (isTermWithConst(elem[1]) and not isTermWithConstNumber(elem[1], 0)):
                 # a divisor that may be 0 (#136, C23): checked routine, fatal 0xfd on a zero divisor
-                context.emit("""
-                    cal :{0}c""".format(lib))
+                context.op('DIVC' if lib == 'div' else 'MODC')
                 continue
-            context.emit("""
-                {0} csci, dsdi""".format(lib))
+            context.op(bc_ir.binary_op(elem[0]))
         if arguments and arguments[-1][0] == '||' and not (condition or truth):
             self.emit_or_value(context)
 
@@ -861,12 +817,7 @@ class EXPRESSION_BINARY(Instruction):
     @staticmethod
     def emit_or_value(context):
         '''The value of a || chain: csci = 1 when csci is non-zero, else 0.'''
-        context.emit("""
-                mov a, cs
-                or ci
-                mov ci, f
-                not csci
-                and csci, 0x0001""")
+        context.op('ORV')
 
     def emit_right_operand(self, context, elem):
         '''Loads the right operand elem[1] into dsdi; the left one stays in csci (for a commutative
@@ -875,114 +826,35 @@ class EXPRESSION_BINARY(Instruction):
             if(isTermWithConst(elem[1])):
                 emit_dsdi_const(context, elem[1])
             else:
-                context.emit("""
-                    psh cs
-                    psh ci""")
+                context.op('PUSH', indent = 20)
                 self.emit_operand(context, elem[1], elem)
-                context.emit("""
-                    pop di
-                    pop ds""")
+                context.op('POPD', indent = 20)
         elif isTermWithConst(elem[1]):
             emit_dsdi_const(context, elem[1])
         else:
-            context.emit("""
-                psh cs
-                psh ci""")
+            context.op('PUSH')
             elem[1].emit(context)
-            context.emit("""
-                mov ds, cs
-                mov di, ci
-                pop ci
-                pop cs""")
+            context.op('SWAP')
 
     @staticmethod
     def emit_and(context):
         '''&& of csci and dsdi into A: 1 or 0, Z set when 0 (false).'''
-        context.emit("""
-                mov a, cs
-                or ci
-                mov ci, f
-                mov a, ds
-                or di
-                mov a, f
-                or ci
-                not a
-                and 0x01""")
+        context.op('ANDF')
 
     def logic(self, context, oper, arg):
-        if oper == '=':
-            context.emit("""
-                cal :eq16
-                mov cs, 0x00
-                mov ci, a""")
-            return True
-        if oper == '>=':
-            if isTermWithConstNumber(arg, 0):
-                context.emit("""
-                    mov cs, 0x00
-                    mov ci, 0x01""")
-            else:
-                context.emit("""
-                    cal :gteq16
-                    mov cs, 0x00
-                    mov ci, a""")
-            return True
-        if oper == '!=':
-            if not isTermWithConstNumber(arg, 0):
-                context.emit("""
-                    cal :eq16
-                    mov cs, 0x00
-                    dec a
-                    mov ci, a""")
-            return True
-        if oper == '<': # a < b    = !(a >= b)
-            context.emit("""
-                cal :gteq16
-                dec a
-                mov cs, 0x00
-                mov ci, a""")
-            return True
-        if oper == '>': 
-            if not isTermWithConstNumber(arg, 0):
-                context.emit("""
-                    cal :gt16
-                    mov cs, 0x00
-                    mov ci, a""")
-            return True
-        if oper == '<=': # a <= b    = !(a > b)
-            context.emit("""
-                cal :gt16
-                dec a
-                mov cs, 0x00
-                mov ci, a""")
-            return True
-        if oper == '&&':
-            self.emit_and(context)
-            context.emit("""
-                mov cs, 0x00
-                mov ci, a""")
-            return True
-        if oper == '||':
-            context.emit("""
-                or csci, dsdi""")
-            return True
-        if oper == '&':
-            context.emit("""
-                and csci, dsdi""")
-            return True
-        if oper == '|':
-            context.emit("""
-                or csci, dsdi""")
-            return True
-        if oper == '<<':
-            context.emit("""
-                shl csci, dsdi""")
-            return True
-        if oper == '>>':
-            context.emit("""
-                shr csci, dsdi""")
-            return True
-        return False
+        '''The value-context operator oper (no library routine): one BIN op, or the zero forms of
+        >= / != / > (the right operand is the constant 0). False for an unknown operator.'''
+        if oper == '>=' and isTermWithConstNumber(arg, 0):
+            context.op('GEZ')
+        elif oper == '!=' and isTermWithConstNumber(arg, 0):
+            context.op('NEZ')
+        elif oper == '>' and isTermWithConstNumber(arg, 0):
+            context.op('GTZ')
+        elif oper in ('=', '>=', '!=', '<', '>', '<=', '&&', '||', '&', '|', '<<', '>>'):
+            context.op(bc_ir.binary_op(oper))
+        else:
+            return False
+        return True
 
 # Conditions (#213, C22): if/while branch on the CPU flags. emit_condition emits an expression
 # "as a condition" up to, but not including, its jump to the false label, and returns the jump
@@ -1045,9 +917,7 @@ def emit_condition(context, expr, negate = False):
         test = 'z'
     else:
         expr.emit(context)
-        context.emit("""
-                mov a, cs
-                or ci""")
+        context.op('TEST')
         test = 'z'
     return NEGATED_TEST[test] if negate else test
 
@@ -1060,9 +930,7 @@ def emit_compare_condition(context, left, oper, right):
     if k == 0 and oper != '<':
         if oper == '>=':
             return None
-        context.emit("""
-                mov a, cs
-                or ci""")
+        context.op('TEST')
         return 'nz' if oper in ('=', '<=') else 'z'
     swapped, test = COMPARE_TEST[oper]
     if k is not None and (not swapped or k < 0xffff):
@@ -1070,38 +938,26 @@ def emit_compare_condition(context, left, oper, right):
             # L > k <=> L >= k + 1;  L <= k <=> L < k + 1
             k += 1
             test = 'c' if oper == '>' else 'nc'
-        context.emit("""
-                sub csci, 0x{0:04x}""".format(k))
+        context.op('CMPK', k)
         return test
     if isTermWithConst(right):
         emit_dsdi_const(context, right)
         lpair, rpair = 'csci', 'dsdi'
     else:
-        context.emit("""
-                psh cs
-                psh ci""")
+        context.op('PUSH')
         right.emit(context)
-        context.emit("""
-                pop di
-                pop ds""")
+        context.op('POPD')
         lpair, rpair = 'dsdi', 'csci'
     if swapped:
         lpair, rpair = rpair, lpair
-    context.emit("""
-                sub {0}, {1}""".format(lpair, rpair))
+    context.op('CMP' if lpair == 'csci' else 'CMPR')
     return test
 
 def emit_condition_jump(context, test, label):
     '''The jump to the false label for a test returned by emit_condition.'''
     if test is None:
         return
-    if test == 'always':
-        context.emit("""
-                xor a
-                jrx z, :{0}""".format(label))
-        return
-    context.emit("""
-                jrx {0}, :{1}""".format(test, label))
+    context.op(bc_ir.JUMP_OPS[test], context.ir_label(label), ref = label)
 
 @dataclass
 class VARIABLE_DECLARATION(Instruction):
@@ -1138,28 +994,11 @@ class VARIABLE_ASSIGNEMENT(Instruction):
         finally:
             if funcCall: context.get_variable_all()
 
-        if abs(offset) < 127:
-            varset = 'stackvar8st16'
-            if(variable_def['type'] == 'byte'):
-                varset = 'stackvar8st8'
-            
-            context.emit(short_var_access(context, varset, offset))
-            return
-        
-        oper = 'xor a'
-        if offset < 0:
-            oper = 'mov a, 0x01'
-            offset = -offset
-
-        varset = 'stackvarset16'
-        if(variable_def['type'] == 'byte'):
-            varset = 'stackvarset8'
-        
-        context.emit("""
-;{2} offset {3} OPER {1}
-            {0}
-            {1}
-            cal :{4}""".format(context.load_dsdi(offset), oper, variable_def['name'], offset, varset))
+        if abs(offset) >= bc_ir.SHORT_OFFSET_LIMIT:
+            # the long form's comment line (not an op); the template picks the form from the offset (C21)
+            context.emit("""
+;{0} offset {1} OPER {2}""".format(variable_def['name'], abs(offset), 'mov a, 0x01' if offset < 0 else 'xor a'))
+        context.op('STVB' if variable_def['type'] == 'byte' else 'STVW', offset)
 
 
 
@@ -1199,18 +1038,13 @@ class STATEMENT_IFELSE(Instruction):
         self.code.emit(context)
 
         if self.last is None:
-            context.emit("""
-{0}:""".format(label))
+            context.op('LABEL', context.ir_label(label), ref = label)
         else:
             label2 = context.get_next_label()
-            context.emit("""
-                xor a
-                jrx z, :{0}""".format(label2))
-            context.emit("""
-{0}:""".format(label))
+            context.op('JMP', context.ir_label(label2), ref = label2)
+            context.op('LABEL', context.ir_label(label), ref = label)
             self.last.emit(context)
-            context.emit("""
-{0}:""".format(label2))
+            context.op('LABEL', context.ir_label(label2), ref = label2)
 
 @dataclass
 class STATEMENT_WHILE(Instruction):
@@ -1223,14 +1057,11 @@ class STATEMENT_WHILE(Instruction):
     def emit(self, context):
         label1 = context.get_next_label()
         label2 = context.get_next_label()
-        context.emit("""
-{0}:""".format(label1))
+        context.op('LABEL', context.ir_label(label1), ref = label1)
         emit_condition_jump(context, emit_condition(context, self.expr), label2)
         self.code.emit(context)
-        context.emit("""
-                xor a
-                jrx z, :{0}
-{1}:""".format(label1, label2))
+        context.op('JMP', context.ir_label(label1), ref = label1)
+        context.op('LABEL', context.ir_label(label2), ref = label2)
 
 @dataclass
 class STATEMENT_ASM(Instruction):
@@ -1245,7 +1076,9 @@ class STATEMENT_ASM(Instruction):
                               "(numbers, :name, hi(:name), lo(:name)) or a .basm module (#link); "
                               "the text form is a host-only extension behind --asm-extensions".format(self.expr))
             return
-        context.emit("""
+        # host-only text, no IR form (#131)
+        context.text_asm.append(self.expr)
+        context.emit_host("""
                 {0}""".format(self.expr))
 
 ASM_RAW_NUMBER = re.compile(r'0|[1-9][0-9]*|0x[0-9a-fA-F]+')
@@ -1261,7 +1094,7 @@ class STATEMENT_ASM_RAW(Instruction):
         return "ASM_RAW[{0}]".format(", ".join(self.items))
 
     def emit(self, context):
-        out = []
+        items = []
         ok = True
         for raw in self.items:
             item = raw.strip()
@@ -1271,18 +1104,17 @@ class STATEMENT_ASM_RAW(Instruction):
                     context.add_error("raw asm: {0} is out of range (0-255)".format(item))
                     ok = False
                 else:
-                    out.append("0x{0:02x}".format(value))
+                    items.append((0, value))
             elif ASM_RAW_LABEL.fullmatch(item):
-                out.append(item)
+                items.append((1, item[1:]))
             elif ASM_RAW_HILO.fullmatch(item):
                 m = ASM_RAW_HILO.fullmatch(item)
-                out.append("{0}({1})".format(m.group(1), m.group(2)))
+                items.append((2 if m.group(1) == 'hi' else 3, m.group(2)[1:]))
             else:
                 context.add_error("raw asm: unknown item '{0}' (expected a number 0-255, :name, hi(:name) or lo(:name))".format(item))
                 ok = False
         if ok:
-            context.emit("""
-                .db {0}""".format(", ".join(out)))
+            context.op('ASMB', tuple(items))
 
 @dataclass
 class STATEMENT_RETURN(Instruction):
@@ -1301,8 +1133,7 @@ class STATEMENT_RETURN(Instruction):
             raise CompilerError('return outside a function')
         context.emit_stackhead_down(funcscope.framesize + context.scope.startoffset - funcscope.startoffset,
                                     funcscope.depth)
-        context.emit("""
-                ret""")
+        context.op('RET')
 
 @dataclass
 class EXPRESSION_CALL(Instruction):
@@ -1354,8 +1185,7 @@ class EXPRESSION_CALL(Instruction):
             context.scope.pending = 0
             paramno += 1
 
-        context.emit("""
-                cal :{0}""".format(function_data['label']))
+        context.op('CALL', function_data['name'], ref = function_data['label'])
 
         context.pop_scope('CALL')
 
@@ -1467,8 +1297,9 @@ class FUNCTION_DECLARATION(Instruction):
     def add_code(self, function_data, context):
         context.begin_chunk(function_data['name'])
         context.emit("""
-;FUNCTION {0}
-{1}""".format(function_data['name'], function_data['label'] + ":"))
+;FUNCTION {0}""".format(function_data['name']))
+        context.op('FUNC', function_data['name'], 1 if context.is_global_function(function_data['name']) else 0,
+                   ref = function_data['label'])
         framesize = self.frame_size(function_data)
         context.push_scope('FUNC', framesize)
         self.add_func_params(context, function_data)
@@ -1483,13 +1314,11 @@ class FUNCTION_DECLARATION(Instruction):
         if not ends_with_return:
             context.emit_stackhead_down(framesize, funcscope.depth)
         context.pop_scope('FUNC')
-        if ends_with_return:
-            context.emit("""
+        if not ends_with_return:
+            context.op('RET')
+        context.emit("""
 ;END OF FUNCTION {0}""".format(function_data['name']))
-        else:
-            context.emit("""
-                ret
-;END OF FUNCTION {0}""".format(function_data['name']))
+        context.op('ENDF')
         context.end_chunk()
 
 @dataclass

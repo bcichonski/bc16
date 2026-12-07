@@ -338,9 +338,7 @@ The host writes this stream as `bc --tok` (#130). The reference for the byte cod
 file names and the include rule is [docs/03-compiler.md](../03-compiler.md#token-stream-bc---tok); the decision
 is [C25](../specs/memory/design-decisions.md#c25-the-tok-token-stream-of-bc---tok-130).
 
-**Open for #131:** the binary operators are 17 (`*` … `=`, `!=`) and this table has 16 codes, `40`–`4f`. #130 numbers the
-first 16 as above and `!=` as `50`. The IR's `BIN` (`40`–`4f`) and `BINZ` (`50`–`5f`) codes use the same numbers, so #131
-must lay out the IR operator codes for 17 operators, not reuse these.
+The IR's binary operators use the same 17 numbers (`BIN` `40`–`50`, #131, [C27](../specs/memory/design-decisions.md#c27-the-ir-stack-machine-ir-of-bc---ir-131)).
 
 #### `.IR`: stack-machine IR (BCC2 → BCC3)
 
@@ -350,37 +348,28 @@ list of operations, **each of which is exactly one code template of the host com
 and writes bytes. The file starts with `'I'` and a version byte, then one byte per
 operation plus a fixed payload.
 
-| Byte | Operation | Payload | Code it becomes (host template) |
-|---|---|---|---|
-| `00` | `END` | – | end of the file |
-| `01` | `SYM` | `len name` | no code. Declares B function symbol number k (0, 1, 2… in order): the object symbol `F_name`. Written when a function is first called or defined, so an unused prototype costs nothing |
-| `02` | `SYMA` | `len name` | no code. Declares an assembly label used by raw `asm` (`:poke16`), numbered in the same sequence |
-| `03` | `LINK` | `len name` | no code: becomes a `de` record |
-| `04` | `ADDR` | `kind(1) value(2)` | no code: becomes an `ad` record |
-| `10` | `FUNC` | `sym(2)` | starts a section with its global symbol; no code (0 bytes) |
-| `11` | `ENDF` | – | `ret`, then the function's strings |
-| `12` | `RET` | – | `ret` |
-| `20` | `LDC` | `value(2)` | `mov cs, hi` + `mov ci, lo` |
-| `21` | `LDCD` | `value(2)` | the same into `dsdi`: a constant right operand of a commutative operator |
-| `22` | `LDS` | `len bytes` | `.mv csci, :string`; the bytes go to the string pool |
-| `23` | `LDSD` | `len bytes` | the same into `dsdi` |
-| `24` / `25` | `LDVB` / `LDVW` | `offset(2)` | load a byte / word variable: `mov a, off` + `cal :stackvar8gt8` / `…gt16`, or the long form through `stackvarget8` / `…16` when the offset is ±127 or more |
-| `26` / `27` | `STVB` / `STVW` | `offset(2)` | store `csci` into a byte / word variable (`stackvar8st*`, `stackvarset*`) |
-| `30` | `PUSH` | – | `psh cs` + `psh ci`: keep the left operand |
-| `31` | `POPD` | – | `pop di` + `pop ds`: left operand into `dsdi` (commutative operators) |
-| `32` | `SWAP` | – | `mov ds, cs` + `mov di, ci` + `pop ci` + `pop cs`: right operand into `dsdi`, left back into `csci` (the others) |
-| `40`–`4f` | `BIN` | – | the operator's code; the low digit is the operator, as in `.TOK` (`add csci, dsdi`, `cal :eq16` + …, …) |
-| `50`–`5f` | `BINZ` | – | the same operator when the right operand is the constant 0. The host has shorter code for `>= 0`, `!= 0` and `> 0` |
-| `60` | `DEREF` | – | `#`: `mov ds, cs` + `mov di, ci` + `cal :peek16` |
-| `61` | `NOT` | – | `!` |
-| `62` | `INV` | – | `~`: `not csci` |
-| `70` | `ENTER` | `n(2)` | before a nested call: move `sys_stackhead` forward by n, the bytes already stored for the enclosing call (`stackheadrll8`, or the long form from 127). Also the function prologue (the frame size) |
-| `71` | `LEAVE` | `n(2)` | after a nested call: move it back. Also before `ret` (the frame size) |
-| `72` | `CALL` | `sym(2)` | `cal :F_name` |
-| `80` | `LABEL` | `n(2)` | local label n is here; no code (0 bytes) |
-| `81` | `JZ` | `n(2)` | `mov a, cs` + `or ci` + `jrx z, :n` |
-| `82` | `JMP` | `n(2)` | `xor a` + `jrx z, :n` |
-| `90` | `ASMB` | `count item…` | raw `asm`. An item is `00 byte`, or `01` / `02` / `03` + `sym(2)` for `:name` / `hi(:name)` / `lo(:name)` |
+The host writes this stream as `bc --ir` (#131). The reference for the byte codes, the
+payloads, the templates, the symbol and label rules is
+[docs/03-compiler.md](../03-compiler.md#stack-machine-ir-bc---ir); the decision is
+[C27](../specs/memory/design-decisions.md#c27-the-ir-stack-machine-ir-of-bc---ir-131). The table of this sketch was
+replaced by the real one. What changed against the sketch, and why:
+
+- **ABI v2 (#211):** the frame is addressed from `sys_stackhead` with negative offsets, so `ENTER F` / `LEAVE F` are the
+  prologue and the epilogue and `ENDF` writes no `ret`: a separate `RET` does.
+- **Blocks (#212):** declarations leave nothing in the IR; scopes are only offsets.
+- **`dsdi` loads:** `LDCD` and `LDSD` load a constant or a string into `dsdi` (constant right operand of a commutative operator).
+- **Short variable access (C21, #214):** `LDVB` `LDVW` `STVB` `STVW` are still one op each; the template picks the C21 entry
+  (`vg16_m2`, `vs16_0`, …), the 5-byte short form or the long form from the offset.
+- **Compare with zero (C22, #213):** the sketch's `BINZ` (`50`–`5f`) is gone. The zero forms are separate ops: `GEZ`, `NEZ`,
+  `GTZ`, and `TEST` / `CMP` / `CMPR` / `CMPK` for conditions.
+- **Checked divide (C23, #136):** `DIVC` and `MODC` call `:divc` / `:modc` (divisor 0 allowed); the inline `/` and `%` are `BIN`.
+- **17 `BIN` codes:** `40`–`50`, in the `.TOK` order, with `!=` as `50` (C25).
+- **Conditions and jumps:** there is no `JZ` that tests the value (`mov a, cs` / `or ci` / `jrx z`). The test is `TEST` and the
+  jump is `JZ` `JNZ` `JC` `JNC` (just `jrx`) or `JMP` (`xor a` / `jrx z`).
+- **`FUNC`** has a flags byte (global or local) and `main`'s section gets the entry stub and the cells; `ORV` and `ANDF` are
+  the `||` and `&&` chains; `DEREF` and `PEEK` are `peek16`.
+- **Symbol order:** `SYM` is written for every declared function in declaration order, not at the first call, because the object
+  lists the `.extern` of each prototype the same way (D3 of C27). An unused prototype therefore does cost a `SYM`.
 
 What BCC2 has already done, so BCC3 doesn't have to:
 - **Variables are offsets.** Every local and parameter is an offset from `sys_stackhead`,
@@ -397,9 +386,9 @@ What BCC2 has already done, so BCC3 doesn't have to:
   `PUSH`, b, `SWAP`, `BIN -`. `a + 5` is: a, `LDCD 5`, `BIN +`. This is where the host's
   constant shortcuts are decided, and where B 1.5's C precedence (#18) fixes the order of the
   operations.
-- **Control flow is labels and jumps.** `if` is the condition, `JZ n`, the block, `LABEL n`;
-  with `else` a `JMP` and a second label. `while` is `LABEL a`, the condition, `JZ b`, the
-  block, `JMP a`, `LABEL b`. Labels are numbered per module.
+- **Control flow is labels and jumps.** `if` is the condition (`TEST`, or a comparison op that sets the flags), `JZ n` (or the
+  jump the comparison needs), the block, `LABEL n`; with `else` a `JMP` and a second label. `while` is `LABEL a`, the condition,
+  `JZ b`, the block, `JMP a`, `LABEL b`. Labels are numbered per module.
 - **All checks are done:** undeclared names, wrong argument counts, duplicate locals. BCC3
   reports only its own limits.
 
@@ -415,22 +404,9 @@ What is left for BCC3:
 - **Symbol numbers.** IR symbol numbers aren't object symbol numbers, because the object
   also has the helpers. BCC3 keeps a small table from one to the other.
 
-`word main() { puts("hi"); return 0; }`:
-
-```
-49 01              'I', version 1
-03 05 'STDIO'      LINK, from STDIO.H
-01 04 'main'       SYM 0
-10 00 00           FUNC 0
-01 04 'puts'       SYM 1, at its first call
-22 02 'hi'         LDS "hi"
-27 00 00           STVW 0        the string's address into puts' first parameter
-72 00 01           CALL 1        (no ENTER / LEAVE: main has no frame, and the call is not nested)
-20 00 00           LDC 0
-12                 RET
-11                 ENDF
-00                 END
-```
+The example `word main() { puts("hi"); return 0; }` (with `#heap` and a prototype of `puts`), byte for byte, is in
+[docs/03-compiler.md](../03-compiler.md#stack-machine-ir-bc---ir). The call is not wrapped in `ENTER` / `LEAVE`: main has no frame,
+and the call is not nested.
 
 Expected size: 0.5–1 × the source text. The IR has no `LINE` markers: BCC3's few errors
 name the function.

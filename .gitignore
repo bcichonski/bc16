@@ -139,3 +139,6 @@ src/bc/code/*.basm
 *.bdd
 # token streams (bc --tok writes NAME.tok, #130)
 *.tok
+# IR streams (bc --ir writes NAME.ir, #131) and the bc_ir.py --expand output
+*.ir
+*.ir.basm

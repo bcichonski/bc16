@@ -1387,6 +1387,34 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   ("Token stream") and `src/bcc64/CLAUDE.md` describe it. The `bcc64/bcc` row of `src/bc/code_size.csv` records the flat size
   (D12); the BASM, texted and shared-module rows are not recorded by #106 (their growth is D1's PRE option and D2's formatting).
 
+### C27. The `.IR` stack-machine IR of `bc --ir` (#131)
+- **Purpose:** BCC2 (parser) and BCC3 (code generator) are compared with the host compiler stage by stage. `bc --ir f.b` writes
+  `f.ir` as the oracle for BCC2's output and the input of BCC3, whose `.o` must be byte-identical to `bc --obj`'s.
+- **Context:** the design in `docs/analysis/07-self-hosted-compiler.md` sketched the op table before ABI v2 (#211), blocks (#212),
+  the `dsdi` loads, short variable access (C21, #214), the compare-with-zero forms (C22, #213) and the checked divide (C23, #136);
+  it also had 16 binary codes for 17 operators (C25) and `SYM` at the first use of a function.
+- **Decision:**
+  - **Op layer (D1):** every piece of code text the compiler writes is one op (`Context.op`, table and templates in
+    `src/bc/bc_ir.py`); the op's template is the exact text written before, so every `.basm` is byte-identical. Comment lines
+    (`;FUNCTION`, `;depth`, `;//`) are not ops and stay plain emits. `Context.strict_ops` makes code text outside an op an error.
+  - **Op set (D2):** re-derived from the templates of the live compiler: 17 `BIN` codes (`40`–`50`, the `.TOK` order), the zero
+    forms and the checked divide as separate ops (`GEZ` `NEZ` `GTZ`, `DIVC` `MODC`), `TEST` `CMP` `CMPR` `CMPK`, and the jumps
+    `JZ` `JNZ` `JC` `JNC` `JMP`. One op is one template; only what the payload decides (the form of a variable access, of
+    `ENTER` / `LEAVE`) is left to the reader.
+  - **Symbols (D3):** one `SYM` per declared function in declaration order, as `object_basm()` lists them (a prototype without a
+    body is an `.extern`). This deviates from doc 07's "when a function is first called or defined". `SYMA` is a raw-`asm` label at
+    its first use.
+  - **Object mode (D4):** the IR is that of the object-mode compile (`F_name` symbols, `LINK`, `ADDR`); `--ir` cannot be
+    combined with `--obj`, `--tok` or `--btap`, and the text form `asm "…"` has no IR form.
+  - **Tools (D5):** the decoder, the expander and the dump live in `bc_ir.py` (`--dump`, `--expand`), like `bc81asmc --dump`.
+  - **Identity test (D6, AC1):** the compiler suite compiles the `.TOK` corpus (seven programs, ten libraries) with `--obj` and
+    `--ir`, expands the `.ir`, assembles it under the same module name and compares the `.o` bytes.
+  - The header is `49 01`, payloads of two bytes are big-endian, variable offsets are signed 16-bit.
+- **Usage:** `docs/03-compiler.md`, "Stack-machine IR: `bc --ir`", is the reference for the codes and the rules.
+- **Consequences:** BCC2 and BCC3 (#107, #108) follow the table, the symbol order and the label numbering exactly. A new
+  template in the compiler is a new op in `bc_ir.py`, and the strict switch finds code written outside the layer. The code size of
+  every program is unchanged (a byte-identical `.basm`), so the code-size log is not recorded.
+
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
   variables start at `0x0d80`).

@@ -8,6 +8,7 @@ import tempfile
 import traceback
 from pathlib import Path
 import bc_log
+import bc_ir
 import bc_tok
 from bc_ast import *
 from bc_grammar import program
@@ -22,6 +23,8 @@ heapSegment = 0x3000
 codeLimit = None
 linkNames = []  # #link names of the current compile, first-seen order (written by --obj, #121)
 addrDirectives = []  # #code/#heap/#codelimit of the current compile: (kind, address), source order, repeats kept
+lastContext = None  # the Context of the last compile() (--ir reads its recorded ops, #131)
+irDirectives = []  # the same #link / #addr directives as IR ops (bc_ir), in source order (--ir, #131)
 mainFunctions = set()  # functions whose body is in the main source file, not in an #included file (--obj, D3a)
 linkDir = '.'  # folder of the main source of the current compile: first place a #link NAME.basm module is looked up
 # the library folder (src/bdos): second place a #link NAME.basm module is looked up (flat mode, C14)
@@ -42,6 +45,9 @@ def compile(ast, verbose, obj=False, asm_extensions=False):
         context.main_functions = set(mainFunctions)
         context.addr_directives = list(addrDirectives)
         context.link_names = list(linkNames)
+        context.ir_directives = list(irDirectives)
+    global lastContext
+    lastContext = context
     
     bc_log.trace("{}".format(ast))
     try:
@@ -342,6 +348,7 @@ def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
     global linkDir
     linkDir = defaultdir if defaultdir else '.'
     addrDirectives.clear()
+    irDirectives.clear()
 
     lines = input.splitlines()
     origins = [True] * len(lines)  # True: a line of the main file, False: of an #included file
@@ -362,12 +369,14 @@ def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
         elif directive[0] == 'link':
             if directive[1] not in linkNames:
                 linkNames.append(directive[1])
+                irDirectives.append(('LINK', (directive[1],)))
             bc_log.trace('Link {}'.format(directive[1]))
         elif directive[0] == 'include':
             fname, link = directive[1], directive[2]
             if link is not None:
                 if link not in linkNames:
                     linkNames.append(link)
+                    irDirectives.append(('LINK', (link,)))
                 bc_log.trace('Link {} (from #include {}.b)'.format(link, link))
             bc_log.trace('Including file {}'.format(fname))
             content = read_input_file(os.path.join(defaultdir, fname))
@@ -385,6 +394,7 @@ def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
             else:
                 heapSegment = value
             addrDirectives.append((kind, value))
+            irDirectives.append(('ADDR', (bc_tok.ADDR_KINDS[kind], value)))
             bc_log.trace('{0} was set to 0x{1:04x}'.format(ADDR_SET_TRACE[kind], value))
         i += 1
 
@@ -483,11 +493,15 @@ def main():
         help='Host-only extension: accept the text form asm "..." (an error otherwise; not for shared code)')
     parser.add_argument('--tok', action='store_true',
         help='Only lex: write the .TOK token stream FILE.tok (#130), no .basm')
+    parser.add_argument('--ir', action='store_true',
+        help='Object-mode compile that writes only the .IR stack-machine file FILE.ir (#131), no .basm/.o')
     args = parser.parse_args()
     if args.obj and args.btap:
         parser.error('--obj cannot be combined with --btap')
     if args.tok and (args.obj or args.btap):
         parser.error('--tok cannot be combined with --obj or --btap')
+    if args.ir and (args.obj or args.tok or args.btap):
+        parser.error('--ir cannot be combined with --obj, --tok or --btap')
     infile = args.infile
     verbose = args.verbose
     bc_log.configure(verbose, infile)
@@ -502,10 +516,14 @@ def main():
         if not verbose:
             bc_log.info('bc: {0} -> {1}'.format(infile, outfile))
         return
+    if args.ir:
+        irfile = Path(infile).with_suffix('.ir')
+        if irfile.exists():
+            irfile.unlink()  # no stale .ir is left behind when this run fails
     bc_log.trace('Reading input file {}'.format(infile))
     input = read_input_file(infile)
-    input = preprocess(input, verbose, os.path.dirname(infile), args.obj, args.asm_extensions)
-    if(verbose):
+    input = preprocess(input, verbose, os.path.dirname(infile), args.obj or args.ir, args.asm_extensions)
+    if(verbose and not args.ir):
         infilegen = Path(infile).with_suffix(".genb")
         bc_log.trace('Saving generated input file to {0}'.format(infilegen))
         save_output_file(infilegen, input)
@@ -517,8 +535,20 @@ def main():
         sys.exit(1)
 
     bc_log.trace('Generating code')
-    output = compile(ast, verbose, args.obj, args.asm_extensions)
+    output = compile(ast, verbose, args.obj or args.ir, args.asm_extensions)
     source = Path(infile)
+    if args.ir:
+        try:
+            data = bc_ir.encode_context(lastContext)
+        except bc_ir.IrError as ex:
+            bc_log.error(str(ex))
+            sys.exit(1)
+        bc_log.trace('Saving IR file {}'.format(irfile))
+        with open(irfile, 'wb') as file_handle:
+            file_handle.write(data)
+        if not verbose:
+            bc_log.info('bc: {0} -> {1}'.format(infile, irfile))
+        return
     outfile = source.with_name(source.stem + '.obj.basm') if args.obj else source.with_suffix(".basm")
     bc_log.trace('Saving output file {}'.format(outfile))
     header = "; generated by bc from {0} - do not edit\n".format(source.name)
