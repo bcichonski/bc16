@@ -264,8 +264,8 @@ removed with `rm -f`, or `BDOS.SYS` is shorter than its slot, those sectors are 
 
 When the catalog is read (`bdio_fcat_read`, run on every drive change), bdio finds:
 
-- **First free entry:** the first catalog entry with length 0. The scan stops there. `rm` keeps the catalog
-  compact by moving the last entry into the hole, so the first empty entry is the end.
+- **First free entry:** the first catalog entry with length 0. The scan stops there. `bdio_fdelete` and `rm` keep the
+  catalog compact by moving the last entry into the hole, so the first empty entry is the end.
 - **Free sectors:** the number of free sectors in the allocatable area, kept as a word
   (`BDIO_VAR_FCAT_TOTALFREE`, `0x0d8c`). `ls` prints this figure.
 - **Append position:** the maximum of start + length over all used entries, in linear sectors, as bdio keeps it
@@ -296,7 +296,9 @@ sectors there), so gaps count too. On a disc without gaps it equals 2048 minus t
 sector, as before #41.
 
 Not part of #41: `DEFRAG` (moving files to close the gaps) is a follow-up. Creating a file while the write
-handle is open is not supported; no caller does it, and it is not guarded.
+handle is open is not supported; no caller does it, and it is not guarded. Deleting a file while a write handle is open is
+not supported either: the handle's `fclose` writes its length into its stored catalog row, and a delete may have moved that
+row. No caller does it, and it is not guarded.
 
 **Discs made before #37.** `os.bdd` discs copied before #37 number only catalog entries 0–15, and entries 16–247 hold 0. bdio takes the first empty entry's number byte as the slot for a new file, so on such a disc the 17th file gets entry number 0 and overwrites the entry of `BOOTSECT.BIN`. The disc still boots, but its catalog is corrupted. Re-make the disc (`format` from a new system disc, or a copy of the new `os.bdd`), or keep it at 16 files or fewer. Discs made by `format` and the `src/os.bdd` built now number all 248 entries and are not affected.
 
@@ -325,7 +327,7 @@ In B, `#include bdosh.b` and use the wrappers:
 | `0x13` | `bdio_fbinwrite(h, Pbuf, sectors)` | write whole sectors | sectors written |
 | `0x14` | `bdio_fcreate(Pname, attribs)` | new catalog entry | `0` or error |
 | `0x15` | `bdio_fclose(h)` | flushes and updates the catalog entry | status |
-| `0x16` | `bdio_fdelete(Pname)` | remove the catalog entry | status |
+| `0x16` | `bdio_fdelete(Pname)` | remove the catalog entry and keep the catalog compact (the last entry moves into the hole) | status |
 | `0x17` | `bdio_fsetattr(Pname, attribs)` | change attributes | status |
 | `0x18` | `bdio_fbinbufread(h, Pbuf, bytes)` | buffered byte-count read (the length goes through `0x0d92`) | bytes copied, `1..length` (`0` = EOF, `length` 0, or not buffered) |
 | `0x19` | `bdio_fbinbufwrite(h, Pbuf, bytes)` | buffered byte-count write | bytes accepted (`length`; `0` = not buffered) |
@@ -802,9 +804,8 @@ deleted, so no `.TOK` is left behind.
 - `#define` table 5,120 bytes (the corpus needs 4,152 bytes, 165 defines, `texted`); identifier table 5,120 bytes, 256 names of
   up to 15 characters (the corpus needs 160 identifiers); LINK list 256 bytes, 16 names. Numbers are at most `0xffff`.
 - Only `NAME.TOK` is written, and it is written through the buffered write handle.
-- **Catalog hole (#247).** A failed compile deletes its unfinished `NAME.TOK` with `bdio_fdelete`, which does not compact the
-  catalog. A later catalog scan stops at that empty entry, so files after it are not found until the catalog is compacted.
-  This is a BDOS issue (#247), not BCC's; the BASM and BLINK error paths behave the same way.
+- **Deletes.** A failed compile deletes its unfinished `NAME.TOK`. A delete keeps the catalog compact (D21), so files listed
+  after the deleted one stay findable in the same session.
 
 ## The compiler, pass 2: `bcc2`
 
@@ -847,9 +848,8 @@ printed when it succeeds.
 - Identifiers: 256 names in 3,072 bytes of names (the corpus needs 160 names, 1,696 bytes). Functions: 128 entries (the corpus has at
   most 71). Parameter names: a pool of 384 bytes (the corpus needs 129). Expression arena: 64 nodes per statement. Statement strings:
   384 bytes. The constants and the memory map are in [`src/bcc64/bcc2.h`](../src/bcc64/bcc2.h).
-- **Catalog hole (#247).** Deleting `NAME.TOK` (and an unfinished `NAME.IR`) with `bdio_fdelete` does not compact the catalog, so a
-  file listed after the deleted entry is not found again in the same session. The tests read results back after the session. #247
-  must be fixed before `bcc3` runs after `bcc2` in one session (#108).
+- **Deletes.** Deleting `NAME.TOK` (and an unfinished `NAME.IR`) keeps the catalog compact (D21), so a file listed after the
+  deleted entry stays findable in the same session, and `bcc3` can run after `bcc2` in one session (#108).
 
 ## Building the system disc
 

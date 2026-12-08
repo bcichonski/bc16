@@ -1371,7 +1371,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     includes are read as given. BASM's behaviour is unchanged.
   - **Errors:** each is `NAME.EXT:line: error: text` through RDR/PRE, with the file and line of the offending line (line 0 for a
     main file that is not found). The compile stops, every handle is closed and the unfinished `NAME.TOK` is deleted, so no
-    `.TOK` is left. The BDOS catalog hole that a delete can leave is not fixed here (#247).
+    `.TOK` is left. The BDOS catalog hole that a delete can leave is not fixed here (#247). Fixed by #247 (D21).
   - **Capacities (D7):** the `#define` table 5,120 bytes, the identifier table 5,120 bytes (256 names; the corpus needs 160 names,
     1,696 bytes), the LINK list 256 bytes (16 names). They are the constants of `bcc.h`.
   - **Size and speed (D8, D5):** `BCC.PRG` is 20,836 bytes linked (flat 20,842), 9,804 bytes under the 30,640-byte hard budget
@@ -1382,7 +1382,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Trade-offs:** BCC writes the `.TOK` only, so the compile cannot run on the BC64 yet (BCC2, BCC3 and chaining are later).
   Identifiers are interned over the whole compile, so the token bytes depend on the header order, as they do on the host.
   Because BDOS's delete leaves a catalog hole (#247), a failed compile with an old `NAME.TOK` can hide the files after it until
-  the catalog is compacted.
+  the catalog is compacted. Fixed by #247 (D21).
 - **Consequences:** `docs/05-bdos.md` ("The compiler: `bcc`"), `docs/06-bcc64.md` (BCC section), `docs/03-compiler.md`
   ("Token stream") and `src/bcc64/CLAUDE.md` describe it. The `bcc64/bcc` row of `src/bc/code_size.csv` records the flat size
   (D12); the BASM, texted and shared-module rows are not recorded by #106 (their growth is D1's PRE option and D2's formatting).
@@ -1448,7 +1448,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     cannot be named in a body; duplicate parameters are checked on the first declaration.
 - **Trade-offs:** BCC2 deletes its `NAME.TOK`, and BDOS's delete leaves a catalog hole (#247), so within one session a file listed
   after the deleted entry is not found again until the catalog is compacted. #247 must be fixed before BCC3 (#108) runs after BCC2
-  in one session. No BDOS change is made here.
+  in one session. No BDOS change is made here. Fixed by #247 (D21).
 - **Consequences:** `docs/05-bdos.md` ("The compiler, pass 2: `bcc2`"), `docs/06-bcc64.md` (BCC2 section), `docs/03-compiler.md`
   ("Stack-machine IR") and `src/bcc64/CLAUDE.md` describe it. The `bcc64/bcc2` row of `src/bc/code_size.csv` records the size.
 
@@ -1829,6 +1829,28 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `ls` on an empty disc shows 1,856 free sectors (`0740`);
   - the file buffers move down to `0x5c00` and the 256-byte used-sector map sits at `0x5e00` (G2, D12); bdos code must end below `0x5c00`.
 - **Trade-offs:** a 128 KB image from an older release is not supported; reads past its end return whatever the host file gives. The roadmap row 48k in doc 08 still says old images keep working; the status PR that follows fixes it. Addressing beyond 128 tracks (#40, linear 80 × 32) is a later geometry change.
+
+### D21. bdio_fdelete keeps the catalog compact (#247)
+- **Purpose:** a delete must not hide the files listed after the deleted one for the rest of the session. BCC, BCC2, BASM,
+  BLINK and `rm` all delete files, so the rule belongs in bdio, not in each tool.
+- **Rationale:** every catalog scan stops at the first entry with length 0, and the free-entry logic treats the first empty
+  entry as the end of the catalog. So a delete keeps the used entries contiguous, the rule `rm` already followed. Chosen over
+  making the scans skip zero-length rows, because bdio, BLINK's catalog reads, the host `read_catalog` and `ls` all rely on
+  "first empty entry = end", and over a fix in each tool, because five tools delete.
+- **Usage:**
+  - the delete finds the last used entry L with a fresh catalog scan, not from `BDIO_VAR_FCAT_FREEENTRY`, which a drive change
+    may have made stale;
+  - if the deleted entry is L, its row gets length 0. Otherwise its row takes L's record (start track and sector, length,
+    attributes, name), the entry number byte stays with its row, and row L gets length 0. Only the sectors that change are
+    written;
+  - the delete leaves `BDIO_VAR_FCAT_FREEENTRY` at the new end, so a later `fcreate` or `ls` sees the compact catalog;
+  - the delete uses the scan buffer and the temp sector buffer, not the file buffers or the used-sector map;
+  - `rm` calls `bdio_fdelete` and has no compaction code of its own. The return codes are unchanged.
+- **Trade-offs:**
+  - a write handle must not be open during a delete: its `fclose` writes its length into its stored catalog row, which the
+    delete may have moved. This is documented, not guarded, and no caller does it;
+  - a catalog that already has a hole (from an older build) is not repaired. The delete still works on it, but only the files
+    before the hole can be found.
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).

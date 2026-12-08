@@ -10,11 +10,9 @@
 #include stdio.h
 #link stdio
 
-#define FCATBUF_ADDR 0xf800
 #define INFILEBDIONAME_ADDR 0xf7f0
 #define MODE_HELP 0x10
 #define MODE_FORCE 0x20
-#define FCAT_COPY_ADDR 0xf7c0
 
 byte remove(byte sourcedrive, word Psourcefileext, byte options)
 {
@@ -24,18 +22,7 @@ byte remove(byte sourcedrive, word Psourcefileext, byte options)
     byte fHandleIn;
     byte result;
     word Pfcatentry;
-    word PfcatlastEntry;
-    word tracksector;
-    byte fcattrack;
-    byte fcatsector;
-    byte fcatentryno;
-    byte fcatLastEntryNo;
-    byte fcatsectors;
-    byte fcattrack2;
-    byte fcatsector2;
 
-    //printf("removing %s:%s with options %x...%n",
-    //    getdriveletter(sourcedrive), Psourcefileext, options);
     activeDrive <- bdio_getdrive();
     currentDrive <- changeDriveIfNeeded(activeDrive, sourcedrive, FALSE);
 
@@ -43,10 +30,8 @@ byte remove(byte sourcedrive, word Psourcefileext, byte options)
     if(fHandleIn < BDIO_FOPEN_FNAME_NOTFOUND)
     {
         Pfcatentry <- #(BDIO_VAR_FCAT_PLASTFOUND);
-        fcatentryno <- peek8(Pfcatentry + BDIO_FCAT_ENTRYOFF_NUMBER);
         fAttribsIn <- peek8(Pfcatentry + BDIO_FCAT_ENTRYOFF_ATTRIBS);
-        fcattrack2 <- peek8(BDIO_VAR_FCAT_SCAN_TRACK);
-        fcatsector2 <- peek8(BDIO_VAR_FCAT_SCAN_SECT);
+        bdio_fclose(fHandleIn);
 
         if((options != MODE_FORCE) && (fAttribsIn & BDIO_FILE_ATTRIB_SYSTEM))
         {
@@ -54,88 +39,12 @@ byte remove(byte sourcedrive, word Psourcefileext, byte options)
         }
         else
         {
-            fcatLastEntryNo <- peek8(BDIO_VAR_FCAT_FREEENTRY) - 1;
-            if(fcatentryno = fcatLastEntryNo)
-            {
-                poke8(Pfcatentry + BDIO_FCAT_ENTRYOFF_SECTLEN, 0x00);
-                result <- bdio_writesect(fcattrack2, fcatsector2,
-                    BDIO_TAB_SCANSECTBUF);
-            }
-            else 
-            {
-                fcatsector <- fcatLastEntryNo >> 3;
-                tracksector <- bdio_tracksector_add(BDIO_FCAT_STARTTRACK,
-                    BDIO_FCAT_STARTSECTOR, fcatsector);
-                fcattrack <- tracksector >> 8;
-                fcatsector <- tracksector & 0xff;
-
-                result <- bdio_readsect(fcattrack, fcatsector, FCATBUF_ADDR);
-
-                if(result = FDD_RESULT_OK)
-                {
-                    Pfcatentry <- (fcatLastEntryNo & 0x07) << 4;
-                    Pfcatentry <- FCATBUF_ADDR + Pfcatentry;
-
-                    //copy fcat record without fno to temp buf
-                    memcpy(Pfcatentry + 1, FCAT_COPY_ADDR,
-                        BDIO_FCAT_ENTRY_LENGTH - 1);
-                    poke8(Pfcatentry + BDIO_FCAT_ENTRYOFF_SECTLEN, 0x00);
-
-                    if ((fcatsector = fcatsector2) && (fcattrack = fcattrack2))
-                    {
-                        Pfcatentry <- #(BDIO_VAR_FCAT_PLASTFOUND);
-                        result <- peek8(Pfcatentry + BDIO_FCAT_ENTRYOFF_NUMBER);
-                        Pfcatentry <- (result & 0x07) << 4;
-                        Pfcatentry <- FCATBUF_ADDR + Pfcatentry;
-
-                        memcpy(FCAT_COPY_ADDR, Pfcatentry + 1,
-                            BDIO_FCAT_ENTRY_LENGTH - 1);
-
-                        result <- bdio_writesect(fcattrack, fcatsector,
-                            FCATBUF_ADDR);
-
-                        if(result != FDD_RESULT_OK)
-                        {
-                            printf("error while saving fcat update: %x%n",
-                                result);
-                        }
-                    }
-                    else 
-                    {
-                        result <- bdio_writesect(fcattrack, fcatsector,
-                            FCATBUF_ADDR);
-                        if(result = FDD_RESULT_OK)
-                        {
-                            Pfcatentry <- #(BDIO_VAR_FCAT_PLASTFOUND);
-                            memcpy(FCAT_COPY_ADDR, Pfcatentry + 1,
-                                BDIO_FCAT_ENTRY_LENGTH - 1);
-
-                            result <- bdio_writesect(fcattrack2, fcatsector2,
-                                BDIO_TAB_SCANSECTBUF);
-
-                            if(result != FDD_RESULT_OK)
-                            {
-                                printf("error while saving fcat update: %x%n",
-                                    result);
-                            }
-                        }
-                        else
-                        {
-                            printf("error while saving fcat update: %x%n",
-                                result);
-                        }
-                    }
-                }
-            }
-            
-
+            result <- bdio_fdelete(Psourcefileext);
             if(result != FDD_RESULT_OK)
             {
                 printf("error: %x%n", result);
-            }    
-        }  
-
-        bdio_fclose(fHandleIn);
+            }
+        }
     }
     else
     {
