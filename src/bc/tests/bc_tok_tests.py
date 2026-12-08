@@ -102,14 +102,16 @@ class LexTests(unittest.TestCase):
 
     def test_string_of_255_bytes_is_str(self):
         text = 'x' * 255
-        self.assertEqual([('STR', text)], lex('"' + text + '"'))
+        with self.assertRaises(TokError):
+            lex('"' + text + '"')  # D17: the source limit is 254 bytes; the format still holds it
         data = stream(('STR', text))
         self.assertEqual(b'\x07\xff' + text.encode(), body(data))
         self.assertIn(('STR', text), decode(data))
 
     def test_string_of_256_bytes_is_strw(self):
         text = 'y' * 256
-        self.assertEqual([('STR', text)], lex('"' + text + '"'))
+        with self.assertRaises(TokError):
+            lex('"' + text + '"')  # D17
         data = stream(('STR', text))
         self.assertEqual(b'\x09\x01\x00' + text.encode(), body(data))
         self.assertIn(('STR', text), decode(data))

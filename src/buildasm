@@ -1,11 +1,11 @@
 #!/bin/bash
-# Builds the BC64 toolchain programs BASM.PRG, BASM2.PRG, BLINK.PRG, BCC.PRG and BCC2.PRG (src/bcc64) in the ignored staging folder build/asm.
+# Builds the BC64 toolchain programs BASM.PRG, BASM2.PRG, BLINK.PRG, BCC.PRG, BCC2.PRG and BCC3.PRG (src/bcc64) in the ignored staging folder build/asm.
 # The host compiler resolves #include relative to the main file, so the bdos libraries and the bcc64 sources
 # are copied into one folder and compiled there (the way the e2e tests do), together with the bdos library
 # objects (bdos/*.o, built by buildos). The bcc64 libraries (rdr pre bofw basmi) are compiled with bc --obj and
 # the hand-written modules (basma basm2a) assembled with bc81asmc --obj there; then ./bcl links basm and basm2
-# into build/asm/basm.prg and build/asm/basm2.prg (the sources in basm.bddmanifest), and blink, bcc and bcc2 into build/asm/blink.prg,
-# build/asm/bcc.prg and build/asm/bcc2.prg (bcc.bddmanifest). Called by buildapps.
+# into build/asm/basm.prg and build/asm/basm2.prg (the sources in basm.bddmanifest), and blink, bcc, bcc2 and bcc3 into build/asm/blink.prg,
+# build/asm/bcc.prg, build/asm/bcc2.prg and build/asm/bcc3.prg (bcc.bddmanifest). Called by buildapps.
 # Pick the Python interpreter: winpty python on Git Bash (Windows), else python3, else python.
 if command -v winpty >/dev/null 2>&1; then
     PY="winpty python"
@@ -64,6 +64,10 @@ check_exit_code $?
 
 echo building bcc2...
 ./bcl ./build/asm/bcc2
+check_exit_code $?
+
+echo building bcc3...
+./bcl ./build/asm/bcc3
 check_exit_code $?
 
 echo done!

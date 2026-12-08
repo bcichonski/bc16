@@ -140,7 +140,22 @@ byte basm2_form(byte index, word Pname)
     byte high;
 
     //10 characters per form, see basm2.h (src/tests/test_basm2_forms.py checks the table against bc8183_isa.FORMS)
-    P <- "00        1adb      2ab0      3ad0      4cb0      8a        9a        50ca      58a0      51ca      58a1      52ca      58a2      53ca      58a3      54ca      58a4      55ca      58a5      56ca      58a6      57        5D        5E        59a0      5Aa0      5Ba0      5Ca0      5FA0c0hfdb5FA8cd    5FA1c0hfdb5FA9cd    5FA2c0hfdb5FAAcd    5FA3c0hfdb5FABcd    5FA4c0hfdb5FACcd    5FB2c0hfdb5FBAcd    5FB3c0hfdb5FBBcd    5FB4c0hfdb5FBCcd    5FB5c000db5FBDcd    5FB6c000db5FBEcd    5FADc0    5FAEc0    5FB7c0    6a0d      6tj       7ak       7tb0      E1a0m     E2tb      A8n       A0c0      A9m       A1ca      B0        F0        C0ab      C8ab      D8ab      Dadb      1cq1a00   " + (index * 10);
+    //the table is split into literals of at most 254 characters: forms 0-24, 25-49 and 50-67 (and .mv)
+    if(index < 25)
+    {
+        P <- "00        1adb      2ab0      3ad0      4cb0      8a        9a        50ca      58a0      51ca      58a1      52ca      58a2      53ca      58a3      54ca      58a4      55ca      58a5      56ca      58a6      57        5D        5E        59a0      " + (index * 10);
+    }
+    else
+    {
+        if(index < 50)
+        {
+            P <- "5Aa0      5Ba0      5Ca0      5FA0c0hfdb5FA8cd    5FA1c0hfdb5FA9cd    5FA2c0hfdb5FAAcd    5FA3c0hfdb5FABcd    5FA4c0hfdb5FACcd    5FB2c0hfdb5FBAcd    5FB3c0hfdb5FBBcd    5FB4c0hfdb5FBCcd    5FB5c000db5FBDcd    5FB6c000db5FBEcd    5FADc0    5FAEc0    " + ((index - 25) * 10);
+        }
+        else
+        {
+            P <- "5FB7c0    6a0d      6tj       7ak       7tb0      E1a0m     E2tb      A8n       A0c0      A9m       A1ca      B0        F0        C0ab      C8ab      D8ab      Dadb      1cq1a00   " + ((index - 50) * 10);
+        }
+    }
     half <- 0;
     high <- 0;
     i <- 0;

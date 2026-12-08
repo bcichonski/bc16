@@ -1,0 +1,126 @@
+{
+  "ticket": "108",
+  "checkout_path": "/c/workspace/bc16-108",
+  "branch": "ai/feature/108-bcc3-b-compiler-on-the-bc64-pass-3",
+  "tools": {
+    "github_mcp": true,
+    "gh": true,
+    "ci_logs": "gh",
+    "ci_rerun": "gh"
+  },
+  "phases": {
+    "review_story": {
+      "status": "done"
+    },
+    "spec_plan": {
+      "status": "done",
+      "plan_file": "/c/workspace/bc16-108/docs/specs/plans/108-Bcc3-B-Compiler-on-the-Bc64-Pass-3.md",
+      "revision": "A5",
+      "amendments": [
+        {
+          "id": "A1",
+          "source": "implementation",
+          "requested_by": "owner",
+          "requests": [
+            "missing-task — file tools on bcc.bdd (CAT) and basm.bdd (LS CP RM CAT, no TEXTED) — owner in session",
+            "test-conflict — test_e2e_bcc_disc catalog list — owner decision D16"
+          ],
+          "result": "A1 — FINAL — both accepted; added T6; T5 amended",
+          "status": "done"
+        },
+        {
+          "id": "A2",
+          "source": "implementation",
+          "requested_by": "owner",
+          "requests": [
+            "wrong-fact — 255-byte string limit vs BofWriter split",
+            "missing-task — split long strings in bcc3.b"
+          ],
+          "result": "A2 — FINAL — both accepted; added T7 (D17)",
+          "status": "done"
+        },
+        {
+          "id": "A3",
+          "source": "implementation",
+          "requested_by": "owner",
+          "requests": [
+            "contradiction — keep 254 limit, drop A2 split",
+            "missing-task — limit in bc/BCC/BCC3",
+            "missing-task — split basm/basm2 tables",
+            "test-conflict — bc_tok lex lines, bcc2 probe, basm2 forms regex"
+          ],
+          "result": "A3 — FINAL — all accepted; T7 amended, T8 added",
+          "status": "done"
+        },
+        {
+          "id": "A4",
+          "source": "implementation",
+          "requested_by": "T7",
+          "requests": [
+            "test-conflict — test_bcc2_probe_ops >=256 LDS"
+          ],
+          "result": "A4 — FINAL — accepted; T7 Tests to modify",
+          "status": "done"
+        },
+        {
+          "id": "A5",
+          "source": "implementation",
+          "requested_by": "T7",
+          "requests": [
+            "test-conflict — bc_ir_expand_tests 300-byte literal",
+            "wrong-fact — BCC check unreachable (80-char lines)"
+          ],
+          "result": "A5 — FINAL — both accepted; T7 amended (no BCC check)",
+          "status": "done"
+        }
+      ]
+    },
+    "implementation": {
+      "status": "blocked",
+      "base_refs": {
+        "bc16": "bf2ec846402400ed885021e356079b5a0ebf9597"
+      },
+      "reason": "T7 Blocked (SPEC: test-conflict src/tests/test_e2e_bcc64_blink.py::BlinkHelloTests.test_blink_hello_equals_blink_py_and_runs uses a 300-byte literal that D17 (owner A3) rejects); third Blocked(SPEC) amendment in a row without a verification round (A4, A5 used) — grind cap; only the owner can lift it. T4 (AC2/AC3/AC5/AC6 link + full session) and T5 (docs) not started."
+    },
+    "verification": {
+      "status": "pending",
+      "round": 0,
+      "max_rounds": 3,
+      "history": []
+    },
+    "finalize": {
+      "status": "in_progress",
+      "pr_urls": [],
+      "mode": "bail-out"
+    },
+    "pr_monitor": {
+      "status": "pending",
+      "repos": {}
+    }
+  },
+  "github": {
+    "repo": "bcichonski/bc16",
+    "story_issue": 108,
+    "story_points_estimated": true,
+    "story_moved_to_development": true,
+    "estimates_posted": true,
+    "estimates": [
+      {
+        "kind": "BE",
+        "repo": "bc16",
+        "estimate_hours": 4,
+        "done_hours": 2.4
+      }
+    ],
+    "sub_issues": [],
+    "pending_writes": []
+  },
+  "notes": [
+    "gh works via GH_TOKEN=$GITHUB_PERSONAL_ACCESS_TOKEN; checks API may 403 -> gh run list/view",
+    "worktree ../bc16-108 cut from origin/master bf2ec84; all deps (#104 #105 #107 #118 #121 #211-#214 #216 #247) closed",
+    "points:13 calibrated on #106/#107 (13 each)",
+    "Warning: plan retention skipped deleting 60-Fdd-Host-Write-Error-Returns-Status-0xe3.md (no docs/CHANGELOG.md entry); run the changelog generator",
+    "A1: owner asked mid-run (2026-12-08) for ls/cp/rm/cat on bcc and basm discs; reading: no texted on basm",
+    "Blocked(SPEC) amendments in a row without a 3b round: 2 (A4, A5) — cap reached; a third would bail out"
+  ]
+}

@@ -15,10 +15,12 @@ BDOS.SYS      bdos/bdos.prg             SR   role=system at=2/0 max=160
 LS.PRG        bdos/ls.prg               SRX  at=12/0
 CP.PRG        bdos/cp.prg               SRX
 RM.PRG        bdos/rm.prg               SRX
+CAT.PRG       bdos/cat.prg              SRX
 TEXTED.PRG    bdos/texted.prg           RX
 BLINK.PRG     build/asm/blink.prg       RX
 BCC.PRG       build/asm/bcc.prg         RX
 BCC2.PRG      build/asm/bcc2.prg        RX
+BCC3.PRG      build/asm/bcc3.prg        RX
 # The runtime and the library objects (a program's #include X.b reads X.h and links X.o).
 RUNTIME.O     bc/runtime.o              R
 STD.O         bdos/std.o              R

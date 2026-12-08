@@ -89,7 +89,7 @@ class IrExpandTests(unittest.TestCase):
                               'word main() { asm 0xea, :F_g, hi(:ext_tab), lo(:ext_tab), :F_main; return g(); }\n')
 
     def test_strings_short_long_and_in_dsdi(self):
-        long = 'x' * 300
+        long = 'x' * 254
         self.assertSameObject('#heap 0x3000\nword puts(word s);\n'
                               'word main() {{ puts("a"); puts("{0}"); return "b" + (1 + "d"); }}\n'
                               'word other() {{ puts("c"); return 0; }}\n'.format(long))

@@ -362,8 +362,16 @@ byte basm_match(byte mn, byte nops)
 
     //entries of 4 characters grouped by mnemonic: the mnemonic, '0' + the index, two shape codes or blanks. The index is
     //the form id in FORMS order (24-27 are never emitted), then .org .db .mv .def .global .extern .sect (67-73)
-    P <- "A0  B1RBB2RRB3RMB4MRC5R D6R E7B E8R ELPWEMPQF9B F:R FNPWFOPQG;B G<R GVPWGWPQH=B H>R HXPWHYPQI?B I@R IZPWI[PQJAB JBR J\PBJ]PQKCB KDR K^PBK_PQLEA LbP MFA M`P NGA NaP OPPWOQPQPRPWPSPQQTPWQUPQRcTCRdTLSeTLSfTRTgTLThTJUiL UjC VkL VlC Wm  Xn  YoRNYpRHZqHRZrOB[sW \tV ]uYL^vDW_wD `xD ayD ";
-    P <- P + ((peek8("01567;?CGKOSUWY[]_acegijkmopqrstu" + mn) - '0') * 4);
+    //the literals are at most 254 characters long, the second one holds the mnemonics from entry 63 on
+    index <- peek8("01567;?CGKOSUWY[]_acegijkmopqrstu" + mn) - '0';
+    if(index < 63)
+    {
+        P <- "A0  B1RBB2RRB3RMB4MRC5R D6R E7B E8R ELPWEMPQF9B F:R FNPWFOPQG;B G<R GVPWGWPQH=B H>R HXPWHYPQI?B I@R IZPWI[PQJAB JBR J\PBJ]PQKCB KDR K^PBK_PQLEA LbP MFA M`P NGA NaP OPPWOQPQPRPWPSPQQTPWQUPQRcTCRdTLSeTLSfTRTgTLThTJUiL UjC VkL VlC Wm  Xn  YoRNYpRHZqHRZrOB" + (index * 4);
+    }
+    else
+    {
+        P <- "[sW \tV ]uYL^vDW_wD `xD ayD " + ((index - 63) * 4);
+    }
     while(peek8(P) = (mn + 'A'))
     {
         //nops shapes: the character at 1 + nops is a shape (or the index) and the one after it a blank
