@@ -56,6 +56,7 @@ DECIMAL = re.compile(r'[1-9][0-9]*|0')
 MAX_WORD = 0xffff
 MAX_LEN = 255  # one-byte length: names, short strings
 MAX_STRING = 0xffff  # two-byte length: STRW
+MAX_LITERAL = 254  # longest string literal of the language (D17, #108); the formats keep the wider bounds
 
 
 class TokError(Exception):
@@ -120,7 +121,8 @@ def lex(text):
             if end < 0:
                 raise TokError('unterminated string: {0}'.format(text[pos:]))
             literal = text[pos + 1:end]
-            _bytes(literal, 'string', MAX_STRING)
+            if len(_bytes(literal, 'string', MAX_STRING)) > MAX_LITERAL:
+                raise TokError('string longer than {0} bytes'.format(MAX_LITERAL))
             tokens.append(('STR', literal))
             pos = end + 1
         else:

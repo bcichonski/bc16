@@ -47,7 +47,7 @@ class Bcc2ProbeOpsTests(unittest.TestCase):
         self.assertTrue(any(p[0] >= 127 for p in by_name["ENTER"]))
         self.assertTrue(any(p[0] >= 127 for p in by_name["LEAVE"]))
         self.assertTrue(any(p[0] <= -127 for p in by_name["LDVW"] + by_name["STVW"]))
-        self.assertTrue(any(len(p[0]) >= 256 for p in by_name["LDS"]))
+        self.assertTrue(any(len(p[0]) == 254 for p in by_name["LDS"]))
         self.assertEqual({0, 1, 2}, {p[0] for p in by_name["ADDR"]})
         self.assertEqual({0, 1, 2, 3}, {kind for p in by_name["ASMB"] for kind, _ in p[0]})
         self.assertIn("SYMA", by_name)

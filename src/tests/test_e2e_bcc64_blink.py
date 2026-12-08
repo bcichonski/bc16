@@ -1,7 +1,7 @@
 """E2E: BLINK, the linker on the BC64 (#105 T1, area bcc64).
 
 A = bcc.bdd (BLINK.PRG, RUNTIME.O, the library objects), B = a copy of work.bdd with HELLO.O, built on the host from a
-small hello.b with `bc --obj`; its main section, with a 300-byte string, ends with two CODE records back to back.
+small hello.b with `bc --obj`; its main section, with a 254-byte string, ends with two CODE records back to back.
 After `b:`, `blink hello` writes HELLO.PRG on B. It must equal the image blink.py links from the same
 objects (G17, Decision 3 of the plan), and the report line must carry blink.py's size, kept and dropped counts.
 bdio prints a progress dot every 8 sectors, so the report and error lines are found by pattern.
@@ -36,7 +36,7 @@ byte main()
     putdecwnl(42);
     puts(LONG);
 }
-""".replace(b"LONG", b'"' + b"0123456789" * 30 + b'"')
+""".replace(b"LONG", b'"' + b"0123456789" * 25 + b"0123" + b'"')
 REPORT = re.compile(rb"blink: HELLO -> HELLO\.PRG, (\d+) bytes, (\d+) sections kept, (\d+) dropped")
 
 

@@ -123,6 +123,10 @@ takes; assigning to a `byte` stores the low byte. Types aren't checked otherwise
 - `"string"`: there are no escapes. The string goes into the data segment with a `0x00`
   terminator, and the expression evaluates to its address.
 - There are no negative literals and no unary minus.
+- **Length (D17, #108).** A string is at most **254 bytes**, so one line of the object is one unit. The host `bc` rejects a
+  longer one in every mode (flat, `--obj`, `--tok`, `--ir`) with `<file>: error: string longer than 254 bytes` (exit code 1, no
+  output file). BCC has no check of its own: its source lines are at most 80 characters, so it cannot receive one. BCC3 rejects one
+  in a hand-made `.IR` with `NAME.IR: error: <function>: string longer than 254 bytes`.
 
 ### Operators
 
@@ -309,6 +313,9 @@ cd src && ./bcl bdos/helloworld                       # the two commands above i
 - **No `main` is allowed.** A module without `main` is a valid object and needs no `#heap`; a link needs `F_main` in one of
   its modules, and `blink.py` reports the error then.
 - **Flat mode is unchanged** for a program with no `#link`ed module: without `--obj` the output is the same as before, and `bc81asmc` builds the same `.btap`. A `#link` that finds a module adds its used sections (C14).
+- **On the BC64 (#108).** `bcc3 [d:]name` (C29) turns the `.IR` of `bc --ir` into the `NAME.O` that this section describes, byte for
+  byte for the corpus; `bc --obj` is its oracle. The chain on the BC64 is `bcc`, `bcc2`, `bcc3`, then `blink` (see
+  [05-bdos.md](05-bdos.md#the-compiler-pass-3-bcc3)).
 
 To link a program: `python3 blink.py NAME [--lib DIR] [--map FILE]`, where `NAME.o` is the main object and the objects it needs
 (its libraries) are searched in its folder, then in `DIR` (default `src/bc/`, where `runtime.o` is; see
@@ -335,7 +342,7 @@ cd src && python3 bc/bc.py --tok bdos/ls.b     # -> bdos/ls.tok; prints: bc: bdo
 - **Errors.** Every error goes to stderr as `<file>: error: …`, with the file and line of the failing source line where
   there is one, and the compiler exits with code 1 without writing a `.tok`. The errors are: a character that starts no token;
   an unterminated string or char literal; a malformed number (`0x` with no digits, `12ab`) or one above `0xffff`; a string
-  longer than 65535 bytes; an identifier longer than 255 bytes; a `#include` that is not found or is cyclic; a malformed
+  longer than 254 bytes (D17); an identifier longer than 255 bytes; a `#include` that is not found or is cyclic; a malformed
   `#define` or `#link`; a malformed address; an address above `0xffff`; a line number above 65535; more than 65536 identifiers.
   A `_` that starts a token is a character that starts no token; identifiers start with a letter, as in the grammar.
 
@@ -353,7 +360,7 @@ big-endian: `LINE 10` is `01 00 0a`, `NUM 0` is `06 00 00`. Lengths are one byte
 | `06` | `NUM` | `value(2)` | a decimal, `0x` hex or `'c'` number, as a 16-bit value |
 | `07` | `STR` | `len bytes` | a string literal of 0 to 255 bytes, without the quotes (B strings have no escapes) |
 | `08` | `ADDR` | `kind(1) value(2)` | `#code` (kind 0), `#heap` (kind 1) or `#codelimit` (kind 2); repeats are kept |
-| `09` | `STRW` | `len(2) bytes` | a string literal of 256 bytes or more, with a big-endian length |
+| `09` | `STRW` | `len(2) bytes` | a string literal of 256 bytes or more, with a big-endian length (no source makes one since #108, D17) |
 | `10`–`16` | keywords | – | `word` `byte` `if` `else` `while` `return` `asm` |
 | `20`–`28` | punctuation | – | `(` `)` `{` `}` `,` `;` `:` `<-` `***` |
 | `30`–`32` | unary operators | – | `#` `!` `~` |
@@ -384,8 +391,9 @@ Keywords are recognised only as whole identifiers. `hi` and `lo` are ordinary id
 - **Dropped text.** A line starting with `//` is dropped, and a `//` outside a string or char literal starts a comment to the
   end of the line. Blank lines and indentation leave nothing in the stream.
 - **Addresses.** `#code`, `#heap` and `#codelimit` are `ADDR` tokens with kind 0, 1 and 2. Only the linker applies them.
-- **Strings (D11).** A string of 0 to 255 bytes is `STR`; one of 256 bytes or more is `STRW`. A texted line holds at most 80
-  characters, so BCC itself never meets a `STRW`, but BCC2 reads one from a host-made `.tok`.
+- **Strings (D11, D17).** A string of 0 to 255 bytes is `STR`; one of 256 bytes or more is `STRW`. Since #108 a source cannot
+  give a string of more than 254 bytes, so `bc --tok` and BCC never write a `STRW` from a source; BCC2 still reads one from a
+  host-made `.tok`. The format itself is unchanged.
 
 `word main() { puts("hi"); return 0; }` on texted line 10 of `HELLO.B` is the example of the design doc, and it comes out
 byte for byte (44 bytes):
@@ -416,6 +424,11 @@ reads the `.TOK` of `bcc` and writes the same `.IR` bytes for the corpus; the co
 [05-bdos.md](05-bdos.md#the-compiler-pass-2-bcc2). The differences from `bc --ir` (a char literal as a raw asm item, a `main`
 without `#heap`, and the hidden variadic count word, which a body cannot name) are listed in C28.
 
+`BCC3.PRG` on the BC64 (`bcc3 [d:]name`, #108, [C29](specs/memory/design-decisions.md#c29-bcc3-pass-3-on-the-bc64-bcc3-dname-writes-the-byte-identical-o-108))
+reads the `.IR` of `bc --ir` and writes the object of `bc --obj` (the next section) with the same bytes for the corpus. It reads the
+`.IR` twice and deletes it on success; its command and errors are in [05-bdos.md](05-bdos.md#the-compiler-pass-3-bcc3), and the
+program in [06-bcc64.md](06-bcc64.md#the-compiler-pass-3-bcc3-bcc3b-bcc3h).
+
 ```bash
 cd src && python3 bc/bc.py --ir bdos/helloworld.b            # -> bdos/helloworld.ir; prints: bc: bdos/helloworld.b -> bdos/helloworld.ir
 cd src && python3 bc/bc_ir.py --dump bdos/helloworld.ir      # one op per line
@@ -431,8 +444,9 @@ cd src && python3 bc/bc_ir.py --expand bdos/helloworld.ir    # -> bdos/helloworl
 - **Output.** `NAME.ir` beside `NAME.b`. A `NAME.ir` left by an earlier run is deleted first, so a failed run leaves no file.
   The summary line `bc: <name>.b -> <name>.ir` is printed on success, exit code 0, nothing else on stdout.
 - **Errors.** Every error goes to stderr as `<file>: error: …` and the compiler exits with code 1 without writing a `.ir`. They
-  are the errors of `--obj`, plus the values that do not fit the format: a string longer than 65535 bytes, a name longer than 255
-  bytes, a raw `asm` with more than 255 items, and a call of an undeclared function.
+  are the errors of `--obj`, plus the values that do not fit the format: a name longer than 255
+  bytes, a raw `asm` with more than 255 items, and a call of an undeclared function. The `--obj` errors include a string
+  longer than 254 bytes (D17): a source cannot produce a longer one, although the `.IR` format can carry one (`bc_ir.encode`).
 - **One op, one template.** Every piece of code the compiler writes is one op of the table below, and the `.basm` text of the
   op is its template. The `.IR` is the list of the ops that were emitted, so it is right by construction. Comment lines
   (`;FUNCTION x`, `;depth n: …`) are not ops. The host's `.basm` is byte-identical to the one written before the op layer.

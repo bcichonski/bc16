@@ -493,6 +493,13 @@ figure replaces that estimate; BCC2 and BCC3 are still estimates.
 7.5 KB under the low end of the BCC2 estimate (27.6 KB) of the table above. No remedy was needed (no `bcc2a.basm` module). The
 measured figure replaces that estimate; BCC3 is still an estimate.
 
+**Measured (#108, 2026-12-08):** `BCC3.PRG` is **20,390 bytes** linked (20,396 flat, the `bcc64/bcc3` row), 10,250 bytes under the
+30,640-byte hard budget and 0.3 KB above the high end of the BCC3 estimate (20.1 KB). No remedy was needed (no `bcc3a.basm`
+module). The helloworld BCC3 step is about 3.43 M instructions (budget 8 M). The `.O` is 1.41–4.83 times the CODE bytes over the 16
+corpus objects (`texted` 1.45, `strings` 1.41; the small modules are higher), so the 1.35–1.45 of the note above holds for the large
+modules only. Compiling `texted.b` through `bcc`, `bcc2` and `bcc3` is 362,286,734 instructions (880.3 host seconds, one-off).
+The figures are in [06-bcc64.md](../06-bcc64.md#the-compiler-pass-3-bcc3-bcc3b-bcc3h).
+
 Before the step **no three-program cut fits**: BCC alone is 32.0–35.5 KB, BASM's first
 pass plus a lexer (`BASM.PRG` is already 32,371 B), and BCC2 is far over the file limit. So
 the code-size step is a prerequisite of phase 4 (the exit of phase 3.1). BCC still fits

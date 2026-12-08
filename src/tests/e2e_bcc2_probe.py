@@ -1,12 +1,12 @@
 """The op probe of BCC2 (#107 D8): one B source written for the tests, not part of the corpus.
 
 It is meant to reach every op of the C27 table (src/bc/bc_ir.py) and the forms the corpus may not reach: raw asm with
-all four item kinds, a string of 256 bytes or more (`STRW` in the .TOK, so the .TOK comes from the host), variable
+all four item kinds, a string of 254 bytes (the longest literal, D17), variable
 offsets and an ENTER/LEAVE of 127 or more, a variadic call, byte variables, `else if`, nested blocks that reuse
 slots, and the three ADDR kinds. Used by test_e2e_bcc64_bcc2_probe (on the BC64) and test_bcc2_probe_ops (host only).
 """
 
-LONG_STRING = "0123456789abcdef" * 17   # 272 bytes
+LONG_STRING = "0123456789abcdef" * 15 + "0123456789abcd"   # 254 bytes, the longest literal (D17)
 BIG_WORDS = 64                          # 128 bytes of frame (the locals table holds 64): offsets and ENTER/LEAVE of 127+
 
 

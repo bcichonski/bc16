@@ -518,6 +518,9 @@ Use `-h` for help in each tool. File arguments accept a drive prefix: `[d:]name.
 | `basm` | `basm [d:]name` | assembler pass 1 (`BASM.PRG`, on `basm.bdd`): reads `NAME.BAS`, writes `NAME.BAI` on the same drive. Silent on success. See "The assembler" below |
 | `basm2` | `basm2 [d:]name` | assembler pass 2 (`BASM2.PRG`, on `basm.bdd`): reads `NAME.BAI`, writes the object `NAME.O` on the same drive and deletes `NAME.BAI`. Silent on success |
 | `blink` | `blink [d:]name` | linker (`BLINK.PRG`, on `bcc.bdd`): links `NAME.O`, `RUNTIME.O` and the modules they need into `NAME.PRG`. Prints one report line. See "The linker" below |
+| `bcc` | `bcc [d:]name` | compiler pass 1 (`BCC.PRG`, on `bcc.bdd`): reads `NAME.B`, writes `NAME.TOK`. Prints `ok`. See "The compiler: `bcc`" below |
+| `bcc2` | `bcc2 [d:]name` | compiler pass 2 (`BCC2.PRG`, on `bcc.bdd`): reads `NAME.TOK`, writes `NAME.IR` and deletes `NAME.TOK`. Prints `ok`. See "The compiler, pass 2: `bcc2`" below |
+| `bcc3` | `bcc3 [d:]name` | compiler pass 3 (`BCC3.PRG`, on `bcc.bdd`): reads `NAME.IR`, writes the object `NAME.O` and deletes `NAME.IR`. Prints `ok`. See "The compiler, pass 3: `bcc3`" below |
 
 `fddtest` and `debug` are in the sources but are not built onto the disc. `basm` and `basm2` are on the assembler disc and `blink` on the compiler disc, not on the system or the utilities disc.
 
@@ -661,7 +664,7 @@ The only file that `blink` ever deletes is a `NAME.PRG` that it created itself.
 ### The compiler disc (`bcc.bdd`)
 
 `bcc.bdd` is built by `./makedisc` from `src/bcc.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the other
-discs, then the utilities `LS`, `CP`, `RM` and `TEXTED`, the linker `BLINK`, the runtime and library objects, and the library headers. The library
+discs, then the utilities `LS`, `CP`, `RM`, `CAT` and `TEXTED`, the linker `BLINK`, the three compiler passes `BCC`, `BCC2` and `BCC3`, the runtime and library objects, and the library headers. The library
 files are read-only (`R`), so a build on drive A cannot change them. Its table is below.
 
 | File | Source | Attributes | Start (track/sector) | Length (sectors) |
@@ -669,46 +672,50 @@ files are read-only (`R`), so a build on drive A cannot change them. Its table i
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
 | `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
-| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 41 |
-| `CP.PRG` | `bdos/cp.prg` | SRX | 14/9 | 46 |
-| `RM.PRG` | `bdos/rm.prg` | SRX | 17/7 | 51 |
-| `TEXTED.PRG` | `bdos/texted.prg` | RX | 20/10 | 101 |
-| `BLINK.PRG` | `build/asm/blink.prg` | RX | 26/15 | 213 |
-| `RUNTIME.O` | `bc/runtime.o` | R | 40/4 | 14 |
-| `STD.O` | `bdos/std.o` | R | 41/2 | 4 |
-| `STDA.O` | `bdos/stda.o` | R | 41/6 | 3 |
-| `STDIO.O` | `bdos/stdio.o` | R | 41/9 | 5 |
-| `STDIOA.O` | `bdos/stdioa.o` | R | 41/14 | 7 |
-| `STRINGS.O` | `bdos/strings.o` | R | 42/5 | 17 |
-| `STRINGSA.O` | `bdos/stringsa.o` | R | 43/6 | 4 |
-| `STDMEM.O` | `bdos/stdmem.o` | R | 43/10 | 13 |
-| `STDMEMA.O` | `bdos/stdmema.o` | R | 44/7 | 2 |
-| `BDOSTLS.O` | `bdos/bdostls.o` | R | 44/9 | 6 |
-| `BDOSARGS.O` | `bdos/bdosargs.o` | R | 44/15 | 15 |
-| `BDOSH.O` | `bdos/bdosh.o` | R | 45/14 | 14 |
-| `BDOSHA.O` | `bdos/bdosha.o` | R | 46/12 | 1 |
-| `BDIOH.O` | `bdos/bdioh.o` | R | 46/13 | 10 |
-| `RANDOM.O` | `bdos/random.o` | R | 47/7 | 2 |
-| `STD.H` | `bdos/std.h` | R | 47/9 | 3 |
-| `STDIO.H` | `bdos/stdio.h` | R | 47/12 | 6 |
-| `STRINGS.H` | `bdos/strings.h` | R | 48/2 | 5 |
-| `STDMEM.H` | `bdos/stdmem.h` | R | 48/7 | 2 |
-| `BDOSTLS.H` | `bdos/bdostls.h` | R | 48/9 | 1 |
-| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 48/10 | 3 |
-| `BDOSH.H` | `bdos/bdosh.h` | R | 48/13 | 8 |
-| `BDIOH.H` | `bdos/bdioh.h` | R | 49/5 | 55 |
-| `RANDOM.H` | `bdos/random.h` | R | 52/12 | 1 |
+| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 34 |
+| `CP.PRG` | `bdos/cp.prg` | SRX | 14/2 | 37 |
+| `RM.PRG` | `bdos/rm.prg` | SRX | 16/7 | 32 |
+| `CAT.PRG` | `bdos/cat.prg` | SRX | 18/7 | 40 |
+| `TEXTED.PRG` | `bdos/texted.prg` | RX | 20/15 | 82 |
+| `BLINK.PRG` | `build/asm/blink.prg` | RX | 26/1 | 157 |
+| `BCC.PRG` | `build/asm/bcc.prg` | RX | 35/14 | 163 |
+| `BCC2.PRG` | `build/asm/bcc2.prg` | RX | 46/1 | 157 |
+| `BCC3.PRG` | `build/asm/bcc3.prg` | RX | 55/14 | 160 |
+| `RUNTIME.O` | `bc/runtime.o` | R | 65/14 | 16 |
+| `STD.O` | `bdos/std.o` | R | 66/14 | 4 |
+| `STDA.O` | `bdos/stda.o` | R | 67/2 | 3 |
+| `STDIO.O` | `bdos/stdio.o` | R | 67/5 | 5 |
+| `STDIOA.O` | `bdos/stdioa.o` | R | 67/10 | 6 |
+| `STRINGS.O` | `bdos/strings.o` | R | 68/0 | 14 |
+| `STRINGSA.O` | `bdos/stringsa.o` | R | 68/14 | 4 |
+| `STDMEM.O` | `bdos/stdmem.o` | R | 69/2 | 10 |
+| `STDMEMA.O` | `bdos/stdmema.o` | R | 69/12 | 2 |
+| `BDOSTLS.O` | `bdos/bdostls.o` | R | 69/14 | 5 |
+| `BDOSARGS.O` | `bdos/bdosargs.o` | R | 70/3 | 13 |
+| `BDOSH.O` | `bdos/bdosh.o` | R | 71/0 | 12 |
+| `BDOSHA.O` | `bdos/bdosha.o` | R | 71/12 | 1 |
+| `BDIOH.O` | `bdos/bdioh.o` | R | 71/13 | 8 |
+| `RANDOM.O` | `bdos/random.o` | R | 72/5 | 2 |
+| `STD.H` | `bdos/std.h` | R | 72/7 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 72/10 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 73/0 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 73/5 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 73/7 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 73/8 | 3 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 73/11 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 74/3 | 63 |
+| `RANDOM.H` | `bdos/random.h` | R | 78/2 | 1 |
 
 The positions and lengths are those of a build at the time of writing; `ls -a` shows the actual values. The 192 reserved
-sectors (boot, catalog, `BDOS.SYS`) and the files after them leave **987 free sectors** of the 1,856 allocatable ones, measured by
-`./makedisc` with BCC and BCC2 on the disc (`mkdisc: bcc.bdd: N free sectors`, printed after each build).
+sectors (boot, catalog, `BDOS.SYS`) and the files after them leave **797 free sectors** of the 1,856 allocatable ones, measured by
+`./makedisc` with the three compiler passes on the disc (`mkdisc: bcc.bdd: N free sectors`, printed after each build).
 
 The object set is closed: every module that a library object needs (its `NEED` records, its `#link`s) is also on the disc. Not on it:
 `bdio`, `bdioa` and `bdosa` (BDOS-internal) and `fddtesta` (fddtest only). Each library header is a TextEd file (`kind=text`).
-`BLINK.PRG` (`build/asm/blink.prg`, attributes `RX`, 27,217 bytes) is on it, built by `./buildasm` like the assembler programs (#105). `BCC.PRG` (`build/asm/bcc.prg`, attributes `RX`, 20,836 bytes, 163 sectors) is on it too, after `BLINK.PRG` (C26); the table above
-is the list at the time of writing and does not show it. `BCC2.PRG` (`build/asm/bcc2.prg`, attributes `RX`, 20,095 bytes, 157 sectors, #107)
-is on it too, after `BCC.PRG` (C28). `BCC2.PRG` (20,095 bytes linked, 157 sectors) is measured by `./makedisc` with the 987 free
-sectors above. BCC3 (#108) will join it.
+`BLINK.PRG` (`build/asm/blink.prg`, attributes `RX`) is on it, built by `./buildasm` like the assembler programs (#105). The three
+compiler passes follow it: `BCC.PRG` (pass 1, 163 sectors, C26), `BCC2.PRG` (pass 2, 157 sectors, C28) and `BCC3.PRG`
+(`build/asm/bcc3.prg`, attributes `RX`, 20,390 bytes linked, 160 sectors, pass 3, #108, C29). The table above is the build
+at the time of writing; `ls -a` shows the values on a disc.
 
 ### The work disc (`work.bdd`)
 
@@ -729,32 +736,36 @@ the build still succeeds. The source discs are not part of `./makedisc` or the r
 ### The assembler disc (`basm.bdd`)
 
 `basm.bdd` is built by `./makedisc` from `src/basm.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the
-other discs, then `BASM.PRG` at track 12, sector 0, and `BASM2.PRG` after it. The two programs are built by `./buildasm`,
+other discs, then the file tools `LS`, `CP`, `RM` and `CAT` (from track 12, sector 0, D16), then `BASM.PRG` and `BASM2.PRG`. The two programs are built by `./buildasm`,
 which `./buildapps` calls, into the ignored folder `src/build/asm/` (`./bcl` links `basm.prg` and `basm2.prg` there, with the bdos library
 objects copied in, the bcc64 libraries built with `bc --obj` and `basma`/`basm2a` assembled with `bc81asmc --obj`). The disc is not
-committed; it is in the bc64 release zip. The linked images are 32,371 bytes for `BASM.PRG` (269 bytes below the 32,640-byte limit) and 28,745
-bytes for `BASM2.PRG` (3,895 below); the flat compile is 6 bytes longer each.
+committed; it is in the bc64 release zip. The linked images are 26,138 bytes for `BASM.PRG` and 23,916 bytes for `BASM2.PRG` (the `prg/` rows of
+`scripts/code_size.py`, 2026-12-08).
 
 The disc holds the boot sector, the catalog and `BDOS.SYS` as on `os.bdd`, then the table below. The positions and
-lengths are those of a build at the time of writing. The 455 sectors of the programs and headers after the 192 reserved ones
-leave **1,401 free sectors** of the 1,856 allocatable ones.
+lengths are those of a build at the time of writing. The 627 sectors of the programs and headers after the 192 reserved ones
+leave **1,229 free sectors** of the 1,856 allocatable ones.
 
 | File | Source | Attributes | Start (track/sector) | Length (sectors) |
 |---|---|---|---|---|
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
 | `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
-| `BASM.PRG` | `build/asm/basm.prg` | RX | 12/0 | 253 |
-| `BASM2.PRG` | `build/asm/basm2.prg` | RX | 27/13 | 225 |
-| `STD.H` | `bdos/std.h` | R | 41/14 | 3 |
-| `STDIO.H` | `bdos/stdio.h` | R | 42/1 | 6 |
-| `STRINGS.H` | `bdos/strings.h` | R | 42/7 | 5 |
-| `STDMEM.H` | `bdos/stdmem.h` | R | 42/12 | 2 |
-| `BDOSTLS.H` | `bdos/bdostls.h` | R | 42/14 | 1 |
-| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 42/15 | 3 |
-| `BDOSH.H` | `bdos/bdosh.h` | R | 43/2 | 8 |
-| `BDIOH.H` | `bdos/bdioh.h` | R | 43/10 | 55 |
-| `RANDOM.H` | `bdos/random.h` | R | 47/1 | 1 |
+| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 34 |
+| `CP.PRG` | `bdos/cp.prg` | SRX | 14/2 | 37 |
+| `RM.PRG` | `bdos/rm.prg` | SRX | 16/7 | 32 |
+| `CAT.PRG` | `bdos/cat.prg` | SRX | 18/7 | 40 |
+| `BASM.PRG` | `build/asm/basm.prg` | RX | 20/15 | 205 |
+| `BASM2.PRG` | `build/asm/basm2.prg` | RX | 33/12 | 187 |
+| `STD.H` | `bdos/std.h` | R | 45/7 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 45/10 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 46/0 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 46/5 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 46/7 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 46/8 | 3 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 46/11 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 47/3 | 63 |
+| `RANDOM.H` | `bdos/random.h` | R | 51/2 | 1 |
 
 The nine headers are TextEd files (`kind=text`), so `#include stdio.h` in a source on drive B resolves on drive A (see
 [06-bcc64.md](06-bcc64.md)).
@@ -850,6 +861,80 @@ printed when it succeeds.
   384 bytes. The constants and the memory map are in [`src/bcc64/bcc2.h`](../src/bcc64/bcc2.h).
 - **Deletes.** Deleting `NAME.TOK` (and an unfinished `NAME.IR`) keeps the catalog compact (D21), so a file listed after the
   deleted entry stays findable in the same session, and `bcc3` can run after `bcc2` in one session (#108).
+
+## The compiler, pass 3: `bcc3`
+
+`BCC3.PRG` is pass 3 of the B compiler on the BC64 (#108, C29): it reads `NAME.IR` (the `bcc2` output, C27) and writes
+`NAME.O`, the BOF v1 object (G15) that `bc --obj` writes for the same source. It is on the compiler disc `bcc.bdd`, after
+`BCC2.PRG`. The design, the size and the speed are in [06-bcc64.md](06-bcc64.md#the-compiler-pass-3-bcc3-bcc3b-bcc3h), and the
+decision is [C29](specs/memory/design-decisions.md#c29-bcc3-pass-3-on-the-bc64-bcc3-dname-writes-the-byte-identical-o-108). The
+object is the one of [Object mode](03-compiler.md#object-mode-bc---obj), byte for byte.
+
+### Command
+
+```
+bcc3 [d:]name     NAME.IR -> NAME.O on the same drive, deletes NAME.IR, then prints ok
+```
+
+- `name` is the file name without its extension (an extension given is ignored). `d:` selects the drive; the default is the
+  active drive. With no argument `bcc3` prints the usage line `usage: bcc3 [d:]name` and writes nothing.
+- The `.IR` is read twice (as `bcc2` reads its `.TOK`): the first read lays out the symbols and the labels, the second writes the
+  object. A `NAME.O` left by an earlier run is deleted before the new one is created.
+- A `NAME.IR` that is not there is reported as `NAME.IR: error: file not found`.
+
+### Errors
+
+```
+HELLO.IR: error: main: unknown op
+HELLO.IR: error: not an IR file of version 1
+```
+
+The format is `NAME.IR: error: <function>: <text>`, the function whose op failed. Before the first `FUNC`, or for an error in the
+file as a whole, it is `NAME.IR: error: <text>`. The `.IR` has no line numbers, so an error is named by its function. The
+errors are BCC3's own limits and checks (BCC2 did the language checks):
+
+| Message | Meaning |
+|---|---|
+| `file not found` | no `NAME.IR` on the drive |
+| `not an IR file of version 1` | the file does not start with `49 01` |
+| `truncated file` | the file ends inside an op |
+| `unknown op` | an op byte that is not in the table of the `.IR` format |
+| `op outside a function` | an op before a `FUNC` or after an `ENDF` |
+| `FUNC inside a function` | a `FUNC` before the `ENDF` of the one before |
+| `function defined twice` | two functions with one name |
+| `FUNC of a raw asm label`, `CALL of a raw asm label` | a name that a raw `asm` item defines, used as a function |
+| `no ENDF` | the file ends inside a function |
+| `symbol out of range` | a symbol number that is not declared |
+| `label out of range`, `label not defined` | a label number over the table, or a jump to a label that is not laid out |
+| `jump out of range` | a same-section relative jump that does not reach its target |
+| `unknown raw asm item` | an `ASMB` item that is not a byte, a name, `hi( )` or `lo( )` |
+| `unknown ADDR kind` | an `ADDR` kind other than `#code`, `#heap` and `#codelimit` |
+| `too many ADDR ops` | more than 8 |
+| `too many symbols` | more than 160 |
+| `too many names` | the names of the module over 3,072 bytes |
+| `too many labels` | more than 512 labels |
+| `too many strings` | the strings of one function over the 1,536-byte pool |
+| `string longer than 254 bytes` | a string of a hand-made `.IR` over 254 bytes (D17; `bc` never writes one) |
+| `line too long` | a template line that does not fit one object unit |
+| `too many references on a line` | more than 64 fixes on one line |
+| BOFW messages (`NAME.O:0: error: text`) | the object writer's own checks |
+
+On an error the message is printed, every file is closed, and the unfinished `NAME.O` is deleted. `NAME.IR` is kept, so the
+compile can be run again after the cause is removed. On success `NAME.IR` is deleted, as `bcc2` deletes `NAME.TOK`.
+
+### The chain on the BC64
+
+With `bcc.bdd` in drive A and the source `HELLO.B` on the work disc in drive B, the four passes and the program run in turn:
+
+```
+A>bcc b:hello     HELLO.B -> HELLO.TOK on B, prints ok
+A>bcc2 b:hello    HELLO.TOK -> HELLO.IR, prints ok
+A>bcc3 b:hello    HELLO.IR -> HELLO.O, prints ok; HELLO.IR is gone
+A>blink b:hello   HELLO.O, RUNTIME.O and the library objects -> HELLO.PRG, prints the report line
+A>b:hello         the program runs
+```
+
+`HELLO.O` equals the object of `bc --obj hello.b` on the host, and the linked `HELLO.PRG` runs the same as the host's image.
 
 ## Building the system disc
 

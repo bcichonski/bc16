@@ -1452,6 +1452,49 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Consequences:** `docs/05-bdos.md` ("The compiler, pass 2: `bcc2`"), `docs/06-bcc64.md` (BCC2 section), `docs/03-compiler.md`
   ("Stack-machine IR") and `src/bcc64/CLAUDE.md` describe it. The `bcc64/bcc2` row of `src/bc/code_size.csv` records the size.
 
+### C29. BCC3 (pass 3) on the BC64: `bcc3 [d:]name` writes the byte-identical `.o` (#108)
+- **Purpose:** the third compiler program (C20) runs on the BC64. It reads `NAME.IR` (C27, written by BCC2, C28) and writes
+  `NAME.O`, the BOF v1 object (G15) that `bc --obj` writes (C13), so the chain `bcc`, `bcc2`, `bcc3`, `blink` compiles and links
+  a program on the machine.
+- **Context:** `bc --obj` is the oracle: `bc_ir.expand` and `bc81asmc --obj` give the same object bytes. BCC3 must match it byte for
+  byte for the corpus (the seven programs and the nine compiler-disc libraries; `bdio.b` is left out as BDOS-internal, as in
+  #106/#107), within the 30,640-byte hard budget of C20 and within the step budgets of the helloworld session.
+- **Decision:**
+  - **Command (D9, D10):** `bcc3 [d:]name`, the argument read as `bcc2` reads it; the extension is ignored. The source is
+    `NAME.IR` on drive d (default the active drive), the output `NAME.O` on the same drive. No argument prints
+    `usage: bcc3 [d:]name` and writes nothing. Success prints `ok` and deletes `NAME.IR`.
+  - **Two reads (D2):** read 1 lays out the module: one symbol per `SYM` / `SYMA` in file order, the offset of every label in its
+    section (each op counted by the expander's own size rules), and the LABEL numbers of the strings and of the local functions
+    that a fix targets. Read 2 writes the object op by op. Only the strings of the open function are kept in memory.
+  - **Units and jumps (D3):** one BOFW `bofw_code` unit per template line. The templates are byte strings in `bcc3.b`, since there is
+    no assembler on the BC64. A same-section relative jump is filled in place from read 1's offsets (forward ones too), as
+    `bc81asmc --obj` does, so it has no fix record. A name outside the section gets its `EXTRN` at the first use (BCC3 dedupes it).
+  - **Errors (D8):** `NAME.IR: error: <function>: <text>`, or `NAME.IR: error: <text>` before the first function and for the file
+    as a whole. The first error stops the compile; the unfinished `NAME.O` is deleted and `NAME.IR` is kept. BOFW's own messages
+    are printed as BOFW gives them.
+  - **Literals (D17):** a string is at most 254 bytes in `bc`, BCC and BCC3. BCC3 rejects a longer string in a hand-made `.IR`
+    (`string longer than 254 bytes`); `bc` rejects it in every mode, and BCC cannot receive one (its lines are at most 80
+    characters). The formats are unchanged (`.TOK` `STRW` stays readable by BCC2).
+  - **Disc (D16):** `BCC3.PRG` is on `bcc.bdd` after `BCC2.PRG`. The file tools are on the development discs: `CAT.PRG` on
+    `bcc.bdd` after `RM.PRG`; `LS`, `CP`, `RM` and `CAT` on `basm.bdd` (`TEXTED` is not added to it).
+  - **Capacities:** the constants of `bcc3.h`: 160 symbols, 3,072 bytes of names, 512 labels, a 1,536-byte string pool per function,
+    64 fixes per line, 8 `ADDR` ops. The corpus needs at most 71 symbols, 83 labels per module, 297 string bytes and 12 strings per
+    function, and a section of 859 bytes.
+  - **Size (D10):** `BCC3.PRG` is 20,390 bytes linked (flat 20,396), 10,250 bytes under the 30,640-byte hard budget, and 0.3 KB above
+    the high end of its 16.7–20.1 KB estimate. No remedy was needed (no `bcc3a.basm`). The `.O` is 1.41–4.83 times the CODE bytes
+    over the 16 corpus objects (`texted` 1.45, `strings` 1.41).
+  - **Speed (D7, D8, D11):** the helloworld BCC3 step is about 3.43 M instructions (budget 8 M). The compile share of the full session
+    (TextEd to `bcc3`) is 14,864,113 (budget 30 M); the link share is 10,432,525 (budget 15 M). `texted.b` through `bcc`, `bcc2` and
+    `bcc3` is 362,286,734 instructions, 880.3 host seconds, a one-off measurement. The figures are in `docs/06-bcc64.md`.
+  - **Readings of the plan (D4, D6, D11):** the corpus leaves out `bdio.b`. The link (AC 2) is made on the BC64 by BCC3's own
+    objects of the program and its B libraries, with the `*a.o` assembly objects from drive A; the linked `NAME.PRG` equals the
+    host `.prg`, and `hello` and `ls` run live. The texted time is recorded here and in the docs, not asserted by a test.
+- **Trade-offs:** the object of a small module is 2 to 5 times its CODE bytes, because it carries a fixed part (header, `NEED`
+  and `EXTRN` names, `SECTSTAT`, `GLOBL`, `LABEL`). The `.O` ratio is recorded per file in `docs/06-bcc64.md`, not as a limit.
+- **Consequences:** `docs/05-bdos.md` ("The compiler, pass 3: `bcc3`") and `docs/06-bcc64.md` (BCC3 section) describe it,
+  `docs/03-compiler.md` (Literals, Stack-machine IR, Object mode) and `src/bcc64/CLAUDE.md` point to it. The `bcc64/bcc3` row of
+  `src/bc/code_size.csv` records the size.
+
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
   variables start at `0x0d80`).

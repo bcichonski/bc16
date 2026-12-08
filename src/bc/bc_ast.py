@@ -632,6 +632,10 @@ class EXPRESSION_CONSTANT(Instruction):
     def emit(self, context):
         context.op('LDCD' if context.hint_loaddsdi else 'LDC', self.i16 & 0xffff)
 
+# a string literal is at most 254 bytes in both compilers (D17, #108)
+MAX_STRING_LITERAL = 254
+
+
 @dataclass
 class EXPRESSION_CONST_STR(Instruction):
     value: str
@@ -640,6 +644,8 @@ class EXPRESSION_CONST_STR(Instruction):
         return 'CONST("{0}")'.format(self.value)
 
     def emit(self, context):
+        if len(self.value.encode('latin-1', 'replace')) > MAX_STRING_LITERAL:
+            context.add_error('string longer than {0} bytes'.format(MAX_STRING_LITERAL))
         label = context.emit_data(self.value)
         context.op('LDSD' if context.hint_loaddsdi else 'LDS', self.value.encode('latin-1', 'replace'), ref = label)
         

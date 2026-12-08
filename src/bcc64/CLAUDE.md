@@ -41,6 +41,9 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
 - `bcc2.b` and `bcc2.h`: BCC2.PRG (#107, C28), pass 2 of the compiler. A bdos program (no RDR or PRE): reads `NAME.TOK` twice and
   writes `NAME.IR` (the `bc --ir` format, C27). Its memory map is in `bcc2.h` and the code must end below `#heap 0xd800`. Function
   names start with `bcc2_`. Its size is `bcc64/bcc2` in `src/bc/code_size.csv`.
+- `bcc3.b` and `bcc3.h`: BCC3.PRG (#108, C29), pass 3 of the compiler. A bdos program with BOFW (`bofw.b`), no RDR or PRE: reads
+  `NAME.IR` twice and writes the object `NAME.O`, byte-identical to `bc --obj`, then deletes `NAME.IR`. Its memory map is in
+  `bcc3.h` and the code must end below `#heap 0xd000`. Function names start with `bcc3_`. Its size is `bcc64/bcc3` in `src/bc/code_size.csv`.
 
 ## Tests and size
 
@@ -52,7 +55,7 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   `src/bc/code_size.csv`).
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
   Measure before adding.
-- **BASM.PRG has 7,034 bytes of room left** (the linked image is 25,606 of 32,640 bytes after #198, 8,262 left before it; the flat compile, the `bcc64/basm` row of `src/bc/code_size.csv`, is 6 bytes
-  longer; BASM2.PRG has 8,850 left, 23,790 bytes after #198 (10,608 left, 22,032 bytes after #188); its name table holds 142 names of 8 characters). Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
+- **BASM.PRG has 6,502 bytes of room left** (the linked image is 26,138 of 32,640 bytes: #108's table split (D17) cost about 56 bytes, the rest of the growth since #198 was already on master; 7,034 left and 25,606 bytes after #198, 8,262 left before it; the flat compile, the `bcc64/basm` row of `scripts/code_size.py`, is 26,144 bytes, 6 bytes
+  longer; BASM2.PRG has 8,724 left, 23,916 bytes: #108's split cost about 112 bytes (8,850 left and 23,790 bytes after #198; 10,608 left, 22,032 bytes after #188); its name table holds 142 names of 8 characters). Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
 - `blink.b` and `blink.h`: BLINK.PRG (#105, C19). Includes only the bdos libraries (no RDR, PRE or BOFW). `src/blink.py` is its spec. The memory map
   is in `blink.h`; the code must end below `#heap 0xb400`. A change must be measured with `scripts/code_size.py` (row `bcc64/blink`).
