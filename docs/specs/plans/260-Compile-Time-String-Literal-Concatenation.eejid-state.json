@@ -20,22 +20,32 @@
       "reason": "Owner decision: OQ-1 syntax ('..' recommended vs adjacent literals, issue says 'owner to pick'); OQ-2 keep D17 254-byte limit (recommended; makes AC 2 STRW clause moot) vs lift it."
     },
     "implementation": {
-      "status": "pending",
-      "base_refs": {}
+      "status": "skipped",
+      "base_refs": {},
+      "reason": "spec_plan blocked on owner decision"
     },
     "verification": {
-      "status": "pending",
+      "status": "skipped",
       "round": 0,
       "max_rounds": 3,
-      "history": []
+      "history": [],
+      "reason": "spec_plan blocked on owner decision"
     },
     "finalize": {
-      "status": "in_progress",
-      "pr_urls": []
+      "status": "done",
+      "mode": "bail-out",
+      "pr_urls": [
+        {
+          "repo": "bc16",
+          "pr_url": "https://github.com/bcichonski/bc16/pull/262",
+          "pr_pending": false
+        }
+      ]
     },
     "pr_monitor": {
-      "status": "pending",
-      "repos": {}
+      "status": "skipped",
+      "repos": {},
+      "reason": "spec_plan blocked on owner decision"
     }
   },
   "github": {
