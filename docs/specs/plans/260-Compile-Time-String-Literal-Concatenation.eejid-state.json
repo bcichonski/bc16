@@ -13,39 +13,37 @@
       "status": "done"
     },
     "spec_plan": {
-      "status": "blocked",
+      "status": "done",
       "plan_file": "docs/specs/plans/260-Compile-Time-String-Literal-Concatenation.md",
       "revision": "A0",
-      "amendments": [],
-      "reason": "Owner decision: OQ-1 syntax ('..' recommended vs adjacent literals, issue says 'owner to pick'); OQ-2 keep D17 254-byte limit (recommended; makes AC 2 STRW clause moot) vs lift it."
+      "amendments": []
     },
     "implementation": {
-      "status": "skipped",
-      "base_refs": {},
-      "reason": "spec_plan blocked on owner decision"
+      "status": "in_progress",
+      "base_refs": {
+        "bc16": "ca0d274"
+      }
     },
     "verification": {
-      "status": "skipped",
+      "status": "pending",
       "round": 0,
       "max_rounds": 3,
-      "history": [],
-      "reason": "spec_plan blocked on owner decision"
+      "history": []
     },
     "finalize": {
-      "status": "done",
-      "mode": "bail-out",
+      "status": "pending",
       "pr_urls": [
         {
           "repo": "bc16",
           "pr_url": "https://github.com/bcichonski/bc16/pull/262",
           "pr_pending": false
         }
-      ]
+      ],
+      "note": "PR #262 is the earlier bail-out draft; promote it in Step 4"
     },
     "pr_monitor": {
-      "status": "skipped",
-      "repos": {},
-      "reason": "spec_plan blocked on owner decision"
+      "status": "pending",
+      "repos": {}
     }
   },
   "github": {
@@ -53,14 +51,22 @@
     "story_issue": 260,
     "story_points_estimated": true,
     "story_moved_to_development": false,
-    "estimates_posted": false,
-    "estimates": [],
+    "estimates_posted": true,
+    "estimates": [
+      {
+        "kind": "BE",
+        "repo": "bc16",
+        "estimate_hours": 2.5,
+        "done_hours": 0
+      }
+    ],
     "sub_issues": [],
     "pending_writes": []
   },
   "notes": [
     "Not stale: adjacent literals are a syntax error on master (#257 probe); no '..' token exists.",
     "Issue says 'Syntax (owner to pick)': owner-decision story -> per owner rule (#209) stop after the plan and bail out with a draft PR for review.",
-    "Plan retention: 8 plans; oldest 60-Fdd-Host-Write-Error-Returns-Status-0xe3.md has no CHANGELOG entry -> deletion skipped (run generate-changelog-entry first)."
+    "Plan retention: 8 plans; oldest 60-Fdd-Host-Write-Error-Returns-Status-0xe3.md has no CHANGELOG entry -> deletion skipped (run generate-changelog-entry first).",
+    "2026-12-08 owner in session: 'lets do it c style so adjacent \"\" \"\" are concatenated, yes we support up to 254 characters, proceed' -> OQ-1 adjacent literals, OQ-2 keep D17; plan FINAL A0."
   ]
 }
