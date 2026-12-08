@@ -1,0 +1,56 @@
+{
+  "ticket": "260",
+  "checkout_path": "/c/workspace/bc16-260",
+  "branch": "ai/feature/260-compile-time-string-literal-concatenation",
+  "tools": {
+    "github_mcp": true,
+    "gh": true,
+    "ci_logs": "gh",
+    "ci_rerun": "gh"
+  },
+  "phases": {
+    "review_story": {
+      "status": "done"
+    },
+    "spec_plan": {
+      "status": "blocked",
+      "plan_file": "docs/specs/plans/260-Compile-Time-String-Literal-Concatenation.md",
+      "revision": "A0",
+      "amendments": [],
+      "reason": "Owner decision: OQ-1 syntax ('..' recommended vs adjacent literals, issue says 'owner to pick'); OQ-2 keep D17 254-byte limit (recommended; makes AC 2 STRW clause moot) vs lift it."
+    },
+    "implementation": {
+      "status": "pending",
+      "base_refs": {}
+    },
+    "verification": {
+      "status": "pending",
+      "round": 0,
+      "max_rounds": 3,
+      "history": []
+    },
+    "finalize": {
+      "status": "in_progress",
+      "pr_urls": []
+    },
+    "pr_monitor": {
+      "status": "pending",
+      "repos": {}
+    }
+  },
+  "github": {
+    "repo": "bcichonski/bc16",
+    "story_issue": 260,
+    "story_points_estimated": true,
+    "story_moved_to_development": false,
+    "estimates_posted": false,
+    "estimates": [],
+    "sub_issues": [],
+    "pending_writes": []
+  },
+  "notes": [
+    "Not stale: adjacent literals are a syntax error on master (#257 probe); no '..' token exists.",
+    "Issue says 'Syntax (owner to pick)': owner-decision story -> per owner rule (#209) stop after the plan and bail out with a draft PR for review.",
+    "Plan retention: 8 plans; oldest 60-Fdd-Host-Write-Error-Returns-Status-0xe3.md has no CHANGELOG entry -> deletion skipped (run generate-changelog-entry first)."
+  ]
+}
