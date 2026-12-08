@@ -15,7 +15,7 @@
     "spec_plan": {
       "status": "done",
       "plan_file": "/c/workspace/bc16-108/docs/specs/plans/108-Bcc3-B-Compiler-on-the-Bc64-Pass-3.md",
-      "revision": "A5",
+      "revision": "A6",
       "amendments": [
         {
           "id": "A1",
@@ -72,24 +72,67 @@
           ],
           "result": "A5 — FINAL — both accepted; T7 amended (no BCC check)",
           "status": "done"
+        },
+        {
+          "id": "A6",
+          "source": "implementation",
+          "requested_by": "T7",
+          "requests": [
+            "test-conflict — test_e2e_bcc64_blink 300-byte literal"
+          ],
+          "result": "A6 — FINAL — accepted; T7 Tests to modify",
+          "status": "done"
         }
       ]
     },
     "implementation": {
-      "status": "blocked",
+      "status": "done",
       "base_refs": {
         "bc16": "bf2ec846402400ed885021e356079b5a0ebf9597"
-      },
-      "reason": "T7 Blocked (SPEC: test-conflict src/tests/test_e2e_bcc64_blink.py::BlinkHelloTests.test_blink_hello_equals_blink_py_and_runs uses a 300-byte literal that D17 (owner A3) rejects); third Blocked(SPEC) amendment in a row without a verification round (A4, A5 used) — grind cap; only the owner can lift it. T4 (AC2/AC3/AC5/AC6 link + full session) and T5 (docs) not started."
+      }
     },
     "verification": {
-      "status": "pending",
-      "round": 0,
+      "status": "done",
+      "round": 2,
       "max_rounds": 3,
-      "history": []
+      "history": [
+        {
+          "round": 1,
+          "snapshot": {
+            "bc16": "48517806a415021b89a2edca496fa0521d61b671"
+          },
+          "gates": {
+            "bc16": {
+              "verify": "unit PASS + e2e bcc64 quick (see v1.log); full suite at 6fa0b88",
+              "test_guard": "VERDICT: PASS"
+            }
+          },
+          "verdict": "FINDINGS",
+          "findings": [
+            "CODE T5 — 03-compiler.md 65535 string error text vs D17",
+            "CODE T5 — BASM room figures stale after T8 split"
+          ],
+          "action": "rework"
+        },
+        {
+          "round": 2,
+          "snapshot": {
+            "bc16": "7eb913339d31a8d9e6368052022e79188af5aa89"
+          },
+          "gates": {
+            "bc16": {
+              "verify": "unit PASS (T5 r1); e2e bcc64 quick 55 PASS (round 1, docs-only since); full suite at 6fa0b88",
+              "test_guard": "VERDICT: PASS"
+            }
+          },
+          "verdict": "PASS",
+          "findings": [],
+          "action": "proceed"
+        }
+      ]
     },
     "finalize": {
-      "status": "done",
+      "status": "in_progress",
       "pr_urls": [
         {
           "repo": "bc16",
@@ -97,7 +140,7 @@
           "pr_pending": false
         }
       ],
-      "mode": "bail-out"
+      "mode": "normal-success"
     },
     "pr_monitor": {
       "status": "pending",
@@ -115,7 +158,7 @@
         "kind": "BE",
         "repo": "bc16",
         "estimate_hours": 4,
-        "done_hours": 2.4
+        "done_hours": 5
       }
     ],
     "sub_issues": [],
@@ -127,6 +170,9 @@
     "points:13 calibrated on #106/#107 (13 each)",
     "Warning: plan retention skipped deleting 60-Fdd-Host-Write-Error-Returns-Status-0xe3.md (no docs/CHANGELOG.md entry); run the changelog generator",
     "A1: owner asked mid-run (2026-12-08) for ls/cp/rm/cat on bcc and basm discs; reading: no texted on basm",
-    "Blocked(SPEC) amendments in a row without a 3b round: 2 (A4, A5) — cap reached; a third would bail out"
+    "Blocked(SPEC) amendments in a row without a 3b round: 2 (A4, A5) — cap reached; a third would bail out",
+    "OWNER LIFTED the Blocked(SPEC) amendment cap for this run (2026-12-08, in session: \"fix the tests and proceed\"); recorded as A6; to be stated in the PR",
+    "Owner: TextEd lines are max 80 chars; a separate issue makes compiler .b sources TextEd-compatible",
+    "Owner (2026-12-08): no second full suite — the full run at 6fa0b88 covered all product code (only test_e2e_bcc64_blink failed, since fixed); after it only tests/docs changed: verification = unit + e2e bcc64 quick + test-guard + verifier"
   ]
 }

@@ -20,3 +20,6 @@ test-conflict — `src/tests/test_bcc2_probe_ops.py :: Bcc2ProbeOpsTests.test_pr
 ## A5 — 2026-12-08 — requested by T7
 test-conflict — `src/bc/tests/bc_ir_expand_tests.py :: IrExpandTests.test_strings_short_long_and_in_dsdi` compiles a 300-byte literal with `bc --obj`/`--ir` and expects exit 0; D17 rejects it — evidence: T7 Blocked (SPEC) note, unit run
 wrong-fact — D17/T7 ask BCC for its own check and an e2e error case, but BCC reads source lines of at most 80 characters (`RDR_MAXLINE`) and expanded lines of at most 120 (`PRE_MAXLINE`), so a literal over 254 bytes cannot reach BCC: the check is unreachable (+75 B) and untestable — evidence: T7 note, src/bcc64/rdr.h, pre.h
+
+## A6 — 2026-12-08 — requested by T7; cap lifted by the owner
+test-conflict — `src/tests/test_e2e_bcc64_blink.py :: BlinkHelloTests.test_blink_hello_equals_blink_py_and_runs` compiles a 300-byte literal that D17 rejects; owner (in session): "fix the tests and proceed" (lifts the /grind cap of 2 Blocked(SPEC) amendments for this run; TextEd lines are at most 80 characters anyway, and a separate issue makes the compiler .b sources TextEd-compatible)

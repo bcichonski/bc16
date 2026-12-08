@@ -160,13 +160,13 @@ Unpack the zip, then `cd bc64-v0.1/src && ./run` (Python 3.10 or later is needed
 - `os.bdd` (drive A): bcOS 1.2 boot and bdos (`BDOS.SYS`), the system utilities `ls`, `cp`, `rm`, `format`, `cha` and `cat`,
   the `hellowrd` sample and the sample file `TEST.B`. 1,599 sectors are free.
 - `utils.bdd` (drive B, also bootable on its own): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 1,728 sectors are free.
-- `bcc.bdd` (drive A, bootable): the compiler disc. Boot, bdos (`BDOS.SYS`), the utilities `ls`, `cp` and `rm`, the editor `texted`, the runtime
+- `bcc.bdd` (drive A, bootable): the compiler disc. Boot, bdos (`BDOS.SYS`), the utilities `ls`, `cp`, `rm` and `cat`, the editor `texted`, the runtime
   `RUNTIME.O`, the library objects (`.O`) `std`, `stdio`, `strings`, `stdmem`, `bdostls`, `bdosargs`, `bdosh`, `bdioh` and `random`,
-  and their headers (`.H`, TextEd files). 987 sectors are free (measured by `./makedisc`). With a work disc in drive B, the tools on A work on the files on B.
-  BLINK (`BLINK.PRG`), BCC (`BCC.PRG`, pass 1: `.B` to `.TOK`) and BCC2 (`BCC2.PRG`, pass 2: `.TOK` to `.IR`) are on it too; BCC3 joins when it is built on the BC64.
-- `basm.bdd` (drive A, bootable): boot, bdos (`BDOS.SYS`), the assembler `basm` (`BASM.PRG`, pass 1, and `BASM2.PRG`, pass 2) and
+  and their headers (`.H`, TextEd files). 797 sectors are free (measured by `./makedisc`). With a work disc in drive B, the tools on A work on the files on B.
+  BLINK (`BLINK.PRG`), BCC (`BCC.PRG`, pass 1: `.B` to `.TOK`), BCC2 (`BCC2.PRG`, pass 2: `.TOK` to `.IR`) and BCC3 (`BCC3.PRG`, pass 3: `.IR` to `.O`) are on it too.
+- `basm.bdd` (drive A, bootable): boot, bdos (`BDOS.SYS`), the file tools `ls`, `cp`, `rm` and `cat`, the assembler `basm` (`BASM.PRG`, pass 1, and `BASM2.PRG`, pass 2) and
   the nine library headers (`.H`, TextEd files), so `#include stdio.h` in a source on drive B finds the header on drive A.
-  1,401 sectors are free.
+  1,229 sectors are free.
 - `work.bdd` (drive B, bootable): an empty disc for your own files. It holds only the system files (boot, catalog, `BDOS.SYS`), so
   the tools work on it; 1,856 sectors (192 to 2047) are free.
 

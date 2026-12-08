@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A5`
+**Plan Revision**: `A6`
 
 > This plan captures **what** to build and **why**. The implementation agent discovers the **how** against live code.
 
@@ -429,7 +429,7 @@ T3 and T4 both build and boot the emulator; run them one after the other in the 
     literals far below 254, so `bcc.b` stays unchanged).
 *   **Depends on**: `T8` (the build compiles `basm.b`/`basm2.b` with the host `bc`)
 *   **Complexity**: `Medium`
-*   **Amended in**: A5
+*   **Amended in**: A6
 *   **Pointers**: `src/bc/bc_grammar.py` / `bc_ast.py` (string literal), `src/bc/bc_tok.py` (`lex`), `src/bc/bc.py` (error
     reporting), `src/bcc64/bcc.b` / `bcc.h` (string token), `src/bcc64/bcc3.b`, compiler tests `src/bc/tests/`,
     `src/tests/test_e2e_bcc64_bcc_errors.py` (model for a BCC error e2e), `src/tests/e2e_bcc2_probe.py`.
@@ -449,6 +449,8 @@ T3 and T4 both build and boot the emulator; run them one after the other in the 
         covered; owner A3/A4).
     *   `src/bc/tests/bc_ir_expand_tests.py :: IrExpandTests.test_strings_short_long_and_in_dsdi` — only its long literal: 300 →
         254 bytes (the longest D17 allows; the test keeps checking a long string; A5).
+    *   `src/tests/test_e2e_bcc64_blink.py :: BlinkHelloTests.test_blink_hello_equals_blink_py_and_runs` — only its 300-byte
+        literal: at most 254 bytes (D17; owner A6, cap lifted).
     *   `src/tests/test_e2e_bcc64_bcc3_errors.py` / `e2e_bcc3_probe.py` (files of this story) may change freely.
 
 ### T8 — Split the long table literals of `basm.b` / `basm2.b` (A3, D17)
@@ -514,3 +516,4 @@ T3 and T4 both build and boot the emulator; run them one after the other in the 
 | A4 | test-conflict: `test_bcc2_probe_ops` needs an `LDS` ≥ 256 bytes | accepted: D17 deliberately makes it impossible from source | T7 `Tests to modify` (assert a 254-byte `LDS`) |
 | A5 | test-conflict: `bc_ir_expand_tests` compiles a 300-byte literal | accepted: D17 deliberately rejects it | T7 `Tests to modify` (254 bytes) |
 | A5 | wrong-fact: a BCC check is unreachable (80/120-character lines) | accepted | D17: no BCC check, `bcc.b` unchanged; BCC e2e case dropped |
+| A6 | test-conflict: `test_e2e_bcc64_blink` hello has a 300-byte literal | accepted (owner lifted the cap: "fix the tests and proceed") | T7 `Tests to modify` |

@@ -128,6 +128,11 @@ MODULE_AREA = {
     "test_e2e_bcc64_bcc3_corpus_programs_2": "bcc64",
     "test_e2e_bcc64_bcc3_corpus_texted": "bcc64",
     "test_e2e_bcc64_bcc3_errors": "bcc64",
+    "test_e2e_bcc64_bcc3_link_1": "bcc64",
+    "test_e2e_bcc64_bcc3_link_2": "bcc64",
+    "test_e2e_bcc64_bcc3_link_3": "bcc64",
+    "test_e2e_bcc64_bcc3_link_4": "bcc64",
+    "test_e2e_bcc64_bcc3_session": "bcc64",
 }
 
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
@@ -157,6 +162,7 @@ HAPPY = (
     "test_e2e_bcc64_bcc_hello.BccHelloTests.test_helloworld_equals_bc_tok_within_12_million_instructions",
     "test_e2e_bcc64_bcc2_hello.Bcc2HelloTests.test_helloworld_chain_equals_bc_ir_within_10_million_instructions",
     "test_e2e_bcc64_bcc3_hello.Bcc3HelloTests.test_helloworld_equals_bc_obj_within_8_million_instructions",
+    "test_e2e_bcc64_bcc3_session.Bcc3SessionTests.test_texted_bcc_bcc2_bcc3_blink_hello_within_budgets",
     "test_e2e_bcc64_blink_link.BlinkLinkTests.test_two_modules_main_and_util_equal_blink_py",
     "test_e2e_rom",
     "test_e2e_toolchain",
@@ -200,6 +206,10 @@ SLOW = (
     "test_e2e_bcc64_bcc3_corpus_programs_1",
     "test_e2e_bcc64_bcc3_corpus_programs_2",
     "test_e2e_bcc64_bcc3_corpus_texted",
+    "test_e2e_bcc64_bcc3_link_1",
+    "test_e2e_bcc64_bcc3_link_2",
+    "test_e2e_bcc64_bcc3_link_3",
+    "test_e2e_bcc64_bcc3_link_4",
 )
 
 # Source pins: the repo paths only one slow module checks. With --changed, the quick tier runs a
