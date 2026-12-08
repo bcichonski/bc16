@@ -1,0 +1,58 @@
+{
+  "ticket": "257",
+  "checkout_path": "/c/workspace/bc16-257",
+  "branch": "ai/feature/257-reflow-bc64-sources-to-80-characters",
+  "tools": {
+    "github_mcp": true,
+    "gh": true,
+    "ci_logs": "gh",
+    "ci_rerun": "gh"
+  },
+  "phases": {
+    "review_story": {
+      "status": "done",
+      "stale": false
+    },
+    "spec_plan": {
+      "status": "blocked",
+      "plan_file": "/c/workspace/bc16-257/docs/specs/plans/257-Reflow-Every-Bc64-Source-to-80-Characters.md",
+      "revision": "A0",
+      "amendments": [],
+      "reason": "OQ-1 owner decision: how to fit string-literal tables over 80 chars (recommended: adjacent-literal concatenation in host bc + BCC2). Owner-decision story: stop after the plan for review."
+    },
+    "implementation": {
+      "status": "skipped",
+      "base_refs": {}
+    },
+    "verification": {
+      "status": "skipped",
+      "round": 0,
+      "max_rounds": 3,
+      "history": []
+    },
+    "finalize": {
+      "status": "in_progress",
+      "pr_urls": []
+    },
+    "pr_monitor": {
+      "status": "pending",
+      "repos": {}
+    }
+  },
+  "github": {
+    "repo": "bcichonski/bc16",
+    "story_issue": 257,
+    "story_points_estimated": true,
+    "story_moved_to_development": false,
+    "estimates_posted": false,
+    "estimates": [],
+    "sub_issues": [],
+    "pending_writes": []
+  },
+  "notes": [
+    "gh works only as GH_TOKEN=$GITHUB_PERSONAL_ACCESS_TOKEN gh (plain GH_TOKEN 403).",
+    "Stale check: not stale. master ca0d274 has 765 lines > 80 in 26 sources (issue counted 684 in 25; bcc3.b/bcc3.h added since by #108).",
+    "Issue has a 'To decide (before implementation)' section (string-table approach) -> owner-decision story: stop after the spec plan and bail out with a draft PR (memory bc16-owner-reviews-decision-plans).",
+    "Plan retention: 8 plans; oldest 60-Fdd-Host-Write-Error-Returns-Status-0xe3.md has no CHANGELOG entry, deletion skipped (run the changelog generator)."
+  ]
+}
