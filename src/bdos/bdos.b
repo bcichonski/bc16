@@ -74,9 +74,11 @@ byte changedrive(byte drivechar)
 
 byte execute(word Pfnameext, byte origdrive, byte curdrive, byte otherdrive)
 {
-    // runs "NAME args" or "X:NAME args" (D14); the drive to search first (curdrive) is
+    // runs "NAME args" or "X:NAME args" (D14); the drive to search first
+    // (curdrive) is
     // already selected by the caller, origdrive is the active drive of the user
-    // when NAME is not found there and otherdrive is a drive (not 0xff) it is searched too
+    // when NAME is not found there and otherdrive is a drive (not 0xff) it is
+    // searched too
     // the program is loaded from the found drive, then origdrive is
     // reselected and only then the program runs, so it sees the original drive
 
@@ -223,7 +225,8 @@ byte main()
                 handled <- TRUE;
             }
 
-            // "a:" / "b:" (nothing after the colon but spaces) changes the drive;
+            // "a:" / "b:" (nothing after the colon but spaces) changes the
+            // drive;
             // "X:NAME" is a program name and goes to execute
             res <- peek8(BDIO_CMDPROMPTADDR + 1) = ':';
             if(res)
@@ -242,7 +245,8 @@ byte main()
 
             if(!handled)
             {
-                // plain NAME: the active drive, then the other one. X:NAME: only drive X (D14)
+                // plain NAME: the active drive, then the other one. X:NAME:
+                // only drive X (D14)
                 byte origdrive;
                 byte seldrive;
                 byte otherdrive;
@@ -276,7 +280,8 @@ byte main()
 
                 if(res = FDD_RESULT_OK)
                 {
-                    res <- execute(BDIO_CMDPROMPTADDR, origdrive, seldrive, otherdrive);
+                    res <- execute(BDIO_CMDPROMPTADDR, origdrive, seldrive,
+                        otherdrive);
                 }
                 else
                 {

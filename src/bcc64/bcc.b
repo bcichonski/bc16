@@ -33,7 +33,8 @@ byte bcc_fail(word Ptext)
 
 byte bcc_drive(byte on)
 {
-    //selects the drive of the .TOK silently (on) or the active drive again (off), around each bdio file call
+    //selects the drive of the .TOK silently (on) or the active drive again
+    //(off), around each bdio file call
     byte active;
     byte target;
 
@@ -104,7 +105,8 @@ byte bcc_putn(word Psrc, word len)
 
 byte bcc_mark()
 {
-    //the lazy markers before a token: FILE (then LINE) for another file, else LINE for another line
+    //the lazy markers before a token: FILE (then LINE) for another file, else
+    //LINE for another line
     word Pcat;
     word Pd;
     word line;
@@ -205,7 +207,8 @@ byte bcc_hash(word P, word len)
 
 word bcc_newid(word P, word len, word number)
 {
-    //adds the name (len characters at P) with its number to the identifier table; the entry, or 0 when full
+    //adds the name (len characters at P) with its number to the identifier
+    //table; the entry, or 0 when full
     word Phead;
     word Pent;
     word used;
@@ -323,7 +326,8 @@ byte bcc_link(word Pname)
 
 byte bcc_number(word P, word Pend)
 {
-    //NUM of the number token P..Pend: decimal (no leading zero) or 0x and hex digits, at most 0xffff
+    //NUM of the number token P..Pend: decimal (no leading zero) or 0x and hex
+    //digits, at most 0xffff
     word value;
     byte base;
     byte digit;
@@ -367,12 +371,15 @@ byte bcc_number(word P, word Pend)
 
 word bcc_symbol(word P)
 {
-    //the symbol at P by longest match: (length << 8) | its code, or 0. Entries: length, text, code + 0x20
+    //the symbol at P by longest match: (length << 8) | its code, or 0. Entries:
+    //length, text, code + 0x20
     word T;
     byte n;
     byte char;
 
-    T <- "3***H2<-G2<<g2>>h2<=i2>=j2&&m2||n2!=p1(@1)A1{B1}C1,D1;E1:F1#P1!Q1~R1*`1/a1%b1+c1-d1&e1|f1>k1<l1=o";
+    T <- "3***H2<-G2<<g2>>h2<=i2>=j2&&m2||n2!=p1"
+         "(@1)A1{B1}C1,D1;E1:F1#P1!Q1~R1*`1/a1%b1"
+         "+c1-d1&e1|f1>k1<l1=o";
     char <- peek8(P);
     while(peek8(T))
     {
@@ -498,7 +505,8 @@ byte bcc_pass(byte drive)
     byte handle;
     byte result;
 
-    //the keywords are identifier entries with the number BCC_KEY | their code (10-16)
+    //the keywords are identifier entries with the number BCC_KEY | their code
+    //(10-16)
     P <- "word byte if else while return asm";
     n <- BCC_KEY | 0x10;
     while(peek8(P))
@@ -520,7 +528,8 @@ byte bcc_pass(byte drive)
         pre_objmode(BCC_PRE, 1);
         handle <- BDIO_FOPEN_FNAME_NOTFOUND;
         bcc_drive(1);
-        if(bdio_fcreate(BCC_OUT, BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE) = BDIO_FCREATE_OK)
+        if(bdio_fcreate(BCC_OUT,
+            BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE) = BDIO_FCREATE_OK)
         {
             handle <- bdio_fbinopenw(BCC_OUT, BDIO_FOPEN_MODE_BUFFERED);
         }

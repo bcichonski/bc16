@@ -1,64 +1,101 @@
-// pre.h - PRE, the shared preprocessor of the BC64 toolchain in src/bcc64 (BASM, BCC, BLINK; issue 118). The bdos libraries come from src/bdos.
+// pre.h - PRE, the shared preprocessor of the BC64 toolchain in src/bcc64
+// (BASM, BCC, BLINK; issue 118). The bdos libraries come from src/bdos.
 //
-// Flat build (bc): include after std.b, bdosh.b and rdr.b (PRE reads its lines through RDR):
+// Flat build (bc): include after std.b, bdosh.b and rdr.b (PRE reads its lines
+// through RDR):
 //   #include std.b
 //   #include bdosh.b
 //   #include rdr.b
 //   #include pre.b
-// Object build (bc --obj): #include X.b reads X.h and links X.o; pre.b itself names the libraries it needs.
-// PRE reads a source file through RDR, follows #include, keeps a #define table, replaces defined names and hands
+// Object build (bc --obj): #include X.b reads X.h and links X.o; pre.b itself
+// names the libraries it needs.
+// PRE reads a source file through RDR, follows #include, keeps a #define table,
+// replaces defined names and hands
 // #link, #code, #heap and #codelimit to the caller as events.
 //
-// State: the context block of PRE_CTX_LEN bytes and the define table area, both provided by the caller (fixed
-// memory or malloc). The module has no globals and uses no fixed address. The RDR context is the first part of
-// the PRE context (offset 0), so rdr_lineno(Pctx), rdr_catname(Pctx), rdr_error(Pctx, ...) and
+// State: the context block of PRE_CTX_LEN bytes and the define table area, both
+// provided by the caller (fixed
+// memory or malloc). The module has no globals and uses no fixed address. The
+// RDR context is the first part of
+// the PRE context (offset 0), so rdr_lineno(Pctx), rdr_catname(Pctx),
+// rdr_error(Pctx, ...) and
 // rdr_warning(Pctx, ...) work on a PRE context.
 //
 // Calls:
 //   pre_open(Pctx, Ptable, capacity, drive, Pcatname)
-//                         zeroes the context, empties the define table (capacity bytes at Ptable) and opens the
-//                         main file Pcatname (11 characters, as bdio_fnormalize gives them) on drive through
+//                         zeroes the context, empties the define table
+//                         (capacity bytes at Ptable) and opens the
+//                         main file Pcatname (11 characters, as bdio_fnormalize
+//                         gives them) on drive through
 //                         rdr_open. PRE_OK, or PRE_ERR (printed).
-//   pre_objmode(Pctx, on) object-mode include, off after pre_open (BASM never turns it on); call it right after
-//                         pre_open. With on = 1, #include X.b (extension B) reads X.H instead (same drive
-//                         search; a missing header is "file not found: X.H" at the include line) and pre_next
-//                         first returns PRE_EV_LINK with pre_text = X as spelled in the source (any A:/B:
-//                         prefix and the extension left out), while rdr_lineno / rdr_catname still report the
-//                         include line; the next pre_next continues with the lines of X.H. Other includes are
-//                         unchanged. This is the rule of bc --obj / --tok on the host (C13).
-//   pre_next(Pctx)        handles lines until one is for the caller. The result is:
-//                         PRE_LINE          an expanded line is ready: pre_text, with rdr_lineno / rdr_catname;
+//   pre_objmode(Pctx, on) object-mode include, off after pre_open (BASM never
+//   turns it on); call it right after
+//                         pre_open. With on = 1, #include X.b (extension B)
+//                         reads X.H instead (same drive
+//                         search; a missing header is "file not found: X.H" at
+//                         the include line) and pre_next
+//                         first returns PRE_EV_LINK with pre_text = X as
+//                         spelled in the source (any A:/B:
+//                         prefix and the extension left out), while rdr_lineno
+//                         / rdr_catname still report the
+//                         include line; the next pre_next continues with the
+//                         lines of X.H. Other includes are
+//                         unchanged. This is the rule of bc --obj / --tok on
+//                         the host (C13).
+//   pre_next(Pctx)        handles lines until one is for the caller. The result
+//   is:
+//                         PRE_LINE          an expanded line is ready:
+//                         pre_text, with rdr_lineno / rdr_catname;
 //                         PRE_EV_LINK       #link NAME: pre_text holds NAME;
 //                         PRE_EV_CODE, PRE_EV_HEAP, PRE_EV_CODELIMIT
-//                                           #code / #heap / #codelimit X: pre_value holds X (the BOF ADDR kind is
+//                                           #code / #heap / #codelimit X:
+//                                           pre_value holds X (the BOF ADDR
+//                                           kind is
 //                                           result - PRE_EV_CODE: 0, 1, 2);
 //                         PRE_EOF           end of the main file;
-//                         PRE_ERR           an error was printed, the caller stops (and calls pre_close).
-//   pre_close(Pctx)       closes every file still open (call it after an error too).
-//   pre_text(Pctx)        the expanded line or the #link name, NUL-terminated, valid until the next pre_next.
-//   pre_value(Pctx)       the 16-bit value of the last #code / #heap / #codelimit event.
+//                         PRE_ERR           an error was printed, the caller
+//                         stops (and calls pre_close).
+//   pre_close(Pctx)       closes every file still open (call it after an error
+//   too).
+//   pre_text(Pctx)        the expanded line or the #link name, NUL-terminated,
+//   valid until the next pre_next.
+//   pre_value(Pctx)       the 16-bit value of the last #code / #heap /
+//   #codelimit event.
 //
-// Directives: a line whose first non-blank text is # and one of the words include, define, link, code, heap,
-// codelimit, followed by a blank or the end of the line. Any other line (an unknown #word too) is expanded and
+// Directives: a line whose first non-blank text is # and one of the words
+// include, define, link, code, heap,
+// codelimit, followed by a blank or the end of the line. Any other line (an
+// unknown #word too) is expanded and
 // passed on.
-//   #include NAME.EXT     NAME.EXT is looked up on the main file's drive, then on drive A; with an A: or B:
-//                         prefix only on that drive. The file is read next (RDR include stack, RDR_MAXDEPTH
+//   #include NAME.EXT     NAME.EXT is looked up on the main file's drive, then
+//   on drive A; with an A: or B:
+//                         prefix only on that drive. The file is read next (RDR
+//                         include stack, RDR_MAXDEPTH
 //                         levels). Not found: "file not found: NAME.EXT".
-//   #define NAME value    NAME is an identifier, value the rest of the line without the blanks around it. A
-//                         redefinition with another value prints the warning "redefined: NAME" and the new value
-//                         wins. The table holds the entries (name length, value length, name, value) in the
+//   #define NAME value    NAME is an identifier, value the rest of the line
+//   without the blanks around it. A
+//                         redefinition with another value prints the warning
+//                         "redefined: NAME" and the new value
+//                         wins. The table holds the entries (name length, value
+//                         length, name, value) in the
 //                         caller's area; a full table is an error.
 //   #link NAME            exactly one identifier.
 //   #code X, #heap X, #codelimit X
-//                         X is hex, with or without 0x, at most 0xffff, never define-expanded.
+//                         X is hex, with or without 0x, at most 0xffff, never
+//                         define-expanded.
 // A malformed directive is the error "malformed #word".
 //
-// Replacement (the #19 rule of bc.py): whole identifier tokens (a letter or _, then letters, digits and _) are
-// replaced by their value; a token starting with a digit is skipped whole (0x13 stays); a value is not rescanned;
-// nothing is replaced inside "..." strings, inside 'c' char literals or after //. There is no exception for asm
-// strings. An expanded line longer than PRE_MAXLINE characters is the error "expanded line too long".
+// Replacement (the #19 rule of bc.py): whole identifier tokens (a letter or _,
+// then letters, digits and _) are
+// replaced by their value; a token starting with a digit is skipped whole (0x13
+// stays); a value is not rescanned;
+// nothing is replaced inside "..." strings, inside 'c' char literals or after
+// //. There is no exception for asm
+// strings. An expanded line longer than PRE_MAXLINE characters is the error
+// "expanded line too long".
 //
-// Diagnostics are RDR's: "NAME.EXT:<decimal line>: error: <text>" (or "warning:") for the current line.
+// Diagnostics are RDR's: "NAME.EXT:<decimal line>: error: <text>" (or
+// "warning:") for the current line.
 
 #define PRE_OK 0x00
 #define PRE_LINE 0x00

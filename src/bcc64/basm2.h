@@ -1,64 +1,110 @@
-// basm2.h - BASM2.PRG, pass 2 of the assembler of the BC64 toolchain (issue 119): NAME.BAI to NAME.O.
+// basm2.h - BASM2.PRG, pass 2 of the assembler of the BC64 toolchain (issue
+// 119): NAME.BAI to NAME.O.
 //
-// A bdos program, built from the bdos libraries (src/bdos) and BOFW and BASMI (src/bcc64). It does not include RDR or PRE:
-//   basm2 [d:]name      reads NAME.BAI from drive d (default: the active drive), writes the BOF v1 object NAME.O on the
-//                       same drive and deletes NAME.BAI. The extension of the argument is ignored. No argument prints the
+// A bdos program, built from the bdos libraries (src/bdos) and BOFW and BASMI
+// (src/bcc64). It does not include RDR or PRE:
+//   basm2 [d:]name      reads NAME.BAI from drive d (default: the active
+//   drive), writes the BOF v1 object NAME.O on the
+//                       same drive and deletes NAME.BAI. The extension of the
+//                       argument is ignored. No argument prints the
 //                       usage. Nothing is printed on success.
-// An error prints "NAME.EXT:line: error: text", stops at the first one and deletes the unfinished NAME.O (the .BAI stays,
-// so the pass can be run again). The module name is the name of the file without the extension.
+// An error prints "NAME.EXT:line: error: text", stops at the first one and
+// deletes the unfinished NAME.O (the .BAI stays,
+// so the pass can be run again). The module name is the name of the file
+// without the extension.
 //
-// The object is the one "bc81asmc --obj" writes for the same source (src/bc81asmc/bc81asmc_obj.py, decision A14, #188),
-// in two reads of the .BAI. Read 1 (the layout) sizes every statement with the encoder of read 2 (the bytes are
-// thrown away) and classifies the names from the whole source, so .global, .extern and .def may come in any order:
-//   - a name is .global (GLOBL at the label, ABS at the .def), .extern, a .def that is not .global (a local constant,
-//     patched in place) or else a local label. Read 1 keeps the address, section number (0 before the first .sect,
-//     then 1, 2 ...) and definition order (the chain of BASM2_E_NEXT) of each label, and in BASM2_E_NUM where it is
-//     referenced from: 0 nowhere, the section + 1 when every reference is a relative jump (jmr, jrx, clr) from that
+// The object is the one "bc81asmc --obj" writes for the same source
+// (src/bc81asmc/bc81asmc_obj.py, decision A14, #188),
+// in two reads of the .BAI. Read 1 (the layout) sizes every statement with the
+// encoder of read 2 (the bytes are
+// thrown away) and classifies the names from the whole source, so .global,
+// .extern and .def may come in any order:
+//   - a name is .global (GLOBL at the label, ABS at the .def), .extern, a .def
+//   that is not .global (a local constant,
+//     patched in place) or else a local label. Read 1 keeps the address,
+//     section number (0 before the first .sect,
+//     then 1, 2 ...) and definition order (the chain of BASM2_E_NEXT) of each
+//     label, and in BASM2_E_NUM where it is
+//     referenced from: 0 nowhere, the section + 1 when every reference is a
+//     relative jump (jmr, jrx, clr) from that
 //     section, else 0xffff;
-//   - at the end of read 1: the errors of the whole source, then, outside an .org file, a local label that is
-//     referenced other than by a relative jump from its own section "needs" a LABEL: these are numbered 0, 1, 2 ...
+//   - at the end of read 1: the errors of the whole source, then, outside an
+//   .org file, a local label that is
+//     referenced other than by a relative jump from its own section "needs" a
+//     LABEL: these are numbered 0, 1, 2 ...
 //     in definition order (BASM2_E_NUM, flag BASM2_N_NEED);
-//   - read 2 writes the records. A reference to a local label is filled in place when its value is final: in an .org
-//     file (one absolute section) and for a relative jump to a label of the same section, out of range is an error;
-//     every other reference to a local label is a fix to its LABEL number. Every use of a .global or .extern name is
-//     an EXTRN symbol, numbered in order of first use (one EXTRN record per name);
-//   - the records of a statement: the section (SECTSTAT at .sect, or the section named after the module at the first
-//     label or bytes; SECTABS at the .org address in an .org file, also before END when nothing else wrote it), GLOBL or
-//     LABEL, ABS, the EXTRNs in reference order, then the bytes as one BOFW unit with their fixes (NEED records are
+//   - read 2 writes the records. A reference to a local label is filled in
+//   place when its value is final: in an .org
+//     file (one absolute section) and for a relative jump to a label of the
+//     same section, out of range is an error;
+//     every other reference to a local label is a fix to its LABEL number.
+//     Every use of a .global or .extern name is
+//     an EXTRN symbol, numbered in order of first use (one EXTRN record per
+//     name);
+//   - the records of a statement: the section (SECTSTAT at .sect, or the
+//   section named after the module at the first
+//     label or bytes; SECTABS at the .org address in an .org file, also before
+//     END when nothing else wrote it), GLOBL or
+//     LABEL, ABS, the EXTRNs in reference order, then the bytes as one BOFW
+//     unit with their fixes (NEED records are
 //     written where the .BAI has them);
-//   - the bytes of a form come from the table of basm2_form: 10 characters per form id (bc8183_isa.FORMS order, then
-//     .mv), one per nibble: 0-9 A-F a fixed nibble; a-h a nibble of an operand value (operand (c - 'a') & 1, shifted
-//     right by ((c - 'a') >> 1) * 4); t operand 0 with bit 3 set; or one per reference placeholder: j LO8 (1 byte),
-//     k REL7 (1), m REL15 (2), n ABS16 (2), q the first byte of a HILO (src/tests/test_basm2_forms.py checks it).
-//     ABS16 and REL15 placeholders hold the target (k, or 0x8000 | n), the others 00;
-//   - the errors the oracle reports for a valid pass-1 source: in read 1 a duplicate label / symbol / section, both
-//     .global and .extern on one name, .sect in an .org file, and at its end the first (lowest line) of an undefined
-//     label (at its first reference), a .global that is never defined and a defined .extern; in read 2 a relative jump
+//   - the bytes of a form come from the table of basm2_form: 10 characters per
+//   form id (bc8183_isa.FORMS order, then
+//     .mv), one per nibble: 0-9 A-F a fixed nibble; a-h a nibble of an operand
+//     value (operand (c - 'a') & 1, shifted
+//     right by ((c - 'a') >> 1) * 4); t operand 0 with bit 3 set; or one per
+//     reference placeholder: j LO8 (1 byte),
+//     k REL7 (1), m REL15 (2), n ABS16 (2), q the first byte of a HILO
+//     (src/tests/test_basm2_forms.py checks it).
+//     ABS16 and REL15 placeholders hold the target (k, or 0x8000 | n), the
+//     others 00;
+//   - the errors the oracle reports for a valid pass-1 source: in read 1 a
+//   duplicate label / symbol / section, both
+//     .global and .extern on one name, .sect in an .org file, and at its end
+//     the first (lowest line) of an undefined
+//     label (at its first reference), a .global that is never defined and a
+//     defined .extern; in read 2 a relative jump
 //     to a constant outside an .org file or a relative jump out of range;
-//   - .assert (BAI_D_ASSERT, #198) emits no bytes and makes no reference (the object is the same without it; a label
-//     on its line is a label-only line). Read 2 checks it at its statement, operands left then right: a .def (local or
-//     .global) is its value; an .extern, or a label outside an .org file, is relocatable: the first one prints
-//     "NAME.EXT:line: warning: .assert not checked with --obj: ':x' is relocatable" and the assert is skipped; a label
-//     in an .org file is its address (forward labels too, read 1 laid them out); any other name is the error
-//     "undefined label ':x'". Then the unsigned 16-bit compare; false is the error
+//   - .assert (BAI_D_ASSERT, #198) emits no bytes and makes no reference (the
+//   object is the same without it; a label
+//     on its line is a label-only line). Read 2 checks it at its statement,
+//     operands left then right: a .def (local or
+//     .global) is its value; an .extern, or a label outside an .org file, is
+//     relocatable: the first one prints
+//     "NAME.EXT:line: warning: .assert not checked with --obj: ':x' is
+//     relocatable" and the assert is skipped; a label
+//     in an .org file is its address (forward labels too, read 1 laid them
+//     out); any other name is the error
+//     "undefined label ':x'". Then the unsigned 16-bit compare; false is the
+//     error
 //     "assertion failed: left op right (0xLLLL op 0xRRRR)".
 //
-// Name table (BASM2_NAMES, BASM2_NAMESLEN bytes): entries "length, characters, NUL, BASM2_E_LEN bytes of fields", a
-// length of 0 ends it. An entry takes 19 + the length of the name bytes, so the table holds 142 names of 8 characters
-// (3,840 bytes; src/bc/runtime.basm has 50 names, 481 characters). A full table is the error "too many names".
+// Name table (BASM2_NAMES, BASM2_NAMESLEN bytes): entries "length, characters,
+// NUL, BASM2_E_LEN bytes of fields", a
+// length of 0 ends it. An entry takes 19 + the length of the name bytes, so the
+// table holds 142 names of 8 characters
+// (3,840 bytes; src/bc/runtime.basm has 50 names, 481 characters). A full table
+// is the error "too many names".
 //
-// Memory (G2): the code is at 0x6000 and must end below #heap 0xe000 (the build asserts it), the PRG is at most 32,640
-// bytes. Everything the program owns at run time is above that, up to the CPU stack that grows down from 0xfffe:
+// Memory (G2): the code is at 0x6000 and must end below #heap 0xe000 (the build
+// asserts it), the PRG is at most 32,640
+// bytes. Everything the program owns at run time is above that, up to the CPU
+// stack that grows down from 0xfffe:
 //   BASM2_BOFW    0xe000  BOFW context (BOFW_CTX_LEN)
 //   BASM2_BAI     0xe700  the .BAI reader context (BAI_CTX_LEN)
-//   BASM2_STATE   0xe820  the state of the pass (BASM2_MAIN ... BASM2_LAST), zeroed at the start; BASM2_READ is 0 in
+//   BASM2_STATE   0xe820  the state of the pass (BASM2_MAIN ... BASM2_LAST),
+//   zeroed at the start; BASM2_READ is 0 in
 //                 read 1 and 1 in read 2
-//   BASM2_NAME    0xe900  catalog name of the .BAI; BASM2_OUT the .O name; BASM2_MOD the module name (NUL-terminated);
-//                 BASM2_FILE the source file of the current records (from the last FILE record)
+//   BASM2_NAME    0xe900  catalog name of the .BAI; BASM2_OUT the .O name;
+//   BASM2_MOD the module name (NUL-terminated);
+//                 BASM2_FILE the source file of the current records (from the
+//                 last FILE record)
 //   BASM2_TMP     0xe940  256 bytes for a name read from a record
 //   BASM2_UNIT    0xea40  the bytes of the statement (at most 255)
-//   BASM2_FIX     0xeb40  its fixes, 4 bytes each (kind, offset, name or target word), at most 64
-//   BASM2_NAMES   0xec40  the name table, BASM2_NAMESLEN bytes (up to 0xfb40; the CPU stack has the 1.2 KB above)
+//   BASM2_FIX     0xeb40  its fixes, 4 bytes each (kind, offset, name or target
+//   word), at most 64
+//   BASM2_NAMES   0xec40  the name table, BASM2_NAMESLEN bytes (up to 0xfb40;
+//   the CPU stack has the 1.2 KB above)
 
 #define BASM2_OK 0x00
 #define BASM2_ERR 0x03

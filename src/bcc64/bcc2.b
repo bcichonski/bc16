@@ -14,7 +14,8 @@
 
 byte bcc2_usage()
 {
-    printusage("bcc2: compile the token stream NAME.TOK to the IR NAME.IR (pass 2)",
+    printusage("bcc2: compile the token stream NAME.TOK to the IR NAME.IR"
+        " (pass 2)",
         "usage: bcc2 [d:]name", 0);
 }
 
@@ -34,7 +35,8 @@ byte bcc2_putcount(word P)
 
 byte bcc2_say(word Pkind, word Ptext)
 {
-    //prints "NAME.EXT:line:", Pkind (" error: " or " warning: "), Ptext and the name of BCC2_SAYID for the current token
+    //prints "NAME.EXT:line:", Pkind (" error: " or " warning: "), Ptext and the
+    //name of BCC2_SAYID for the current token
     word id;
 
     bcc2_putcount(BCC2_FILE);
@@ -54,7 +56,8 @@ byte bcc2_say(word Pkind, word Ptext)
 
 byte bcc2_fail(word Ptext)
 {
-    //prints the first error only; the compile stops (bcc2_next returns 0 from now on)
+    //prints the first error only; the compile stops (bcc2_next returns 0 from
+    //now on)
     if(peek8(BCC2_FAILED) = 0)
     {
         bcc2_say(" error: ", Ptext);
@@ -80,7 +83,8 @@ byte bcc2_warn(word Ptext, word id)
 
 byte bcc2_drive(byte on)
 {
-    //selects the drive of the files silently (on) or the active drive again (off), around each bdio file call
+    //selects the drive of the files silently (on) or the active drive again
+    //(off), around each bdio file call
     byte active;
     byte target;
 
@@ -204,7 +208,8 @@ byte bcc2_op16(byte code, word value)
 
 byte bcc2_file()
 {
-    //a FILE marker: the file of the next tokens; BCC2_INMAIN 1 when it is the main file
+    //a FILE marker: the file of the next tokens; BCC2_INMAIN 1 when it is the
+    //main file
     byte len;
 
     len <- bcc2_get();
@@ -282,7 +287,8 @@ byte bcc2_next()
         n <- #(BCC2_IDNEXT);
         P <- BCC2_NAMES + (#(BCC2_NAMEUSED));
         Plimits <- bcc2_get();
-        if((n >= BCC2_IDMAX) || ((P + Plimits + 1) > (BCC2_NAMES + BCC2_NAMESLEN)))
+        if((n >= BCC2_IDMAX) ||
+            ((P + Plimits + 1) > (BCC2_NAMES + BCC2_NAMESLEN)))
         {
             bcc2_fail("identifier table full");
         }
@@ -360,7 +366,8 @@ word bcc2_name(word id)
 
 byte bcc2_head()
 {
-    //a function head after its type: name ( params ) [;] [***] [;], then { (BCC2_FL_BODY) or the next token (given
+    //a function head after its type: name ( params ) [;] [***] [;], then {
+    //(BCC2_FL_BODY) or the next token (given
     //back); sets BCC2_HID, BCC2_HN, BCC2_HTYPES, BCC2_HPAR and BCC2_HFLAGS
     word P;
     word types;
@@ -376,7 +383,8 @@ byte bcc2_head()
         return bcc2_fail("unexpected token");
     }
     poke16(BCC2_HID, #(BCC2_VAL));
-    //a first declaration is checked here, at its own tokens (bcc2_function adds its entry after the lookahead)
+    //a first declaration is checked here, at its own tokens (bcc2_function adds
+    //its entry after the lookahead)
     first <- peek8(BCC2_IDFN + #(BCC2_VAL)) = 0;
     if(first && (peek8(BCC2_NFUNC) = BCC2_FMAX))
     {
@@ -407,7 +415,8 @@ byte bcc2_head()
             {
                 types <- types | bit;
             }
-            if(((t != BCC2_S_WORD) && (t != BCC2_S_BYTE)) || (bcc2_next() != BCC2_T_ID))
+            if(((t != BCC2_S_WORD) && (t != BCC2_S_BYTE)) ||
+                (bcc2_next() != BCC2_T_ID))
             {
                 return bcc2_fail("unexpected token");
             }
@@ -471,7 +480,8 @@ byte bcc2_head()
 
 word bcc2_skip(word live)
 {
-    //read 1: skips a block up to its closing brace; returns the frame high-water mark (host frame_high_water)
+    //read 1: skips a block up to its closing brace; returns the frame
+    //high-water mark (host frame_high_water)
     word high;
     word inner;
     byte t;
@@ -521,7 +531,8 @@ byte bcc2_expect(byte t)
 
 word bcc2_node(byte kind, word a, word b)
 {
-    //a new node of the expression arena (after an error: the first node again, the compile stops anyway)
+    //a new node of the expression arena (after an error: the first node again,
+    //the compile stops anyway)
     word N;
 
     N <- #(BCC2_NTOP);
@@ -543,7 +554,8 @@ word bcc2_node(byte kind, word a, word b)
 
 word bcc2_unary()
 {
-    //a unary operator and its operand, or a term: ( expression ), number, string, variable or call
+    //a unary operator and its operand, or a term: ( expression ), number,
+    //string, variable or call
     word N;
     word P;
     word n;
@@ -641,7 +653,8 @@ word bcc2_idterm(word id)
         }
     }
     poke8(N + 1, n);
-    //D7: more or fewer arguments than a non-variadic function has parameters is an error
+    //D7: more or fewer arguments than a non-variadic function has parameters is
+    //an error
     E <- BCC2_FUNCS + (fn * BCC2_F_LEN);
     if((peek8(E + BCC2_F_FLAGS) & BCC2_FL_STAR) = 0)
     {
@@ -655,8 +668,10 @@ word bcc2_idterm(word id)
 
 word bcc2_expr(byte minp, word L)
 {
-    //precedence climbing (B 1.5, C24) from the left operand L (0: parse it); a node of the level of the node before
-    //it continues that chain (BCC2_N_CHAIN), as the host's EXPRESSION_BINARY with more than one argument
+    //precedence climbing (B 1.5, C24) from the left operand L (0: parse it); a
+    //node of the level of the node before
+    //it continues that chain (BCC2_N_CHAIN), as the host's EXPRESSION_BINARY
+    //with more than one argument
     word R;
     byte t;
     byte p;
@@ -724,7 +739,8 @@ word bcc2_var(word id, word line)
 
 byte bcc2_local(word id, byte w, byte param)
 {
-    //a parameter or local (w 1: word) at the next free slot of the current scope (host Scope.add_variable)
+    //a parameter or local (w 1: word) at the next free slot of the current
+    //scope (host Scope.add_variable)
     word E;
     byte n;
 
@@ -771,7 +787,8 @@ byte bcc2_isconst(word N)
 
 byte bcc2_leaf(word N, byte d)
 {
-    //a number (LDC / LDCD) or a string (LDS / LDSD) into csci (d 0) or straight into dsdi (d 1)
+    //a number (LDC / LDCD) or a string (LDS / LDSD) into csci (d 0) or straight
+    //into dsdi (d 1)
     if(peek8(N) = BCC2_T_NUM)
     {
         return bcc2_op16(BCC2_I_LDC + d, #(N + 2));
@@ -791,8 +808,10 @@ byte bcc2_move(byte code, word n)
 
 byte bcc2_call(word N)
 {
-    //host EXPRESSION_CALL: a call scope at the frame end, moved past the bytes an enclosing call already stored;
-    //the hidden count of a variadic function, then each argument stored at its parameter's offset
+    //host EXPRESSION_CALL: a call scope at the frame end, moved past the bytes
+    //an enclosing call already stored;
+    //the hidden count of a variadic function, then each argument stored at its
+    //parameter's offset
     word E;
     word A;
     word base;
@@ -856,7 +875,8 @@ byte bcc2_call(word N)
 
 byte bcc2_emit(word N, byte mode)
 {
-    //host Instruction.emit of node N: mode 0 the value, 1 only its truth (an operand of && / || / !), 2 a condition
+    //host Instruction.emit of node N: mode 0 the value, 1 only its truth (an
+    //operand of && / || / !), 2 a condition
     word L;
     word R;
     word E;
@@ -878,7 +898,8 @@ byte bcc2_emit(word N, byte mode)
     if(k = BCC2_T_ID)
     {
         E <- bcc2_var(L, R);
-        return bcc2_op16(BCC2_I_LDVB + (peek8(E + 4) & 1), #(E + 2) - #(BCC2_SBASE));
+        return bcc2_op16(BCC2_I_LDVB + (peek8(E + 4) & 1),
+            #(E + 2) - #(BCC2_SBASE));
     }
     if(k = BCC2_S_LPAR)
     {
@@ -904,8 +925,10 @@ byte bcc2_emit(word N, byte mode)
         bcc2_emit(L, 0);
         return bcc2_put(BCC2_I_INV);
     }
-    //a binary operator k: = / != with a constant left operand is swapped (#213 D2)
-    if(((k = BCC2_B_EQ) || (k = BCC2_B_NE)) && bcc2_isconst(L) && (bcc2_isconst(R) = 0))
+    //a binary operator k: = / != with a constant left operand is swapped (#213
+    //D2)
+    if(((k = BCC2_B_EQ) || (k = BCC2_B_NE)) && bcc2_isconst(L) &&
+        (bcc2_isconst(R) = 0))
     {
         bcc2_emit(R, 0);
         bcc2_leaf(L, 1);
@@ -969,7 +992,8 @@ byte bcc2_emit(word N, byte mode)
 
 byte bcc2_cmp(word L, byte k, word R)
 {
-    //host emit_compare_condition: L k R as one 16-bit sub; returns the jump op to the false label (0: none)
+    //host emit_compare_condition: L k R as one 16-bit sub; returns the jump op
+    //to the false label (0: none)
     word T;
     word v;
     byte j;
@@ -1033,7 +1057,8 @@ byte bcc2_cmp(word L, byte k, word R)
 
 byte bcc2_cond(word N, byte neg)
 {
-    //host emit_condition: N as a condition (neg: inverted); returns the jump op to the false label (0: none)
+    //host emit_condition: N as a condition (neg: inverted); returns the jump op
+    //to the false label (0: none)
     byte k;
     byte j;
 
@@ -1047,7 +1072,8 @@ byte bcc2_cond(word N, byte neg)
         return bcc2_cond(#(N + 2), neg = 0);
     }
     j <- BCC2_I_JZ;
-    if((((k >= BCC2_B_LE) && (k <= BCC2_B_LT)) || (k = BCC2_B_EQ) || (k = BCC2_B_NE)) && (peek8(N + 1) = 0))
+    if((((k >= BCC2_B_LE) && (k <= BCC2_B_LT)) || (k = BCC2_B_EQ) ||
+        (k = BCC2_B_NE)) && (peek8(N + 1) = 0))
     {
         j <- bcc2_cmp(#(N + 2), k, #(N + 4));
     }
@@ -1095,7 +1121,8 @@ word bcc2_label()
 
 byte bcc2_asm()
 {
-    //raw asm item, ...; (the asm was read): items 00 byte, 01 :name, 02 hi(:name), 03 lo(:name), kept in the arena;
+    //raw asm item, ...; (the asm was read): items 00 byte, 01 :name, 02
+    //hi(:name), 03 lo(:name), kept in the arena;
     //a SYMA before the ASMB for each label not seen before
     word P;
     word E;
@@ -1221,7 +1248,8 @@ byte bcc2_asm()
 
 byte bcc2_deeper(byte d)
 {
-    //the parser's recursion: d 1 one level deeper (an error past BCC2_NESTMAX), d 0xff one level back
+    //the parser's recursion: d 1 one level deeper (an error past BCC2_NESTMAX),
+    //d 0xff one level back
     byte n;
 
     n <- peek8(BCC2_NEST) + d;
@@ -1234,7 +1262,8 @@ byte bcc2_deeper(byte d)
 
 byte bcc2_block()
 {
-    //a { } block (its { was read): a scope in the frame whose names and slots are given back at its } (#212)
+    //a { } block (its { was read): a scope in the frame whose names and slots
+    //are given back at its } (#212)
     word soff;
     byte nloc;
 
@@ -1251,7 +1280,8 @@ byte bcc2_block()
 
 byte bcc2_statement()
 {
-    //read 2: one statement, its first token is the current one; returns 1 for a return, else 0
+    //read 2: one statement, its first token is the current one; returns 1 for a
+    //return, else 0
     word N;
     word E;
     word id;
@@ -1374,7 +1404,8 @@ byte bcc2_statement()
     }
     if(w)
     {
-        //return: the frame's LEAVE (block scopes are in the frame, a return is never in a call scope)
+        //return: the frame's LEAVE (block scopes are in the frame, a return is
+        //never in a call scope)
         bcc2_move(BCC2_I_LEAVE, #(BCC2_FRAME));
         bcc2_put(BCC2_I_RET);
     }
@@ -1383,7 +1414,8 @@ byte bcc2_statement()
 
 byte bcc2_body()
 {
-    //read 2: the statements of a body or block up to its closing brace; BCC2_RETLAST tells whether the last was a return
+    //read 2: the statements of a body or block up to its closing brace;
+    //BCC2_RETLAST tells whether the last was a return
     byte t;
 
     t <- bcc2_next();
@@ -1396,7 +1428,8 @@ byte bcc2_body()
 
 byte bcc2_function()
 {
-    //a function head and its body: read 1 adds the entry (and its parameter names), the frame size; read 2 writes
+    //a function head and its body: read 1 adds the entry (and its parameter
+    //names), the frame size; read 2 writes
     //the body's ops
     word E;
     word P;
@@ -1424,7 +1457,8 @@ byte bcc2_function()
         n <- n + 1;
         poke8(BCC2_NFUNC, n);
         poke8(BCC2_IDFN + id, n);
-        //the parameter names of this first declaration, each one once (checked by bcc2_head)
+        //the parameter names of this first declaration, each one once (checked
+        //by bcc2_head)
         P <- BCC2_POOL + #(BCC2_POOLUSED);
         i <- 0;
         while(i < peek8(BCC2_HN))
@@ -1443,7 +1477,8 @@ byte bcc2_function()
     types <- #(E + BCC2_F_TYPES);
     if(peek8(BCC2_READ) = 0)
     {
-        //the frame: the hidden count word of a variadic function and the parameters of the first declaration
+        //the frame: the hidden count word of a variadic function and the
+        //parameters of the first declaration
         frame <- 0;
         if(peek8(E + BCC2_F_FLAGS) & BCC2_FL_STAR)
         {
@@ -1465,7 +1500,8 @@ byte bcc2_function()
     frame <- #(E + BCC2_F_FRAME);
     poke16(BCC2_FRAME, frame);
     bcc2_move(BCC2_I_ENTER, frame);
-    //the frame scope: the hidden count word, the parameters (offsets from 0 - frame up), then the locals
+    //the frame scope: the hidden count word, the parameters (offsets from 0 -
+    //frame up), then the locals
     poke16(BCC2_SBASE, 0);
     poke16(BCC2_SOFF, 0 - frame);
     poke8(BCC2_SKIND, 0);
@@ -1501,7 +1537,8 @@ byte bcc2_function()
 
 byte bcc2_read()
 {
-    //one read of the open .TOK after its header, closed at the end: read 1 (BCC2_READ 0) or read 2 (1)
+    //one read of the open .TOK after its header, closed at the end: read 1
+    //(BCC2_READ 0) or read 2 (1)
     byte t;
 
     poke16(BCC2_IDNEXT, 0);
@@ -1593,7 +1630,8 @@ byte bcc2_close()
 
 byte bcc2_pass(byte drive)
 {
-    //the compile; prints ok, or an error after which no NAME.IR is left and NAME.TOK stays
+    //the compile; prints ok, or an error after which no NAME.IR is left and
+    //NAME.TOK stays
     word E;
     byte handle;
 
@@ -1603,7 +1641,8 @@ byte bcc2_pass(byte drive)
         bcc2_drive(1);
         bdio_fdelete(BCC2_OUT);
         handle <- BDIO_FOPEN_FNAME_NOTFOUND;
-        if(bdio_fcreate(BCC2_OUT, BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE) = BDIO_FCREATE_OK)
+        if(bdio_fcreate(BCC2_OUT,
+            BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE) = BDIO_FCREATE_OK)
         {
             handle <- bdio_fbinopenw(BCC2_OUT, BDIO_FOPEN_MODE_BUFFERED);
         }
@@ -1620,13 +1659,15 @@ byte bcc2_pass(byte drive)
             bcc2_put(1);
             if(bcc2_read() = BCC2_OK)
             {
-                //the main file is the one of the last FILE marker; one SYM per function in table order
+                //the main file is the one of the last FILE marker; one SYM per
+                //function in table order
                 memcpy(BCC2_FILE, BCC2_MAIN, BCC2_FILEMAX + 1);
                 E <- BCC2_FUNCS;
                 while(E < (BCC2_FUNCS + (peek8(BCC2_NFUNC) * BCC2_F_LEN)))
                 {
                     bcc2_put(BCC2_I_SYM);
-                    bcc2_putn(bcc2_name(#(E + BCC2_F_ID)), peek8(bcc2_name(#(E + BCC2_F_ID))) + 1);
+                    bcc2_putn(bcc2_name(#(E + BCC2_F_ID)),
+                        peek8(bcc2_name(#(E + BCC2_F_ID))) + 1);
                     E <- E + BCC2_F_LEN;
                 }
                 poke8(BCC2_READ, 1);

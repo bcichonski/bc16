@@ -1,39 +1,65 @@
-// bcc.h - BCC.PRG, pass 1 of the B compiler on the BC64 (issue 106): NAME.B to the token stream NAME.TOK.
+// bcc.h - BCC.PRG, pass 1 of the B compiler on the BC64 (issue 106): NAME.B to
+// the token stream NAME.TOK.
 //
-// A bdos program, built from the bdos libraries (src/bdos) and RDR and PRE (src/bcc64):
-//   bcc [d:]name        reads NAME.B from drive d (default: the active drive) and the headers it includes (the
-//                       main file's drive, then A), writes NAME.TOK on the same drive and prints "ok".
-// The extension of the argument is ignored. No argument prints the usage. The .TOK format and its oracle are host
-// bc --tok (C25, docs/03-compiler.md "Token stream"): the output is byte-identical to it.
-// PRE runs in object mode (pre_objmode): #include X.b reads X.H and gives a LINK X. #link and those LINKs are
-// written once per compile, in first-seen order, as spelled in the source; #code / #heap / #codelimit give an ADDR
-// token (kind 0 / 1 / 2) each time. Every expanded line is lexed as bc_tok.lex does (keywords, identifiers,
-// numbers up to 0xffff, 'c', "string", symbols by longest match). Identifiers are numbered in order of first
-// appearance over the whole compile: NEWID the first time, then 80+n (n < 128) or IDW n. A FILE marker (the
-// catalog name as NAME.EXT) and a LINE marker are written lazily before a token, as bc_tok.encode does.
-// An error prints "NAME.EXT:line: error: text" for the offending line (RDR/PRE's diagnostics), stops, closes every
+// A bdos program, built from the bdos libraries (src/bdos) and RDR and PRE
+// (src/bcc64):
+//   bcc [d:]name        reads NAME.B from drive d (default: the active drive)
+//   and the headers it includes (the
+//                       main file's drive, then A), writes NAME.TOK on the same
+//                       drive and prints "ok".
+// The extension of the argument is ignored. No argument prints the usage. The
+// .TOK format and its oracle are host
+// bc --tok (C25, docs/03-compiler.md "Token stream"): the output is
+// byte-identical to it.
+// PRE runs in object mode (pre_objmode): #include X.b reads X.H and gives a
+// LINK X. #link and those LINKs are
+// written once per compile, in first-seen order, as spelled in the source;
+// #code / #heap / #codelimit give an ADDR
+// token (kind 0 / 1 / 2) each time. Every expanded line is lexed as bc_tok.lex
+// does (keywords, identifiers,
+// numbers up to 0xffff, 'c', "string", symbols by longest match). Identifiers
+// are numbered in order of first
+// appearance over the whole compile: NEWID the first time, then 80+n (n < 128)
+// or IDW n. A FILE marker (the
+// catalog name as NAME.EXT) and a LINE marker are written lazily before a
+// token, as bc_tok.encode does.
+// An error prints "NAME.EXT:line: error: text" for the offending line
+// (RDR/PRE's diagnostics), stops, closes every
 // file and deletes the unfinished NAME.TOK.
 //
-// Identifier table (BCC_IDS): entries next (word, the chain), number (word), length (byte), the name. 64 hash chains
-// (BCC_HASH, by length + character sum). The keywords are entries too, with the number BCC_KEY | their code.
+// Identifier table (BCC_IDS): entries next (word, the chain), number (word),
+// length (byte), the name. 64 hash chains
+// (BCC_HASH, by length + character sum). The keywords are entries too, with the
+// number BCC_KEY | their code.
 // LINK list (BCC_LINKS): entries length (byte), the name.
 //
-// Memory (G2): the code is at 0x6000 and must end below #heap 0xc800 (the build asserts it), the PRG is at most
-// 32,640 bytes. The B variable stack grows up from the end of the code, below 0xcc00. The data is above it, up to the
+// Memory (G2): the code is at 0x6000 and must end below #heap 0xc800 (the build
+// asserts it), the PRG is at most
+// 32,640 bytes. The B variable stack grows up from the end of the code, below
+// 0xcc00. The data is above it, up to the
 // CPU stack that grows down from 0xfffe:
-//   BCC_PRE     0xcc00  PRE context (PRE_CTX_LEN, its RDR context is the first part)
-//   BCC_TABLE   0xcf00  the PRE define table, BCC_TABLELEN bytes (5,120; the corpus needs 4,152, texted)
-//   BCC_IDS     0xe300  the identifier table, BCC_IDSLEN bytes (5,120: 256 names of 15 characters; the corpus
+//   BCC_PRE     0xcc00  PRE context (PRE_CTX_LEN, its RDR context is the first
+//   part)
+//   BCC_TABLE   0xcf00  the PRE define table, BCC_TABLELEN bytes (5,120; the
+//   corpus needs 4,152, texted)
+//   BCC_IDS     0xe300  the identifier table, BCC_IDSLEN bytes (5,120: 256
+//   names of 15 characters; the corpus
 //                       needs 160 identifiers, 1,696 bytes of names)
 //   BCC_HASH    0xf700  64 chain heads (words) of the identifier table
-//   BCC_LINKS   0xf780  the LINK list, BCC_LINKSLEN bytes (256: 16 names of 15 characters)
-//   BCC_BUF     0xf880  the output buffer, BCC_BUFLEN bytes (one bdio write each time it is full)
-//   BCC_NAME    0xf900  catalog name of the source; BCC_OUT the .TOK name; BCC_FILE the file of the last FILE marker
+//   BCC_LINKS   0xf780  the LINK list, BCC_LINKSLEN bytes (256: 16 names of 15
+//   characters)
+//   BCC_BUF     0xf880  the output buffer, BCC_BUFLEN bytes (one bdio write
+//   each time it is full)
+//   BCC_NAME    0xf900  catalog name of the source; BCC_OUT the .TOK name;
+//   BCC_FILE the file of the last FILE marker
 //   BCC_FNAME   0xf930  the FILE marker being built (length, NAME.EXT)
 //   BCC_LINE    0xf940  the line of the last LINE marker
-//   BCC_HANDLE  0xf942  the .TOK handle; BCC_FAILED 1 after an error; BCC_POS bytes in BCC_BUF
-//   BCC_IDUSED  0xf946  bytes used in BCC_IDS; BCC_IDNEXT the number of the next identifier; BCC_LINKUSED the
-//                       bytes used in BCC_LINKS; BCC_DRIVE (0xf94c) the drive of the .TOK
+//   BCC_HANDLE  0xf942  the .TOK handle; BCC_FAILED 1 after an error; BCC_POS
+//   bytes in BCC_BUF
+//   BCC_IDUSED  0xf946  bytes used in BCC_IDS; BCC_IDNEXT the number of the
+//   next identifier; BCC_LINKUSED the
+//                       bytes used in BCC_LINKS; BCC_DRIVE (0xf94c) the drive
+//                       of the .TOK
 //   BCC_MARKED  0xf94e  1 once the current line's markers are written
 //   BCC_LAST    0xf94f  the kind of the last token (BCC_K_*), BCC_K_STR while
 //                       a literal is pending; BCC_JLEN (0xf950) its length;

@@ -45,6 +45,17 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   `NAME.IR` twice and writes the object `NAME.O`, byte-identical to `bc --obj`, then deletes `NAME.IR`. Its memory map is in
   `bcc3.h` and the code must end below `#heap 0xd000`. Function names start with `bcc3_`. Its size is `bcc64/bcc3` in `src/bc/code_size.csv`.
 
+## Source style
+
+- Every line of a `.b` or `.h` here is at most 80 characters, with tab and printable ASCII only and no line that is
+  exactly one space (TextEd limit, D16; `RDR_MAXLINE` in `rdr.h`). The rule is checked for every tracked source by
+  `src/tests/test_source_line_rules.py` (`SourceLineRulesTests`), which needs no file list.
+- Wrap a long call, condition or expression after a comma or an operator. A function header or prototype cannot span
+  lines in the host `bc`, so shorten its parameter names or pass the values through memory.
+- A string table longer than a line is written as adjacent string literals, one per line, each at most 80 characters.
+  The host `bc` and BCC join them at compile time (C30), at most 254 bytes in all (D17).
+- This markdown file is not a source and is outside the rule.
+
 ## Tests and size
 
 - The e2e tests are the area `bcc64`: `src/tests/test_e2e_shared_modules.py` and `src/tests/test_e2e_basm*.py` (BASM, BASM2 and

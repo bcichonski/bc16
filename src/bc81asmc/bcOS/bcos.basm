@@ -10,18 +10,26 @@ os_start:          .mv csci, :os_init
 ;
 os_metacall:     cal :os_call
                  ret
-os_metatab:      .db :print_newline, :print_space, :printstr, :printhex4, :printhex8, :printhex16, :os12_comperror, :os12_comperror
-                 .db :setvarparam16, :poke16, :peek16, :os12_comperror, :os12_comperror, :readstr, :parsehex4, :parsehex8, :parsehex16
-                 .db :upchar, :nextword, :nextval8, :fatal, :error, :print_format, :str_cpy, :str_len8, :tape_check
-                 .db :tape_write8, :tape_read8, :tape_write16, :tape_write_blk, :tape_read_blk
+os_metatab:      .db :print_newline, :print_space, :printstr, :printhex4
+                 .db :printhex8, :printhex16, :os12_comperror, :os12_comperror
+                 .db :setvarparam16, :poke16, :peek16, :os12_comperror
+                 .db :os12_comperror, :readstr, :parsehex4, :parsehex8
+                 .db :parsehex16
+                 .db :upchar, :nextword, :nextval8, :fatal, :error
+                 .db :print_format, :str_cpy, :str_len8, :tape_check
+                 .db :tape_write8, :tape_read8, :tape_write16, :tape_write_blk
+                 .db :tape_read_blk
                  .db :os12_comperror, :os12_comperror, :gt16, :gteq16, :eq16
-                 .db :exec_dump, :exec_write, :exec_xwrite, :exec_save, :exec_load, :exec_run, :exec_exe, :os_boot
+                 .db :exec_dump, :exec_write, :exec_xwrite, :exec_save
+                 .db :exec_load, :exec_run, :exec_exe, :os_boot
                  .db :os_init, :os_hello_nxt, :os_prompt, :os_parse, :os_end
                  .db :mfill, :mem_xcpy, :strncpy, 0x00, 0x00, 0x00, 0x00, 0x00 
                  .db 0x00
 os_bdiocall_slot: .db 0x00, 0x00
-;                     ^^^^^^^^^^ slot 0x37: injected by bdos for address of its bdos_call
-os_vartab:       .db :var_param16, 0x00, 0x00, :var_user_mem, :var_top_mem, :var_promptbuf, :var_oscall, :var_oscalladdr
+;                     ^^^^^^^^^^
+; slot 0x37: injected by bdos for address of its bdos_call
+os_vartab:       .db :var_param16, 0x00, 0x00, :var_user_mem, :var_top_mem
+                 .db :var_promptbuf, :var_oscall, :var_oscalladdr
                  .db :user_mem
                  .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 ;
@@ -37,12 +45,18 @@ data_error:       .db 'error ', 0x00
 data_at:          .db ' at ', 0x00
 data_helphint:    .db 'type h for help', 0x0a, 0x0d, 0x00
 data_help:        .db 'commands:', 0x0a, 0x0d
-                  .db ' d addr:h4 len:h4 - dumps memory from addr for len bytes as hex', 0x0a, 0x0d
-                  .db ' p addr:h4 len:h4 - prints memory from addr for len bytes as chars', 0x0a, 0x0d
-                  .db ' w addr:h4 - stores written char* to memory from addr, stops by empty line', 0x0a, 0x0d
-                  .db ' x addr:h4 - stores written h2* to memory from addr, stops by empty line', 0x0a, 0x0d
-                  .db ' s addr:h4 len:h4 filename.ext - saves block of memory from addr for len as file on tape', 0x0a, 0x0d
-                  .db ' l [addr:h4] - loads file from tape to given addr or original addr of saved memory block', 0x0a, 0x0d
+                  .db ' d addr:h4 len:h4 - dumps memory from addr for len '
+                  .db 'bytes as hex', 0x0a, 0x0d
+                  .db ' p addr:h4 len:h4 - prints memory from addr for len '
+                  .db 'bytes as chars', 0x0a, 0x0d
+                  .db ' w addr:h4 - stores written char* to memory '
+                  .db 'from addr, stops by empty line', 0x0a, 0x0d
+                  .db ' x addr:h4 - stores written h2* to memory '
+                  .db 'from addr, stops by empty line', 0x0a, 0x0d
+                  .db ' s addr:h4 len:h4 filename.ext - saves block of memory '
+                  .db 'from addr for len as file on tape', 0x0a, 0x0d
+                  .db ' l [addr:h4] - loads file from tape to given addr or '
+                  .db 'original addr of saved memory block', 0x0a, 0x0d
                   .db ' r addr:h4 - runs code from addr as CAL', 0x0a, 0x0d
                   .db ' e addr:h4 - runs code from addr as JMP', 0x0a, 0x0d
                   .db ' q - quits the os', 0x0a, 0x0d
@@ -146,7 +160,8 @@ inc16:         nop
 ; #07: DEC16(dsdi) - removed
 dec16:         cal :os12_comperror
 ;=============
-; #08: SETVARPARAM16(csci) - stores dsdi value under sys variable var_param16 (2 bytes)
+; #08: SETVARPARAM16(csci) - stores dsdi value under sys variable
+; var_param16 (2 bytes)
 ; IN:   csci - value for var_param16
 ; OUT:  dsdi - unchanged
 ;       csci - unchanged
@@ -188,7 +203,8 @@ sub16:         cal :os12_comperror
 ;=============
 ; #0d: READSTR(#dsdi, ci) - reads characters to the buffer
 ; IN:   dsdi - buffer address for chars
-;         ci - length of the buffer (since last char has to be 0x00 we can enter one less)
+;         ci - length of the buffer (since last char has to be 0x00 we can
+;         enter one less)
 ; OUT:  dsdi - preserved
 ;         ci - preserved
 ;         cs - how many chars can we could still add
@@ -238,7 +254,8 @@ readstr_end:   xor a
                pop ds
                ret
 ;=============
-; #0e: PARSEHEX4(#dsdi) - parses single char to hex number chars 0-9 and a-z and A-Z are supported
+; #0e: PARSEHEX4(#dsdi) - parses single char to hex number chars 0-9 and
+; a-z and A-Z are supported
 ; IN:   dsdi - buffer address for char-hex
 ; OUT:     a - 0 if ok, 0xff if parse error
 ;         ci - hexval of a char
@@ -399,7 +416,8 @@ error:         psh ds
 ; #16: PRINT_FORMAT(a)  - prints value
 ; IN:     a - value to print
 ;  sysvar16 - print mode = 0 - hex with space, 1 - char without space
-; OUT:    a - 0x20 - char less that 0x10, 0x0d - print mode 1 and new line char, val > 0x20 normal print, 0x0f - normal hex print
+; OUT:    a - 0x20 - char less that 0x10, 0x0d - print mode 1 and new line
+;         char, val > 0x20 normal print, 0x0f - normal hex print
 print_format:  psh ds
                psh di
                psh cs
@@ -560,7 +578,8 @@ tape_wr8_end:  pop di
                pop cs
                ret
 ;=============
-; #1b: TAPE_READ8(ci)  - reads 8 bits from tape recorder, checks after 8 bits if tape state is ok
+; #1b: TAPE_READ8(ci)  - reads 8 bits from tape recorder, checks after 8 bits
+; if tape state is ok
 ; IN: 
 ; OUT: ci - read byte,csds - preserved, a=0 if ok
 tape_read8:    psh cs
@@ -614,7 +633,8 @@ tape_r8_end:   pop di
                pop cs
                ret
 ;=============
-; #1c: TAPE_WRITE16(csci)  - write 16bits to tape recorder, checks after each 8 bits
+; #1c: TAPE_WRITE16(csci)  - write 16bits to tape recorder, checks after
+; each 8 bits
 ; IN: csci - 2 bytes to write
 ; OUT: di - preserved, a=0 if ok
 tape_write16:  psh ci
@@ -629,7 +649,8 @@ tape_write16:  psh ci
 tape_w16_end:  pop ci
 tape_w16_ret:  ret
 ;=============
-; #1d: TAPE_WRITE_BLK(dsdi,csci)  - write memory block starting from dsdi of length csci
+; #1d: TAPE_WRITE_BLK(dsdi,csci)  - write memory block starting from dsdi
+; of length csci
 ; IN: dsdi - addr of mem to write
 ;     csci - len of mem to write
 ; OUT: dsdi - addres of next byte, csci = 0, a=0 if ok
@@ -659,7 +680,8 @@ tape_wrbk_err: pop ci
                pop cs
 tape_wrbk_ret: ret
 ;=============
-; #1e: TAPE_READ_BLK(dsdi,csci)  - reads from tape to memory block starting from dsdi of length csci
+; #1e: TAPE_READ_BLK(dsdi,csci)  - reads from tape to memory block starting
+; from dsdi of length csci
 ; IN: dsdi - addr of mem to read from tape
 ;     csci - len of mem to read from tape
 ; OUT: dsdi - addres of next byte, csci = 0, a=0 if ok
@@ -749,7 +771,8 @@ eq16_true:  mov a, 0x01
 eq16_false: xor a
             ret
 ;=============
-; MFILL(csci,dsdi, a) - fills memory starting from dsdi for csci bytes of value a
+; MFILL(csci,dsdi, a) - fills memory starting from dsdi for csci bytes
+; of value a
 ; IN: csci - length
 ;     dsdi - address of memory
 ;        a - value to fill
@@ -769,7 +792,8 @@ mfill_loop: mov a, cs
 mfill_ret:  pop a
             ret
 ;=============
-; MEM_XCPY(csci,dsdi, sysvarparam)  - copy block of memory from csci to dsdi for at most af bytes
+; MEM_XCPY(csci,dsdi, sysvarparam)  - copy block of memory from csci to dsdi
+; for at most af bytes
 ; IN: dsdi - source  
 ;     csci - desc
 ; SYSVARPARAM - length
@@ -792,7 +816,8 @@ mem_xcpy:   psh ds
             cal :mem_cpy
             ret
 ;=============
-; MEM_CPY(csci,dsdi, af)  - copy block of memory from csci to dsdi for at most af bytes
+; MEM_CPY(csci,dsdi, af)  - copy block of memory from csci to dsdi for at
+; most af bytes
 ; IN: dsdi - source  
 ;     csci - desc
 ;       af - length
@@ -833,7 +858,8 @@ mem_cpy_end:pop a
             pop f
             ret
 ;=============
-; strncpy(csci,dsdi, a)  - copy string from dsdi to csci for at most a bytes, or end of string
+; strncpy(csci,dsdi, a)  - copy string from dsdi to csci for at most a bytes,
+; or end of string
 ; IN: dsdi - source  
 ;     csci - desc
 ;        a - length
@@ -1320,11 +1346,13 @@ exec_exe_err:  cal :error
                jmr z,:exec_exe_end
 exec_exe_end:  ret
 ;=============
-; OS12_COMPERROR()  - prints message about incompatibility of code with version 1.2 of bcos (os_metatab entries #06 #07 #0b #0c #1f #20)
+; OS12_COMPERROR()  - prints message about incompatibility of code with
+; version 1.2 of bcos (os_metatab entries #06 #07 #0b #0c #1f #20)
 os12_comperror:mov a, 0xce
                cal :fatal
 ;=============
-; OS_CALL(f) - calls the os subroutine (not in os_metatab, reached via os_metacall at 0x0008)
+; OS_CALL(f) - calls the os subroutine (not in os_metatab, reached via
+; os_metacall at 0x0008)
 ; IN:  as for the subroutine
 ; OUT: as from the subroutine
 os_call:       psh a
@@ -1364,7 +1392,8 @@ os_init:       mov cs, ss
 os_hello:      .mv dsdi, :data_os
                cal :printstr
 ; #2b: OS_BOOT
-; checks if floppy drive is present, if so loads the bootsector to memory and executes it
+; checks if floppy drive is present, if so loads the bootsector to memory
+; and executes it
 os_boot:       mov a, 0xf0
                mov ci, 0x08
                out #ci, a
@@ -1548,8 +1577,10 @@ var_user_mem:  .db 0x00, 0x00
 ; #03
 var_top_mem:   .db 0x00, 0x00
 ; #04: 
-var_promptbuf: .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-               .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+var_promptbuf: .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+               .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+               .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+               .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
                .db 0x00
 ; #05
 var_oscall:    .db 0xa8
@@ -1559,7 +1590,8 @@ var_oscalladdr:.db 0x00, 0x00
 ; #07
 user_mem:      nop
 ;
-; build-time contract: addresses used by boot, bdos and the runtime, image must end before 0x0d80
+; build-time contract: addresses used by boot, bdos and the runtime, image
+; must end before 0x0d80
                  .assert :os_metacall = 0x0008
                  .assert :os_metatab = 0x000c
                  .assert :os_bdiocall_slot = 0x007a

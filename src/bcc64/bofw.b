@@ -150,7 +150,8 @@ byte bofw_write(word Pctx, word Pdata, word len)
 
 byte bofw_rec(word Pctx, byte tag, byte plen, word Pname)
 {
-    //writes tag, length, the plen prefix bytes at TMP+2 and then the name (Pname = 0: no name)
+    //writes tag, length, the plen prefix bytes at TMP+2 and then the name
+    //(Pname = 0: no name)
     word nlen;
     word total;
     word Ptmp;
@@ -187,7 +188,8 @@ byte bofw_rec(word Pctx, byte tag, byte plen, word Pname)
 
 byte bofw_flush(word Pctx)
 {
-    //writes the open CODE record and its fix records (tag order, offsets ascending, 255 bytes a record)
+    //writes the open CODE record and its fix records (tag order, offsets
+    //ascending, 255 bytes a record)
     word codelen;
     word n;
     word i;
@@ -268,7 +270,8 @@ byte bofw_flush(word Pctx)
 
 byte bofw_begin(word Pctx)
 {
-    //common start of every non-CODE record: the open CODE record is written first
+    //common start of every non-CODE record: the open CODE record is written
+    //first
     if(peek8(Pctx + BOFW_C_OPEN) = 0)
     {
         return bofw_fail(Pctx, "file not open");
@@ -291,7 +294,8 @@ byte bofw_open(word Pctx, byte drive, word Pcatname, word Pmodule)
     {
         bdio_setdrive(drive, TRUE);
     }
-    result <- bdio_fcreate(Pctx + BOFW_C_NAME, BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE);
+    result <- bdio_fcreate(Pctx + BOFW_C_NAME,
+        BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE);
     handle <- BDIO_FOPEN_FNAME_NOTFOUND;
     if(result = BDIO_FCREATE_OK)
     {
@@ -432,7 +436,8 @@ byte bofw_abs(word Pctx, word value, word Pname)
 
 byte bofw_code(word Pctx, word Pdata, word len, word Pfixes, word nfix)
 {
-    //appends a unit of 1..255 bytes with its fix entries (kind, offset, target word)
+    //appends a unit of 1..255 bytes with its fix entries (kind, offset, target
+    //word)
     word codelen;
     word Pent;
     word Pnew;
@@ -495,7 +500,8 @@ byte bofw_code(word Pctx, word Pdata, word len, word Pfixes, word nfix)
     memcpy(Pdata, Pctx + BOFW_C_CODE + codelen, len);
     poke8(Pctx + BOFW_C_CODELEN, codelen + len);
 
-    //sorted insert by (kind, offset, target): units usually come in order, so nothing moves
+    //sorted insert by (kind, offset, target): units usually come in order, so
+    //nothing moves
     i <- 0;
     while(i < nfix)
     {
@@ -509,9 +515,11 @@ byte bofw_code(word Pctx, word Pdata, word len, word Pfixes, word nfix)
         }
 
         pos <- n;
-        while((pos > 0) && (bofw_fixgt(bofw_fixaddr(Pctx, pos - 1), kind, offset, target) = 1))
+        while((pos > 0) &&
+            (bofw_fixgt(bofw_fixaddr(Pctx, pos - 1), kind, offset, target) = 1))
         {
-            memcpy(bofw_fixaddr(Pctx, pos - 1), bofw_fixaddr(Pctx, pos), BOFW_FIX_LEN);
+            memcpy(bofw_fixaddr(Pctx, pos - 1), bofw_fixaddr(Pctx, pos),
+                BOFW_FIX_LEN);
             pos <- pos - 1;
         }
         Pnew <- bofw_fixaddr(Pctx, pos);
@@ -527,7 +535,8 @@ byte bofw_code(word Pctx, word Pdata, word len, word Pfixes, word nfix)
 
 byte bofw_end(word Pctx)
 {
-    //flushes, writes ed 00 and closes the file (the file is closed after an error too)
+    //flushes, writes ed 00 and closes the file (the file is closed after an
+    //error too)
     byte entry;
     byte drive;
     byte handle;

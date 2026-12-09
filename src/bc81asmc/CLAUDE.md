@@ -79,6 +79,9 @@ and the `--lst`/`--map` flags as subprocesses).
 
 ## Rules
 
+- `src/bc81asmc/bcOS/bcos.basm` follows the 80-character source rule (`src/tests/test_source_line_rules.py`): every line
+  is at most 80 characters, tab and printable ASCII only. Split a long `.db` list into several `.db` lines (the same
+  bytes) and rewrap `;` comments. Keep the file's CRLF line endings.
 - Opcodes and encodings live in `src/bc8183_isa.py` (shared with `src/bc64/bc8183_cpu.py`; G14). Change them there only,
   never write an opcode value in the assembler, and add tests
   on both sides (`tests/bc81asmc_tests.py`, `tests/bc81asmc_emit_tests.py`, `src/bc64/tests/test_cpu_*.py`).

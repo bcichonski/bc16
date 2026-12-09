@@ -58,6 +58,11 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
 
 ## Rules
 
+- **Line length (80 characters):** every line of a bdos source or header is at most 80 characters, as for every
+  BC64 source (`src/tests/test_source_line_rules.py`). A function header or prototype must fit on one line (the host
+  `bc` does not wrap a parameter list): shorten the parameter names, or pass many values through memory instead, as
+  `bdio_new_fdesc` does (the caller writes them into the file descriptor, the function reads them from there; the
+  comment says where).
 - **New bdio call:**
   1. add the number in `bdioh.b`;
   2. add a branch in `bdio_dispatch` (`bdio.b`);

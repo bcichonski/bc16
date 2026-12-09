@@ -58,7 +58,8 @@ byte rdr_diag(word Pcatname, word line, word Pkind, word Ptext)
 
 word rdr_fill(word Plvl)
 {
-    //reads the next chunk of the level into its buffer, returns the bytes read (0 = end of the file)
+    //reads the next chunk of the level into its buffer, returns the bytes read
+    //(0 = end of the file)
     byte entry;
     byte drive;
     word count;
@@ -69,7 +70,8 @@ word rdr_fill(word Plvl)
     {
         bdio_setdrive(drive, TRUE);
     }
-    count <- bdio_fbinbufread(peek8(Plvl + RDR_L_HANDLE), Plvl + RDR_L_BUF, RDR_BUFLEN);
+    count <- bdio_fbinbufread(peek8(Plvl + RDR_L_HANDLE), Plvl + RDR_L_BUF,
+        RDR_BUFLEN);
     if(drive != entry)
     {
         bdio_setdrive(entry, TRUE);
@@ -82,7 +84,8 @@ word rdr_fill(word Plvl)
 
 byte rdr_detect(word Plvl)
 {
-    //texted when the first line is 1..5 digits, a space and then ends in 0x13, all inside the first chunk
+    //texted when the first line is 1..5 digits, a space and then ends in 0x13,
+    //all inside the first chunk
     word Pbuf;
     byte len;
     byte i;
@@ -92,7 +95,8 @@ byte rdr_detect(word Plvl)
     Pbuf <- Plvl + RDR_L_BUF;
     len <- peek8(Plvl + RDR_L_LEN);
     i <- 0;
-    while((i < len) && (i < 6) && (peek8(Pbuf + i) >= '0') && (peek8(Pbuf + i) <= '9'))
+    while((i < len) && (i < 6) && (peek8(Pbuf + i) >= '0') &&
+        (peek8(Pbuf + i) <= '9'))
     {
         i <- i + 1;
     }
@@ -106,7 +110,8 @@ byte rdr_detect(word Plvl)
             while(running && (i < len))
             {
                 char <- peek8(Pbuf + i);
-                if((char = 0x00) || (char = 0x0a) || (char = 0x0d) || (char = RDR_RECEND))
+                if((char = 0x00) || (char = 0x0a) || (char = 0x0d) ||
+                    (char = RDR_RECEND))
                 {
                     running <- 0;
                     if(char = RDR_RECEND)
@@ -140,7 +145,8 @@ byte rdr_closelevel(word Plvl)
 
 byte rdr_openlevel(word Pctx, byte index, byte drive, word Pcatname)
 {
-    //opens the file as level index; RDR_OK, RDR_NOTFOUND or RDR_ERR (nothing printed)
+    //opens the file as level index; RDR_OK, RDR_NOTFOUND or RDR_ERR (nothing
+    //printed)
     word Plvl;
     byte entry;
     byte handle;
@@ -186,7 +192,8 @@ byte rdr_openlevel(word Pctx, byte index, byte drive, word Pcatname)
 
 byte rdr_readline(word Pctx, word Plvl)
 {
-    //reads the next line of the level into the context's text; RDR_OK, RDR_EOF or RDR_ERR (printed)
+    //reads the next line of the level into the context's text; RDR_OK, RDR_EOF
+    //or RDR_ERR (printed)
     word Pbuf;
     word Ptext;
     word number;
@@ -245,7 +252,8 @@ byte rdr_readline(word Pctx, word Plvl)
 
         if(texted)
         {
-            //"<number> <text>" ended by RDR_RECEND, text starts at Ptext, textLen counts the separator
+            //"<number> <text>" ended by RDR_RECEND, text starts at Ptext,
+            //textLen counts the separator
             if((char = 0) || (char = RDR_RECEND))
             {
                 if(char = 0)
@@ -262,7 +270,8 @@ byte rdr_readline(word Pctx, word Plvl)
                 }
                 else
                 {
-                    //records without a valid line number or without text are skipped
+                    //records without a valid line number or without text are
+                    //skipped
                     if(char = 0)
                     {
                         running <- 0;
@@ -280,7 +289,8 @@ byte rdr_readline(word Pctx, word Plvl)
                     {
                         if((textLen - 1) >= RDR_MAXLINE)
                         {
-                            rdr_diag(Plvl + RDR_L_NAME, number, "error", "line too long");
+                            rdr_diag(Plvl + RDR_L_NAME, number, "error",
+                                "line too long");
                             poke8(Plvl + RDR_L_EOF, 1);
                             result <- RDR_ERR;
                             running <- 0;
@@ -298,7 +308,8 @@ byte rdr_readline(word Pctx, word Plvl)
                     if(char != ' ')
                     {
                         char <- char - '0';
-                        if((char > 9) || (number > 6553) || ((number = 6553) && (char > 5)))
+                        if((char > 9) || (number > 6553) ||
+                            ((number = 6553) && (char > 5)))
                         {
                             digits <- 0;
                         }
@@ -322,7 +333,8 @@ byte rdr_readline(word Pctx, word Plvl)
             else
             {
                 skiplf <- 0;
-                if((char = 0) || (char = 0x0a) || (char = 0x0d) || (char = RDR_RECEND))
+                if((char = 0) || (char = 0x0a) || (char = 0x0d) ||
+                    (char = RDR_RECEND))
                 {
                     running <- 0;
                     if(char = 0)
@@ -347,7 +359,8 @@ byte rdr_readline(word Pctx, word Plvl)
                 {
                     if(textLen >= RDR_MAXLINE)
                     {
-                        rdr_diag(Plvl + RDR_L_NAME, line + 1, "error", "line too long");
+                        rdr_diag(Plvl + RDR_L_NAME, line + 1, "error",
+                            "line too long");
                         poke8(Plvl + RDR_L_EOF, 1);
                         result <- RDR_ERR;
                         running <- 0;
@@ -432,7 +445,8 @@ byte rdr_next(word Pctx)
             result <- rdr_readline(Pctx, Plvl);
             if(result = RDR_EOF)
             {
-                //end of this file: close it and go on in the file that included it
+                //end of this file: close it and go on in the file that included
+                //it
                 rdr_closelevel(Plvl);
                 poke8(Pctx + RDR_C_DEPTH, depth - 1);
             }

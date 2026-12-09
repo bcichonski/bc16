@@ -1,66 +1,112 @@
-// bcc3.h - BCC3.PRG, pass 3 of the B compiler on the BC64 (issue 108): the IR NAME.IR to the BOF v1 object NAME.O.
+// bcc3.h - BCC3.PRG, pass 3 of the B compiler on the BC64 (issue 108): the IR
+// NAME.IR to the BOF v1 object NAME.O.
 //
-// A bdos program, built from the bdos libraries (src/bdos) and BOFW (src/bcc64, no RDR or PRE):
-//   bcc3 [d:]name       reads NAME.IR from drive d (default: the active drive), writes the object NAME.O on the same
+// A bdos program, built from the bdos libraries (src/bdos) and BOFW (src/bcc64,
+// no RDR or PRE):
+//   bcc3 [d:]name       reads NAME.IR from drive d (default: the active drive),
+//   writes the object NAME.O on the same
 //                       drive, deletes NAME.IR and prints "ok".
-// The extension of the argument is ignored. No argument prints the usage. The .IR format is host bc --ir (C27), the
-// object is the one host bc --obj writes (bc_ir.expand + bc81asmc --obj): byte-identical. The module name is NAME.
+// The extension of the argument is ignored. No argument prints the usage. The
+// .IR format is host bc --ir (C27), the
+// object is the one host bc --obj writes (bc_ir.expand + bc81asmc --obj):
+// byte-identical. The module name is NAME.
 // The .IR is read twice (as BCC2 reads its .TOK and BASM2 its .BAI):
-//   read 1 (the layout): SYM / SYMA fill the symbol table (numbers 0, 1, 2 ... in file order; SYM name is the label
-//   F_name, SYMA name the label as written); ADDR is kept for read 2; FUNC marks its symbol defined (global: flag bit 0
-//   or main) and appends it to BCC3_FORD (definition order); every op is expanded in count mode (the bytes go nowhere,
-//   only the section offset BCC3_SOFF moves), so LABEL n records its offset in BCC3_LOFS; a reference to a symbol
-//   marks it referenced; ENDF keeps the number of strings of the function. Then bcc3_number gives the LABEL record
-//   numbers in definition order: a referenced local function at its FUNC, the strings of a function after its code.
-//   read 2 (the object): the ADDR records, then NEED per LINK (name in upper case), and per function: SECTSTAT F_name,
-//   for main the entry stub and the cells sys_stackhead / sys_heaphead (GLOBL + 2 bytes each), the function label
-//   (GLOBL when global, a LABEL record when local and referenced), the code, and at ENDF each string as its LABEL
+//   read 1 (the layout): SYM / SYMA fill the symbol table (numbers 0, 1, 2 ...
+//   in file order; SYM name is the label
+//   F_name, SYMA name the label as written); ADDR is kept for read 2; FUNC
+//   marks its symbol defined (global: flag bit 0
+//   or main) and appends it to BCC3_FORD (definition order); every op is
+//   expanded in count mode (the bytes go nowhere,
+//   only the section offset BCC3_SOFF moves), so LABEL n records its offset in
+//   BCC3_LOFS; a reference to a symbol
+//   marks it referenced; ENDF keeps the number of strings of the function. Then
+//   bcc3_number gives the LABEL record
+//   numbers in definition order: a referenced local function at its FUNC, the
+//   strings of a function after its code.
+//   read 2 (the object): the ADDR records, then NEED per LINK (name in upper
+//   case), and per function: SECTSTAT F_name,
+//   for main the entry stub and the cells sys_stackhead / sys_heaphead (GLOBL +
+//   2 bytes each), the function label
+//   (GLOBL when global, a LABEL record when local and referenced), the code,
+//   and at ENDF each string as its LABEL
 //   record and one line "bytes, 0x00". END ends the object.
-// The expander writes each template line of bc_ir as one BOFW unit (bcc3_lb / bcc3_lref / bcc3_lend, D3): a reference
-// to a symbol or runtime name is an EXTRN symbol, written at its first use (BCC3 keeps the numbers: bofw_extrn writes
-// on every call), a defined local function or a string is its LABEL number (0x8000 | n). A reference (ref word) is an
-// IR symbol number, BCC3_R_RT | a runtime name id (BCC3_RT_*, the names in bcc3_rtname), or BCC3_R_LAB | a LABEL number.
-// An error prints "NAME.IR: error: function: text" (without "function: " outside a function), stops, closes every file
-// and deletes NAME.O; NAME.IR stays. BOFW prints its own errors ("NAME.O:0: error: text").
+// The expander writes each template line of bc_ir as one BOFW unit (bcc3_lb /
+// bcc3_lref / bcc3_lend, D3): a reference
+// to a symbol or runtime name is an EXTRN symbol, written at its first use
+// (BCC3 keeps the numbers: bofw_extrn writes
+// on every call), a defined local function or a string is its LABEL number
+// (0x8000 | n). A reference (ref word) is an
+// IR symbol number, BCC3_R_RT | a runtime name id (BCC3_RT_*, the names in
+// bcc3_rtname), or BCC3_R_LAB | a LABEL number.
+// An error prints "NAME.IR: error: function: text" (without "function: "
+// outside a function), stops, closes every file
+// and deletes NAME.O; NAME.IR stays. BOFW prints its own errors ("NAME.O:0:
+// error: text").
 //
-// Symbol table (BCC3_SYMS): BCC3_S_LEN bytes per IR symbol: name (word, the NUL-terminated label in BCC3_NAMES),
-// object symbol number (word, BOFW_NONE before its EXTRN), label (word: in read 1 the number of strings of a defined
-// function, then its LABEL number), flags (byte, BCC3_SF_*), alias (byte). A SYMA label that is also another name of
-// the module shares that name's records: a runtime name (BCC3_SF_RT, alias = its id), F_name of a SYM (BCC3_SF_ALIAS,
-// alias = that symbol's number), or the runtime constant os_metacall (BCC3_SF_DEFV: its value 0x0008 in place, as the
+// Symbol table (BCC3_SYMS): BCC3_S_LEN bytes per IR symbol: name (word, the
+// NUL-terminated label in BCC3_NAMES),
+// object symbol number (word, BOFW_NONE before its EXTRN), label (word: in read
+// 1 the number of strings of a defined
+// function, then its LABEL number), flags (byte, BCC3_SF_*), alias (byte). A
+// SYMA label that is also another name of
+// the module shares that name's records: a runtime name (BCC3_SF_RT, alias =
+// its id), F_name of a SYM (BCC3_SF_ALIAS,
+// alias = that symbol's number), or the runtime constant os_metacall
+// (BCC3_SF_DEFV: its value 0x0008 in place, as the
 // .def copy of bc_ast.object_declarations).
 //
-// The op templates of bc_ir (PUSH ... CMPR without a payload) are strings in bcc3_op, one per op separated by '|': a
-// line is hex byte pairs ended by a space; an upper-case letter is the line "cal :name" of the runtime name
-// BCC3_RT_GT16 + (letter - 'A'). A jump (jrx) is filled in place from BCC3_LOFS (bc81asmc fills a relative jump to a
+// The op templates of bc_ir (PUSH ... CMPR without a payload) are strings in
+// bcc3_op, one per op separated by '|': a
+// line is hex byte pairs ended by a space; an upper-case letter is the line
+// "cal :name" of the runtime name
+// BCC3_RT_GT16 + (letter - 'A'). A jump (jrx) is filled in place from BCC3_LOFS
+// (bc81asmc fills a relative jump to a
 // label of the same section); a label that read 1 has not laid out is an error.
 //
-// Memory (G2): the code is at 0x6000 and must end below #heap 0xd000 (the build asserts it; the budget is 30,640 bytes
-// of PRG, C20). The B variable stack grows up from the end of the code, below 0xd400 (no deep recursion). The data is
+// Memory (G2): the code is at 0x6000 and must end below #heap 0xd000 (the build
+// asserts it; the budget is 30,640 bytes
+// of PRG, C20). The B variable stack grows up from the end of the code, below
+// 0xd400 (no deep recursion). The data is
 // above it, up to the CPU stack that grows down from 0xfffe:
 //   BCC3_BOFW    0xd400  the BOFW context (BOFW_CTX_LEN, 1,568 bytes)
-//   BCC3_SYMS    0xda40  the symbol table, BCC3_SMAX (160) entries (the corpus max is 71)
-//   BCC3_FORD    0xdf40  the defined functions in definition order, a byte (symbol number) each, BCC3_SMAX bytes
+//   BCC3_SYMS    0xda40  the symbol table, BCC3_SMAX (160) entries (the corpus
+//   max is 71)
+//   BCC3_FORD    0xdf40  the defined functions in definition order, a byte
+//   (symbol number) each, BCC3_SMAX bytes
 //   BCC3_NAMES   0xe000  the symbol names, BCC3_NAMESLEN bytes (3,072)
-//   BCC3_LOFS    0xec00  IR label number -> offset in its section (0xffff: not laid out), BCC3_LMAX (512) words
+//   BCC3_LOFS    0xec00  IR label number -> offset in its section (0xffff: not
+//   laid out), BCC3_LMAX (512) words
 //                        (the corpus max is 83)
-//   BCC3_POOL    0xf000  the strings of the open function (length word, bytes), BCC3_POOLLEN bytes (1,536; the corpus
+//   BCC3_POOL    0xf000  the strings of the open function (length word, bytes),
+//   BCC3_POOLLEN bytes (1,536; the corpus
 //                        max is 297 bytes, 12 strings)
 //   BCC3_UNIT    0xf600  the bytes of the current line (at most 255)
 //   BCC3_TMP     0xf700  a name read from the .IR (NUL-terminated, 256 bytes)
-//   BCC3_IN      0xf800  the input buffer, BCC3_INLEN bytes (one bdio read each time it is empty)
-//   BCC3_FIX     0xf880  the fixes of the current line, 4 bytes each (kind, offset, target word), BCC3_FIXMAX (64)
-//   BCC3_RTNUM   0xf980  runtime name id -> object symbol number (word, BOFW_NONE before its EXTRN), BCC3_RTMAX (48)
-//   BCC3_ADDRS   0xf9e0  the ADDR ops of read 1 (kind, value word), BCC3_AMAX (8)
-//   BCC3_STATE   0xfa00  the state below (main zeroes BCC3_STATE..BCC3_STATEEND):
-//     BCC3_FAILED 1 after an error; BCC3_DRIVE the drive of the files; BCC3_IH the .IR handle, BCC3_IOPEN 1 while it
-//     is open; BCC3_READ 0 in read 1, 1 in read 2; BCC3_INPOS / BCC3_INEND in BCC3_IN; BCC3_NADDR the ADDR ops;
-//     BCC3_ULEN / BCC3_NFIX the bytes and fixes of the current line; BCC3_NSYM the symbols; BCC3_NFUNC the defined
-//     functions; BCC3_NAMEUSED bytes used in BCC3_NAMES; BCC3_SOFF the offset in the current section; BCC3_CUR the
-//     symbol of the open function (BCC3_NONE outside); BCC3_NSTR its strings so far; BCC3_POOLUSED bytes used in
-//     BCC3_POOL; BCC3_SNEXT the next LABEL number of read 2; BCC3_SBASE the LABEL number of the first string of the
+//   BCC3_IN      0xf800  the input buffer, BCC3_INLEN bytes (one bdio read each
+//   time it is empty)
+//   BCC3_FIX     0xf880  the fixes of the current line, 4 bytes each (kind,
+//   offset, target word), BCC3_FIXMAX (64)
+//   BCC3_RTNUM   0xf980  runtime name id -> object symbol number (word,
+//   BOFW_NONE before its EXTRN), BCC3_RTMAX (48)
+//   BCC3_ADDRS   0xf9e0  the ADDR ops of read 1 (kind, value word), BCC3_AMAX
+//   (8)
+//   BCC3_STATE   0xfa00  the state below (main zeroes
+//   BCC3_STATE..BCC3_STATEEND):
+//     BCC3_FAILED 1 after an error; BCC3_DRIVE the drive of the files; BCC3_IH
+//     the .IR handle, BCC3_IOPEN 1 while it
+//     is open; BCC3_READ 0 in read 1, 1 in read 2; BCC3_INPOS / BCC3_INEND in
+//     BCC3_IN; BCC3_NADDR the ADDR ops;
+//     BCC3_ULEN / BCC3_NFIX the bytes and fixes of the current line; BCC3_NSYM
+//     the symbols; BCC3_NFUNC the defined
+//     functions; BCC3_NAMEUSED bytes used in BCC3_NAMES; BCC3_SOFF the offset
+//     in the current section; BCC3_CUR the
+//     symbol of the open function (BCC3_NONE outside); BCC3_NSTR its strings so
+//     far; BCC3_POOLUSED bytes used in
+//     BCC3_POOL; BCC3_SNEXT the next LABEL number of read 2; BCC3_SBASE the
+//     LABEL number of the first string of the
 //     open function
-//   BCC3_NAME    0xfa20  catalog name of the .IR (NUL-terminated); BCC3_OUT the .O name; BCC3_MOD the module name
+//   BCC3_NAME    0xfa20  catalog name of the .IR (NUL-terminated); BCC3_OUT the
+//   .O name; BCC3_MOD the module name
 //   BCC3_RTN     0xfa50  a runtime name (NUL-terminated, bcc3_rtname)
 // That leaves 1,422 bytes (0xfa70-0xfffe) for the CPU stack.
 
