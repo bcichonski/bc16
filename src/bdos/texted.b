@@ -160,6 +160,11 @@ byte insertLineBuf(word PinputBuf, word PtextedVars, word lineNumber)
         lineLength <- strnlen8(PinputBuf, MAXLINELENGTH);
 
         PnewLine <- malloc(lineLength + TELINE_HEADSIZE);
+        if(PnewLine = NULL)
+        {
+            putsnl("Error. Out of memory.");
+            return 0;
+        }
         poke16(PnewLine + TELINE_NUMBER, lineNumber);
 
         strcpy(PinputBuf, PnewLine + TELINE_TEXT);
@@ -455,9 +460,16 @@ word fileArg(word PinputBuf, word bufLen, word Pverb)
             poke8(Pwend, NULLCHAR);
             Pbuf <- malloc(bufLen);
 
-            bdio_fnormalize(Pwstart, Pbuf);
+            if(Pbuf)
+            {
+                bdio_fnormalize(Pwstart, Pbuf);
 
-            printf("%s %s...%n", Pverb, Pwstart);
+                printf("%s %s...%n", Pverb, Pwstart);
+            }
+            else
+            {
+                putsnl("Error. Out of memory.");
+            }
         }
         else 
         {
@@ -547,13 +559,18 @@ byte readLines(word PtextedVars, byte fHandleIn, word Pbuf)
             {
                 //records without a valid line number or without text
                 //are skipped
+                reading <- char;
+
+                //out of memory: the load stops, the lines read so far stay
                 if(digits && (textLen > 1))
                 {
                     poke8(Pline + textLen, NULLCHAR);
-                    insertLineBuf(Pline + 1, PtextedVars, lineNumber);
+                    if(!insertLineBuf(Pline + 1, PtextedVars, lineNumber))
+                    {
+                        reading <- 0;
+                    }
                 }
 
-                reading <- char;
                 lineNumber <- 0;
                 digits <- 0;
                 textLen <- 0;

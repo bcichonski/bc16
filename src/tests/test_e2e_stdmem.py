@@ -3,7 +3,8 @@
 One session runs a B program that allocates, writes, frees, compacts and re-allocates and prints the pointers and
 mtotal(). The test asserts the relations between the printed values (an allocation at the heap end lowers mtotal by
 size + 4, mfree and compaction leave it unchanged, a fitting allocation reuses the freed address, written data
-survives), not absolute addresses.
+survives, a chunk that would reach the CPU stack is refused with NULL), not absolute
+addresses.
 """
 import glob
 import os
@@ -85,6 +86,13 @@ class StdmemTests(unittest.TestCase):
         self.assertEqual((0xbbbb, 0xcccc), (v["re0"], v["re48"]))
         self.assertEqual((0x1111, 0x2222), (v["ra0b"], v["ra8b"]))
         self.assertEqual((0x7777, 0x8888), (v["rx0b"], v["rx6b"]))
+        # out of memory: malloc returns NULL for a chunk that would reach the CPU stack, a huge size does
+        # not wrap around the check, and nothing is allocated; a chunk that leaves the stack reserve free still is
+        self.assertEqual(0, v["g"])
+        self.assertEqual(0, v["h"])
+        self.assertEqual(v["t10"], v["t11"])
+        self.assertEqual(v["f"] + 5 + 4, v["i"])
+        self.assertEqual(v["t11"] - 0x0200 + 4, v["t11"] - v["t12"])
 
 
 if __name__ == "__main__":

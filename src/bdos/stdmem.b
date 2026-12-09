@@ -19,14 +19,23 @@
 word mseeknode(word size)
 word mstackptr()
 
+//bytes kept free below the live CPU stack pointer (sssi, read by malloc): the
+//functions called after malloc returns push deeper than malloc's own frame
+//(TextEd's load: 51 bytes, the bdio sector read)
+#define MALLOC_STACKRESERVE 0x0040
+
 word malloc(word size)
 {
     //allocates new chunk of given size if possible
     //returns pointer to that chunk(+4 from start of chunk to point straight
     //to data)
-    //can return 0 which means it is impossible to allocate of given size
+    //returns NULL (0) when it is impossible to allocate the given size: a
+    //chunk at the end of the heap (with the new terminal node after it) would
+    //reach into MALLOC_STACKRESERVE below the CPU stack pointer, read from
+    //sssi (mstackptr)
     word PlastNode;
     word PfirstFree;
+    word Plimit;
 
     //node <- mseeknode(size + 4), next <- #(node + 2):
     //next = 0 (terminal node, end of the heap):
@@ -48,6 +57,15 @@ word malloc(word size)
     //putwnl(PlastNode);
 
     if(PfirstFree = PlastNode) {
+        //end of the heap: the chunk data and the terminal node after it
+        //(4 bytes) must end MALLOC_STACKRESERVE below the CPU stack pointer
+        //sssi; compared as a difference, so a large size never wraps (the
+        //first test keeps the difference >= 1)
+        Plimit <- mstackptr() - MALLOC_STACKRESERVE - 4;
+        if((PfirstFree >= Plimit) || (size >= Plimit - PfirstFree)) {
+            return NULL;
+        }
+
         poke16(PfirstFree - 4, size);
         poke16(PfirstFree - 2, PfirstFree + size);
         poke16(PfirstFree + size, 0);
