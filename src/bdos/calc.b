@@ -8,7 +8,8 @@
 #link stdio
 
 // calc v1.1: a four-function calculator for bdos (CALC.PRG on utils.bdd).
-// Numbers are unsigned 16-bit words (1..5 decimal digits, up to 65535); results wrap modulo 65536.
+// Numbers are unsigned 16-bit words (1..5 decimal digits, up to 65535); results
+// wrap modulo 65536.
 // The input buffer comes from malloc; nothing below 0x6000 is touched.
 
 #define CALCBUFLEN 8
@@ -23,7 +24,8 @@ byte print_help()
     putsnl("q for quit");
 }
 
-// 1 when the zero-terminated string at Pstr is 1 to 5 digits with a value of at most 65535.
+// 1 when the zero-terminated string at Pstr is 1 to 5 digits with a value of at
+// most 65535.
 byte checknum(word Pstr)
 {
     byte ok;

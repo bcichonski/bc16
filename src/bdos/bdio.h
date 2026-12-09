@@ -1,5 +1,7 @@
-// bdio.h - prototypes of bdio.b, the I/O layer of the bdos shell (bdos.b): the FDD and file system code behind
-// the bdio calls. Only the shell uses it; programs reach bdio through bdosh.h. The defines are in bdioh.h.
+// bdio.h - prototypes of bdio.b, the I/O layer of the bdos shell (bdos.b): the
+// FDD and file system code behind
+// the bdio calls. Only the shell uses it; programs reach bdio through bdosh.h.
+// The defines are in bdioh.h.
 byte bdio_getstate()
 byte bdio_fddout(byte value)
 byte bdio_run(word Paddr)
@@ -23,8 +25,8 @@ word bdio_ffindfile(word Pfnameext)
 word bdio_getfreesect()
 byte bdio_new_fcat(word Pfnameext, byte attribs)
 byte bdio_setdrive(byte drive, byte silent)
-byte bdio_new_fdesc(word Pfdesc, byte fdescNo, byte fdescMode, byte fcatNo, byte track, byte sector, byte len, byte fcattrack, byte fcatsector, byte mode)
-byte bdio_getfree_fdesc_internal(word PfcatEntry, word Pfdesc, byte maxfdesc, byte mode)
+byte bdio_new_fdesc(word Pfdesc, byte fdescNo, byte fdescMode)
+byte bdio_getfree_fdesc_internal(word Pfcat, word Pfdesc, byte maxfd, byte mode)
 byte bdio_fcat_checkattribs(word PfcatEntry, byte attribs)
 word bdio_getfdesc_addr(byte fhandle)
 word bdio_fbinbuf_getbufaddr(byte fhandle)
