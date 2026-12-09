@@ -1,10 +1,10 @@
 # Reflow Every BC64 Source to at Most 80 Characters per Line — Plan
 
-**Plan Status**: `DRAFT - BLOCKED` (owner decision OQ-1: how to fit string-literal tables longer than 80 characters)
+**Plan Status**: `FINAL` (OQ-1 resolved by the owner on 2026-12-09: option 2, shipped as #260 / PR #262, decision C30)
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A0`
+**Plan Revision**: `A1`
 
 > This plan captures **what** to build and **why**. It does not contain implementation code. The implementation agent
 > discovers the **how** against live code.
@@ -34,6 +34,8 @@ Measured on master `ca0d274` (2026-12-08; the issue counted 684 lines in 25 file
 | bcc64 headers | `basm.h`, `basm2.h`, `basmi.h`, `bcc.h`, `bcc2.h`, `bcc3.h`, `blink.h`, `bofw.h`, `pre.h`, `rdr.h` | 391 | doc comments only |
 | bcc64 sources | `basm.b`, `basm2.b`, `basmi.b`, `bcc.b`, `bcc2.b`, `bcc3.b`, `blink.b`, `bofw.b`, `pre.b`, `rdr.b` | 251 | comments, long calls and conditions, and **string literals that cannot fit on one line** |
 
+Re-measured on master `a85dc29` (2026-12-09, A1): still **765 lines in 26 files** (#260 left `bcc.b` at 8 and `bcc.h` at 26).
+
 `src/bc/runtime.basm` already fits. Every other `.b`, `.h`, `.basm` in `src/bdos` and `src/bcc64` already fits.
 
 String literals of 66 characters or more in code (after the indent they cannot fit on one line, or barely):
@@ -54,7 +56,7 @@ String literals of 66 characters or more in code (after the indent they cannot f
 - **Host `bc`** (`src/bc/bc_grammar.py`): whitespace is `[ \t]` only, but an expression, a call's argument list and an `if`
   condition **may already continue on the next line** (probed: `a +` / `b;`, `f(1,` / `2);`, `(a = 1) &&` / `(b = 2)` all
   parse). A **function header / prototype parameter list may not** span lines (`byte f(byte a,` / `byte b);` is a syntax
-  error). **Adjacent string literals are a syntax error** today. `bc_tok.py` (the `bc --tok` lexer, the BCC oracle) lexes
+  error). Adjacent string literals were a syntax error on `ca0d274`; **since #260 (A1) they are joined** (C30, below). `bc_tok.py` (the `bc --tok` lexer, the BCC oracle) lexes
   each literal as its own `STR` token and rejects a literal over `MAX_LITERAL` (254, D17).
 - **BC64 `BCC`** (`src/bcc64/bcc.b`): tokenizes line by line (`rdr`, 80 characters) and writes one `STR` token per
   literal into `.TOK`. **`BCC2`** (`src/bcc64/bcc2.b`): a primary `STR` copies its bytes into the per-expression string area
@@ -62,6 +64,11 @@ String literals of 66 characters or more in code (after the indent they cannot f
 - **D17 (#108)**: a string is at most 254 bytes in `bc`, BCC and BCC3. #108 already split the `basm`/`basm2` tables into
   literals of at most 254 bytes with changed lookup code, which cost ≈56 B (BASM) and ≈112 B (BASM2)
   (`docs/06-bcc64.md`, "Since #108 (D17)…").
+- **#260 / PR #262 (master `a85dc29`, decision C30, A1)**: adjacent string literals are joined C-style at compile time in
+  host `bc` (grammar `conststring`, `bc.py` tokenizer join) and in BC64 `BCC`'s lexer (`bcc.b`, `BCC_JBUF`), so `.TOK`
+  carries one joined `STR` and `BCC2`/`BCC3` are unchanged. Pieces may be separated by whitespace, line breaks, blank,
+  comment and `#define` lines; a joined literal is at most 254 bytes (D17); joining a non-literal is an error
+  (`only string literals can be joined`). Probed: `P <- "abc"` / `"def";` → `.db 'abcdef', 0x00`.
 - `src/tests/test_bdos_corpus_textlines.py` already checks the ≤ 80 rule for the bdos corpus BCC reads (programs +
   libraries + their headers). It is not touched; the new rule check covers the whole scope.
 - `scripts/make_source_discs.py` excludes `bdos/bdio.b` and `bcc64/blink.b` on purpose (over 255 sectors, #252) and only
@@ -81,7 +88,7 @@ String literals of 66 characters or more in code (after the indent they cannot f
 | `src/bc81asmc/bcOS/bcos.basm` | reflowed (layout only) |
 | `src/bdos/*.b`, `*.h` | reflowed (layout only) |
 | `src/bcc64/*.b`, `*.h` | reflowed; string tables per OQ-1 |
-| host `bc` (`src/bc/`) and BC64 `BCC`/`BCC2` (`src/bcc64/bcc.b`, `bcc2.b`) | changed only under OQ-1 option 2 (recommended) |
+| host `bc` (`src/bc/`) and BC64 `BCC`/`BCC2` | **not changed** — the join shipped in #260 (A1) |
 | `src/tests/` | new rule-check test |
 | `CLAUDE.md`, `src/*/CLAUDE.md` | the 80-character rule |
 
@@ -103,10 +110,8 @@ N/A — Internal story.
 - `src/bc81asmc/bcOS/bcos.basm`
 - `src/bdos/bdio.b`, `bdio.h`, `bdos.b`, `calc.b`, `format.b`
 - `src/bcc64/` — all `.b` / `.h` listed in §1.1
-- Under OQ-1 option 2: `src/bc/bc_grammar.py` (and where the parser builds string constants), `src/bc/bc_tok.py` (only if the
-  merged-length check belongs there), `src/bcc64/bcc2.b` / `bcc2.h`, docs `docs/06-bcc64.md` (B language / literals),
-  `src/bc/CLAUDE.md`, the B language reference wherever literals are described.
-- New test under `src/tests/` (rule check), plus compiler tests for option 2 (host unit tests; BCC2 identity e2e).
+- (A1) No compiler change: the join is on master since #260.
+- New test under `src/tests/` (rule check).
 - `CLAUDE.md` (root) and `src/bcc64/CLAUDE.md`, `src/bdos/CLAUDE.md` (source-style notes).
 
 ### 2.4 Key Algorithms & Behaviour
@@ -123,7 +128,8 @@ N/A — Internal story.
   (Decision 3), which changes no output byte.
 - No change in behaviour: layout-only edits must leave every build output byte-identical (AC 2).
 
-**String tables (OQ-1 — recommendation, awaiting the owner).** Option 2, adjacent-literal concatenation:
+**String tables (OQ-1 — option 2, chosen by the owner; built by #260, A1).** The bullets below were the design proposal; the
+shipped behaviour is C30 (§1.1 facts): the join happens in the lexers (host `bc`, BCC), not in BCC2. What this story uses:
 - B gets the C rule: two or more string literals separated only by whitespace, newlines or comments form **one** literal,
   the bytes joined in order, with one terminating zero. No `\` continuation.
 - The joined literal is subject to the D17 limit (≤ 254 bytes); a longer join is an error in `bc` (every mode) and BCC2.
@@ -133,7 +139,7 @@ N/A — Internal story.
 - BC64: `BCC` is unchanged (one `STR` per literal). `BCC2` joins adjacent `STR` tokens into one string node (appending in
   the string area) and writes one literal into `.IR`, identical to what `bc --ir` writes. BCC3 is unchanged.
 - The tables are then written as one literal per line, ≤ 80 characters; the program bytes of BASM, BASM2, BCC, BCC3 are
-  unchanged. Only BCC2.PRG (and the host `bc`) change.
+  unchanged. (A1) Since the join is already on master, **no output changes at all** in this story.
 
 ---
 
@@ -154,9 +160,8 @@ N/A — Internal story.
    repo builds them) and compare. `bcos.btap` drift and gitignored `*.genb` files are not outputs to compare. The
    comparison is a manual verification step, not a committed test (the owner rejected an automated rebuild-vs-committed
    test in #1).
-6. **Size log skipped**: estimated code-length change ≤ 2 % (option 2: BCC2 grows by a few dozen bytes, ≈ 0.2 %; every
-   other program byte-identical. Option 1 would grow BASM/BASM2/BCC/BCC3 by an estimated 0.5–2 % each and would need a
-   re-estimate).
+6. **Size log skipped**: estimated code-length change 0 % — layout only; the join shipped in #260 (A1), so every program
+   is byte-identical to master `a85dc29`.
 7. **`basm2.b` 82-character message** (`.sect is not allowed in an .org file with --obj …`): under option 2 it is written
    as two adjacent literals (bytes unchanged); under option 1 the wording is shortened and the change listed in the PR.
 8. **Assumption**: BC64 `BCC` already tokenizes a call or condition that continues on the next line (it keeps no line
@@ -176,7 +181,7 @@ N/A — Internal story.
 
 | ID | Question | Options | Recommendation | Owner |
 |---|---|---|---|---|
-| OQ-1 | How do string-literal tables over 80 characters fit? (issue "To decide") | 1. split into short literals and change the lookups; 2. adjacent-literal concatenation in **both** B compilers (host `bc` and BC64 `BCC2`); 3. tables in a data file read at run time | **Option 2.** It keeps BASM, BASM2, BCC and BCC3 byte-identical and the tables readable; the change is small and local (host grammar + BCC2 string node, `bc --tok`/BCC untouched); it is the familiar C rule; and BCC2 grows by tens of bytes while option 1 would grow three or four tools that are tight on memory and BLINK headroom by hundreds (D17's 2–3-way split already cost 56 + 112 B; a split to ≤ 76 characters is ≈ 10 pieces per table) and rewrite table lookups in the assembler, the riskiest code. Option 3 adds disc I/O, a new file per tool on the discs and slow start-up: rejected. | bcichonski |
+| OQ-1 — **resolved 2026-12-09: option 2** (owner; built as #260 / PR #262, decision C30, D17's 254-byte limit applies to the joined literal) | How do string-literal tables over 80 characters fit? (issue "To decide") | 1. split into short literals and change the lookups; 2. adjacent-literal concatenation in **both** B compilers (host `bc` and BC64 `BCC2`); 3. tables in a data file read at run time | **Option 2.** It keeps BASM, BASM2, BCC and BCC3 byte-identical and the tables readable; the change is small and local (host grammar + BCC2 string node, `bc --tok`/BCC untouched); it is the familiar C rule; and BCC2 grows by tens of bytes while option 1 would grow three or four tools that are tight on memory and BLINK headroom by hundreds (D17's 2–3-way split already cost 56 + 112 B; a split to ≤ 76 characters is ≈ 10 pieces per table) and rewrite table lookups in the assembler, the riskiest code. Option 3 adds disc I/O, a new file per tool on the discs and slow start-up: rejected. | bcichonski |
 
 The plan's tasks below assume option 2. If the owner picks option 1, T1 and T2 are superseded by an amendment that adds
 per-tool table-split tasks, and T6/T7 change accordingly.
@@ -191,7 +196,8 @@ tests. This breakdown gives it the *what* and the done-criteria, not the code.
 Development test loop (owner rule): `python3 run_tests.py --group unit` and
 `python3 run_tests.py --group e2e --changed origin/master --tier quick`; the full suite runs once at finalize.
 
-### T1 — Host `bc`: adjacent string literals are joined
+### T1 — Host `bc`: adjacent string literals are joined (Superseded by A1)
+- **Superseded**: done on master by #260 / PR #262 (C30).
 - **Depends on**: —
 - **Complexity**: Medium
 - **Files**: `src/bc/bc_grammar.py` (string constant term), where the AST/IR builds string constants, `src/bc/CLAUDE.md`,
@@ -205,7 +211,8 @@ Development test loop (owner rule): `python3 run_tests.py --group unit` and
   literal in normal and `--ir` output, `--tok` keeps separate tokens, over-254 join rejected, a lone literal unchanged.
 - **Tests to modify**: None
 
-### T2 — BC64 `BCC2`: adjacent `STR` tokens are joined
+### T2 — BC64 `BCC2`: adjacent `STR` tokens are joined (Superseded by A1)
+- **Superseded**: done on master by #260 / PR #262 in BCC's lexer (C30); BCC2 unchanged.
 - **Depends on**: T1
 - **Complexity**: High (self-hosted compiler core; `.IR` must equal `bc --ir`)
 - **Files**: `src/bcc64/bcc2.b`, `src/bcc64/bcc2.h`, `docs/06-bcc64.md` (BCC2 / Literals), e2e tests for BCC2.
@@ -248,7 +255,8 @@ Development test loop (owner rule): `python3 run_tests.py --group unit` and
 - **Tests to modify**: None
 
 ### T6 — Reflow the assembler sources (`basm.b`, `basm2.b`, `basmi.b`)
-- **Depends on**: T1, T2
+- **Amended in**: A1
+- **Depends on**: —
 - **Complexity**: Medium
 - **Files**: `src/bcc64/basm.b`, `basm2.b`, `basmi.b`
 - **Goal**: every line ≤ 80. The tables (`basm_match`, the mnemonic list, the three `basm2_form` literals) and the
@@ -260,14 +268,14 @@ Development test loop (owner rule): `python3 run_tests.py --group unit` and
 - **Tests to modify**: None
 
 ### T7 — Reflow the compiler, linker and library sources (`bcc.b`, `bcc2.b`, `bcc3.b`, `blink.b`, `bofw.b`, `pre.b`, `rdr.b`)
-- **Depends on**: T1, T2
+- **Amended in**: A1
+- **Depends on**: —
 - **Complexity**: Medium
 - **Files**: those seven files.
 - **Goal**: every line ≤ 80; the long literals (`bcc.b` symbol table, `bcc3.b` runtime-name list and template strings)
-  as adjacent literals, breaking at word / `|` template boundaries. Keep T2's BCC2 changes intact (this task only re-lays
-  out `bcc2.b`).
-- **Definition of Done**: rule holds; `bcc.prg`, `bcc3.prg`, `blink.prg`, every `.o`, `bcc.bdd` byte-identical to master's
-  build; `bcc2.prg` identical to its T2 build. BCC/BCC2/BCC3 identity e2e tests pass.
+  as adjacent literals (C30, #260), breaking at word / `|` template boundaries. Layout only in every file.
+- **Definition of Done**: rule holds; `bcc.prg`, `bcc2.prg`, `bcc3.prg`, `blink.prg`, every `.o`, `bcc.bdd` byte-identical
+  to master `a85dc29`'s build (A1). BCC/BCC2/BCC3 identity e2e tests pass.
 - **Tests**: none new; existing unit + bcc64 e2e (`--changed`) pass.
 - **Tests to modify**: None
 
@@ -292,8 +300,8 @@ Development test loop (owner rule): `python3 run_tests.py --group unit` and
 
 1. `python3 run_tests.py --group unit` and `python3 run_tests.py --group e2e --changed origin/master --tier quick` per wave.
 2. Byte-identity (Decision 5): build all outputs of AC 2 at `origin/master` and at the head in temp copies and compare
-   `bcos_v1_2_0.b81`, `BDOS.SYS`, every `.o`/`.prg` on `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd`. Only `BCC2.PRG`
-   (and the discs that carry it) may differ under option 2; list it in the PR with the reason.
+   `bcos_v1_2_0.b81`, `BDOS.SYS`, every `.o`/`.prg` on `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd`. (A1) **No output may
+   differ** — the base is master `a85dc29`, which already has #260's join.
 3. `cd src && ./buildos && ./makedisc && ./makesrcdisc` — no `skipped` line naming a line-length error (the two #252
    exclusions and over-255-sector skips remain).
 4. Full `python3 run_tests.py < /dev/null` once before the push.
@@ -308,7 +316,7 @@ Development test loop (owner rule): `python3 run_tests.py --group unit` and
 | Counts and limits verified against live code (`ca0d274`) | Yes |
 | Compiler capabilities probed (multi-line expressions yes, multi-line parameter lists no, adjacent literals no) | Yes |
 | External contracts | N/A |
-| Open questions empty | **No — OQ-1 (owner decision)** |
+| Open questions empty | Yes (OQ-1 resolved by the owner, option 2 via #260) |
 | Tests to modify present on every task | Yes |
 | Code-size threshold judged | Yes (Decision 6) |
 
@@ -323,3 +331,7 @@ self-hosted compiler core, where `.IR` identity with `bc --ir` is the safety net
 
 | Amendment | Request | Decision | Plan changes |
 |---|---|---|---|
+| A1 | missing-fact — host `bc` join already on master (#260, C30) | accepted (probed; commit 0b318e5) | T1 superseded; §1.1 fact, §2.1/§2.3/§2.4 updated |
+| A1 | missing-fact — BC64 join shipped in BCC's lexer, not BCC2 | accepted (commit 0b318e5, `test_e2e_bcc64_bcc_join.py`) | T2 superseded; T6/T7 `Depends on` → — |
+| A1 | task-change — every output byte-identical to master `a85dc29` (BCC2 included) | accepted | Decision 6, §5.2, T7 DoD amended |
+| A1 | missing-fact — re-count on `a85dc29` | accepted (765 lines / 26 files, re-measured) | §1.1 note |

@@ -14,24 +14,39 @@
       "stale": false
     },
     "spec_plan": {
-      "status": "blocked",
+      "status": "done",
       "plan_file": "/c/workspace/bc16-257/docs/specs/plans/257-Reflow-Every-Bc64-Source-to-80-Characters.md",
-      "revision": "A0",
-      "amendments": [],
-      "reason": "OQ-1 owner decision: how to fit string-literal tables over 80 chars (recommended: adjacent-literal concatenation in host bc + BCC2). Owner-decision story: stop after the plan for review."
+      "revision": "A1",
+      "amendments": [
+        {
+          "id": "A1",
+          "source": "implementation",
+          "requested_by": "orchestrator",
+          "requests": [
+            "missing-fact \u2014 T1 (host bc join) is already on master: #260 / PR #262 (a85dc29, decision C30) joins adjacent literals in host bc (grammar `conststring`, `bc.py tokenize join_or_add`), across blank/comment/#define lines, joined literal \u2264 254 B (D17) \u2014 probe: `P <- \"abc\"` / `\"def\";` compiles to `.db 'abcdef', 0x00`",
+            "missing-fact \u2014 T2 (BC64 join) is already on master, but in BCC's lexer (`bcc.b`, `BCC_JBUF` 0xf952), not in BCC2: `.TOK` carries one joined STR, so BCC2 and BCC3 stay unchanged \u2014 evidence: commit 0b318e5, `src/tests/test_e2e_bcc64_bcc_join.py`",
+            "task-change \u2014 since T1/T2 shipped before this story, every build output (incl. BCC2.PRG and BCC.PRG) must be byte-identical to master a85dc29; Decision 6 / \u00a75.2 still name BCC2.PRG as the one output allowed to change",
+            "missing-fact \u2014 master a85dc29 counts: 765 lines over 80 in 26 files, unchanged in total since ca0d274 (bcc.b 8, bcc.h 26 after #260)"
+          ],
+          "status": "done",
+          "result": "4/4 accepted \u2014 A1 \u2014 FINAL \u2014 superseded: T1, T2; amended: T6, T7 (Depends on \u2192 \u2014, T7 DoD: all outputs byte-identical to a85dc29); Decision 6, \u00a75.2 updated"
+        }
+      ]
     },
     "implementation": {
-      "status": "skipped",
-      "base_refs": {}
+      "status": "in_progress",
+      "base_refs": {
+        "bc16": "a85dc299e71f616d53ddb932bfac576bd43bdd31"
+      }
     },
     "verification": {
-      "status": "skipped",
+      "status": "pending",
       "round": 0,
       "max_rounds": 3,
       "history": []
     },
     "finalize": {
-      "status": "done",
+      "status": "pending",
       "pr_urls": [
         {
           "repo": "bc16",
@@ -42,7 +57,7 @@
       "mode": "bail-out"
     },
     "pr_monitor": {
-      "status": "skipped",
+      "status": "pending",
       "repos": {}
     }
   },
@@ -50,9 +65,16 @@
     "repo": "bcichonski/bc16",
     "story_issue": 257,
     "story_points_estimated": true,
-    "story_moved_to_development": false,
-    "estimates_posted": false,
-    "estimates": [],
+    "story_moved_to_development": true,
+    "estimates_posted": true,
+    "estimates": [
+      {
+        "kind": "BE",
+        "repo": "bc16",
+        "estimate_hours": 4.0,
+        "done_hours": 0
+      }
+    ],
     "sub_issues": [],
     "pending_writes": []
   },
@@ -60,6 +82,7 @@
     "gh works only as GH_TOKEN=$GITHUB_PERSONAL_ACCESS_TOKEN gh (plain GH_TOKEN 403).",
     "Stale check: not stale. master ca0d274 has 765 lines > 80 in 26 sources (issue counted 684 in 25; bcc3.b/bcc3.h added since by #108).",
     "Issue has a 'To decide (before implementation)' section (string-table approach) -> owner-decision story: stop after the spec plan and bail out with a draft PR (memory bc16-owner-reviews-decision-plans).",
-    "Plan retention: 8 plans; oldest 60-Fdd-Host-Write-Error-Returns-Status-0xe3.md has no CHANGELOG entry, deletion skipped (run the changelog generator)."
+    "Plan retention: 8 plans; oldest 60-Fdd-Host-Write-Error-Returns-Status-0xe3.md has no CHANGELOG entry, deletion skipped (run the changelog generator).",
+    "2026-12-09 resume: owner chose option 2 (C-style adjacent literals) and it shipped as #260 (PR #262, C30, joins in host bc lexer/grammar and in BCC's lexer, D17 254 B per joined literal). Merged origin/master a85dc29 into the branch."
   ]
 }
