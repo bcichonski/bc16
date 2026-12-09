@@ -149,6 +149,46 @@ byte bcc_mark()
     }
 }
 
+byte bcc_jflush()
+{
+    //writes the pending joined literal (#260) as one STR
+    byte len;
+
+    len <- peek8(BCC_JLEN);
+    poke8(BCC_JLEN, 0);
+    bcc_put(BCC_T_STR);
+    bcc_put(len);
+    return bcc_putn(BCC_JBUF, len);
+}
+
+byte bcc_begin(byte kind)
+{
+    //before a token of the kind (BCC_K_*): the join check, the pending
+    //literal and the lazy markers. A STR after a STR adds to it (no marker)
+    byte last;
+
+    last <- peek8(BCC_LAST);
+    if((last | kind) = (BCC_K_NAME | BCC_K_STR))
+    {
+        return bcc_fail("only string literals can be joined");
+    }
+    poke8(BCC_LAST, kind);
+    if(last = BCC_K_STR)
+    {
+        if(kind = BCC_K_STR)
+        {
+            return BCC_OK;
+        }
+        bcc_jflush();
+    }
+    if(peek8(BCC_MARKED) = 0)
+    {
+        bcc_mark();
+        poke8(BCC_MARKED, 1);
+    }
+    return BCC_OK;
+}
+
 byte bcc_hash(word P, word len)
 {
     //the chain of a name: its length plus the sum of its characters, 6 bits
@@ -216,6 +256,10 @@ byte bcc_ident(word P, word len)
     Pent <- bcc_lookup(P, len);
     if(Pent = 0)
     {
+        if(bcc_begin(BCC_K_NAME))
+        {
+            return BCC_ERR;
+        }
         n <- #(BCC_IDNEXT);
         if(bcc_newid(P, len, n) = 0)
         {
@@ -229,7 +273,12 @@ byte bcc_ident(word P, word len)
     n <- #(Pent + 2);
     if(n & BCC_KEY)
     {
+        bcc_begin(BCC_K_OTHER);
         return bcc_put(n & 0xff);
+    }
+    if(bcc_begin(BCC_K_NAME))
+    {
+        return BCC_ERR;
     }
     if(n < 0x80)
     {
@@ -267,7 +316,7 @@ byte bcc_link(word Pname)
     poke8(Pend, len);
     memcpy(Pname, Pend + 1, len);
     poke16(BCC_LINKUSED, (Pend - BCC_LINKS) + len + 1);
-    bcc_mark();
+    bcc_begin(BCC_K_OTHER);
     bcc_put(BCC_T_LINK);
     return bcc_putn(Pend, len + 1);
 }
@@ -308,6 +357,10 @@ byte bcc_number(word P, word Pend)
         value <- (value * base) + digit;
         P <- P + 1;
     }
+    if(bcc_begin(BCC_K_NAME))
+    {
+        return BCC_ERR;
+    }
     bcc_put(BCC_T_NUM);
     return bcc_put16(value);
 }
@@ -341,10 +394,10 @@ byte bcc_line(word P)
     //lexes one expanded line (bc_tok.lex) and writes its tokens
     word Pend;
     word code;
+    word len;
+    word n;
     byte char;
-    byte marked;
 
-    marked <- 0;
     while(peek8(BCC_FAILED) = 0)
     {
         char <- peek8(P);
@@ -357,11 +410,6 @@ byte bcc_line(word P)
             if((char = 0) || ((char = '/') && (peek8(P + 1) = '/')))
             {
                 return BCC_OK;
-            }
-            if(marked = 0)
-            {
-                bcc_mark();
-                marked <- 1;
             }
             Pend <- P + 1;
             if(pre_isident(char) && (char != '_'))
@@ -387,6 +435,10 @@ byte bcc_line(word P)
                     {
                         return bcc_fail("unterminated char literal");
                     }
+                    if(bcc_begin(BCC_K_NAME))
+                    {
+                        return BCC_ERR;
+                    }
                     bcc_put(BCC_T_NUM);
                     bcc_put16(peek8(P + 1));
                     Pend <- P + 3;
@@ -403,9 +455,19 @@ byte bcc_line(word P)
                             }
                             Pend <- Pend + 1;
                         }
-                        bcc_put(BCC_T_STR);
-                        bcc_put((Pend - P) - 1);
-                        bcc_putn(P + 1, (Pend - P) - 1);
+                        //held in BCC_JBUF: adjacent literals join (#260)
+                        if(bcc_begin(BCC_K_STR))
+                        {
+                            return BCC_ERR;
+                        }
+                        len <- (Pend - P) - 1;
+                        n <- peek8(BCC_JLEN);
+                        if((n + len) > BCC_JMAX)
+                        {
+                            return bcc_fail("string longer than 254 bytes");
+                        }
+                        memcpy(P + 1, BCC_JBUF + n, len);
+                        poke8(BCC_JLEN, n + len);
                         Pend <- Pend + 1;
                     }
                     else
@@ -415,6 +477,7 @@ byte bcc_line(word P)
                         {
                             return bcc_fail("character starts no token");
                         }
+                        bcc_begin(BCC_K_OTHER);
                         bcc_put(code & 0xff);
                         Pend <- P + (code >> 8);
                     }
@@ -475,6 +538,7 @@ byte bcc_pass(byte drive)
             while((result != PRE_EOF) && (peek8(BCC_FAILED) = 0))
             {
                 result <- pre_next(BCC_PRE);
+                poke8(BCC_MARKED, 0);
                 if(result = PRE_ERR)
                 {
                     poke8(BCC_FAILED, 1);
@@ -490,11 +554,15 @@ byte bcc_pass(byte drive)
                 if(result >= PRE_EV_CODE)
                 {
                     //ADDR kind value: #code 0, #heap 1, #codelimit 2
-                    bcc_mark();
+                    bcc_begin(BCC_K_OTHER);
                     bcc_put(BCC_T_ADDR);
                     bcc_put(result - PRE_EV_CODE);
                     bcc_put16(pre_value(BCC_PRE));
                 }
+            }
+            if(peek8(BCC_LAST) = BCC_K_STR)
+            {
+                bcc_jflush();
             }
             bcc_put(BCC_T_EOF);
             bcc_flush();

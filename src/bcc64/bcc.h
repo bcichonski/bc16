@@ -33,8 +33,14 @@
 //   BCC_LINE    0xf940  the line of the last LINE marker
 //   BCC_HANDLE  0xf942  the .TOK handle; BCC_FAILED 1 after an error; BCC_POS bytes in BCC_BUF
 //   BCC_IDUSED  0xf946  bytes used in BCC_IDS; BCC_IDNEXT the number of the next identifier; BCC_LINKUSED the
-//                       bytes used in BCC_LINKS; BCC_DRIVE (0xf94c) the drive of the .TOK; up to BCC_VARSEND (main zeroes BCC_HASH..BCC_VARSEND)
-// That leaves 1,712 bytes (0xf94e-0xfffe) for the CPU stack.
+//                       bytes used in BCC_LINKS; BCC_DRIVE (0xf94c) the drive of the .TOK
+//   BCC_MARKED  0xf94e  1 once the current line's markers are written
+//   BCC_LAST    0xf94f  the kind of the last token (BCC_K_*), BCC_K_STR while
+//                       a literal is pending; BCC_JLEN (0xf950) its length;
+//                       up to BCC_VARSEND (main zeroes BCC_HASH..BCC_VARSEND)
+//   BCC_JBUF    0xf952  the pending joined literal (#260), BCC_JBUFLEN bytes
+//                       (256); adjacent literals join up to BCC_JMAX (254)
+// That leaves 1,452 bytes (0xfa52-0xfffe) for the CPU stack.
 
 #define BCC_OK 0x00
 #define BCC_ERR 0x03
@@ -61,7 +67,17 @@
 #define BCC_IDNEXT 0xf948
 #define BCC_LINKUSED 0xf94a
 #define BCC_DRIVE 0xf94c
-#define BCC_VARSEND 0xf94e
+#define BCC_MARKED 0xf94e
+#define BCC_LAST 0xf94f
+#define BCC_JLEN 0xf950
+#define BCC_VARSEND 0xf952
+#define BCC_JBUF 0xf952
+#define BCC_JBUFLEN 0x100
+#define BCC_JMAX 254
+
+#define BCC_K_OTHER 0
+#define BCC_K_NAME 1
+#define BCC_K_STR 2
 
 #define BCC_KEY 0x8000
 
@@ -84,6 +100,8 @@ byte bcc_put(byte value)
 byte bcc_put16(word value)
 byte bcc_putn(word Psrc, word len)
 byte bcc_mark()
+byte bcc_jflush()
+byte bcc_begin(byte kind)
 byte bcc_hash(word P, word len)
 word bcc_newid(word P, word len, word number)
 word bcc_lookup(word P, word len)

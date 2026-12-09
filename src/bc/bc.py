@@ -419,6 +419,20 @@ def tokenize(infile, verbose=False, asm_extensions=False):
         bc_log.error('{0}, line {1}: {2}'.format(path, number, message))
         sys.exit(1)
 
+    def join_or_add(where, token, path, number):
+        # #260: adjacent string literals are one literal (first piece's file and line); a literal directly next
+        # to an identifier, number or char literal is an error. A LINK/ADDR item is the last item, so it ends a join.
+        last = items[-1][2] if items else None
+        if last is not None and (token[0] == 'STR') != (last[0] == 'STR') and {token[0], last[0]} & {'ID', 'NUM'}:
+            fail(path, number, 'only string literals can be joined')
+        if last is not None and token[0] == 'STR' and last[0] == 'STR':
+            joined = last[1] + token[1]
+            if len(joined) > bc_tok.MAX_LITERAL:
+                fail(path, number, 'string longer than {0} bytes'.format(bc_tok.MAX_LITERAL))
+            items[-1] = items[-1][:2] + (('STR', joined),)
+        else:
+            items.append(where + (token,))
+
     def walk(path, stack):
         try:
             content = read_input_file(path)
@@ -438,7 +452,8 @@ def tokenize(infile, verbose=False, asm_extensions=False):
                     tokens = bc_tok.lex(apply_defines(newline, defines, asm_extensions))
                 except bc_tok.TokError as ex:
                     fail(path, number, ex)
-                items.extend(where + (token,) for token in tokens)
+                for token in tokens:
+                    join_or_add(where, token, path, number)
             elif directive[0] == 'link' or (directive[0] == 'include' and directive[2] is not None):
                 link = directive[1] if directive[0] == 'link' else directive[2]
                 if link not in links:

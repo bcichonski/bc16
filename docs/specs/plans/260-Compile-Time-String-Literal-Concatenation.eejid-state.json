@@ -15,8 +15,29 @@
     "spec_plan": {
       "status": "done",
       "plan_file": "docs/specs/plans/260-Compile-Time-String-Literal-Concatenation.md",
-      "revision": "A0",
-      "amendments": []
+      "revision": "A2",
+      "amendments": [
+        {
+          "id": "A1",
+          "source": "implementation",
+          "requested_by": "owner",
+          "requests": [
+            "contradiction \u2014 host grammar one line break vs token path/BCC blank+comment lines \u2014 owner: make host more forgiving, consistent"
+          ],
+          "result": "accepted \u2014 T1 amended (A1), \u00a72.4/\u00a73.1/T3 wording",
+          "status": "done"
+        },
+        {
+          "id": "A2",
+          "source": "implementation",
+          "requested_by": "T2",
+          "requests": [
+            "wrong-fact \u2014 size estimate \u22642% but BCC.PRG +557 B (+2.7%) \u2014 add size record to T3"
+          ],
+          "result": "accepted \u2014 T3 amended (size record, BCC rows only)",
+          "status": "done"
+        }
+      ]
     },
     "implementation": {
       "status": "in_progress",
@@ -67,6 +88,7 @@
     "Not stale: adjacent literals are a syntax error on master (#257 probe); no '..' token exists.",
     "Issue says 'Syntax (owner to pick)': owner-decision story -> per owner rule (#209) stop after the plan and bail out with a draft PR for review.",
     "Plan retention: 8 plans; oldest 60-Fdd-Host-Write-Error-Returns-Status-0xe3.md has no CHANGELOG entry -> deletion skipped (run generate-changelog-entry first).",
-    "2026-12-08 owner in session: 'lets do it c style so adjacent \"\" \"\" are concatenated, yes we support up to 254 characters, proceed' -> OQ-1 adjacent literals, OQ-2 keep D17; plan FINAL A0."
+    "2026-12-08 owner in session: 'lets do it c style so adjacent \"\" \"\" are concatenated, yes we support up to 254 characters, proceed' -> OQ-1 adjacent literals, OQ-2 keep D17; plan FINAL A0.",
+    "T2 (opus) took ~3.5 h wall (over 3x budget, but active; finished). Edge case: line with both join error and later lex error ('\"a\" x @') -> host reports lex error, BCC the join error (same line). Untested; flag in PR."
   ]
 }

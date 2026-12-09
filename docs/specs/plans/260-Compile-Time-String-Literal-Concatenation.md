@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A0`
+**Plan Revision**: `A2`
 
 > This plan captures **what** to build and **why**: domain, architecture, decisions and verified facts.
 > It deliberately does **not** contain implementation code, pseudocode, line numbers or test bodies.
@@ -152,11 +152,11 @@ N/A: this is an Internal story.
 **Line breaks.**
 - A string literal may be followed by a line break and blanks when the next line continues with another string
   literal. This mirrors D14.
-- In the host grammar mode (flat, obj, ir), exactly that shape is accepted between two pieces: blanks, at most one
-  line break, blanks.
-- In the token path (`bc --tok`, BCC), lines that give no tokens may come between the pieces: blank lines,
-  comment-only lines, and directive lines that give no item or event, such as `#define`. This is the same leniency the
-  token path has for D14 today.
+- **Every path accepts the same thing (A1, owner):** host grammar mode (flat, obj, ir), `bc --tok` and BCC all allow
+  any number of lines that give no tokens between two pieces: blank lines, comment-only lines, and directive lines
+  that give no item or event, such as `#define`. A comment after a piece on the same line is allowed too. A source
+  that joins in one compiler joins in the other. (The D14 rule for binary operators is unchanged; only joins get
+  this leniency.)
 - A LINK/ADDR item or event (`#link`, `#include X.b`, `#code`/`#heap`/`#codelimit`) ends a pending literal: it is
   written first, then the item. Host tokenize and BCC must agree.
 
@@ -203,7 +203,8 @@ N/A: this is an Internal story.
 *   **Decision: the host grammar's `asm "…"` text form does not join.** It is out of the language (B 1.5), and
     nothing needs it.
 *   **Decision: no language version bump.** The docs say "B 1.5". The feature is documented as "since #260".
-*   **Decision: size log skipped, estimated code-length change ≤ 2 %.**
+*   **Decision (A2): the size log records BCC.** The A0 estimate below was too low. T2 measured BCC.PRG at 20,836 → 21,393 B (+557 B, +2.7 %), and a measured change over 2 % is recorded (owner rule). T3 records the BCC rows only.
+*   **Superseded by A2, the original estimate: size log skipped, estimated code-length change ≤ 2 %.**
     - Host-compiled programs are byte-identical, because no source has adjacent literals yet, so 0 %.
     - BCC.PRG grows by about 200–400 B on 20,836 B, about 1–2 %. BCC2 and BCC3 are unchanged.
     - No `code_size.py --record`, and `src/bc/code_size.csv` stays untouched.
@@ -222,7 +223,7 @@ N/A: this is an Internal story.
 | Non-literal join error text | `only string literals can be joined` | AC 3, clear message | both compilers |
 | Over-length error text | `string longer than 254 bytes` (existing) | D17 consistency | both compilers |
 | Line of a joined token | line of its first piece | §2.4 Markers | `bc.py tokenize`, `bcc.b` |
-| Line break between pieces | host grammar: at most one (D14 shape). Token path: any token-less lines | mirrors today's D14 behaviour per path | grammar / tokenize / BCC |
+| Line break between pieces | any number of token-less lines (blank, comment-only, token-less directive), in **every** path | A1, owner: consistent across compilers | grammar / tokenize / BCC |
 | Decision id | C30 | next free C id | `docs/specs/memory/design-decisions.md` |
 
 ### 3.2 Open Questions
@@ -241,6 +242,7 @@ No open questions. OQ-1 (syntax) and OQ-2 (D17) were resolved by the owner on 20
 
 ### T1 — Host `bc`: adjacent-literal join in every mode
 
+*   **Amended in**: `A1`.
 *   **Goal**: `bc` joins adjacent string literals in flat, `--obj`, `--ir` and `--tok` mode, with output identical to
     the one-literal form. It rejects non-literal joins and over-length joins with the locked texts.
 *   **Depends on**: `—`.
@@ -263,14 +265,17 @@ No open questions. OQ-1 (syntax) and OQ-2 (D17) were resolved by the owner on 20
     *   A literal next to an identifier, a number or a char literal (either order, same line or across one line
         break) exits 1 with `only string literals can be joined` and writes no output file, in every mode.
     *   A 255-byte joined literal gives `string longer than 254 bytes` in every mode, with no output.
-    *   A host grammar join with two line breaks between the pieces is a syntax error (D14 shape).
+    *   (A1) In every mode, the pieces may be separated by any number of blank lines, comment-only lines and
+        `#define` lines, and a piece may be followed by a `// comment` on its line. All modes join the same sources.
+        The D14 operator rule itself is unchanged.
     *   All existing `src/bc` tests still pass. Run `python3 run_tests.py --group unit`.
 *   **Tests expected**: unit tests in a new module such as `src/bc/tests/bc_string_join_tests.py`, covering:
     - each mode's byte identity, joined against one literal;
     - the 254 and 255 boundaries;
     - `#define` pieces;
     - every error case;
-    - the `--tok` marker placement for a two-line join.
+    - the `--tok` marker placement for a two-line join;
+    - (A1) blank, comment-only and `#define` lines between pieces, in every mode.
 
     Tests stay silent (G11). Do not pin docs text.
 *   **Tests to modify**: None.
@@ -310,6 +315,7 @@ No open questions. OQ-1 (syntax) and OQ-2 (D17) were resolved by the owner on 20
 
 ### T3 — Docs and decision C30
 
+*   **Amended in**: `A2`.
 *   **Goal**: the syntax, the line-break rule, the errors and the BCC side are documented. AC 1.
 *   **Depends on**: `T1`, `T2`, so the docs describe the final behaviour and texts.
 *   **Complexity**: `Low`.
@@ -319,7 +325,7 @@ No open questions. OQ-1 (syntax) and OQ-2 (D17) were resolved by the owner on 20
         - adjacent literals join, with an example table split over lines;
         - one literal, the same bytes, no run-time cost;
         - `#define` pieces;
-        - the line-break rule for each path, as in §2.4;
+        - the line-break rule, the same in every path (A1), as in §2.4;
         - both error texts;
         - the 254 limit on the joined length;
         - the first-piece line rule for `.TOK`;
@@ -328,6 +334,14 @@ No open questions. OQ-1 (syntax) and OQ-2 (D17) were resolved by the owner on 20
     *   C30 in `docs/specs/memory/design-decisions.md` records the owner's choices (C style, D17 kept) and "join in
         the lexers".
     *   No test pins doc text.
+    *   (A2) Size log: build the pipeline and run `python3 scripts/code_size.py --record`.
+        - Keep **only** this story's rows in `src/bc/code_size.csv`: `bcc64/bcc` and its `prg/` row, if there is
+          one. Host-compiled programs must be unchanged.
+        - Master's CSV may carry pre-existing drift from other stories. To check it, compare a
+          `git archive origin/master` build with master's CSV (`--check --root <dir> --csv <master csv>`), then drop
+          every appended row that is not the story's own.
+        - Do not rewrite earlier rows.
+        - Put the BCC size before and after in `docs/06-bcc64.md` where it lists program sizes, if it does.
 *   **Tests expected**: none.
 *   **Tests to modify**: None.
 
@@ -375,4 +389,4 @@ No open questions. OQ-1 (syntax) and OQ-2 (D17) were resolved by the owner on 20
 
 | Amendment | Request | Decision | Plan changes |
 | :--- | :--- | :--- | :--- |
-| — | — | — | — |
+| A1 (owner, 2026-12-08) | contradiction: host grammar allowed one line break between pieces, while the token path and BCC allowed blank and comment lines | accepted: "it need to be consistent, make host compiler more forgiving" | §2.4 Line breaks, §3.1 row, T1 DoD and tests amended (Amended in A1), T3 docs wording |
