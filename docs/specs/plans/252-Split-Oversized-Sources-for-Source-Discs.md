@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A7`
+**Plan Revision**: `A8`
 
 > This plan captures **what** to build and **why**. It does not contain implementation code. The implementation agent
 > discovers the **how** against live code.
@@ -260,7 +260,7 @@ by the owner's choice (A5, D-12).
     (new outputs: module `.o`, maybe a ROM `.map`/`.lst` per module), `scripts/check_memory_map.py` (reads `bcos.map`),
     `scripts/make_release.py` (the bc64 ROM comes from the build; the legacy bc16 ROM path is an old commit: unchanged),
     `docs/specs/memory/design-decisions.md` (**G18**).
-*   **Definition of Done**: ROM byte-identical to master's (sha256 of `bcos_v1_2_0.b81`); every contract check still
+*   **Definition of Done**: master's #232 `upchar` fix (`sub 0x7b` + header comment) is in `bcoslib.basm` (A8); ROM byte-identical to master's (now including #232) (sha256 of `bcos_v1_2_0.b81`); every contract check still
     fails the build when violated; `bcos.map` still gives the addresses `check_memory_map.py` and the tests read;
     `./buildos && ./buildtools && ./buildapps && ./makedisc` from a clean tree works; no generated file tracked; every
     new file ≤ 80 characters per line, CRLF like `bcos.basm`; `bcos.lst` is still built, from the joined flat text, and the build fails if its flat bytes differ
@@ -280,9 +280,11 @@ by the owner's choice (A5, D-12).
       — reads `bcos.basm` alone as the whole ROM text; under D-12 it takes the helper's joined flat text (D-14) instead;
     - `src/bc/tests/bc_div_check_tests.py :: CheckedDivisionRunTests` (A7) — `setUpClass` flat-assembles `bcos.basm` alone;
     - `src/bc81asmc/tests/bc81asmc_listing_tests.py :: TestCli :: test_bcos_btap_identical_with_flags` (A7) — copies
-      `bcos.basm` alone and assembles it; both take the helper's joined flat text.
+      `bcos.basm` alone and assembles it; both take the helper's joined flat text;
+    - `src/bc81asmc/tests/bcos_upchar_tests.py` (A8, from master #232) — flat-assembles `bcos.basm` alone with a driver
+      appended; takes the helper's joined flat text instead.
     Only those that actually fail may be changed, and only in how they build the ROM (helper), not in what they assert.
-*   **Amended in**: A7
+*   **Amended in**: A8
 
 ### T6 — Source discs: patterns, empty `EXCLUDED`, size guard, docs
 
@@ -379,6 +381,8 @@ others may surface.
 | Rev | Date | Requested by | Request | Decision | Plan changes |
 |---|---|---|---|---|---|
 | A1 | 2026-12-09 | T2 | test-conflict: the BC64 not-found error for a missing `X.H` and `X.B` was to name `X.B`, but `test_e2e_shared_modules` + `shared_modules_preobj_run` golden pin `NOHDR.H` | accepted (second option): keep today's message naming `X.H`; no AC needs `X.B`, so no protected test changes | §2.4 Part rule, T2 DoD (Amended in A1) |
+| A8 | 2026-12-09 | /grind (merge) | missing-task: master's #232 `upchar` fix landed in the old single `bcos.basm`; on the branch `upchar` is in `bcoslib.basm` | accepted: port it; ROM identity is against the new master | T5 DoD + Amended in A8 |
+| A8 | 2026-12-09 | /grind (merge) | test-conflict: master's new `bcos_upchar_tests.py` flat-assembles `bcos.basm` alone | accepted: same cause as A6/A7 (D-12); only the text source changes | T5 Tests to modify |
 | A7 | 2026-12-09 | T5 | test-conflict: `bc_div_check_tests.py :: CheckedDivisionRunTests` flat-assembles `bcos.basm` alone (`undefined label ':os_init'`) | accepted: same cause as A6 — D-12 makes `bcos.basm` alone no longer the ROM text; only the text source changes | T5 Tests to modify + Amended in A7 |
 | A7 | 2026-12-09 | T5 | test-conflict: `bc81asmc_listing_tests.py :: TestCli :: test_bcos_btap_identical_with_flags` assembles a copy of `bcos.basm` alone | accepted: same cause (D-12); the copy gets the joined text, assertions stay | T5 Tests to modify |
 | A6 | 2026-12-09 | T5 | test-conflict: `bc81asmc_part_tests.py :: test_real_bcos_split_in_three_files_equals_rom` (T3, new this story) flat-assembles `bcos.basm` alone as the whole ROM; under D-12 the main object names labels moved to modules (`undefined label ':print_newline'`) | accepted: D-12 (owner, A5) deliberately makes `bcos.basm` alone no longer the ROM text; only the text source changes (helper's joined text), assertions stay | T5 Tests to modify + Amended in A6 |

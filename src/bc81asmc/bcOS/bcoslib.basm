@@ -326,12 +326,12 @@ parsehex16:    cal :parsehex8
                cal :parsehex8
 parsehex16_end:ret
 ;=============
-; #11: UPCHAR(a) - if a is an a-z char returns A-Z
+; #11: UPCHAR(a) - a-z -> A-Z, every other byte unchanged
 ; IN:     a - char code
-; OUT:    a - char code A-Z or same
-;         ci - old a val
+; OUT:    a - A-Z if a was a-z (0x61-0x7a), else a unchanged
+;         ci - old a val (same as the input a)
 upchar:        mov ci, a
-               sub 0x7a
+               sub 0x7b
                jmr nc, :upchar_skip
                mov a, ci
                sub 0x61

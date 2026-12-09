@@ -59,8 +59,8 @@ class UpcharTests(unittest.TestCase):
     def setUpClass(cls):
         if SRC not in sys.path:
             sys.path.append(SRC)
-        with open(BCOS, encoding='utf8', newline='') as f:
-            bcos = f.read()
+        import bcos_rom  # the ROM text: bcos.basm and its modules joined (D-14)
+        bcos = bcos_rom.joined_text()
         cls.start, cls.image, cls.labels = assemble_image(bcos + DRIVER)
         cls.run_at = cls.labels['run_upchar']
 
