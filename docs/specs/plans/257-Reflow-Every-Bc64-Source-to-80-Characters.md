@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A1`
+**Plan Revision**: `A4`
 
 > This plan captures **what** to build and **why**. It does not contain implementation code. The implementation agent
 > discovers the **how** against live code.
@@ -110,7 +110,7 @@ N/A — Internal story.
 - `src/bc81asmc/bcOS/bcos.basm`
 - `src/bdos/bdio.b`, `bdio.h`, `bdos.b`, `calc.b`, `format.b`
 - `src/bcc64/` — all `.b` / `.h` listed in §1.1
-- (A1) No compiler change: the join is on master since #260.
+- (A1) No compiler change for the join (on master since #260). (A3) No compiler change at all (owner); T9 superseded.
 - New test under `src/tests/` (rule check).
 - `CLAUDE.md` (root) and `src/bcc64/CLAUDE.md`, `src/bdos/CLAUDE.md` (source-style notes).
 
@@ -150,8 +150,14 @@ shipped behaviour is C30 (§1.1 facts): the join happens in the lexers (host `bc
    one added before this is done"). Out of scope: host Python, tests, `src/bc/code/*`, test data.
 2. **One PR** for all areas. The issue allows one per area; a single branch keeps the rule check (which needs every area
    done) in the same PR as the reflow. The commits are split per area so review can go area by area.
-3. **Long function headers**: shorten parameter names rather than teaching both compilers multi-line parameter lists
-   (3 headers only; byte-identical; no compiler change).
+3. **Long function headers** (amended in A2, A3): shorten parameter names where that is enough (`bdio_getfree_fdesc_internal`,
+   `copy`; byte-identical). `bdio_new_fdesc` has 10 parameters and cannot fit even with 1-character names (≥ 86
+   characters). **Owner (A3, 2026-12-09): no compiler change** — alter the code: "simulate a struct", i.e. the caller puts the
+   values into a block of memory and `bdio_new_fdesc` reads them from there, so its header fits on one line. The natural
+   block is the file descriptor itself (`Pfdesc` already points at it, with the `BDIO_FDESCRIPTOROFF_*` fields); the coding
+   agent picks the block and documents it in the function's comment (no new fixed memory: the bdio variable area is full,
+   D19). This changes BDOS.SYS (and the discs that carry it); list it in the PR with the reason (AC 2 allows it). Every
+   other output stays byte-identical.
 4. **Rule check** is a plain file scan test (no docs parsing, per owner rule): it lists the in-scope files with `git ls-files`
    patterns and runs `ftool_text.encode_text` (or the same rules) on each; the failure message names file, line, length.
    It does not pin a file count or a file list (owner rule: no count-pin tests).
@@ -162,6 +168,7 @@ shipped behaviour is C30 (§1.1 facts): the join happens in the lexers (host `bc
    test in #1).
 6. **Size log skipped**: estimated code-length change 0 % — layout only; the join shipped in #260 (A1), so every program
    is byte-identical to master `a85dc29`.
+   (A3) BDOS.SYS changes by a few dozen bytes at most for `bdio_new_fdesc` (≪ 2 %): still skipped.
 7. **`basm2.b` 82-character message** (`.sect is not allowed in an .org file with --obj …`): under option 2 it is written
    as two adjacent literals (bytes unchanged); under option 1 the wording is shortened and the change listed in the PR.
 8. **Assumption**: BC64 `BCC` already tokenizes a call or condition that continues on the next line (it keeps no line
@@ -234,13 +241,17 @@ Development test loop (owner rule): `python3 run_tests.py --group unit` and
 - **Tests to modify**: None
 
 ### T4 — Reflow bdos (`bdio.b`, `bdio.h`, `bdos.b`, `calc.b`, `format.b`)
+- **Amended in**: A3
 - **Depends on**: —
-- **Complexity**: Low
+- **Complexity**: Medium (A3: a small code change in bdio, BDOS.SYS changes)
 - **Files**: those five files.
 - **Goal**: every line ≤ 80: rewrap comments, wrap long calls/`printf` lists/expressions after a comma or operator,
-  shorten parameter names of the 3 long function headers and their prototypes (Decision 3).
-- **Definition of Done**: rule holds; `BDOS.SYS`, every bdos `.o` and `.prg`, `os.bdd`, `utils.bdd` byte-identical to
-  master's build.
+  shorten parameter names of the long function headers and their prototypes where that fits; `bdio_new_fdesc` takes its
+  values through a struct-like block in memory (the caller writes them, the function reads them) so its header and
+  prototype fit on one line (Decision 3, owner A3). Behaviour unchanged.
+- **Definition of Done**: rule holds; every bdos `.o` and `.prg` except `bdio.o`/`BDOS.SYS` (and the discs that carry
+  BDOS.SYS) byte-identical to master's build (A3); the bdos e2e tests (`--changed` quick) pass; the changed outputs and
+  their size delta are reported in the task status for the PR.
 - **Tests**: none new; existing unit + e2e quick pass.
 - **Tests to modify**: None
 
@@ -255,7 +266,7 @@ Development test loop (owner rule): `python3 run_tests.py --group unit` and
 - **Tests to modify**: None
 
 ### T6 — Reflow the assembler sources (`basm.b`, `basm2.b`, `basmi.b`)
-- **Amended in**: A1
+- **Amended in**: A4 (earlier: A1)
 - **Depends on**: —
 - **Complexity**: Medium
 - **Files**: `src/bcc64/basm.b`, `basm2.b`, `basmi.b`
@@ -265,7 +276,10 @@ Development test loop (owner rule): `python3 run_tests.py --group unit` and
 - **Definition of Done**: rule holds; `basm.prg`/`basm2.prg`, their `.o`, `basm.bdd` byte-identical to master's build;
   the BASM e2e tests pass.
 - **Tests**: none new; existing unit + BASM e2e (`--changed`) pass.
-- **Tests to modify**: None
+- **Tests to modify**: `src/tests/test_basm2_forms.py :: table()` (helper used by `test_every_form_has_its_layout_at_its_id`
+  and `test_mv_follows_the_forms_and_every_entry_fits`) — it reads `basm2_form`'s table from the source as one literal per
+  branch; AC 1 / C30 write each branch as adjacent literals over several lines, so the helper must join the pieces of a
+  branch. Only the parsing changes; the assertions and the expected table stay as they are (A4).
 
 ### T7 — Reflow the compiler, linker and library sources (`bcc.b`, `bcc2.b`, `bcc3.b`, `blink.b`, `bofw.b`, `pre.b`, `rdr.b`)
 - **Amended in**: A1
@@ -278,6 +292,26 @@ Development test loop (owner rule): `python3 run_tests.py --group unit` and
   to master `a85dc29`'s build (A1). BCC/BCC2/BCC3 identity e2e tests pass.
 - **Tests**: none new; existing unit + bcc64 e2e (`--changed`) pass.
 - **Tests to modify**: None
+
+### T9 — Host `bc`: a parameter list may break after a comma (Superseded by A3)
+- **Superseded**: owner A3 — no compiler change; `bdio_new_fdesc` takes its values through memory instead (T4).
+- **Amended in**: A2
+- **Depends on**: —
+- **Complexity**: Medium
+- **Files**: `src/bc/bc_grammar.py` (`function_params` / function declaration), `src/bc/tests/`, `docs/03-compiler.md`
+  (grammar / line-break rule next to D14), `src/bc/CLAUDE.md` (Rules: line breaks), `docs/specs/memory/design-decisions.md`
+  (new **C31**; check master's last C id right before the PR), an e2e test under `src/tests/` for the BC64 side
+  (registered in `src/tests/e2e_areas.py`).
+- **Goal**: in a function header and a prototype, a line break (plus blanks) may follow the `,` between two parameters,
+  as in a call's argument list. Nowhere else in the header (not before `(`, not before `,`). Every compile mode accepts it
+  (normal, `--obj`, `--ir`, `--tok` — `--tok` is lexical and needs no change). Existing sources compile byte-identically.
+- **Definition of Done**: a header/prototype wrapped after commas compiles to the same `.basm` / `.o` / `.IR` as the
+  one-line form; BC64 BCC → BCC2 accepts the wrapped form and its `.IR` equals `bc --ir` (short e2e, tens of seconds,
+  modelled on `test_e2e_bcc64_bcc_join.py`); documented as C31.
+- **Tests**: unit — wrapped header and wrapped prototype equal the one-line form (normal and `--ir`), break before a comma
+  or before `(` still a syntax error; e2e — BCC/BCC2 on a wrapped header.
+- **Tests to modify**: `src/tests/e2e_areas.py` — registering the new e2e module (repo rule: every e2e module is listed
+  there).
 
 ### T8 — Rule check test and source-style notes
 - **Depends on**: T3, T4, T5, T6, T7
@@ -301,7 +335,8 @@ Development test loop (owner rule): `python3 run_tests.py --group unit` and
 1. `python3 run_tests.py --group unit` and `python3 run_tests.py --group e2e --changed origin/master --tier quick` per wave.
 2. Byte-identity (Decision 5): build all outputs of AC 2 at `origin/master` and at the head in temp copies and compare
    `bcos_v1_2_0.b81`, `BDOS.SYS`, every `.o`/`.prg` on `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd`. (A1) **No output may
-   differ** — the base is master `a85dc29`, which already has #260's join.
+   differ** — the base is master `a85dc29`, which already has #260's join. (A3) Exception: `bdio.o`, `BDOS.SYS` and the discs that
+   carry it, from `bdio_new_fdesc`'s struct-in-memory change; list them in the PR.
 3. `cd src && ./buildos && ./makedisc && ./makesrcdisc` — no `skipped` line naming a line-length error (the two #252
    exclusions and over-255-sector skips remain).
 4. Full `python3 run_tests.py < /dev/null` once before the push.
@@ -335,3 +370,6 @@ self-hosted compiler core, where `.IR` identity with `bc --ir` is the safety net
 | A1 | missing-fact — BC64 join shipped in BCC's lexer, not BCC2 | accepted (commit 0b318e5, `test_e2e_bcc64_bcc_join.py`) | T2 superseded; T6/T7 `Depends on` → — |
 | A1 | task-change — every output byte-identical to master `a85dc29` (BCC2 included) | accepted | Decision 6, §5.2, T7 DoD amended |
 | A1 | missing-fact — re-count on `a85dc29` | accepted (765 lines / 26 files, re-measured) | §1.1 note |
+| A2 | wrong-fact / missing-task — `bdio_new_fdesc` header cannot fit by renaming (≥ 86 chars), host `bc` forbids a wrapped parameter list | accepted (counted: `byte f(` + 10 one-letter params = 86; grammar `function_params = variable_declaration.sep_by(comma)`; BCC2 skips LINE markers) | Decision 3 amended; new T9 (C31); T4 amended, depends on T9 |
+| A3 | task-change — owner: no compiler change; pass `bdio_new_fdesc`'s values through memory ("simulate a struct") | accepted (owner instruction) | T9 superseded; Decision 3, §2.3, T4 amended (Medium; BDOS.SYS may change) |
+| A4 | test-conflict — `test_basm2_forms.py` `table()` parses the form table as one literal per branch | accepted (AC 1 + Decision: tables as adjacent literals deliberately change the source layout the helper reads; table bytes unchanged) | T6 `Tests to modify` amended (helper only, assertions unchanged) |
