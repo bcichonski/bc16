@@ -62,6 +62,12 @@ ROM and boot loader (./bcc, flat):   .b ──bc──► .basm ──bc81asmc�
   with `--no-build` it reports the e2e suite as FAIL and prints this command when an output is missing.
   People who only want to run the machine use the bc64 Release zip, which holds the built ROM and the discs `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`. `debug`,
   `fddtest` and `src/bc/code/*` are not part of the pipeline: build them on demand with `./bcc` (flat).
+- **Source line length (80 characters).** The BC64 sources are TextEd text (D16, #129), and a TextEd line holds at most
+  80 characters (`MAXLINELENGTH`, `ftool_text.MAX_LINE_LENGTH`, `RDR_MAXLINE`). Every tracked `.b`, `.h` and `.basm` in
+  `src/bdos/`, `src/bcc64/`, `src/bc/runtime.basm` and `src/bc81asmc/bcOS/bcos.basm` keeps each line at most 80 characters
+  (without the line ending), uses only tab and printable ASCII, and has no line that is exactly one space. Long calls and
+  conditions break after a comma or an operator; long comments are rewrapped; a long string table is written as adjacent
+  string literals (C30). The rule is checked by `src/tests/test_source_line_rules.py` (`SourceLineRulesTests`).
 - **Shell scripts:** all of them live in `src/` and must be run from there (`bcc`, `bcl`,
   `buildos`, `buildtools`, `buildapps`, `buildasm`, `makedisc`, `makesrcdisc` (the source discs, `docs/05-bdos.md`), `run`, `run_tests`, `ftool`; `run_tests` only wraps the root `run_tests.py`). The ones that call
   Python (`bcc`, `bcl`, `buildos`, `buildasm`, `makesrcdisc`, `ftool`, `run`) pick the interpreter themselves: `winpty python` when
