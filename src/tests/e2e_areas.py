@@ -59,6 +59,7 @@ MODULE_AREA = {
     "test_e2e_bcc_disc": "bdos",
     "test_e2e_bcc_work": "bdos",
     "test_e2e_search_path": "bdos",
+    "test_e2e_upchar_z": "bdos",
     "test_e2e_layout_shift": "bdos",
     "test_e2e_random": "bdos",
     "test_e2e_printf": "bdos",

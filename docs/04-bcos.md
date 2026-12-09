@@ -142,7 +142,7 @@ Register notation: `csci`/`dsdi` are 16-bit pairs, and `#dsdi` means "the buffer
 | `0b`, `0c` | *(removed: add16, sub16)* | → `os12_comperror` |
 | `0d` | `readstr` | `dsdi` = buffer, `ci` = size; reads a line with echo |
 | `0e` / `0f` / `10` | `parsehex4` / `parsehex8` / `parsehex16` | `#dsdi` → `ci` / `ci` / `csci`; `a` = 0 if ok; `dsdi` moves past the digits |
-| `11` | `upchar` | `a` → upper-case `a` |
+| `11` | `upchar` | `a`–`z` → `A`–`Z`; every other byte unchanged; `ci` = old `a` |
 | `12` | `nextword` | moves `dsdi` to the next word; `a` > 0 if one exists |
 | `13` | `nextval8` | scans `dsdi` for the value `ci`, at most `cs` bytes |
 | `14` | `fatal` | `a` = code; prints `fatal error XX at addr` and halts. Under bdos, slot `0x14` is redirected while a program runs: the program ends and the shell prompt returns (D19) |
