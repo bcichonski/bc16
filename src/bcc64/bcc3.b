@@ -21,7 +21,8 @@ byte bcc3_usage()
 
 byte bcc3_fail(word Ptext)
 {
-    //prints the first error only, "NAME.IR: error: function: text"; the compile stops (bcc3_get returns 0 from now on)
+    //prints the first error only, "NAME.IR: error: function: text"; the compile
+    //stops (bcc3_get returns 0 from now on)
     word s;
 
     if(peek8(BCC3_FAILED) = 0)
@@ -43,7 +44,8 @@ byte bcc3_fail(word Ptext)
 
 byte bcc3_drive(byte on)
 {
-    //selects the drive of the files silently (on) or the active drive again (off), around each bdio file call
+    //selects the drive of the files silently (on) or the active drive again
+    //(off), around each bdio file call
     byte active;
     byte target;
 
@@ -159,7 +161,11 @@ word bcc3_rtname(byte id)
     word P;
     word Pd;
 
-    P <- "__end __heap sys_stackhead sys_heaphead poke16 stackheadrll8 stackheadroll stackvar8gt8 stackvar8gt16 stackvar8st8 stackvar8st16 stackvarget8 stackvarget16 stackvarset8 stackvarset16 vg8_m1 vg16_m2 vs8_0 vs8_1 vs8_2 vs16_0 vs16_1 vs16_2";
+    P <- "__end __heap sys_stackhead sys_heaphead poke16 stackheadrll8 "
+         "stackheadroll stackvar8gt8 stackvar8gt16 stackvar8st8 "
+         "stackvar8st16 stackvarget8 stackvarget16 stackvarset8 "
+         "stackvarset16 vg8_m1 vg16_m2 vs8_0 vs8_1 vs8_2 vs16_0 vs16_1 "
+         "vs16_2";
     if(id >= BCC3_RT_GT16)
     {
         P <- "gt16 gteq16 eq16 divc modc peek16";
@@ -179,7 +185,8 @@ word bcc3_rtname(byte id)
 
 word bcc3_sym(word n)
 {
-    //the table entry of IR symbol n (an error when it is not declared; then entry 0)
+    //the table entry of IR symbol n (an error when it is not declared; then
+    //entry 0)
     if(n >= #(BCC3_NSYM))
     {
         bcc3_fail("symbol out of range");
@@ -190,7 +197,8 @@ word bcc3_sym(word n)
 
 word bcc3_target(word ref)
 {
-    //read 2: the fix target of a reference: a LABEL number (0x8000 | n) or the object symbol number (EXTRN at first use)
+    //read 2: the fix target of a reference: a LABEL number (0x8000 | n) or the
+    //object symbol number (EXTRN at first use)
     word P;
     word Pname;
 
@@ -206,7 +214,8 @@ word bcc3_target(word ref)
     else
     {
         P <- bcc3_sym(ref);
-        if((peek8(P + BCC3_S_FLAGS) & (BCC3_SF_DEF | BCC3_SF_GLOB)) = BCC3_SF_DEF)
+        if((peek8(P + BCC3_S_FLAGS) & (BCC3_SF_DEF | BCC3_SF_GLOB)) =
+            BCC3_SF_DEF)
         {
             //a function defined local in this module: its label
             return BCC3_LOCAL | #(P + BCC3_S_LABEL);
@@ -241,7 +250,8 @@ byte bcc3_lb(byte value)
 
 byte bcc3_lref(byte kind, word ref, byte mid)
 {
-    //a reference placeholder on the line: ABS16 (the target in its 2 bytes), HILO (00 mid 00), HI8 / LO8 (00);
+    //a reference placeholder on the line: ABS16 (the target in its 2 bytes),
+    //HILO (00 mid 00), HI8 / LO8 (00);
     //read 1 marks a referenced symbol, read 2 adds the fix entry
     word target;
     word P;
@@ -285,7 +295,8 @@ byte bcc3_lref(byte kind, word ref, byte mid)
 
 byte bcc3_lend()
 {
-    //ends the line: read 2 writes it as one BOFW unit; both reads move the section offset
+    //ends the line: read 2 writes it as one BOFW unit; both reads move the
+    //section offset
     word len;
 
     len <- peek8(BCC3_ULEN);
@@ -300,7 +311,8 @@ byte bcc3_lend()
 
 byte bcc3_tpl(word P)
 {
-    //an op template up to '|' or the end (bcc3.h): hex byte pairs, a space ends the line, an upper-case letter is a
+    //an op template up to '|' or the end (bcc3.h): hex byte pairs, a space ends
+    //the line, an upper-case letter is a
     //line "cal :name" of a runtime name
     byte c;
     byte v;
@@ -345,7 +357,8 @@ byte bcc3_tpl(word P)
 
 byte bcc3_jump(byte cond, word n)
 {
-    //jrx cond, :label (one line of 4 bytes), filled in place in read 2: label - (line + 3), bit 15 set backward
+    //jrx cond, :label (one line of 4 bytes), filled in place in read 2: label -
+    //(line + 3), bit 15 set backward
     word d;
 
     bcc3_lb(BCC3_X_JRX);
@@ -378,8 +391,10 @@ byte bcc3_jump(byte cond, word n)
 
 byte bcc3_asmb()
 {
-    //ASMB: one line ".db item, ..." (bc_ir._asm_item): a byte, :name (ABS16), hi(:name) (HI8) or lo(:name) (LO8);
-    //a SYMA alias refers to the name it shares (bcc3.h), os_metacall is its value in place
+    //ASMB: one line ".db item, ..." (bc_ir._asm_item): a byte, :name (ABS16),
+    //hi(:name) (HI8) or lo(:name) (LO8);
+    //a SYMA alias refers to the name it shares (bcc3.h), os_metacall is its
+    //value in place
     byte n;
     byte k;
     byte f;
@@ -439,7 +454,8 @@ byte bcc3_asmb()
 
 byte bcc3_alias(word E)
 {
-    //read 1, SYMA: a label that names a runtime name, os_metacall or the F_name of a SYM shares its records (bcc3.h)
+    //read 1, SYMA: a label that names a runtime name, os_metacall or the F_name
+    //of a SYM shares its records (bcc3.h)
     word Pname;
     word P;
     byte i;
@@ -506,7 +522,8 @@ byte bcc3_mv(byte reg, word ref)
 
 byte bcc3_ld(byte reg, word value)
 {
-    //mov cs, hi + mov ci, lo (reg BCC3_X_MOVCS) or mov ds / mov di (BCC3_X_MOVDS): two lines
+    //mov cs, hi + mov ci, lo (reg BCC3_X_MOVCS) or mov ds / mov di
+    //(BCC3_X_MOVDS): two lines
     bcc3_l2(reg, value >> 8);
     return bcc3_l2(reg - 4, value & 0xff);
 }
@@ -523,8 +540,10 @@ byte bcc3_aflag(byte neg)
 
 byte bcc3_var(byte i, word off)
 {
-    //LDVB LDVW STVB STVW (i = code - BCC3_I_LDVB) at offset off, as bc_ir._var_text (C21): the runtime entry when the
-    //offset has one, else the short form (|off| < 127: mov a, offset8 + cal :stackvar8*), else the long form
+    //LDVB LDVW STVB STVW (i = code - BCC3_I_LDVB) at offset off, as
+    //bc_ir._var_text (C21): the runtime entry when the
+    //offset has one, else the short form (|off| < 127: mov a, offset8 + cal
+    //:stackvar8*), else the long form
     byte id;
     byte neg;
 
@@ -570,7 +589,8 @@ byte bcc3_var(byte i, word off)
 
 byte bcc3_move(word n, byte down)
 {
-    //ENTER n (STACKHEAD += n) or LEAVE n (down), as bc_ir._move_text: nothing for 0, short below 127, else long
+    //ENTER n (STACKHEAD += n) or LEAVE n (down), as bc_ir._move_text: nothing
+    //for 0, short below 127, else long
     if(n = 0)
     {
         return 0;
@@ -605,7 +625,8 @@ byte bcc3_cell(byte id)
 
 byte bcc3_symop(byte syma)
 {
-    //SYM name (the label F_name) or SYMA name (the label as written): read 1 adds the next symbol
+    //SYM name (the label F_name) or SYMA name (the label as written): read 1
+    //adds the next symbol
     word n;
     word len;
     word P;
@@ -650,7 +671,8 @@ byte bcc3_symop(byte syma)
 
 byte bcc3_func()
 {
-    //FUNC sym flags: read 1 defines the function; read 2 starts its section; main gets the entry stub and the cells
+    //FUNC sym flags: read 1 defines the function; read 2 starts its section;
+    //main gets the entry stub and the cells
     word s;
     word E;
     word n;
@@ -734,7 +756,8 @@ byte bcc3_func()
 
 byte bcc3_endf()
 {
-    //ENDF: read 1 keeps the number of strings; read 2 writes each string (LABEL, then one line "bytes, 0x00")
+    //ENDF: read 1 keeps the number of strings; read 2 writes each string
+    //(LABEL, then one line "bytes, 0x00")
     word E;
     word P;
     word len;
@@ -768,7 +791,8 @@ byte bcc3_endf()
 
 byte bcc3_lds(byte reg)
 {
-    //LDS / LDSD: the string goes to the pool (read 2), the line is .mv to its label
+    //LDS / LDSD: the string goes to the pool (read 2), the line is .mv to its
+    //label
     word len;
     word n;
     word used;
@@ -813,7 +837,8 @@ byte bcc3_call()
 
 byte bcc3_op(byte code)
 {
-    //one op of the .IR (both reads); every op that is not handled here is an error
+    //one op of the .IR (both reads); every op that is not handled here is an
+    //error
     word v;
     word P;
     byte k;
@@ -908,7 +933,8 @@ byte bcc3_op(byte code)
     }
     if(code = BCC3_I_LABEL)
     {
-        //read 1 lays out the label; a jump of read 2 fills its offset in place (no record)
+        //read 1 lays out the label; a jump of read 2 fills its offset in place
+        //(no record)
         v <- bcc3_get16();
         if(v >= BCC3_LMAX)
         {
@@ -920,7 +946,11 @@ byte bcc3_op(byte code)
     if((code >= BCC3_I_BIN) && (code <= BCC3_I_BINEND))
     {
         //the 17 BIN ops in .TOK order: * / % + - & | << >> <= >= > < && || = !=
-        return bcc3_tpl(bcc3_skip("5faa89 |5fab89 |5fac89 |5fa889 |5fa989 |5fba89 |5fbb89 |5fbd89 |5fbe89 |A5e 1800 2410 |B1800 2410 |A1800 2410 |B5e 1800 2410 |2180 5843 24b0 2190 5853 21b0 5843 57 5201 1800 2410 |5fbb89 |C1800 2410 |C1800 5e 2410 ", '|', code - BCC3_I_BIN));
+        return bcc3_tpl(bcc3_skip(
+            "5faa89 |5fab89 |5fac89 |5fa889 |5fa989 |5fba89 |5fbb89 |5fbd89 |"
+            "5fbe89 |A5e 1800 2410 |B1800 2410 |A1800 2410 |B5e 1800 2410 |"
+            "2180 5843 24b0 2190 5853 21b0 5843 57 5201 1800 2410 |5fbb89 |"
+            "C1800 2410 |C1800 5e 2410 ", '|', code - BCC3_I_BIN));
     }
     k <- 0xff;
     if((code >= BCC3_I_DIVC) && (code <= BCC3_I_ANDF))
@@ -937,8 +967,13 @@ byte bcc3_op(byte code)
     }
     if(k != 0xff)
     {
-        //DIVC MODC GEZ NEZ GTZ ORV ANDF, PUSH POPD SWAP, DEREF PEEK NOT INV TEST CMP CMPR
-        return bcc3_tpl(bcc3_skip("D|E|1800 1401 |||2180 5843 24b0 5fb780 5fb2800001 |2180 5843 24b0 2190 5853 21b0 5843 57 5201 |88 84 |95 99 |2980 2540 94 98 |2980 2540 F|F|2180 5843 24b0 5fb2800001 |5fb780 |2180 5843 |5fa989 |5fa998 ", '|', k));
+        //DIVC MODC GEZ NEZ GTZ ORV ANDF, PUSH POPD SWAP, DEREF PEEK NOT INV
+        //TEST CMP CMPR
+        return bcc3_tpl(bcc3_skip(
+            "D|E|1800 1401 |||2180 5843 24b0 5fb780 5fb2800001 |"
+            "2180 5843 24b0 2190 5853 21b0 5843 57 5201 |88 84 |95 99 |"
+            "2980 2540 94 98 |2980 2540 F|F|2180 5843 24b0 5fb2800001 |"
+            "5fb780 |2180 5843 |5fa989 |5fa998 ", '|', k));
     }
     if(code = BCC3_I_CMPK)
     {
@@ -952,7 +987,8 @@ byte bcc3_op(byte code)
     }
     if((code >= BCC3_I_JZ) && (code <= BCC3_I_JMP))
     {
-        //JZ JNZ JC JNC: jrx z / nz / c / nc (condition 0x00 0x40 0x10 0x50); JMP: xor a, jrx z
+        //JZ JNZ JC JNC: jrx z / nz / c / nc (condition 0x00 0x40 0x10 0x50);
+        //JMP: xor a, jrx z
         v <- bcc3_get16();
         k <- code - BCC3_I_JZ;
         if(code = BCC3_I_JMP)
@@ -971,7 +1007,8 @@ byte bcc3_op(byte code)
 
 byte bcc3_read()
 {
-    //one read of the open .IR after its header, closed at the end: read 1 (BCC3_READ 0) or read 2 (1)
+    //one read of the open .IR after its header, closed at the end: read 1
+    //(BCC3_READ 0) or read 2 (1)
     byte code;
 
     poke16(BCC3_CUR, BCC3_NONE);
@@ -995,7 +1032,8 @@ byte bcc3_read()
 
 byte bcc3_number()
 {
-    //after read 1: the LABEL numbers in definition order, a referenced local function at its FUNC, then the strings
+    //after read 1: the LABEL numbers in definition order, a referenced local
+    //function at its FUNC, then the strings
     //of each function after its code
     word i;
     word n;
@@ -1008,7 +1046,8 @@ byte bcc3_number()
     {
         E <- BCC3_SYMS + (peek8(BCC3_FORD + i) << 3);
         nstr <- #(E + BCC3_S_LABEL);
-        if((peek8(E + BCC3_S_FLAGS) & (BCC3_SF_GLOB | BCC3_SF_REF)) = BCC3_SF_REF)
+        if((peek8(E + BCC3_S_FLAGS) & (BCC3_SF_GLOB | BCC3_SF_REF)) =
+            BCC3_SF_REF)
         {
             poke16(E + BCC3_S_LABEL, n);
             n <- n + 1;
@@ -1064,7 +1103,8 @@ byte bcc3_close()
 
 byte bcc3_pass(byte drive)
 {
-    //the compile; prints ok, or an error after which no NAME.O is left and NAME.IR stays
+    //the compile; prints ok, or an error after which no NAME.O is left and
+    //NAME.IR stays
     word P;
     byte i;
 

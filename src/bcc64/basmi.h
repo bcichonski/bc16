@@ -1,48 +1,81 @@
-// basmi.h - BASMI, the .BAI intermediate file of BASM, shared by the two passes (issue 119). The bdos libraries come from src/bdos.
+// basmi.h - BASMI, the .BAI intermediate file of BASM, shared by the two passes
+// (issue 119). The bdos libraries come from src/bdos.
 //
-// Flat build (bc): include after std.b and bdosh.b (they bring stdio.b and the bdio wrappers):
+// Flat build (bc): include after std.b and bdosh.b (they bring stdio.b and the
+// bdio wrappers):
 //   #include std.b
 //   #include bdosh.b
 //   #include basmi.b
-// Object build (bc --obj): #include X.b reads X.h and links X.o; basmi.b itself names the libraries it needs.
-// Pass 1 (BASM.PRG) writes NAME.BAI, pass 2 (BASM2.PRG) reads it. This module holds the format and the helpers for both
-// sides, so the passes never touch the bytes of a record themselves. It needs neither RDR nor PRE.
+// Object build (bc --obj): #include X.b reads X.h and links X.o; basmi.b itself
+// names the libraries it needs.
+// Pass 1 (BASM.PRG) writes NAME.BAI, pass 2 (BASM2.PRG) reads it. This module
+// holds the format and the helpers for both
+// sides, so the passes never touch the bytes of a record themselves. It needs
+// neither RDR nor PRE.
 //
-// State: only the context block of BAI_CTX_LEN bytes that the caller provides (one per open file). No globals, no fixed
-// address. Diagnostics are "NAME.EXT:0: error: text" for the .BAI file; after an error every call returns BAI_ERR
+// State: only the context block of BAI_CTX_LEN bytes that the caller provides
+// (one per open file). No globals, no fixed
+// address. Diagnostics are "NAME.EXT:0: error: text" for the .BAI file; after
+// an error every call returns BAI_ERR
 // and writes nothing, and basmi_close still closes the handle.
 //
-// File format: a sequence of records "kind (1 byte), length (1 byte, 0..255), payload". The file is whole sectors, so
-// zero padding follows the END record; the reader stops at END and a kind of 0 is a bad file. Numbers are 16 bit,
-// low byte first (as the CPU stores them). A name or string is "length byte, then the characters" (no NUL).
-//   BAI_K_FILE   11 bytes: the catalog name (NAME    EXT) of the source file the following records come from
-//                (applies to every record up to the next FILE). The main file's FILE record comes first.
+// File format: a sequence of records "kind (1 byte), length (1 byte, 0..255),
+// payload". The file is whole sectors, so
+// zero padding follows the END record; the reader stops at END and a kind of 0
+// is a bad file. Numbers are 16 bit,
+// low byte first (as the CPU stores them). A name or string is "length byte,
+// then the characters" (no NUL).
+//   BAI_K_FILE   11 bytes: the catalog name (NAME    EXT) of the source file
+//   the following records come from
+//                (applies to every record up to the next FILE). The main file's
+//                FILE record comes first.
 //   BAI_K_NEED   a name: a #link module.
-//   BAI_K_STMT   one statement: line number (word), label (name, length 0 = no label), kind (byte), operand count
-//                (byte), then the operands. kind below 0x80 is a form id (the index into bc8183_isa.FORMS, the
-//                BAI_F_* defines); 0x80 and up is a directive (BAI_D_*); BAI_D_NONE is a line with a label only.
-//                An operand is a type byte (BAI_O_*) and then a word (BAI_O_VALUE: a number, a register number,
-//                a pair, a condition) or a name (BAI_O_REF the :name reference, BAI_O_HI hi(:name), BAI_O_LO
-//                lo(:name), BAI_O_NAME a bare name of .global / .extern / .sect / .def, BAI_O_STR a quoted string).
-//                BAI_D_ASSERT has 4 operands: left and right (BAI_O_REF name or BAI_O_VALUE), the operator index
-//                (BAI_O_VALUE: = 0, != 1, < 2, <= 3, > 4, >= 5) and the text 'left op right' (BAI_O_STR).
+//   BAI_K_STMT   one statement: line number (word), label (name, length 0 = no
+//   label), kind (byte), operand count
+//                (byte), then the operands. kind below 0x80 is a form id (the
+//                index into bc8183_isa.FORMS, the
+//                BAI_F_* defines); 0x80 and up is a directive (BAI_D_*);
+//                BAI_D_NONE is a line with a label only.
+//                An operand is a type byte (BAI_O_*) and then a word
+//                (BAI_O_VALUE: a number, a register number,
+//                a pair, a condition) or a name (BAI_O_REF the :name reference,
+//                BAI_O_HI hi(:name), BAI_O_LO
+//                lo(:name), BAI_O_NAME a bare name of .global / .extern / .sect
+//                / .def, BAI_O_STR a quoted string).
+//                BAI_D_ASSERT has 4 operands: left and right (BAI_O_REF name or
+//                BAI_O_VALUE), the operator index
+//                (BAI_O_VALUE: = 0, != 1, < 2, <= 3, > 4, >= 5) and the text
+//                'left op right' (BAI_O_STR).
 //   BAI_K_END    empty: the end of the statements.
-//   BAI_K_ADDR   3 bytes: a #code / #heap / #codelimit of the main file: the kind (byte, 0 code, 1 heap, 2 codelimit,
-//                the BOF ADDR kinds) and the address (word); pass 2 writes it as an ad record at that position.
+//   BAI_K_ADDR   3 bytes: a #code / #heap / #codelimit of the main file: the
+//   kind (byte, 0 code, 1 heap, 2 codelimit,
+//                the BOF ADDR kinds) and the address (word); pass 2 writes it
+//                as an ad record at that position.
 //
-// Writer:  basmi_wopen(Pctx, drive, Pcatname)       creates the file (an older file of that name is deleted first)
+// Writer:  basmi_wopen(Pctx, drive, Pcatname)       creates the file (an older
+// file of that name is deleted first)
 //          basmi_wfile(Pctx, Pcatname)              a FILE record
-//          basmi_wneed(Pctx, Pname)                 a NEED record (Pname NUL-terminated)
-//          basmi_wstmt(Pctx, lineno, Plabel, kind)  starts a STMT record (Plabel 0 = none); then the operands:
+//          basmi_wneed(Pctx, Pname)                 a NEED record (Pname
+//          NUL-terminated)
+//          basmi_wstmt(Pctx, lineno, Plabel, kind)  starts a STMT record
+//          (Plabel 0 = none); then the operands:
 //          basmi_wopval(Pctx, value) / basmi_wopstr(Pctx, type, Pstr); then
-//          basmi_wend(Pctx)                         writes the record that was started (any kind)
-//          basmi_wbegin(Pctx, kind) + basmi_w8 / basmi_w16 / basmi_wstr start and fill any record by hand
-//          basmi_wfinish(Pctx)                      the END record and basmi_close
-// Reader:  basmi_ropen(Pctx, drive, Pcatname)       opens the file (error "file not found", printed)
-//          basmi_rnext(Pctx)                        the kind of the next record, 0 after an error (printed)
-//          basmi_r8 / basmi_r16 / basmi_rstr(Pctx, Pdest) / basmi_rbytes(Pctx, Pdest, n) read the payload in order;
-//          basmi_rleft(Pctx) is what is left of it (a read past the end gives 0 and copies nothing)
-// Both:    basmi_close(Pctx) closes the handle; basmi_delete(drive, Pcatname) removes a file (the unfinished output of
+//          basmi_wend(Pctx)                         writes the record that was
+//          started (any kind)
+//          basmi_wbegin(Pctx, kind) + basmi_w8 / basmi_w16 / basmi_wstr start
+//          and fill any record by hand
+//          basmi_wfinish(Pctx)                      the END record and
+//          basmi_close
+// Reader:  basmi_ropen(Pctx, drive, Pcatname)       opens the file (error "file
+// not found", printed)
+//          basmi_rnext(Pctx)                        the kind of the next
+//          record, 0 after an error (printed)
+//          basmi_r8 / basmi_r16 / basmi_rstr(Pctx, Pdest) / basmi_rbytes(Pctx,
+//          Pdest, n) read the payload in order;
+//          basmi_rleft(Pctx) is what is left of it (a read past the end gives 0
+//          and copies nothing)
+// Both:    basmi_close(Pctx) closes the handle; basmi_delete(drive, Pcatname)
+// removes a file (the unfinished output of
 //          a failed pass, or the .BAI after a good pass 2).
 
 #define BAI_OK 0x00
@@ -87,7 +120,8 @@
 #define BAI_C_PAY 20
 #define BAI_CTX_LEN 276
 
-// form ids: the index of the form in bc8183_isa.FORMS (checked by src/tests/test_basmi_forms.py)
+// form ids: the index of the form in bc8183_isa.FORMS (checked by
+// src/tests/test_basmi_forms.py)
 #define BAI_F_NOP 0
 #define BAI_F_MOV_IMM8 1
 #define BAI_F_MOV_REG 2

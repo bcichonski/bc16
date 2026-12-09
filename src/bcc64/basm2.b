@@ -24,8 +24,8 @@ byte basm2_usage()
 
 byte basm2_say(word line, word Pkind, word Ptext, word Pname, word n)
 {
-    //prints "FILE:line:", Pkind (" error: " or " warning: ") and Ptext (% is the name Pname, @ the signed number n,
-    //` a quote)
+    //prints "FILE:line:", Pkind (" error: " or " warning: ") and Ptext (% is
+    //the name Pname, @ the signed number n, ` a quote)
     byte char;
 
     basmi_putname(BASM2_FILE);
@@ -79,7 +79,8 @@ byte basm2_fail(word line, word Ptext, word Pname, word n)
 
 word basm2_name(word Pname)
 {
-    //the fields of the name Pname (length, characters) in the name table, added when new; BASM2_CUR is its text
+    //the fields of the name Pname (length, characters) in the name table, added
+    //when new; BASM2_CUR is its text
     word len;
     word E;
 
@@ -107,7 +108,8 @@ word basm2_name(word Pname)
 
 byte basm2_ref(byte kind, word Pname)
 {
-    //a reference placeholder (2 bytes for ABS16 and REL15, else 1) and its fix entry (kind, offset, name)
+    //a reference placeholder (2 bytes for ABS16 and REL15, else 1) and its fix
+    //entry (kind, offset, name)
     byte n;
     byte nfix;
     word Pent;
@@ -130,7 +132,8 @@ byte basm2_ref(byte kind, word Pname)
 
 byte basm2_form(byte index, word Pname)
 {
-    //the bytes of form index (an id of bc8183_isa.FORMS, or BAI_FORMS for .mv) from the operands in BASM2_OPV
+    //the bytes of form index (an id of bc8183_isa.FORMS, or BAI_FORMS for .mv)
+    //from the operands in BASM2_OPV
     word P;
     byte code;
     byte i;
@@ -139,21 +142,35 @@ byte basm2_form(byte index, word Pname)
     byte value;
     byte high;
 
-    //10 characters per form, see basm2.h (src/tests/test_basm2_forms.py checks the table against bc8183_isa.FORMS)
-    //the table is split into literals of at most 254 characters: forms 0-24, 25-49 and 50-67 (and .mv)
+    //10 characters per form, see basm2.h (src/tests/test_basm2_forms.py checks
+    //the table against bc8183_isa.FORMS) the table is split into literals of at
+    //most 254 characters: forms 0-24, 25-49 and 50-67 (and .mv)
     if(index < 25)
     {
-        P <- "00        1adb      2ab0      3ad0      4cb0      8a        9a        50ca      58a0      51ca      58a1      52ca      58a2      53ca      58a3      54ca      58a4      55ca      58a5      56ca      58a6      57        5D        5E        59a0      " + (index * 10);
+        P <- "00        1adb      2ab0      3ad0      4cb0      "
+             "8a        9a        50ca      58a0      51ca      "
+             "58a1      52ca      58a2      53ca      58a3      "
+             "54ca      58a4      55ca      58a5      56ca      "
+             "58a6      57        5D        5E        59a0      " +
+                (index * 10);
     }
     else
     {
         if(index < 50)
         {
-            P <- "5Aa0      5Ba0      5Ca0      5FA0c0hfdb5FA8cd    5FA1c0hfdb5FA9cd    5FA2c0hfdb5FAAcd    5FA3c0hfdb5FABcd    5FA4c0hfdb5FACcd    5FB2c0hfdb5FBAcd    5FB3c0hfdb5FBBcd    5FB4c0hfdb5FBCcd    5FB5c000db5FBDcd    5FB6c000db5FBEcd    5FADc0    5FAEc0    " + ((index - 25) * 10);
+            P <- "5Aa0      5Ba0      5Ca0      5FA0c0hfdb5FA8cd    "
+                 "5FA1c0hfdb5FA9cd    5FA2c0hfdb5FAAcd    5FA3c0hfdb"
+                 "5FABcd    5FA4c0hfdb5FACcd    5FB2c0hfdb5FBAcd    "
+                 "5FB3c0hfdb5FBBcd    5FB4c0hfdb5FBCcd    5FB5c000db"
+                 "5FBDcd    5FB6c000db5FBEcd    5FADc0    5FAEc0    " +
+                    ((index - 25) * 10);
         }
         else
         {
-            P <- "5FB7c0    6a0d      6tj       7ak       7tb0      E1a0m     E2tb      A8n       A0c0      A9m       A1ca      B0        F0        C0ab      C8ab      D8ab      Dadb      1cq1a00   " + ((index - 50) * 10);
+            P <- "5FB7c0    6a0d      6tj       7ak       7tb0      "
+                 "E1a0m     E2tb      A8n       A0c0      A9m       "
+                 "A1ca      B0        F0        C0ab      C8ab      "
+                 "D8ab      Dadb      1cq1a00   " + ((index - 50) * 10);
         }
     }
     half <- 0;
@@ -177,7 +194,8 @@ byte basm2_form(byte index, word Pname)
                 if(code <= 'h')
                 {
                     k <- code - 'a';
-                    value <- ((#(BASM2_OPV + ((k & 1) << 1))) >> ((k >> 1) << 2)) & 0x0f;
+                    value <- ((#(BASM2_OPV + ((k & 1) << 1))) >>
+                        ((k >> 1) << 2)) & 0x0f;
                 }
                 else
                 {
@@ -228,7 +246,8 @@ byte basm2_form(byte index, word Pname)
 
 byte basm2_db(word P, byte nops)
 {
-    //the bytes of a .db: numbers, strings, :name (ABS16), hi(:name) (HI8), lo(:name) (LO8)
+    //the bytes of a .db: numbers, strings, :name (ABS16), hi(:name) (HI8),
+    //lo(:name) (LO8)
     byte i;
     byte type;
     byte len;
@@ -273,7 +292,8 @@ byte basm2_db(word P, byte nops)
 
 byte basm2_patch(byte kind, byte off, word value)
 {
-    //a reference to a local .def or a final local label: its value in place (bc81asmc patch_reference)
+    //a reference to a local .def or a final local label: its value in place
+    //(bc81asmc patch_reference)
     word Pat;
     word addr;
     word d;
@@ -309,7 +329,8 @@ byte basm2_patch(byte kind, byte off, word value)
             }
             if(m > 0x7f)
             {
-                return basm2_fail(#(BASM2_LINE), "label `:%` too far away for relative 7bit jump (@ bytes)",
+                return basm2_fail(#(BASM2_LINE),
+                    "label `:%` too far away for relative 7bit jump (@ bytes)",
                     #(BASM2_CUR), d);
             }
             if(d >= 0x8000)
@@ -328,7 +349,8 @@ byte basm2_patch(byte kind, byte off, word value)
             }
             if(m > 0x7fff)
             {
-                return basm2_fail(#(BASM2_LINE), "label `:%` too far away for relative 15bit jump (@ bytes)",
+                return basm2_fail(#(BASM2_LINE),
+                    "label `:%` too far away for relative 15bit jump (@ bytes)",
                     #(BASM2_CUR), d);
             }
             if(d >= 0x8000)
@@ -344,10 +366,12 @@ byte basm2_patch(byte kind, byte off, word value)
 
 byte basm2_refs(word line)
 {
-    //read 1: the first reference line of each name and where it is referenced from (BASM2_E_NUM: 0 none, section + 1
-    //when every reference is a relative jump from that section, else 0xffff). Read 2: EXTRN at the first use of a
-    //symbol, a fix to a local label that needs its LABEL, or the value in place (a local .def, a final local label,
-    //the fix entry dropped); the kept entries get their target
+    //read 1: the first reference line of each name and where it is referenced
+    //from (BASM2_E_NUM: 0 none, section + 1 when every reference is a relative
+    //jump from that section, else 0xffff). Read 2: EXTRN at the first use of a
+    //symbol, a fix to a local label that needs its LABEL, or the value in place
+    //(a local .def, a final local label, the fix entry dropped); the kept
+    //entries get their target
     word Pent;
     word F;
     word target;
@@ -407,7 +431,8 @@ byte basm2_refs(word line)
             {
                 if((flags & BASM2_N_SYM) = 0)
                 {
-                    poke16(F + BASM2_E_NUM, bofw_extrn(BASM2_BOFW, #(BASM2_CUR)));
+                    poke16(F + BASM2_E_NUM,
+                        bofw_extrn(BASM2_BOFW, #(BASM2_CUR)));
                     poke8(F, flags | BASM2_N_SYM);
                 }
                 target <- #(F + BASM2_E_NUM);
@@ -421,13 +446,16 @@ byte basm2_refs(word line)
                     {
                         if(rel)
                         {
-                            return basm2_fail(line, "relative jump to the constant `:%` needs an .org file with --obj",
+                            return basm2_fail(line,
+                                "relative jump to the constant `:%` "
+                                "needs an .org file with --obj",
                                 #(BASM2_CUR), 0);
                         }
                     }
                     else
                     {
-                        if((rel = 0) || ((#(F + BASM2_E_LSECT)) != (#(BASM2_SECNO))))
+                        if((rel = 0) ||
+                            ((#(F + BASM2_E_LSECT)) != (#(BASM2_SECNO))))
                         {
                             keep <- 1;
                             target <- (#(F + BASM2_E_NUM)) | 0x8000;
@@ -464,7 +492,8 @@ byte basm2_refs(word line)
 
 byte basm2_decl(word line, byte kind, word Pname)
 {
-    //.global or .extern (read 1, in any place of the source): never both on one name
+    //.global or .extern (read 1, in any place of the source): never both on one
+    //name
     word F;
     byte flags;
     byte own;
@@ -481,7 +510,9 @@ byte basm2_decl(word line, byte kind, word Pname)
     }
     if(flags & other)
     {
-        return basm2_fail(line, "`%` is declared both .global and .extern (other declaration at line @)",
+        return basm2_fail(line,
+            "`%` is declared both .global and .extern "
+            "(other declaration at line @)",
             #(BASM2_CUR), #(F + BASM2_E_DECL));
     }
     if((flags & own) = 0)
@@ -494,8 +525,8 @@ byte basm2_decl(word line, byte kind, word Pname)
 
 byte basm2_def(word line, word Pname)
 {
-    //.def name, value: read 1 keeps the value (a local constant, or an exported one when the name is .global);
-    //read 2 writes ABS for a .global one
+    //.def name, value: read 1 keeps the value (a local constant, or an exported
+    //one when the name is .global); read 2 writes ABS for a .global one
     word F;
     byte flags;
 
@@ -511,7 +542,9 @@ byte basm2_def(word line, word Pname)
     }
     if(flags & (BASM2_N_LABEL | BASM2_N_DEF))
     {
-        return basm2_fail(line, "duplicate symbol `%` (first defined at line @)", #(BASM2_CUR), #(F + BASM2_E_DEF));
+        return basm2_fail(line,
+            "duplicate symbol `%` (first defined at line @)",
+            #(BASM2_CUR), #(F + BASM2_E_DEF));
     }
     poke16(F + BASM2_E_DEF, line);
     poke16(F + BASM2_E_VALUE, #(BASM2_OPV + 2));
@@ -521,8 +554,8 @@ byte basm2_def(word line, word Pname)
 
 byte basm2_label(word line, word Plab)
 {
-    //read 1: the address, section and definition order of a label; read 2: GLOBL for a .global name, LABEL for a
-    //local label that a fix targets
+    //read 1: the address, section and definition order of a label; read 2:
+    //GLOBL for a .global name, LABEL for a local label that a fix targets
     word F;
     word last;
     byte flags;
@@ -543,11 +576,14 @@ byte basm2_label(word line, word Plab)
     }
     if(flags & BASM2_N_LABEL)
     {
-        return basm2_fail(line, "duplicate label `%` (first defined at line @)", #(BASM2_CUR), #(F + BASM2_E_DEF));
+        return basm2_fail(line, "duplicate label `%` (first defined at line @)",
+            #(BASM2_CUR), #(F + BASM2_E_DEF));
     }
     if(flags & BASM2_N_DEF)
     {
-        return basm2_fail(line, "duplicate symbol `%` (first defined at line @)", #(BASM2_CUR), #(F + BASM2_E_DEF));
+        return basm2_fail(line,
+            "duplicate symbol `%` (first defined at line @)",
+            #(BASM2_CUR), #(F + BASM2_E_DEF));
     }
     poke16(F + BASM2_E_DEF, line);
     poke16(F + BASM2_E_VALUE, (#(BASM2_ADDR)) + (#(BASM2_SIZE)));
@@ -568,8 +604,9 @@ byte basm2_label(word line, word Plab)
 
 byte basm2_assert(word line, word P)
 {
-    //read 2: an .assert (operands at P: left, right, the operator index, the text) as bc81asmc --obj: a .def is its
-    //value, a label in an .org file its address; the first .extern or other label skips it with a warning; then an
+    //read 2: an .assert (operands at P: left, right, the operator index, the
+    //text) as bc81asmc --obj: a .def is its value, a label in an .org file its
+    //address; the first .extern or other label skips it with a warning; then an
     //undefined name or a false unsigned compare is the error
     word F;
     word Pundef;
@@ -589,9 +626,12 @@ byte basm2_assert(word line, word P)
         {
             F <- basm2_name(P + 1);
             flags <- peek8(F);
-            if(((flags & BASM2_N_DEF) = 0) && ((flags & BASM2_N_EXTERN) || ((flags & BASM2_N_LABEL) && (peek8(BASM2_ORG) = 0))))
+            if(((flags & BASM2_N_DEF) = 0) && ((flags & BASM2_N_EXTERN) ||
+                ((flags & BASM2_N_LABEL) && (peek8(BASM2_ORG) = 0))))
             {
-                basm2_say(line, " warning: ", ".assert not checked with --obj: `:%` is relocatable", #(BASM2_CUR), 0);
+                basm2_say(line, " warning: ",
+                    ".assert not checked with --obj: `:%` is relocatable",
+                    #(BASM2_CUR), 0);
                 return BASM2_OK;
             }
             if(flags & (BASM2_N_DEF | BASM2_N_LABEL))
@@ -650,7 +690,8 @@ byte basm2_assert(word line, word P)
     while(i < 8)
     {
         value <- #(BASM2_OPV + ((i >> 2) << 1));
-        poke8(Pv, peek8("0123456789abcdef" + ((value >> (12 - ((i & 3) << 2))) & 0x0f)));
+        poke8(Pv, peek8("0123456789abcdef" +
+            ((value >> (12 - ((i & 3) << 2))) & 0x0f)));
         Pv <- Pv + 1;
         i <- i + 1;
         if(i = 4)
@@ -668,7 +709,8 @@ byte basm2_assert(word line, word P)
 
 byte basm2_stmt(word Pbai)
 {
-    //one STMT record: its records and bytes in the order of bc81asmc_obj; BASM2_OK, or BASM2_ERR (printed)
+    //one STMT record: its records and bytes in the order of bc81asmc_obj;
+    //BASM2_OK, or BASM2_ERR (printed)
     word P;
     word Plab;
     word Pops;
@@ -699,7 +741,8 @@ byte basm2_stmt(word Pbai)
         {
             if(i < 2)
             {
-                poke16(BASM2_OPV + (i << 1), peek8(P + 1) | (peek8(P + 2) << 8));
+                poke16(BASM2_OPV + (i << 1),
+                    peek8(P + 1) | (peek8(P + 2) << 8));
             }
             P <- P + 3;
         }
@@ -745,12 +788,16 @@ byte basm2_stmt(word Pbai)
         {
             if(peek8(BASM2_ORG))
             {
-                return basm2_fail(line, ".sect is not allowed in an .org file with --obj (the file is one absolute section)",
+                return basm2_fail(line,
+                    ".sect is not allowed in an .org file with --obj "
+                    "(the file is one absolute section)",
                     0, 0);
             }
             if(peek8(F) & BASM2_N_SECT)
             {
-                return basm2_fail(line, "duplicate section `%` (first started at line @)", #(BASM2_CUR),
+                return basm2_fail(line,
+                    "duplicate section `%` (first started at line @)",
+                    #(BASM2_CUR),
                     #(F + BASM2_E_SECT));
             }
             poke8(F, peek8(F) | BASM2_N_SECT);
@@ -795,7 +842,8 @@ byte basm2_stmt(word Pbai)
             return BASM2_ERR;
         }
     }
-    if(((kind = BAI_D_GLOBAL) || (kind = BAI_D_EXTERN)) && (peek8(BASM2_READ) = 0))
+    if(((kind = BAI_D_GLOBAL) || (kind = BAI_D_EXTERN)) &&
+        (peek8(BASM2_READ) = 0))
     {
         if(basm2_decl(line, kind, Pname) != BASM2_OK)
         {
@@ -809,15 +857,17 @@ byte basm2_stmt(word Pbai)
     poke16(BASM2_SIZE, (#(BASM2_SIZE)) + len);
     if(len && peek8(BASM2_READ))
     {
-        return bofw_code(BASM2_BOFW, BASM2_UNIT, len, BASM2_FIX, peek8(BASM2_NFIX));
+        return bofw_code(BASM2_BOFW, BASM2_UNIT, len, BASM2_FIX,
+            peek8(BASM2_NFIX));
     }
     return peek8(BASM2_FAILED);
 }
 
 byte basm2_finish()
 {
-    //the end of read 1: the first (lowest line) undefined label, .global never defined or defined .extern; else the
-    //numbers of the local labels that a fix targets (not in an .org file), in definition order
+    //the end of read 1: the first (lowest line) undefined label, .global never
+    //defined or defined .extern; else the numbers of the local labels that a
+    //fix targets (not in an .org file), in definition order
     word E;
     word F;
     word best;
@@ -833,24 +883,31 @@ byte basm2_finish()
     {
         F <- E + peek8(E) + 2;
         flags <- peek8(F);
-        if((flags & BASM2_N_GLOBAL) && ((flags & (BASM2_N_LABEL | BASM2_N_DEF)) = 0) && ((#(F + BASM2_E_DECL)) < best))
+        if((flags & BASM2_N_GLOBAL) &&
+            ((flags & (BASM2_N_LABEL | BASM2_N_DEF)) = 0) &&
+            ((#(F + BASM2_E_DECL)) < best))
         {
             best <- #(F + BASM2_E_DECL);
             Pbest <- E + 1;
             Ptext <- "`.global %` is never defined";
         }
-        if((flags & BASM2_N_REF) && ((flags & (BASM2_N_LABEL | BASM2_N_DEF | BASM2_N_EXTERN)) = 0) && ((#(F + BASM2_E_REF)) < best))
+        if((flags & BASM2_N_REF) &&
+            ((flags & (BASM2_N_LABEL | BASM2_N_DEF | BASM2_N_EXTERN)) = 0) &&
+            ((#(F + BASM2_E_REF)) < best))
         {
             best <- #(F + BASM2_E_REF);
             Pbest <- E + 1;
             Ptext <- "undefined label `:%`";
         }
-        if((flags & BASM2_N_EXTERN) && (flags & (BASM2_N_LABEL | BASM2_N_DEF)) && ((#(F + BASM2_E_DEF)) < best))
+        if((flags & BASM2_N_EXTERN) &&
+            (flags & (BASM2_N_LABEL | BASM2_N_DEF)) &&
+            ((#(F + BASM2_E_DEF)) < best))
         {
             best <- #(F + BASM2_E_DEF);
             Pbest <- E + 1;
             nbest <- #(F + BASM2_E_DECL);
-            Ptext <- "`%` is declared .extern (line @) and must not be defined in this module";
+            Ptext <- "`%` is declared .extern (line @) "
+                "and must not be defined in this module";
         }
         E <- F + BASM2_E_LEN;
     }
@@ -865,7 +922,9 @@ byte basm2_finish()
         while(F)
         {
             n <- #(F + BASM2_E_NUM);
-            if(((peek8(F) & (BASM2_N_GLOBAL | BASM2_N_EXTERN | BASM2_N_DEF)) = 0) && n && (n != ((#(F + BASM2_E_LSECT)) + 1)))
+            if(((peek8(F) & (BASM2_N_GLOBAL | BASM2_N_EXTERN |
+                    BASM2_N_DEF)) = 0) &&
+                n && (n != ((#(F + BASM2_E_LSECT)) + 1)))
             {
                 poke8(F, peek8(F) | BASM2_N_NEED);
                 poke16(F + BASM2_E_NUM, #(BASM2_NLOCAL));
@@ -879,8 +938,9 @@ byte basm2_finish()
 
 byte basm2_read()
 {
-    //one read of the open NAME.BAI, closed at the end: the layout (BASM2_READ 0) or the object (1); returns BASM2_OK,
-    //or BASM2_ERR after an error that was printed
+    //one read of the open NAME.BAI, closed at the end: the layout (BASM2_READ
+    //0) or the object (1); returns BASM2_OK, or BASM2_ERR after an error that
+    //was printed
     byte kind;
     byte status;
     byte done;
@@ -928,7 +988,8 @@ byte basm2_read()
             {
                 if(peek8(BASM2_ORG) && (peek8(BASM2_INSEC) = 0))
                 {
-                    status <- bofw_sectabs(BASM2_BOFW, #(BASM2_ADDR), BASM2_MOD);
+                    status <- bofw_sectabs(BASM2_BOFW, #(BASM2_ADDR),
+                        BASM2_MOD);
                 }
             }
             else
@@ -944,8 +1005,8 @@ byte basm2_read()
 
 byte basm2_pass(byte drive)
 {
-    //read 1 (the layout) and read 2 (the object) of NAME.BAI; returns BASM2_OK, or BASM2_ERR after an error that was
-    //printed
+    //read 1 (the layout) and read 2 (the object) of NAME.BAI; returns BASM2_OK,
+    //or BASM2_ERR after an error that was printed
     byte status;
 
     mzero(BASM2_STATE, BASM2_STATELEN);

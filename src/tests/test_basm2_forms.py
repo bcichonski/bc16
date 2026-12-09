@@ -73,7 +73,8 @@ def expected_layout(form):
 def table():
     with open(SOURCE, encoding="latin-1") as handle:
         text = handle.read()
-    pieces = re.findall(r'P <- "([^"]*)" \+ \(\(?index( - \d+)?\)? \* 10\);', text)
+    runs = re.findall(r'P <- ((?:"[^"]*"\s*)+)\+\s*\(\(?index( - \d+)?\)? \* 10\);', text)
+    pieces = [("".join(re.findall(r'"([^"]*)"', run)), tail) for run, tail in runs]
     if not pieces or not pieces[0][0].startswith("00 "):
         raise AssertionError("the form table of basm2_form was not found in basm2.b")
     return "".join(piece for piece, _ in pieces)

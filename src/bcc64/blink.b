@@ -14,9 +14,11 @@
 
 byte blink_usage()
 {
-    printusage("blink: link NAME.O, RUNTIME.O and the modules they need to NAME.PRG",
+    printusage("blink: link NAME.O, RUNTIME.O and the modules they need to "
+        "NAME.PRG",
         "usage: blink [d:]name",
-        "objects are searched on drive d (default: the active drive), then on A");
+        "objects are searched on drive d (default: the active drive), "
+        "then on A");
 }
 
 word blink_mod(byte mi)
@@ -46,7 +48,8 @@ byte blink_owner(byte mi)
 
 byte blink_tname(byte mi, word t)
 {
-    //the readable name of fix target t: the symbol, or "MODULE label n" / "MODULE symbol k"
+    //the readable name of fix target t: the symbol, or "MODULE label n" /
+    //"MODULE symbol k"
     word M;
     word P;
 
@@ -69,8 +72,10 @@ byte blink_tname(byte mi, word t)
 
 byte blink_fail(word Ptext, byte mi, word a, word b, word c, word d)
 {
-    //prints "blink: error: " and Ptext with: % the name of module mi; each of @ (decimal), $ (hex), & (string),
-    //^ (the name of fix target a of module mi) and ~ (the owner module a) takes the next of a, b, c, d
+    //prints "blink: error: " and Ptext with: % the name of module mi; each of @
+    //(decimal), $ (hex), & (string),
+    //^ (the name of fix target a of module mi) and ~ (the owner module a) takes
+    //the next of a, b, c, d
     byte char;
     byte used;
 
@@ -170,7 +175,8 @@ byte blink_leave(byte entry, byte drive)
 
 byte blink_ropen(byte drive, word Pcat)
 {
-    //opens an object for reading (sector mode); returns 1, or 0 when it is not there
+    //opens an object for reading (sector mode); returns 1, or 0 when it is not
+    //there
     byte entry;
     byte handle;
 
@@ -201,7 +207,8 @@ byte blink_rclose()
 
 byte blink_rget(word Pdest, word n)
 {
-    //copies the next n bytes of the open object to Pdest; returns 0 at the end of the file
+    //copies the next n bytes of the open object to Pdest; returns 0 at the end
+    //of the file
     word chunk;
     word pos;
     word got;
@@ -240,7 +247,8 @@ byte blink_rget(word Pdest, word n)
 
 byte blink_rrec()
 {
-    //reads the next record: its content to BL_REC, NUL after it; returns the tag, 0 at the end
+    //reads the next record: its content to BL_REC, NUL after it; returns the
+    //tag, 0 at the end
     byte tag;
     byte len;
 
@@ -362,7 +370,8 @@ byte blink_addmod(word Pname, byte by)
 
 byte blink_define(word Pname, byte mi, byte s, word value)
 {
-    //a global of module mi in section s (BL_ABSOLUTE: the value itself); a second definition is an error
+    //a global of module mi in section s (BL_ABSOLUTE: the value itself); a
+    //second definition is an error
     word E;
     byte m;
 
@@ -372,9 +381,11 @@ byte blink_define(word Pname, byte mi, byte s, word value)
         m <- peek8(E + BL_N_MOD);
         if(m = mi)
         {
-            return blink_fail("duplicate symbol &: defined twice in module %", mi, E + BL_N_NAME, 0, 0, 0);
+            return blink_fail("duplicate symbol &: defined twice in module %",
+                mi, E + BL_N_NAME, 0, 0, 0);
         }
-        return blink_fail("duplicate symbol &: defined by ~ and module %", mi, E + BL_N_NAME, m, 0, 0);
+        return blink_fail("duplicate symbol &: defined by ~ and module %", mi,
+            E + BL_N_NAME, m, 0, 0);
     }
     poke8(E + BL_N_SEC, s);
     poke8(E + BL_N_MOD, mi);
@@ -383,7 +394,8 @@ byte blink_define(word Pname, byte mi, byte s, word value)
 
 byte blink_addref(byte s, word t)
 {
-    //adds fix target t to the reference set of section s (the last section, so its set ends at BL_V_REFTOP)
+    //adds fix target t to the reference set of section s (the last section, so
+    //its set ends at BL_V_REFTOP)
     word S;
     word P;
     word end;
@@ -410,8 +422,10 @@ byte blink_addref(byte s, word t)
 
 byte blink_fix(byte tag, byte s, byte o, word t)
 {
-    //fix target t at offset o of the last CODE record of section s: a reference, and a relative fix is also stored
-    //(6 bytes: section, tag, offset in the section, target) in the list that grows down from BL_REFSEND
+    //fix target t at offset o of the last CODE record of section s: a
+    //reference, and a relative fix is also stored
+    //(6 bytes: section, tag, offset in the section, target) in the list that
+    //grows down from BL_REFSEND
     word P;
 
     blink_addref(s, t);
@@ -432,7 +446,8 @@ byte blink_fix(byte tag, byte s, byte o, word t)
 
 byte blink_rel(word R, word P)
 {
-    //the stored relative fix at R against the addresses known now: 1 when out of range (P: reported)
+    //the stored relative fix at R against the addresses known now: 1 when out
+    //of range (P: reported)
     word S;
     word t;
     byte mi;
@@ -440,13 +455,16 @@ byte blink_rel(word R, word P)
     S <- blink_sec(peek8(R));
     mi <- peek8(S + BL_S_MOD);
     t <- #(R + 4);
-    return blink_patch(peek8(R + 1), P, blink_taddr(mi, t), (#(S + BL_S_ADDR)) + (#(R + 2)), mi, t);
+    return blink_patch(peek8(R + 1), P, blink_taddr(mi, t),
+        (#(S + BL_S_ADDR)) + (#(R + 2)), mi, t);
 }
 
 byte blink_relcut(byte mi)
 {
-    //at the end of a section: drops its relative fixes to a target in the same section that are in range (the
-    //distance does not depend on the layout); the others stay for the check after the layout
+    //at the end of a section: drops its relative fixes to a target in the same
+    //section that are in range (the
+    //distance does not depend on the layout); the others stay for the check
+    //after the layout
     word R;
     word W;
     byte s;
@@ -498,7 +516,8 @@ byte blink_label(byte mi, byte s)
 
 byte blink_addr(byte mi)
 {
-    //ADDR kind value: the first value of a kind is kept, another value is a conflict
+    //ADDR kind value: the first value of a kind is kept, another value is a
+    //conflict
     byte kind;
     word value;
     word A;
@@ -520,7 +539,8 @@ byte blink_addr(byte mi)
     {
         if((#(A + 2)) != value)
         {
-            blink_fail("conflicting &: $ in ~, $ in module %", mi, blink_kind(kind), #(A + 2), peek8(A + 1), value);
+            blink_fail("conflicting &: $ in ~, $ in module %", mi,
+                blink_kind(kind), #(A + 2), peek8(A + 1), value);
         }
     }
     return 0;
@@ -528,7 +548,8 @@ byte blink_addr(byte mi)
 
 byte blink_pass1(byte mi)
 {
-    //reads module mi: its names, NEEDs, ADDRs, sections, globals, labels and references
+    //reads module mi: its names, NEEDs, ADDRs, sections, globals, labels and
+    //references
     word M;
     word S;
     word P;
@@ -559,9 +580,12 @@ byte blink_pass1(byte mi)
         d <- peek8(M + BL_M_BY);
         if(d = BL_LINKER)
         {
-            return blink_fail("module % not found (%.O, needed by the command line)", mi, 0, 0, 0, 0);
+            return blink_fail("module % not found "
+                "(%.O, needed by the command line)",
+                mi, 0, 0, 0, 0);
         }
-        return blink_fail("module % not found (%.O, needed by ~)", mi, d, 0, 0, 0);
+        return blink_fail("module % not found (%.O, needed by ~)", mi, d,
+            0, 0, 0);
     }
     poke8(M + BL_M_DRV, d);
     poke8(M + BL_M_SEC0, peek8(BL_V_NSEC));
@@ -618,7 +642,8 @@ byte blink_pass1(byte mi)
                 if(tag = BL_T_SECTABS)
                 {
                     poke8(S + BL_S_FLG, BL_F_ABS);
-                    poke16(S + BL_S_ADDR, (peek8(BL_REC) << 8) | peek8(BL_REC + 1));
+                    poke16(S + BL_S_ADDR,
+                        (peek8(BL_REC) << 8) | peek8(BL_REC + 1));
                 }
                 poke16(S + BL_S_REF, #(BL_V_REFTOP));
                 poke8(BL_V_SEC, s);
@@ -631,11 +656,13 @@ byte blink_pass1(byte mi)
         }
         else if(tag = BL_T_ABS)
         {
-            blink_define(BL_REC + 2, mi, BL_ABSOLUTE, (peek8(BL_REC) << 8) | peek8(BL_REC + 1));
+            blink_define(BL_REC + 2, mi, BL_ABSOLUTE,
+                (peek8(BL_REC) << 8) | peek8(BL_REC + 1));
         }
         else if(s = BL_NONE)
         {
-            //no section yet: a record outside a section, an unknown tag or the end of the file
+            //no section yet: a record outside a section, an unknown tag or the
+            //end of the file
             done <- 2;
         }
         else if(tag = BL_T_GLOBL)
@@ -648,7 +675,8 @@ byte blink_pass1(byte mi)
         }
         else if(tag = BL_T_CODE)
         {
-            //kept for the ABS16/REL15 records after it: their targets are in the placeholders
+            //kept for the ABS16/REL15 records after it: their targets are in
+            //the placeholders
             memcpy(BL_REC, BL_CODE, len);
             S <- blink_sec(s) + BL_S_SIZE;
             poke16(BL_V_CBASE, #(S));
@@ -670,7 +698,8 @@ byte blink_pass1(byte mi)
             i <- 0;
             while(i < len)
             {
-                blink_fix(tag, s, peek8(BL_REC + i), (peek8(BL_REC + i + 1) << 8) | peek8(BL_REC + i + 2));
+                blink_fix(tag, s, peek8(BL_REC + i),
+                    (peek8(BL_REC + i + 1) << 8) | peek8(BL_REC + i + 2));
                 i <- i + 3;
             }
         }
@@ -697,7 +726,8 @@ byte blink_pass1(byte mi)
 
 byte blink_tsec(byte mi, word t)
 {
-    //the section of fix target t of module mi; BL_ABSOLUTE defined but in no section; BL_NONE undefined
+    //the section of fix target t of module mi; BL_ABSOLUTE defined but in no
+    //section; BL_NONE undefined
     word M;
     word P;
     word E;
@@ -721,7 +751,8 @@ byte blink_tsec(byte mi, word t)
     P <- #(M + BL_M_SYM);
     E <- #(P + (t << 1));
     s <- peek8(E + BL_N_SEC);
-    if((s = BL_ABSOLUTE) && (E = (#(BL_V_HEAPE))) && (peek8(BL_V_ADDRS + 4) = 0))
+    if((s = BL_ABSOLUTE) && (E = (#(BL_V_HEAPE))) &&
+        (peek8(BL_V_ADDRS + 4) = 0))
     {
         //G17 D12: no #heap, no __heap
         return BL_NONE;
@@ -816,7 +847,8 @@ byte blink_undef(byte mi, word t)
 
 byte blink_mark()
 {
-    //keeps every section reached from the roots: each SECTABS section, the entry and the section of F_main
+    //keeps every section reached from the roots: each SECTABS section, the
+    //entry and the section of F_main
     byte n;
     byte s;
     byte d;
@@ -839,7 +871,8 @@ byte blink_mark()
     }
     if(peek8(blink_mod(0) + BL_M_NSEC) = 0)
     {
-        blink_fail("module % has no sections: there is no entry", 0, 0, 0, 0, 0);
+        blink_fail("module % has no sections: there is no entry", 0,
+            0, 0, 0, 0);
     }
     else
     {
@@ -854,7 +887,8 @@ byte blink_mark()
     }
     else if(s = BL_ABSOLUTE)
     {
-        blink_fail("symbol F_main of ~ is not in a section", 0, peek8(E + BL_N_MOD), 0, 0, 0);
+        blink_fail("symbol F_main of ~ is not in a section", 0,
+            peek8(E + BL_N_MOD), 0, 0, 0);
     }
     else
     {
@@ -938,7 +972,8 @@ byte blink_place(byte s)
 
 byte blink_layout()
 {
-    //from #code: the entry, F_main's section, then the other kept SECTSTAT sections in module/section order
+    //from #code: the entry, F_main's section, then the other kept SECTSTAT
+    //sections in module/section order
     byte n;
     byte s;
     byte kept;
@@ -972,7 +1007,8 @@ byte blink_layout()
 
 byte blink_check()
 {
-    //the size checks of blink.py: too big, beyond the address space, reaching #heap or #codelimit, SECTABS with bytes
+    //the size checks of blink.py: too big, beyond the address space, reaching
+    //#heap or #codelimit, SECTABS with bytes
     word end;
     word size;
     word A;
@@ -1000,7 +1036,8 @@ byte blink_check()
             A <- BL_V_ADDRS + (kind << 2);
             if(peek8(A) && (end >= (#(A + 2))))
             {
-                blink_fail("image end $ reaches & $", 0, end, blink_kind(kind), #(A + 2), 0);
+                blink_fail("image end $ reaches & $", 0, end, blink_kind(kind),
+                    #(A + 2), 0);
             }
             kind <- kind + 1;
         }
@@ -1010,21 +1047,26 @@ byte blink_check()
     while(s < n)
     {
         S <- blink_sec(s);
-        if(((peek8(S + BL_S_FLG) & (BL_F_ABS | BL_F_KEPT)) = (BL_F_ABS | BL_F_KEPT)) && (#(S + BL_S_SIZE)))
+        if(((peek8(S + BL_S_FLG) & (BL_F_ABS | BL_F_KEPT)) =
+            (BL_F_ABS | BL_F_KEPT)) && (#(S + BL_S_SIZE)))
         {
             mi <- peek8(S + BL_S_MOD);
-            blink_fail("section @ of module % at $ has @ bytes: a .PRG holds only the image", mi,
-                s - peek8(blink_mod(mi) + BL_M_SEC0), #(S + BL_S_ADDR), #(S + BL_S_SIZE), 0);
+            blink_fail("section @ of module % at $ has @ bytes: "
+                "a .PRG holds only the image", mi,
+                s - peek8(blink_mod(mi) + BL_M_SEC0), #(S + BL_S_ADDR),
+                #(S + BL_S_SIZE), 0);
         }
         s <- s + 1;
     }
 
-    //the relative fixes of the kept sections against the layout (pass 2 never meets an out-of-range one)
+    //the relative fixes of the kept sections against the layout (pass 2 never
+    //meets an out-of-range one)
     A <- #(BL_V_RELBOT);
     while(A < BL_REFSEND)
     {
         S <- blink_sec(peek8(A));
-        if((peek8(S + BL_S_FLG) & BL_F_KEPT) && (blink_tsec(peek8(S + BL_S_MOD), #(A + 4)) != BL_NONE))
+        if((peek8(S + BL_S_FLG) & BL_F_KEPT) &&
+            (blink_tsec(peek8(S + BL_S_MOD), #(A + 4)) != BL_NONE))
         {
             blink_rel(A, BL_REC);
         }
@@ -1047,7 +1089,8 @@ byte blink_owrite(byte sectors)
         blink_leave(entry, drive);
         if(done != sectors)
         {
-            blink_fail("disc full: cannot write &.PRG", 0, #(BL_V_NAME), 0, 0, 0);
+            blink_fail("disc full: cannot write &.PRG", 0, #(BL_V_NAME),
+                0, 0, 0);
         }
     }
     poke16(BL_V_OPOS, 0);
@@ -1081,7 +1124,8 @@ byte blink_oput(word P, word n)
 
 byte blink_patch(byte tag, word P, word a, word p, byte mi, word t)
 {
-    //applies one fix at P: target address a, placeholder address p (blink.py _patch, G5 sign-magnitude)
+    //applies one fix at P: target address a, placeholder address p (blink.py
+    //_patch, G5 sign-magnitude)
     word d;
     word limit;
     word value;
@@ -1126,7 +1170,8 @@ byte blink_patch(byte tag, word P, word a, word p, byte mi, word t)
     {
         if(P)
         {
-            blink_fail("relative jump to ^ out of range (used by module %)", mi, t, 0, 0, 0);
+            blink_fail("relative jump to ^ out of range (used by module %)", mi,
+                t, 0, 0, 0);
         }
         return 1;
     }
@@ -1148,7 +1193,8 @@ byte blink_patch(byte tag, word P, word a, word p, byte mi, word t)
 
 byte blink_fixes(byte tag, byte mi, word pbase)
 {
-    //applies the fix record in BL_REC to the CODE record in BL_CODE, placed at address pbase
+    //applies the fix record in BL_REC to the CODE record in BL_CODE, placed at
+    //address pbase
     byte len;
     byte i;
     byte o;
@@ -1175,7 +1221,8 @@ byte blink_fixes(byte tag, byte mi, word pbase)
 
 byte blink_emit(byte mi, byte only)
 {
-    //pass 2 for module mi: writes section only, or (only = BL_NONE) every placed section but the entry and F_main's
+    //pass 2 for module mi: writes section only, or (only = BL_NONE) every
+    //placed section but the entry and F_main's
     word M;
     word S;
     word soff;
@@ -1236,7 +1283,8 @@ byte blink_emit(byte mi, byte only)
                 {
                     if(only = BL_NONE)
                     {
-                        out <- (cur != peek8(BL_V_ENTRY)) && (cur != peek8(BL_V_MAIN));
+                        out <- (cur != peek8(BL_V_ENTRY)) &&
+                            (cur != peek8(BL_V_MAIN));
                     }
                     else
                     {
@@ -1270,7 +1318,8 @@ byte blink_emit(byte mi, byte only)
 
 byte blink_pass2()
 {
-    //creates NAME.PRG and writes the image; a failed write deletes the partial file
+    //creates NAME.PRG and writes the image; a failed write deletes the partial
+    //file
     byte entry;
     byte drive;
     byte result;
@@ -1284,16 +1333,21 @@ byte blink_pass2()
 
     drive <- peek8(BL_V_DRIVE);
     entry <- blink_enter(drive);
-    result <- bdio_fcreate(BL_OUT, BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE | BDIO_FILE_ATTRIB_EXEC);
-    //the gap bdio_fcreate chose: its first sector is the new entry's, the next free one is in FREETRACK/FREESECT
+    result <- bdio_fcreate(BL_OUT, BDIO_FILE_ATTRIB_READ |
+        BDIO_FILE_ATTRIB_WRITE | BDIO_FILE_ATTRIB_EXEC);
+    //the gap bdio_fcreate chose: its first sector is the new entry's, the next
+    //free one is in FREETRACK/FREESECT
     pos <- #(BDIO_VAR_FCAT_GAPEND);
-    gap <- ((pos >> 8) << 4) + (pos & 0x0f) + 1 - ((peek8(BDIO_VAR_FCAT_FREETRACK) << 4) + peek8(BDIO_VAR_FCAT_FREESECT));
+    gap <- ((pos >> 8) << 4) + (pos & 0x0f) + 1 -
+        ((peek8(BDIO_VAR_FCAT_FREETRACK) << 4) +
+        peek8(BDIO_VAR_FCAT_FREESECT));
     blink_leave(entry, drive);
     need <- ((#(BL_V_SIZE)) + 127) >> 7;
     if(result = BDIO_FCREATE_FNAME_FOUND)
     {
         //an existing NAME.PRG is never touched
-        return blink_fail("&.PRG exists, delete it first", 0, #(BL_V_NAME), 0, 0, 0);
+        return blink_fail("&.PRG exists, delete it first", 0, #(BL_V_NAME),
+            0, 0, 0);
     }
     if(result != BDIO_FCREATE_OK)
     {
@@ -1305,7 +1359,9 @@ byte blink_pass2()
     }
     if(gap < need)
     {
-        blink_fail("disc full: &.PRG needs @ sectors, the largest free gap is @", 0, #(BL_V_NAME), need, gap, 0);
+        blink_fail("disc full: &.PRG needs @ sectors, "
+            "the largest free gap is @",
+            0, #(BL_V_NAME), need, gap, 0);
     }
     else
     {

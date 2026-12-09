@@ -112,7 +112,8 @@ byte pre_same(word Pa, word Pb, word len)
 byte pre_isplain(byte char)
 {
     //TRUE for a character that pre_expand copies as it is, one by one
-    if((char = 0) || (char = PRE_CH_QUOTE) || (char = PRE_CH_DQUOTE) || (char = '/'))
+    if((char = 0) || (char = PRE_CH_QUOTE) || (char = PRE_CH_DQUOTE) ||
+        (char = '/'))
     {
         return FALSE;
     }
@@ -146,7 +147,8 @@ byte pre_isname(word Pname, word len)
 
 byte pre_say(word Pctx, byte warning, word Ptext, word Pextra, word extraLen)
 {
-    //prints the diagnostic Ptext followed by extraLen characters of Pextra for the current line
+    //prints the diagnostic Ptext followed by extraLen characters of Pextra for
+    //the current line
     word Pline;
     word len;
 
@@ -230,7 +232,8 @@ byte pre_emit(word Pctx, word Psrc, word len)
 
 byte pre_expand(word Pctx, word Ptext)
 {
-    //whole-identifier replacement outside strings, char literals and // comments (#19, no asm exception)
+    //whole-identifier replacement outside strings, char literals and //
+    //comments (#19, no asm exception)
     word Pend;
     word Pentry;
     byte char;
@@ -241,7 +244,8 @@ byte pre_expand(word Pctx, word Ptext)
     while(char)
     {
         Pend <- Ptext + 1;
-        if((char = PRE_CH_QUOTE) && peek8(Ptext + 1) && (peek8(Ptext + 2) = PRE_CH_QUOTE))
+        if((char = PRE_CH_QUOTE) && peek8(Ptext + 1) &&
+            (peek8(Ptext + 2) = PRE_CH_QUOTE))
         {
             //char literal: may hold a quote or a slash
             Pend <- Ptext + 3;
@@ -273,7 +277,8 @@ byte pre_expand(word Pctx, word Ptext)
                 {
                     if(pre_isident(char))
                     {
-                        //an identifier or a number (a token starting with a digit is skipped whole)
+                        //an identifier or a number (a token starting with a
+                        //digit is skipped whole)
                         while(pre_isident(peek8(Pend)))
                         {
                             Pend <- Pend + 1;
@@ -285,7 +290,8 @@ byte pre_expand(word Pctx, word Ptext)
                         }
                         if(Pentry)
                         {
-                            pre_emit(Pctx, pre_entvalue(Pentry), peek8(Pentry + 1));
+                            pre_emit(Pctx, pre_entvalue(Pentry),
+                                peek8(Pentry + 1));
                         }
                         else
                         {
@@ -319,7 +325,8 @@ byte pre_expand(word Pctx, word Ptext)
 
 byte pre_directive(word Pctx, word Ptext)
 {
-    //the PRE_D_ code of the line; stores the directive word and the text after it in the context
+    //the PRE_D_ code of the line; stores the directive word and the text after
+    //it in the context
     word Pword;
     word Pend;
     word len;
@@ -403,7 +410,8 @@ byte pre_define(word Pctx)
     Pentry <- pre_lookup(Pctx, Pname, nameLen);
     if(Pentry)
     {
-        if((peek8(Pentry + 1) = valueLen) && pre_same(Pvalue, pre_entvalue(Pentry), valueLen))
+        if((peek8(Pentry + 1) = valueLen) &&
+            pre_same(Pvalue, pre_entvalue(Pentry), valueLen))
         {
             return PRE_OK;
         }
@@ -439,7 +447,8 @@ byte pre_link(word Pctx)
 
     Pname <- pre_skipblanks(#(Pctx + PRE_C_ARGS));
     nameLen <- pre_wordend(Pname) - Pname;
-    if((pre_isname(Pname, nameLen) = 0) || peek8(pre_skipblanks(Pname + nameLen)))
+    if((pre_isname(Pname, nameLen) = 0) ||
+        peek8(pre_skipblanks(Pname + nameLen)))
     {
         return pre_malformed(Pctx);
     }
@@ -450,7 +459,8 @@ byte pre_link(word Pctx)
 
 byte pre_hex(word Pctx)
 {
-    //the hex value after #code / #heap / #codelimit into the context: PRE_OK or PRE_ERR (printed)
+    //the hex value after #code / #heap / #codelimit into the context: PRE_OK or
+    //PRE_ERR (printed)
     word Ptext;
     word value;
     byte digits;
@@ -458,7 +468,8 @@ byte pre_hex(word Pctx)
     byte running;
 
     Ptext <- pre_skipblanks(#(Pctx + PRE_C_ARGS));
-    if((peek8(Ptext) = '0') && ((peek8(Ptext + 1) = 'x') || (peek8(Ptext + 1) = 'X')))
+    if((peek8(Ptext) = '0') &&
+        ((peek8(Ptext + 1) = 'x') || (peek8(Ptext + 1) = 'X')))
     {
         Ptext <- Ptext + 2;
     }
@@ -514,7 +525,8 @@ byte pre_hex(word Pctx)
 
 byte pre_include(word Pctx)
 {
-    //#include [A:|B:]NAME.EXT: pushes the file into RDR; PRE_OK, PRE_ERR (printed) or, in object mode, PRE_EV_LINK
+    //#include [A:|B:]NAME.EXT: pushes the file into RDR; PRE_OK, PRE_ERR
+    //(printed) or, in object mode, PRE_EV_LINK
     word Pname;
     word Pend;
     word Pcat;
@@ -559,7 +571,8 @@ byte pre_include(word Pctx)
         Pname <- Pname + 2;
     }
 
-    //NAME.EXT to the 11-character catalog name: 1..8 name characters, 0..3 extension characters, upper case
+    //NAME.EXT to the 11-character catalog name: 1..8 name characters, 0..3
+    //extension characters, upper case
     Pcat <- Pctx + PRE_C_INCNAME;
     mfill(Pcat, 11, ' ');
     poke8(Pcat + 11, 0);
@@ -600,9 +613,11 @@ byte pre_include(word Pctx)
         return pre_malformed(Pctx);
     }
 
-    //object mode: X.b reads X.h, and the link X is reported once the header is pushed
+    //object mode: X.b reads X.h, and the link X is reported once the header is
+    //pushed
     link <- 0;
-    if(peek8(Pctx + PRE_C_OBJ) && (stemLen != 0) && (peek8(Pcat + 8) = 'B') && (peek8(Pcat + 9) = ' ') && (peek8(Pcat + 10) = ' '))
+    if(peek8(Pctx + PRE_C_OBJ) && (stemLen != 0) && (peek8(Pcat + 8) = 'B') &&
+        (peek8(Pcat + 9) = ' ') && (peek8(Pcat + 10) = ' '))
     {
         poke8(Pcat + 8, 'H');
         link <- 1;

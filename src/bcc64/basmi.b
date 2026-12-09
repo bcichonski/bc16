@@ -124,7 +124,8 @@ byte basmi_wopen(word Pctx, byte drive, word Pcatname)
 
     entry <- basmi_enter(drive);
     bdio_fdelete(Pctx + BAI_C_NAME);
-    result <- bdio_fcreate(Pctx + BAI_C_NAME, BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE);
+    result <- bdio_fcreate(Pctx + BAI_C_NAME,
+        BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE);
     handle <- BDIO_FOPEN_FNAME_NOTFOUND;
     if(result = BDIO_FCREATE_OK)
     {
@@ -226,7 +227,8 @@ byte basmi_wend(word Pctx)
     total <- peek8(Pctx + BAI_C_LEN) + 2;
     drive <- peek8(Pctx + BAI_C_DRIVE);
     entry <- basmi_enter(drive);
-    done <- bdio_fbinbufwrite(peek8(Pctx + BAI_C_HANDLE), Pctx + BAI_C_KIND, total);
+    done <- bdio_fbinbufwrite(peek8(Pctx + BAI_C_HANDLE),
+        Pctx + BAI_C_KIND, total);
     basmi_leave(entry, drive);
     if(done != total)
     {
@@ -325,7 +327,8 @@ byte basmi_ropen(word Pctx, byte drive, word Pcatname)
 
 byte basmi_rnext(word Pctx)
 {
-    //reads the next record into the payload buffer; returns its kind, 0 after an error
+    //reads the next record into the payload buffer; returns its kind, 0 after
+    //an error
     byte entry;
     byte drive;
     byte kind;
@@ -344,7 +347,8 @@ byte basmi_rnext(word Pctx)
     len <- peek8(Pctx + BAI_C_LEN);
     if((got = 2) && len)
     {
-        got <- bdio_fbinbufread(peek8(Pctx + BAI_C_HANDLE), Pctx + BAI_C_PAY, len);
+        got <- bdio_fbinbufread(peek8(Pctx + BAI_C_HANDLE),
+            Pctx + BAI_C_PAY, len);
         if(got != len)
         {
             got <- 0;
@@ -377,7 +381,8 @@ byte basmi_rleft(word Pctx)
 
 byte basmi_rbytes(word Pctx, word Pdest, word n)
 {
-    //copies n payload bytes to Pdest; a read past the end of the payload copies nothing and returns 0
+    //copies n payload bytes to Pdest; a read past the end of the payload copies
+    //nothing and returns 0
     byte pos;
 
     pos <- peek8(Pctx + BAI_C_POS);
