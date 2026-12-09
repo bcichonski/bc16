@@ -538,6 +538,7 @@ byte pre_include(word Pctx)
     byte result;
     byte stemLen;
     byte link;
+    byte again;
     word Pstem;
 
     Pname <- pre_skipblanks(#(Pctx + PRE_C_ARGS));
@@ -613,8 +614,9 @@ byte pre_include(word Pctx)
         return pre_malformed(Pctx);
     }
 
-    //object mode: X.b reads X.h, and the link X is reported once the header is
-    //pushed
+    //object mode: X.b reads X.h (link 1), and the link X is reported once the
+    //header is pushed; with no X.h, X.b is a part of the module (C31, link 2):
+    //read, no link
     link <- 0;
     if(peek8(Pctx + PRE_C_OBJ) && (stemLen != 0) && (peek8(Pcat + 8) = 'B') &&
         (peek8(Pcat + 9) = ' ') && (peek8(Pcat + 10) = ' '))
@@ -623,20 +625,36 @@ byte pre_include(word Pctx)
         link <- 1;
     }
 
-    result <- rdr_push(Pctx, drive, Pcat);
-    if((result = RDR_NOTFOUND) && (explicit = 0) && (drive != BDIO_DRIVEA))
+    again <- 1;
+    while(again)
     {
-        result <- rdr_push(Pctx, BDIO_DRIVEA, Pcat);
+        result <- rdr_push(Pctx, drive, Pcat);
+        if((result = RDR_NOTFOUND) && (explicit = 0) && (drive != BDIO_DRIVEA))
+        {
+            result <- rdr_push(Pctx, BDIO_DRIVEA, Pcat);
+        }
+        again <- 0;
+        if((result = RDR_NOTFOUND) && (link = 1))
+        {
+            poke8(Pcat + 8, 'B');
+            link <- 2;
+            again <- 1;
+        }
     }
     if(result = RDR_NOTFOUND)
     {
+        if(link)
+        {
+            //neither X.H nor X.B: the error names X.H, as before C31
+            poke8(Pcat + 8, 'H');
+        }
         rdr_notfound(Pctx, Pcat);
     }
     if(result != RDR_OK)
     {
         return PRE_ERR;
     }
-    if(link)
+    if(link = 1)
     {
         memcpy(Pstem, Pctx + PRE_C_LINE, stemLen);
         poke8(Pctx + PRE_C_LINE + stemLen, 0);

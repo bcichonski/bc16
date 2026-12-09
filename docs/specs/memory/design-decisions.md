@@ -236,6 +236,37 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   every G15 record, so BOF v1 does not change for two-pass `--obj`. Keeping `F_main` as a root until #121 costs nothing once the
   entry calls it, and keeps an assembly-only program linkable now.
 
+### G18. The bcOS ROM is linked from an `.org` main object and relocatable modules (#252)
+- **Purpose:** keep every bcOS source small enough for a TextEd file (255 sectors, aim 200; D16), so the ROM sources can go to
+  a source disc, while the ROM `bcos_v1_2_0.b81` stays byte-identical.
+- **Rationale:** the owner chose `.o` modules for bcOS (#252 A5) over pasted parts. `bcos.basm` is the main source: an absolute
+  `.org 0x0000` file holding the contract (`os_start`, `os_metacall`, `os_metatab`, `os_bdiocall_slot`, `os_vartab`, the
+  `.def bdos_bootaddr` and the contract `.assert`s), and it names the modules by `#link`. The modules are relocatable and keep
+  the old source order, so the layout and every encoded reference stay the same.
+- **Usage:**
+  - **sources:** `src/bc81asmc/bcOS/bcos.basm` + `bcoslib.basm` (data, print/read/parse/string routines), `bcostape.basm`
+    (tape), `bcosmem.basm` (16-bit compares, memory fill/copy), `bcoscmd.basm` (monitor commands), `bcosmon.basm` (`os_call`,
+    start-up, FDD boot, prompt, parser, variables, `user_mem`, the last byte). Names are `bcos` + a content word, never ending in
+    `a` (the `*a.basm` B library module convention); module order = the `#link` order of `bcos.basm`. A label used by another
+    file is `.global` in its own file and `.extern` in the user; the contract labels of `bcos.basm` are `.global` so the map
+    and the link-time asserts see them;
+  - **build:** `./buildos` runs `python3 bcos_rom.py` (`src/bcos_rom.py`, the one ROM helper for the build and the tests):
+    `bc81asmc --obj` for every source, then `blink.py --rom bcos --out bcos_v1_2_0.b81 --map bcos.map --assert-file bcos.basm`
+    (ROM link mode: no `RUNTIME`, no dead-code elimination, the image from the main object's `.org` section, then every module
+    section in module order; host only, BLINK has no ROM mode, #252 D-13);
+  - **contract checks:** the asserts that name only `bcos.basm`'s labels are checked by `--obj` already; one that names a
+    module's label (`user_mem <= 0x0d80`) is a warning there and is checked by `--assert-file` at link. Any failed assert fails
+    the link and writes no ROM;
+  - **joined flat text (D-14):** `bcos_rom.joined_text()` is `bcos.basm`, then each module in link order, with `#link` lines
+    turned into comments. `.global`/`.extern` emit nothing flat, so it assembles flat to the ROM bytes. The build writes
+    `bcos.lst` as its listing and fails (removing the ROM) if those bytes differ from the linked image. Tests that read or edit
+    the ROM text use it; tests of the build itself use `bcos_rom.build()` on a temp copy (`copy_sources`);
+  - **map:** `bcos.map` comes from the link and holds the globals only (the contract labels, every cross-file label, `__end`);
+    `scripts/check_memory_map.py` reads org, end, `os_metacall`, `os_metatab` and `user_mem` there. Local labels are in `bcos.lst`.
+- **Trade-offs:** six files and `.global`/`.extern` lists instead of one file; `bcos.map` no longer lists every local label (use
+  `bcos.lst`). The flat assembly of the joined text is a second assembly per build (about a second), kept as a free cross-check
+  and to keep the whole-ROM listing.
+
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
 ### E1. One device class per peripheral, one fixed port each
@@ -983,8 +1014,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - each function defined in the main source file is `F_name`, exported with `.global`. **Include rule (#126):** with `--obj`,
     `#include X.b` (in the main file or in any header it includes) reads `X.h` from the folder of `X.b` instead and adds `X`
     to the `#link` list (first-seen order, no repeats, interleaved with explicit `#link` lines in the order met), so the
-    object gets a `de X` record. A missing `X.h` is an error: `object mode: #include X.b needs X.h`, exit 1, no `.o`; there is
-    no fallback to pasting the body. `#include X.h` is textual, the main file is never rewritten (so `bc --obj X.b` compiles a
+    object gets a `de X` record. A `.b` with no `X.h` is not a library but a part of the module and is pasted (C31, #252,
+    which replaced the "needs X.h" error); neither file is an error. `#include X.h` is textual, the main file is never rewritten (so `bc --obj X.b` compiles a
     library and exports its functions), and flat mode still pastes the `.b`. This replaces #121's private copies (its D3a): no
     library function is compiled into a program module, each exists once in `X.o`;
   - a prototype without a body, and any other referenced label, is `.extern`; a referenced runtime `.def` constant (such as
@@ -1521,6 +1552,26 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     the `bcc64/bcc` row of `src/bc/code_size.csv` records it (A2).
 - **Consequences:** `docs/03-compiler.md` (Literals, Operators, Token stream) and `docs/06-bcc64.md` (BCC section) describe the join;
   the "BCC cannot receive a longer string" note of C29 and of the D17 text is superseded by the BCC length check.
+
+### C31. Part files: in object mode `#include X.b` with no `X.h` pastes `X.b` as a part of the module (#252)
+- **Purpose:** a source file on the BC64 source discs is at most 255 sectors (the 1-byte catalog length), so the big modules
+  (`bdio.b`, `blink.b`, `bcc2.b`, …) must be read from several files while each stays one module with the same object.
+- **Decision (owner, #252, 2026-12-09):** split by files with `#include .b` first, new `.o` modules only where that fails.
+  "Read `X.h` and link `X.o`" stays for a library (C13 unchanged).
+- **Usage:**
+  - in object mode (`bc --obj`, `--ir`, `--tok`), `#include X.b`: `X.h` exists in the main file's folder → C13 (read `X.h`,
+    link `X`); no `X.h` but `X.b` → paste `X.b` at that line as a **part**: no link, its lines count as the main file's, so
+    its functions are global (`.global F_name`, IR `FUNC` global) and `main` may be in it; neither → error
+    `object mode: #include X.b: neither X.h nor X.b found`, exit 1, no output;
+  - a part may include headers and other parts; an include cycle is an error (`#include cycle through X.b`);
+  - `--tok`: a part's tokens carry its own `FILE X.B` marker and line numbers (as a header's), and no `LINK`;
+  - flat mode is unchanged (it already pastes every `.b`);
+  - part names: logical, each named for its content with the tool prefix kept (`bdiocat.b`, `blinklay.b`, `bcc2expr.b`, …), cut at a logical boundary in the existing function order, no `.h`, not ending in `a` (asm-module convention); the stem stays a valid disc name (≤ 8 characters);
+  - the BC64 tools (PRE object mode, BCC2) follow the same rule, so BCC writes the same `.TOK` as `bc --tok` (C26); when
+    neither file exists, PRE keeps its not-found error naming `X.H`.
+- **Rationale:** keeps the owner's `#include .b` spelling; a header marks a library, so no existing build changes, and a
+  split source builds byte-identical objects (the preprocessed text equals the one file).
+- **Related:** C13 (object-mode include rule), C25 (token stream), C26 (BCC identity), D16 (TextEd sources).
 
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
@@ -2120,3 +2171,33 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `cal af`, `jmp t, af`, `jrx t, a` and `jrx t, f` are `cannot encode` diagnostics that give the reason and suggest a pair; any other non-pair (`cal ssci`, `jmp z, aci`) reports `'ssci' is not a pair for cal (use csci, dsdi or sssi)`, and `jrx z, pc` reports `'pc' is not a register of a pair for jrx (...)`. The check runs before any byte is emitted, and assembly goes on (`docs/02-assembler.md`, Errors);
   - BASM applies the same rule (its generic `bad operand` message).
 - **Trade-offs:** no CPU change: a hand-encoded `A0 10`, `60 01` or `E2 81` still runs, so only the assembler refuses to produce it. No repo source used the rejected forms, so no program changes bytes.
+
+### A17. `#include X.basm` pastes the assembler lines of a part (#252)
+- **Purpose:** a source file on the BC64 source discs is at most 255 sectors (the 1-byte catalog length), so the host-built
+  ROM source `bcos.basm` must be read from several files (a main file + parts) while it stays one program with the same
+  bytes.
+- **Rationale:** the issue asks for "several files joined by bc81asmc"; BASM on the BC64 gets the same rule (BC64 side below,
+  owner: parity). Only the `.basm` extension pastes, so every header include (B headers,
+  A13) keeps its rules and no existing build changes (with no `.basm` include, every output is byte-identical).
+- **Usage:**
+  - `#include NAME.basm` in the main file or in a part pastes the lines of `NAME.basm` (looked up in the main file's
+    folder, like headers) right after the include line, which is blanked to `;` as any directive; the pasted lines are
+    assembled exactly as if written there (labels, `.def`, `.assert`, `#define`, `#link`, `#code` work across files);
+  - a part may include headers and other parts; an include cycle and a missing part are errors at the include line;
+    a `.basm` included from a header is read as a header (a body line there is still an error);
+  - the parser text is the main file with the parts pasted in; `bc81asmc_pre.LineMap` maps each parser line back to
+    its file and line, so a diagnostic in a part reports `part.basm:line:col` with the part's line, a message that
+    names another line says `line L of part.basm`, and a main-file line keeps its own number;
+  - the `.lst` shows each line once, in reading order (the include line, then the part's lines); the `.map` is
+    unchanged;
+  - `bc81asmc_pre.expand_source(path)` returns the whole text (every part in place of its include line), which
+    assembles to the same bytes; tests that read the ROM source as one text use it.
+- **Trade-offs:** a define, `#link` and `.lst` row are numbered by parser line internally; only diagnostics are
+  translated back, so code that reads `context.line_records` sees parser lines.
+- **BC64 side (BASM, #252 T8):** BASM pass 1 (`src/bcc64/basm.b`) has the same rule: an included `NAME.BAS` is a part,
+  its lines are assembled as if written in place (labels, `.def`, `#link`, `#code`/`#heap`/`#codelimit` across files),
+  and every other include keeps the header rule (`unexpected line in a header`); a part included from a header is read
+  as a header (`basm_inhdr` checks every file below the main file on the RDR include stack). The include line names
+  `NAME.bas` (3-character catalog extension) where the host names `NAME.basm`; otherwise the same files give a
+  byte-identical `.o` (`src/tests/test_e2e_basm_parts.py`). RDR opens at most 3 files (main + 2 levels); a diagnostic
+  names the part and its own line (`PART.BAS:2: error: …`), as RDR does for any include. Cost: 138 bytes of BASM.PRG.

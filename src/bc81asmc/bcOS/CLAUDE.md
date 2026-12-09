@@ -6,13 +6,19 @@ table. `bcos.md` holds the short notes and error codes.
 ## Build (from `src/`)
 
 ```bash
-python3 bc81asmc/bc81asmc.py --verbose bc81asmc/bcOS/bcos.basm             # -> bcos.btap
-python3 ftool.py btap2bin bc81asmc/bcOS/bcos.btap bc81asmc/bcOS/bcos_v1_2_0.b81
-# or ./buildos, which also rebuilds the bdos boot loader and shell
+python3 bcos_rom.py      # -> bcos_v1_2_0.b81, bcos.map, bcos.lst (and the .o files)
+# or ./buildos, which runs it and also rebuilds the bdos boot loader and shell
 ```
 
+The ROM is linked from modules (G18, #252): `bcos.basm` is the `.org 0x0000` main file (vectors, `os_metacall`,
+`os_metatab`, `os_bdiocall_slot`, `os_vartab`, the contract asserts) and names the modules by `#link`, in image order:
+`bcoslib`, `bcostape`, `bcosmem`, `bcoscmd`, `bcosmon`. `src/bcos_rom.py` assembles each with `bc81asmc --obj`, links them
+with `blink.py --rom` (asserts of `bcos.basm` checked at link) and checks that the flat assembly of the joined text
+(`bcos_rom.joined_text()`, listed as `bcos.lst`) gives the same bytes. Tests that need the ROM text or the ROM use
+`bcos_rom` (`joined_text()`, `build()` on a `copy_sources()` temp copy).
+
 `bcos_v1_2_0.b81` is the ROM image that `./run` uses, and a build output: ignored by git, made by
-`./buildos`. `bcos.btap` is a build output and is ignored by git too. The older ROMs are gone
+`./buildos`. The objects, `bcos.map` and `bcos.lst` are build outputs and are ignored by git too. The older ROMs are gone
 from the tree: the bc32 ROM (v1.1.1) ships in the `bc32-v1.0` release zip.
 
 ## Rules
@@ -28,15 +34,20 @@ from the tree: the bc32 ROM (v1.1.1) ships in the `bc32-v1.0` release zip.
   The fixed addresses `os_metacall = 0x0008` and `os_metatab = 0x000c` are hard-coded in
   `boot.basm` and `bdosh.b`, so code in front of them must not change size. `bcos.basm` asserts
   both addresses, so a move fails the ROM build.
+- A label used by another file is `.global` where it is defined and `.extern` where it is used (add both when a routine
+  starts calling into another module). Keep each module a TextEd file: at most 80 characters per line and at most 255
+  sectors (aim 200); split a module that grows past that into another `bcos<word>.basm` and `#link` it in order.
+  New code goes into the module where it belongs; the module order is the image order, so moving code changes the ROM.
 - Each routine's header comment lists its IN/OUT registers. Callers rely on which
   registers are preserved, so update the header when the register use changes.
 - The image ends at `0x0d39` (`user_mem` is `0x0d38`). bdos variables start at `0x0d80`, so
   bcOS can grow only by about 70 bytes before bdos addresses have to move. `bcos.basm` asserts
-  `user_mem <= 0x0d80`, so a bigger image fails the ROM build instead of breaking bdos silently.
+  `user_mem <= 0x0d80` (checked by the link, `user_mem` is in `bcosmon.basm`), so a bigger image fails the ROM build
+  instead of breaking bdos silently.
 - The boot sequence (`os_init` → `os_boot`) loads track 0 sector 0 to `bdos_bootaddr`
   (`0x0e00`). That must match `.org` in `src/bdos/boot.basm`.
-- The file has CRLF line endings. After an edit that should only touch comments, check that
-  the output is unchanged: assemble before and after, then `cmp` the two `.btap` files.
+- The files have CRLF line endings. After an edit that should only touch comments, check that
+  the output is unchanged: build before and after, then `cmp` the two `bcos_v1_2_0.b81` files.
 - There is no "always" condition. Unconditional jumps set Z with `xor a` (where the flags are not
   already known), then use `jmr z, …` (±127 bytes) or `jrx z, :label` (any distance, 4 bytes).
   `.mv csci, :label` + `jmp z, csci` is used only where the target is computed or the 8-byte

@@ -12,18 +12,21 @@
 // Pass 2 (basm2) turns NAME.BAI into NAME.O. The format of the .BAI is in
 // basmi.h.
 //
-// Each line of the main file: the ; comment is cut (not inside '...'), a blank
+// Each line of the main file or of a part (an included NAME.BAS, pasted as if
+// written in place, A17): the ; comment is cut (not inside '...'), a blank
 // line is skipped, then an optional
 // "label:", a mnemonic or directive and its operands. The operands are parsed
 // into typed slots (BASM_OPS) and the
 // (mnemonic, operand shapes) pair is looked up in the form table of basm_match,
 // which gives the form id of
 // bc8183_isa.FORMS or the directive kind of the STMT record. A line of an
-// included file (a B header) may only be
+// included file that is not a part (a B header), or of a part included from
+// a header, may only be
 // blank, a // comment or a byte / word prototype; it is skipped. .assert is a
 // BAI_D_ASSERT statement
 // (left, right, operator index, text; pass 2 evaluates it).
-// #link gives a NEED record and #code / #heap / #codelimit of the main file an
+// #link gives a NEED record and #code / #heap / #codelimit of the main file
+// or a part an
 // ADDR record (in a header it is an error).
 //
 // Form table (basm_match): entries of 4 characters, grouped by mnemonic ('A' +
@@ -112,5 +115,6 @@ byte basm_fits(word Pcode, word Pop)
 byte basm_match(byte mn, byte nops)
 byte basm_strip(word P)
 byte basm_header(word Ppre, word P)
+byte basm_inhdr(word Ppre)
 byte basm_line(word Ppre)
 byte basm_pass(byte drive)

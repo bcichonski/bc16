@@ -23,6 +23,8 @@ import code_size  # noqa: E402
 ROOT = check_memory_map.ROOT
 ASM = os.path.join(ROOT, "src", "bc81asmc", "bc81asmc.py")
 BC = os.path.join(ROOT, "src", "bc", "bc.py")
+sys.path.insert(0, os.path.join(ROOT, "src"))
+import bcos_rom  # noqa: E402  (the ROM: bcos.basm and its modules, linked; G18)
 
 
 def map_text(org, end, symbols):
@@ -51,6 +53,12 @@ def run(command, cwd):
                                stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     if completed.returncode != 0:
         raise RuntimeError("%s failed: %s %s" % (command, completed.stdout, completed.stderr))
+
+
+def build_rom(bcos_dir):
+    build = bcos_rom.build(bcos_dir)
+    if not build.ok:
+        raise RuntimeError("bcos_rom build failed: %s" % build.text)
 
 
 def build_program(tmp_bdos, name):
@@ -204,14 +212,12 @@ class FreshBuild(unittest.TestCase):
         for name in os.listdir(src_bdos):
             if name.endswith((".b", ".h")) or name == "boot.basm":
                 shutil.copyfile(os.path.join(src_bdos, name), os.path.join(bdos_dir, name))
-        shutil.copyfile(os.path.join(ROOT, "src", "bc81asmc", "bcOS", "bcos.basm"),
-                        os.path.join(bcos_dir, "bcos.basm"))
+        bcos_rom.copy_sources(bcos_dir)
         programs = sorted(key[len("bdos/"):] for key in code_size.discover(ROOT) if key.startswith("bdos/"))
         self.assertIn("bdos", programs)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            jobs = [pool.submit(run, [sys.executable, ASM, "--map", os.path.join(bcos_dir, "bcos.map"),
-                                      os.path.join(bcos_dir, "bcos.basm")], bcos_dir),
+            jobs = [pool.submit(build_rom, bcos_dir),
                     pool.submit(run, [sys.executable, ASM, "--map", os.path.join(bdos_dir, "boot.map"),
                                       os.path.join(bdos_dir, "boot.basm")], bdos_dir)]
             jobs += [pool.submit(build_program, bdos_dir, name) for name in programs]

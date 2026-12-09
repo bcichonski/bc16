@@ -1,19 +1,31 @@
 # bcOS: the ROM operating system
 
 bcOS is the "ROM" monitor the BC64 starts from. It is written in assembly
-(`src/bc81asmc/bcOS/bcos.basm`, about 1.6k lines), is loaded at `0x0000`, and is about
+(`src/bc81asmc/bcOS/bcos.basm` and five modules, about 1.6k lines), is loaded at `0x0000`, and is about
 3.4 KB. The current version is **1.2** (`bcos.basm` header: 1.2.20241102), built for the
 bc8183 CPU.
 
 | File | Contents |
 |---|---|
-| `bcos.basm` | source |
-| `bcos.btap` | assembled tape image (build output, ignored by git) |
+| `bcos.basm` | main source: an `.org 0x0000` file with the start vector, `os_metacall`, `os_metatab`, `os_bdiocall_slot`, `os_vartab` and the contract `.assert`s; names the modules by `#link` (G18) |
+| `bcoslib.basm` | module: the data (banner, prompts, help, messages) and the print, read, parse, word, `fatal`/`error`, format and string routines (`os_metatab` `#00`-`#18`) |
+| `bcostape.basm` | module: the tape recorder routines (`#19`-`#1e`) |
+| `bcosmem.basm` | module: the removed `mul16`/`div16`, the 16-bit compares, memory fill and copy (`#1f`-`#23`, `#31`-`#33`) |
+| `bcoscmd.basm` | module: the monitor commands `d p w x s l r e` (`#24`-`#2b`) |
+| `bcosmon.basm` | module: `os_call`, start-up, FDD boot, prompt, command parser, the variables and `user_mem` (the last byte) |
+| `bcos.o`, `bcos<word>.o` | the objects (`bc81asmc --obj`; build outputs, ignored by git) |
+| `bcos.map` | symbol map of the link (`blink.py --rom --map`: the global labels, `__end`; build output) |
+| `bcos.lst` | listing of the joined flat text (every source in link order; build output) |
 | `bcos_v1_2_0.b81` | raw ROM image used by `./run`; a build output (ignored by git, made by `./buildos`). The older ROMs are gone from the tree (the bc32 ROM, v1.1.1, ships in the `bc32-v1.0` release zip) |
 | `bcos.md` | short feature notes, command list and error codes |
 
-To build: `./buildos` from `src/` assembles bcOS, converts it with
-`ftool btap2bin` → `bcos_v1_2_0.b81`, and then builds the bdos boot loader and shell.
+To build: `./buildos` from `src/` runs `python3 bcos_rom.py` (G18), then builds the bdos boot loader and shell.
+`bcos_rom.py` assembles `bcos.basm` and each module with `bc81asmc --obj`, links the ROM with
+`blink.py --rom bcos --out bcos_v1_2_0.b81 --map bcos.map --assert-file bcos.basm` (module order = the `#link` order,
+no dead-code elimination, so the layout is the source order), and flat-assembles the joined text (`bcos.basm`, then the
+modules, `#link` lines as comments) into the listing `bcos.lst`; the build fails if those bytes differ from the linked ROM.
+Each source stays a TextEd file (80 characters per line, at most 255 sectors). A label used by another file is
+`.global` where it is defined and `.extern` where it is used. Keep the CRLF line endings.
 
 ## Version history
 
@@ -108,7 +120,7 @@ it just before the call.
 | … | strings, routines, variables |
 | `0x0d38` | `user_mem`: end of the image (`0x0d39`), start of free RAM |
 
-`bcos.basm` asserts these addresses at build time: `:os_metacall = 0x0008`, `:os_metatab = 0x000c`, `:os_bdiocall_slot = 0x007a` (the label on table entry `0x37`), `:os_vartab = 0x007c` (guards the table length) and `:user_mem <= 0x0d80`. A moved address, or an image past `0x0d80`, fails the ROM build.
+`bcos.basm` asserts these addresses at build time (the `--obj` step checks its own labels, the link checks `user_mem`, a module's label): `:os_metacall = 0x0008`, `:os_metatab = 0x000c`, `:os_bdiocall_slot = 0x007a` (the label on table entry `0x37`), `:os_vartab = 0x007c` (guards the table length) and `:user_mem <= 0x0d80`. A moved address, or an image past `0x0d80`, fails the ROM build.
 
 ### Function table
 

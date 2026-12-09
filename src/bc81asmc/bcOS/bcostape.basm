@@ -1,0 +1,234 @@
+; bcOS module BCOSTAPE: the tape recorder routines (os_metatab #19-#1e)
+; linked into the ROM after bcos.basm by blink.py --rom (G18)
+;
+                   .global tape_check
+                   .global tape_write8
+                   .global tape_read8
+                   .global tape_write16
+                   .global tape_write_blk
+                   .global tape_read_blk
+                   .extern data_tape_check0
+                   .extern printstr
+                   .extern printhex8
+                   .extern print_space
+                   .extern print_newline
+                   .extern data_tape_check2
+;=============
+; #19: TAPE_CHECK(ci,dsdi)  - checks if tape recorder is in expected state
+; IN: ci - expected state  
+;   dsdi - address of message if tape recorder is not in expected state
+; OUT: ci - unchanged, a=0 if ok
+tape_check:    psh ci
+               mov ci, 0x02
+               in a, #ci
+               psh a
+               and cs
+               sub cs
+               jmr z, :tape_check_ok
+tape_check_bad:psh ds
+               psh di
+               .mv dsdi, :data_tape_check0
+               cal :printstr
+               pop di
+               pop ds
+               cal :printstr
+               mov a, cs
+               cal :printhex8
+               cal :print_space
+               pop a
+               cal :printhex8
+               cal :print_newline
+               mov a, 0x01
+               pop ci
+               ret
+tape_check_ok: pop ci
+               pop ci
+               ret               
+;=============
+; #1a: TAPE_WRITE8(ci)  - write 8 bits to tape recorder, checks after 8 bits
+; IN: ci - byte to write
+; OUT: cs, dsdi - preserved, a=0 if ok
+tape_write8:   psh cs
+               psh di
+               mov a, ci
+               mov di, 0x01
+               mov cs, 0x02
+               and di
+               or cs
+               out #cs, a
+               mov a, ci
+               shr 0x01
+               and di
+               or cs
+               out #cs, a
+               mov a, ci
+               shr 0x02
+               and di
+               or cs
+               out #cs, a
+               mov a, ci
+               shr 0x03
+               and di
+               or cs
+               out #cs, a
+               mov a, ci
+               shr 0x04
+               and di
+               or cs
+               out #cs, a
+               mov a, ci
+               shr 0x05
+               and di
+               or cs
+               out #cs, a
+               mov a, ci
+               shr 0x06
+               and di
+               or cs
+               out #cs, a
+               mov a, ci
+               shr 0x07
+               and di
+               or cs
+               out #cs, a
+               mov a, ci
+               psh ds
+               mov cs, 0x60
+               .mv dsdi, :data_tape_check2
+               cal :tape_check
+               pop ds
+tape_wr8_end:  pop di
+               pop cs
+               ret
+;=============
+; #1b: TAPE_READ8(ci)  - reads 8 bits from tape recorder, checks after 8 bits
+; if tape state is ok
+; IN: 
+; OUT: ci - read byte,csds - preserved, a=0 if ok
+tape_read8:    psh cs
+               psh di
+               mov ci, 0x00
+               mov di, 0x01
+               mov cs, 0x02
+               in a, #cs
+               and di
+               mov ci, a
+               in a, #cs
+               and di
+               shl 0x01
+               or ci
+               mov ci, a
+               in a, #cs
+               and di
+               shl 0x02
+               or ci
+               mov ci, a
+               in a, #cs
+               and di
+               shl 0x03
+               or ci
+               mov ci, a
+               in a, #cs
+               and di
+               shl 0x04
+               or ci
+               mov ci, a
+               in a, #cs
+               and di
+               shl 0x05
+               or ci
+               mov ci, a
+               in a, #cs
+               and di
+               shl 0x06
+               or ci
+               mov ci, a
+               in a, #cs
+               mov cs, a
+               and di
+               shl 0x07
+               or ci
+               mov ci, a
+               mov a, cs
+               and 0xa0
+               sub 0xa0
+tape_r8_end:   pop di
+               pop cs
+               ret
+;=============
+; #1c: TAPE_WRITE16(csci)  - write 16bits to tape recorder, checks after
+; each 8 bits
+; IN: csci - 2 bytes to write
+; OUT: di - preserved, a=0 if ok
+tape_write16:  psh ci
+               mov ci, cs
+               cal :tape_write8
+               or a
+               jmr nz, :tape_w16_end
+               pop ci
+               cal :tape_write8
+               xor a
+               jmr z, :tape_w16_ret
+tape_w16_end:  pop ci
+tape_w16_ret:  ret
+;=============
+; #1d: TAPE_WRITE_BLK(dsdi,csci)  - write memory block starting from dsdi
+; of length csci
+; IN: dsdi - addr of mem to write
+;     csci - len of mem to write
+; OUT: dsdi - addres of next byte, csci = 0, a=0 if ok
+tape_write_blk:psh cs
+               psh ci
+tape_wrbk_loop:mov a, #dsdi
+               mov ci, a
+               cal :tape_write8
+               or a
+               jmr nz,:tape_wrbk_err
+               inc dsdi
+               mov cs, ds
+               mov ci, di
+               pop di
+               pop ds
+               dec dsdi
+               mov a, ds
+               or di
+               jmr z, :tape_wrbk_ret
+               psh ds
+               psh di
+               mov ds, cs
+               mov di, ci
+               xor a
+               jmr z, :tape_wrbk_loop
+tape_wrbk_err: pop ci
+               pop cs
+tape_wrbk_ret: ret
+;=============
+; #1e: TAPE_READ_BLK(dsdi,csci)  - reads from tape to memory block starting
+; from dsdi of length csci
+; IN: dsdi - addr of mem to read from tape
+;     csci - len of mem to read from tape
+; OUT: dsdi - addres of next byte, csci = 0, a=0 if ok
+tape_read_blk: psh cs
+               psh ci
+tape_read_loop:cal :tape_read8
+               or a
+               jmr nz,:tape_read_err
+               mov #dsdi, ci
+               inc dsdi
+               mov cs, ds
+               mov ci, di
+               pop di
+               pop ds
+               dec dsdi
+               mov a, ds
+               or di
+               jmr z, :tape_read_ret
+               psh ds
+               psh di
+               mov ds, cs
+               mov di, ci
+               xor a
+               jmr z, :tape_read_loop
+tape_read_err: pop ci
+               pop cs
+tape_read_ret: ret

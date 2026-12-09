@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the ROM, the boot loader, the runtime and library objects and BDOS.SYS (bdos/bdos.prg, linked by
+# Builds the ROM (bcos_rom.py), the boot loader, the runtime and library objects and BDOS.SYS (bdos/bdos.prg, linked by
 # blink.py through ./bcl). buildtools, buildapps and buildasm link against the objects built here.
 # Pick the Python interpreter: winpty python on Git Bash (Windows), else python3, else python.
 if command -v winpty >/dev/null 2>&1; then
@@ -20,12 +20,10 @@ check_exit_code()
     fi
 }
 
+# the ROM (G18): bcos.basm and its #link modules -> bc81asmc --obj -> blink.py --rom (bcos_v1_2_0.b81, bcos.map,
+# the .asserts of bcos.basm checked at link); bcos.lst lists the joined flat text, whose bytes must equal the ROM
 echo building bcos...
-$PY ./bc81asmc/bc81asmc.py --verbose --lst ./bc81asmc/bcOS/bcos.lst --map ./bc81asmc/bcOS/bcos.map ./bc81asmc/bcOS/bcos.basm
-check_exit_code $?
-
-echo converting bcos to rom...
-./ftool btap2bin bc81asmc/bcOS/bcos.btap bc81asmc/bcOS/bcos_v1_2_0.b81
+$PY ./bcos_rom.py
 check_exit_code $?
 
 echo building bootloader...

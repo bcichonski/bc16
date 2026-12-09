@@ -19,7 +19,7 @@ src/work.bddmanifest, so it is bootable like work.bdd; it needs the built bdos/b
 bdos/bdos.prg, so run the build first: ./buildos && ./makedisc.
 
 Only git-tracked files are taken (build outputs such as a generated X.basm beside X.b are never tracked).
-The files in EXCLUDED are left off on purpose (bdos/bdio.b and bcc64/blink.b are over 255 sectors, #252).
+EXCLUDED lists files to leave off on purpose; it is empty since #252, when the oversized sources were split into parts.
 A source that breaks a TextEd rule (a line over 80 characters, a line of one space, more than 255
 sectors) is left off too and listed as skipped with its first error; the build still succeeds.
 Each disc is built by ftool mkdisc from a generated manifest in a temp folder. Any other error (a
@@ -43,15 +43,13 @@ import ftool_text  # noqa: E402
 DISCS = {
     "srcbdos": [("bdos", ["*.b", "*.h", "*.basm"]), ("bc", ["runtime.basm"])],
     "srcbasm": [("bcc64", ["basm*.b", "basm*.h", "basm*.basm", "rdr.*", "pre.*", "bofw.*"])],
-    "srcbcc": [("bcc64", ["bcc.*", "blink.*", "rdr.*", "pre.*"])],
+    "srcbcc": [("bcc64", ["bcc*.b", "bcc*.h", "blink*.b", "blink*.h", "rdr.*", "pre.*"])],
 }
 EXTENSIONS = {".b": "B", ".h": "H", ".basm": "BAS"}
 NAME_ALIASES = {"helloworld": "HELLOWRD"}
-# Sources left off the discs on purpose, with the reason (printed on every build).
-EXCLUDED = {
-    "bdos/bdio.b": "over 255 sectors as a TextEd file, more than one disc file holds (#252)",
-    "bcc64/blink.b": "over 255 sectors as a TextEd file, more than one disc file holds (#252)",
-}
+# Sources left off the discs on purpose: path relative to src/ -> reason (printed on every build).
+# Empty since #252: an oversized source is split into part files instead (C31).
+EXCLUDED = {}
 SYSTEM_MANIFEST = "work.bddmanifest"     # boot, catalog and system lines
 STANDARD_HEADERS_MANIFEST = "bcc.bddmanifest"
 

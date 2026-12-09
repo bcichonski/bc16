@@ -32,16 +32,19 @@
 //   turns it on); call it right after
 //                         pre_open. With on = 1, #include X.b (extension B)
 //                         reads X.H instead (same drive
-//                         search; a missing header is "file not found: X.H" at
-//                         the include line) and pre_next
+//                         search) and pre_next
 //                         first returns PRE_EV_LINK with pre_text = X as
 //                         spelled in the source (any A:/B:
 //                         prefix and the extension left out), while rdr_lineno
 //                         / rdr_catname still report the
 //                         include line; the next pre_next continues with the
-//                         lines of X.H. Other includes are
+//                         lines of X.H. With no X.H on any drive searched,
+//                         X.B is a part of the module (C31): it is read
+//                         as any include, with no PRE_EV_LINK; neither file
+//                         is "file not found: X.H" at the include line.
+//                         Other includes are
 //                         unchanged. This is the rule of bc --obj / --tok on
-//                         the host (C13).
+//                         the host (C13, C31).
 //   pre_next(Pctx)        handles lines until one is for the caller. The result
 //   is:
 //                         PRE_LINE          an expanded line is ready:

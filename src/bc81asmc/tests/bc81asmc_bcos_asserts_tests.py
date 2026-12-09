@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import sys
 import unittest
 
 import bc81asmc
@@ -8,6 +9,10 @@ from bc81asmc_diag import AssemblerError
 from bc81asmc_grammar import program
 
 BCOS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bcOS', 'bcos.basm')
+SRC_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if SRC_DIR not in sys.path:
+    sys.path.append(SRC_DIR)
+import bcos_rom  # noqa: E402  (the ROM text: bcos.basm and its modules joined, D-14)
 
 
 def read(path):
@@ -39,22 +44,22 @@ class TestBcosInSourceContract(unittest.TestCase):
     """The asserts live in bcos.basm itself, so the ROM build enforces the contract."""
 
     def test_committed_bcos_assembles_without_appended_asserts(self):
-        compile_source(read(BCOS))
+        compile_source(bcos_rom.joined_text())
 
     def test_byte_before_os_metacall_fails_in_source(self):
-        src = insert_before_label(read(BCOS), 'os_metacall', '                 nop')
+        src = insert_before_label(bcos_rom.joined_text(), 'os_metacall', '                 nop')
         msgs = messages_of(src)
         self.assertTrue(any('os_metacall' in m for m in msgs), msgs)
 
     def test_extra_byte_before_bdiocall_slot_fails_in_source(self):
-        src = insert_before_label(read(BCOS), 'os_bdiocall_slot', '                 .db 0x00')
+        src = insert_before_label(bcos_rom.joined_text(), 'os_bdiocall_slot', '                 .db 0x00')
         msgs = messages_of(src)
         self.assertTrue(any('os_bdiocall_slot' in m for m in msgs), msgs)
         self.assertTrue(any('os_vartab' in m for m in msgs), msgs)
 
     def test_padding_before_user_mem_fails_in_source(self):
         padding = '\n'.join(['                 nop'] * 0x400)
-        src = insert_before_label(read(BCOS), 'user_mem', padding)
+        src = insert_before_label(bcos_rom.joined_text(), 'user_mem', padding)
         msgs = messages_of(src)
         self.assertTrue(any('user_mem' in m for m in msgs), msgs)
 

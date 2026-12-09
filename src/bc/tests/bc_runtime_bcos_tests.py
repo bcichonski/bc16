@@ -8,6 +8,7 @@ that moves a label or reorders os_metatab fails this test instead of silently br
 """
 import os
 import re
+import sys
 import unittest
 
 from bc_stdlib import runtime_fragments
@@ -24,8 +25,12 @@ ASSERT_FAILED_RE = re.compile(r'assertion failed: :(\w+) = (0x[0-9a-fA-F]+) \((0
 
 
 def read_bcos():
-    with open(BCOS, encoding='utf-8', newline='') as f:
-        return f.read().replace('\r\n', '\n')
+    '''The ROM text: bcos.basm and its modules joined (D-14), from the shared helper src/bcos_rom.py.'''
+    src = os.path.join(os.path.dirname(BCOS), '..', '..')
+    if src not in sys.path:
+        sys.path.append(src)
+    import bcos_rom
+    return bcos_rom.joined_text()
 
 
 def read_metatab(bcos):

@@ -41,10 +41,35 @@ only on a clean link, through a temp file, like the `.prg`.
 SECTABS sections (D4) are resolved like the others (so their range errors are reported), but a
 `.prg` is one raw image loaded at `#code` and cannot hold bytes at another address: a kept
 SECTABS section with bytes is an error, an empty one (labels or `.def`s only) is fine.
+
+ROM link mode (`--rom`, `link_layout(..., rom=True)`, G18, #252; host only, BLINK has no such
+mode): links a ROM image, such as bcOS, from an absolute main object (an `.org` file, one SECTABS
+section) and relocatable modules.
+
+- the module list is the main object `NAME`, then the `de` (NEED) names in first-seen order, as
+  above, but there is no `RUNTIME` module and `F_main` is not needed;
+- the image starts at the main object's absolute section, which holds bytes; every section of
+  every module is kept (no dead-code elimination) and placed right after it in module-list order,
+  then section order. `__end` is defined (the address after the last placed byte), `__heap` is not;
+- the program limits (32,640 bytes, `#heap`, `#codelimit`) do not apply and `#code` is ignored;
+  an image end past 0xffff, an undefined symbol, a duplicate global, a jump out of range and any
+  other absolute section (a second `.org` object) are errors;
+- the output is the raw image, `NAME.b81` beside the main object or the `--out FILE`, written only
+  on a clean link; `--map FILE` writes the map as above (`; bc81asmc map <output file> (linked by
+  blink)`, org = the main object's `.org`).
+
+Link-time asserts (`--assert EXPR`, `--assert-file FILE`, both repeatable, both modes): an
+`.assert` that names a relocatable label is only a warning in `bc81asmc --obj` (A14), so a link
+can check it once the addresses are known. `EXPR` has the `.assert` operand syntax (`:a OP :b`,
+`:a OP 0xHHHH`, OP one of `= != < <= > >=`); `--assert-file` takes every `.assert` line of an
+assembler source (the file itself, not its `#include` parts). A name is looked up in the link's
+globals, then in the `.def name, 0xHHHH` lines of the same file. A failed assert, a name that is
+neither, or a malformed `EXPR` is an error, so nothing is written.
 """
 
 import argparse
 import os
+import re
 import sys
 
 import bof
@@ -56,6 +81,8 @@ MAIN_SYMBOL = 'F_main'
 END_SYMBOL = '__end'
 HEAP_SYMBOL = '__heap'
 LINKER_SYMBOLS = (END_SYMBOL, HEAP_SYMBOL)
+ROM_LINKER_SYMBOLS = (END_SYMBOL,)
+ROM_SUFFIX = '.b81'
 ERROR_PREFIX = 'blink: error: '
 DEFAULT_LIB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bc')
 COMMAND_LINE = 'the command line'
@@ -152,10 +179,12 @@ class Definition:
 class Link:
     """The result of `link_layout`. `ok` is True when `errors` is empty."""
 
-    def __init__(self, name, main_dir, lib_dir):
+    def __init__(self, name, main_dir, lib_dir, rom=False, out=None):
         self.name = name
         self.main_dir = main_dir
         self.lib_dir = lib_dir
+        self.rom = rom              # ROM link mode (G18): no RUNTIME, no DCE, image from the .org section
+        self.out = out              # the output file chosen on the command line (ROM mode), or None
         self.modules = []
         self.globals = {}           # name -> Definition
         self.addrs = {}             # ADDR kind -> (value, module name)
@@ -196,8 +225,11 @@ class Link:
 
     @property
     def output_path(self):
-        """`NAME.prg`, lower case, beside the main object (D2)."""
-        return os.path.join(self.main_dir, self.name.lower() + '.prg')
+        """`NAME.prg`, lower case, beside the main object (D2); in ROM mode the `--out` file or
+        `NAME.b81` beside the main object."""
+        if self.out is not None:
+            return self.out
+        return os.path.join(self.main_dir, self.name.lower() + (ROM_SUFFIX if self.rom else '.prg'))
 
     def report(self):
         return 'blink: %s -> %s, %d bytes, %d sections kept, %d dropped' % (
@@ -280,7 +312,9 @@ def read_module(link, module, data):
 def _read_modules(link, name):
     name = name.upper()
     queue = [(FIRST_MODULE, COMMAND_LINE), (name, COMMAND_LINE)]
-    listed = {FIRST_MODULE.upper(), name.upper()}
+    if link.rom:
+        queue = queue[1:]           # ROM mode: the main object first, no RUNTIME
+    listed = set(mod_name for mod_name, _ in queue)
     i = 0
     while i < len(queue):
         mod_name, needed_by = queue[i]
@@ -329,7 +363,7 @@ def _define(link, definition):
 
 
 def _collect_globals(link):
-    for name in LINKER_SYMBOLS:
+    for name in (ROM_LINKER_SYMBOLS if link.rom else LINKER_SYMBOLS):
         link.globals[name] = Definition(name)
     for module in link.modules:
         for section in module.sections:
@@ -390,6 +424,11 @@ def _mark(link):
             if dest is not None and not dest.kept:
                 dest.kept = True
                 work.append(dest)
+    _report_undefined(link, sections)
+
+
+def _report_undefined(link, sections):
+    """An undefined symbol used by a kept section is an error, once per name and module."""
     reported = set()
     for section in sections:
         if not section.kept:
@@ -399,6 +438,24 @@ def _mark(link):
             if undefined is not None and (undefined, section.module.name) not in reported:
                 reported.add((undefined, section.module.name))
                 link.error('undefined symbol %s (used by module %s)' % (undefined, section.module.name))
+
+
+def _mark_rom(link):
+    """ROM mode: the entry is the main object's absolute section; every section is kept."""
+    sections = [s for m in link.modules for s in m.sections]
+    main = link.modules[0]
+    entry = next((s for s in main.sections if s.absolute), None)
+    if entry is None:
+        link.error('ROM link: the main module %s has no absolute section (.org)' % main.name)
+    else:
+        link.entry = entry
+    for s in sections:
+        if s.absolute and s is not link.entry:
+            link.error('ROM link: %s at %04x is a second absolute section (only the main object '
+                       'has one)' % (s.describe(), s.address))
+    for s in sections:
+        s.kept = True
+    _report_undefined(link, sections)
 
 
 # ---------------------------------------------------------------------------------------
@@ -433,6 +490,35 @@ def _layout(link):
         link.symbols[HEAP_SYMBOL] = link.addrs[bof.ADDR_HEAP][0]
 
 
+def _layout_rom(link):
+    """ROM mode: the main object's absolute section, then every SECTSTAT section in module-list
+    order, then section order. `__end` is the address after the last placed byte."""
+    sections = [s for m in link.modules for s in m.sections]
+    link.code = link.entry.address
+    order = [link.entry] + [s for s in sections if not s.absolute]
+    address = link.code
+    for s in order:
+        s.address = address
+        address += s.size
+    link.size = address - link.code
+    link.end = address
+    link.kept = order + [s for s in sections if s.absolute and s is not link.entry]
+    link.dropped = []
+    for name, definition in link.globals.items():
+        if definition.module is None:
+            continue
+        if definition.section is None:
+            link.symbols[name] = definition.value
+        else:
+            link.symbols[name] = definition.section.address + definition.offset
+    link.symbols[END_SYMBOL] = link.end
+
+
+def _check_rom(link):
+    if link.end > 0x10000:
+        link.error('image end %05x is beyond the address space' % link.end)
+
+
 def _check(link):
     if link.size > MAX_IMAGE_SIZE:
         link.error('program too big: %d bytes, at most %d' % (link.size, MAX_IMAGE_SIZE))
@@ -451,6 +537,86 @@ def _check(link):
             if a0 < b1 and b0 < a1:
                 link.error('%s (%04x-%04x) overlaps %s (%04x-%04x)'
                            % (what_a, a0, a1 - 1, what_b, b0, b1 - 1))
+
+
+# ---------------------------------------------------------------------------------------
+# Link-time asserts (--assert, --assert-file; G18)
+# ---------------------------------------------------------------------------------------
+ASSERT_COMPARE = {
+    '=': lambda a, b: a == b, '!=': lambda a, b: a != b,
+    '<': lambda a, b: a < b, '<=': lambda a, b: a <= b,
+    '>': lambda a, b: a > b, '>=': lambda a, b: a >= b}
+_NAME = r'[A-Za-z_][A-Za-z0-9_]*'
+_OPERAND = r'(?::?%s|0x[0-9a-fA-F]{4}|0x[0-9a-fA-F]{2})' % _NAME
+ASSERT_RE = re.compile(r'^\s*(%s)\s*(<=|>=|!=|<|>|=)\s*(%s)\s*$' % (_OPERAND, _OPERAND))
+ASSERT_LINE_RE = re.compile(r'^\s*(?:%s:)?\s*\.assert\s+([^;]*?)\s*(?:;.*)?$' % _NAME)
+DEF_LINE_RE = re.compile(r'^\s*(?:%s:)?\s*\.def\s+(%s)\s*,\s*(0x[0-9a-fA-F]+)\s*(?:;.*)?$'
+                         % (_NAME, _NAME))
+
+
+class LinkAssert:
+    """One link-time assert: `text` in the `.assert` operand syntax (`:a OP :b`, `:a OP 0xHHHH`),
+    `where` it comes from (`FILE:LINE` or the command line) and `defs`, the `.def` values of
+    its file (a name that is no global of the link is looked up there)."""
+
+    def __init__(self, text, where=COMMAND_LINE, defs=None):
+        self.text = text
+        self.where = where
+        self.defs = defs or {}
+
+    def __repr__(self):
+        return 'LinkAssert(%r, %r)' % (self.text, self.where)
+
+
+def read_assert_file(path):
+    """The `.assert` lines of an assembler source as `LinkAssert`s, with the file's `.def` values
+    (only `.def name, 0xHHHH` lines of the file itself; `#include`d parts are not read)."""
+    with open(path, 'r', encoding='utf8') as fh:
+        lines = fh.read().splitlines()
+    defs = {}
+    for raw in lines:
+        m = DEF_LINE_RE.match(raw)
+        if m:
+            defs[m.group(1)] = int(m.group(2), 16)
+    asserts = []
+    for number, raw in enumerate(lines, 1):
+        m = ASSERT_LINE_RE.match(raw)
+        if m:
+            asserts.append(LinkAssert(m.group(1), '%s:%d' % (os.path.basename(path), number), defs))
+    return asserts
+
+
+def _assert_value(link, check, operand):
+    if operand.startswith('0x'):
+        return int(operand, 16)
+    name = operand.lstrip(':')
+    if name in link.symbols:
+        return link.symbols[name]
+    return check.defs.get(name)
+
+
+def check_asserts(link, asserts):
+    """Evaluate each `LinkAssert` against the global symbols of the laid-out link (and the `.def`s
+    of its file). A failed comparison, an unknown name or a malformed assert is an error."""
+    for check in asserts:
+        m = ASSERT_RE.match(check.text)
+        if m is None:
+            link.error('bad assert %r (%s): expected :a OP :b or :a OP 0xHHHH, OP one of '
+                       '= != < <= > >=' % (check.text, check.where))
+            continue
+        left, op, right = m.groups()
+        values = []
+        for operand in (left, right):
+            value = _assert_value(link, check, operand)
+            if value is None:
+                link.error('assert %s (%s): %s is not a global symbol of the link (make it .global)'
+                           % (check.text, check.where, operand))
+            values.append(value)
+        if None in values:
+            continue
+        if not ASSERT_COMPARE[op](values[0], values[1]):
+            link.error('assertion failed: %s %s %s (0x%04x %s 0x%04x) (%s)'
+                       % (left, op, right, values[0], op, values[1], check.where))
 
 
 # ---------------------------------------------------------------------------------------
@@ -533,12 +699,14 @@ def section_bytes(link, section):
 
 def resolve(link):
     """Pass 2: build `link.image` in memory from the kept sections. Nothing is written."""
-    if link.incomplete or not link.modules:
+    if link.incomplete or not link.modules or (link.rom and link.entry is None):
         return link
     image = bytearray(link.size)
     for section in link.kept:
+        if link.rom and section.absolute and section is not link.entry:
+            continue                # a second absolute section: reported by _mark_rom
         data = section_bytes(link, section)
-        if not section.absolute:
+        if not section.absolute or (link.rom and section is link.entry):
             start = section.address - link.code
             image[start:start + len(data)] = data
         elif data:
@@ -549,10 +717,10 @@ def resolve(link):
     return link
 
 
-def link_program(name, lib_dir=None):
+def link_program(name, lib_dir=None, rom=False, out=None, asserts=None):
     """The whole link in memory: `link_layout` then pass 2. `Link.image` holds the bytes; write
     them (`write_output`) only when `Link.ok`."""
-    return resolve(link_layout(name, lib_dir))
+    return resolve(link_layout(name, lib_dir, rom, out, asserts))
 
 
 def write_output(link):
@@ -575,7 +743,7 @@ def write_output(link):
 
 def map_text(link):
     """The symbol map of a clean link in the `bc81asmc --map` format (D9)."""
-    lines = ['; bc81asmc map %s.prg (linked by blink)' % link.name.lower(),
+    lines = ['; bc81asmc map %s (linked by blink)' % os.path.basename(link.output_path),
              '; org 0x%04x end 0x%04x' % (link.code, link.end)]
     for name, value in sorted(link.symbols.items(), key=lambda item: (item[1], item[0])):
         lines.append('0x%04x label %s' % (value, name))
@@ -605,8 +773,26 @@ def main(argv=None):
                         help='the library folder (default: src/bc/, the folder of runtime.o)')
     parser.add_argument('--map', metavar='FILE', default=None,
                         help='also write the symbol map (bc81asmc --map format) to FILE on a clean link')
+    parser.add_argument('--rom', action='store_true',
+                        help='ROM link mode (G18): no RUNTIME, every section kept, the image starts at the '
+                             'main object\'s .org section; writes NAME.b81 (or --out)')
+    parser.add_argument('--out', metavar='FILE', default=None,
+                        help='the output file of a ROM link (default: NAME.b81 beside the main object)')
+    parser.add_argument('--assert', dest='asserts', metavar='EXPR', action='append', default=[],
+                        help='check ":a OP :b" or ":a OP 0xHHHH" against the globals of the link (repeatable)')
+    parser.add_argument('--assert-file', dest='assert_files', metavar='FILE', action='append', default=[],
+                        help='check every .assert line of the assembler source FILE at link (repeatable)')
     args = parser.parse_args(argv)
-    link = link_program(args.name, args.lib)
+    if args.out is not None and not args.rom:
+        parser.error('--out needs --rom')
+    asserts = [LinkAssert(text) for text in args.asserts]
+    for path in args.assert_files:
+        try:
+            asserts += read_assert_file(path)
+        except (OSError, UnicodeDecodeError) as e:
+            sys.stderr.write(ERROR_PREFIX + 'cannot read %s: %s\n' % (path, e))
+            return 1
+    link = link_program(args.name, args.lib, args.rom, args.out, asserts)
     if not link.ok:
         for message in link.errors:
             sys.stderr.write(message + '\n')
@@ -626,14 +812,16 @@ def main(argv=None):
     return 0
 
 
-def link_layout(name, lib_dir=None):
+def link_layout(name, lib_dir=None, rom=False, out=None, asserts=None):
     """Pass 1, mark, layout and size checks for main object `name` (a module name or a path,
-    with or without `.o`). Returns a `Link`; `Link.errors` holds every error found."""
+    with or without `.o`). Returns a `Link`; `Link.errors` holds every error found.
+    `rom` selects the ROM link mode (G18) and `out` its output file; `asserts` is a list of
+    `LinkAssert`, checked against the link's symbols after the layout."""
     if name.lower().endswith('.o'):
         name = name[:-2]
     main_dir = os.path.dirname(name) or '.'
     module = os.path.basename(name)
-    link = Link(module, main_dir, lib_dir if lib_dir is not None else DEFAULT_LIB_DIR)
+    link = Link(module, main_dir, lib_dir if lib_dir is not None else DEFAULT_LIB_DIR, rom, out)
     _read_modules(link, module)
     if not link.modules:
         return link
@@ -641,9 +829,17 @@ def link_layout(name, lib_dir=None):
     _collect_globals(link)
     if link.incomplete:
         return link                 # undefined symbols and sizes would only be noise
-    _mark(link)
-    _layout(link)
-    _check(link)
+    if rom:
+        _mark_rom(link)
+        if link.entry is None:
+            return link
+        _layout_rom(link)
+        _check_rom(link)
+    else:
+        _mark(link)
+        _layout(link)
+        _check(link)
+    check_asserts(link, asserts or [])
     return link
 
 

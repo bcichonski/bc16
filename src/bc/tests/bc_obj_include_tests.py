@@ -123,10 +123,10 @@ class ObjIncludeTests(unittest.TestCase):
         self.assertEqual(self.names('user', bof.TAG_NEED), ['ZETA', 'MID', 'LIB', 'ALPHA'])
 
     def test_missing_header_is_an_error_and_writes_no_object(self):
-        self.write('lib.b', LIB)
+        # C31: a headerless lib.b is a part now; the error is for neither lib.h nor lib.b
         res = self.bc('user', '--obj', source='#include lib.b\nword f()\n{\n    return 1;\n}\n')
         self.assertEqual(res.returncode, 1)
-        self.assertIn('object mode: #include lib.b needs lib.h', res.stderr)
+        self.assertIn('object mode: #include lib.b: neither lib.h nor lib.b found', res.stderr)
         for name in ('user.o', 'user.obj.basm'):
             self.assertFalse(os.path.exists(os.path.join(self.tmp, name)), name)
 

@@ -1,0 +1,501 @@
+; bcOS module BCOSLIB: data: the banner, prompts, help and messages
+; print, read, parse, word, fatal/error, format and string routines
+; (os_metatab #00-#18)
+; linked into the ROM after bcos.basm by blink.py --rom (G18)
+;
+                   .global data_os
+                   .global data_free
+                   .global data_from
+                   .global data_to
+                   .global data_prompt
+                   .global data_helphint
+                   .global data_help
+                   .global data_tape_check0
+                   .global data_tape_check1
+                   .global data_tape_check2
+                   .global data_load_prbad1
+                   .global data_load_dtbad1
+                   .global data_load_prinf1
+                   .global data_load_prinf2
+                   .global data_bdos_boot
+                   .global print_newline
+                   .global print_space
+                   .global printstr
+                   .global printhex4
+                   .global printhex8
+                   .global printhex16
+                   .global setvarparam16
+                   .global poke16
+                   .global peek16
+                   .global readstr
+                   .global parsehex4
+                   .global parsehex8
+                   .global parsehex16
+                   .global upchar
+                   .global nextword
+                   .global nextval8
+                   .global fatal
+                   .global error
+                   .global print_format
+                   .global str_cpy
+                   .global str_len8
+                   .extern os12_comperror
+                   .extern var_param16
+;
+; data
+;
+data_os:          .db 'bcOS 1.2', 0x0a, 0x0d, 0x00
+data_free:        .db 'free ', 0x00
+data_from:        .db ' from ', 0x00
+data_to:          .db ' to ', 0x00
+data_prompt:      .db '> ', 0x00
+data_fatal:       .db 'fatal '
+data_error:       .db 'error ', 0x00
+data_at:          .db ' at ', 0x00
+data_helphint:    .db 'type h for help', 0x0a, 0x0d, 0x00
+data_help:        .db 'commands:', 0x0a, 0x0d
+                  .db ' d addr:h4 len:h4 - dumps memory from addr for len '
+                  .db 'bytes as hex', 0x0a, 0x0d
+                  .db ' p addr:h4 len:h4 - prints memory from addr for len '
+                  .db 'bytes as chars', 0x0a, 0x0d
+                  .db ' w addr:h4 - stores written char* to memory '
+                  .db 'from addr, stops by empty line', 0x0a, 0x0d
+                  .db ' x addr:h4 - stores written h2* to memory '
+                  .db 'from addr, stops by empty line', 0x0a, 0x0d
+                  .db ' s addr:h4 len:h4 filename.ext - saves block of memory '
+                  .db 'from addr for len as file on tape', 0x0a, 0x0d
+                  .db ' l [addr:h4] - loads file from tape to given addr or '
+                  .db 'original addr of saved memory block', 0x0a, 0x0d
+                  .db ' r addr:h4 - runs code from addr as CAL', 0x0a, 0x0d
+                  .db ' e addr:h4 - runs code from addr as JMP', 0x0a, 0x0d
+                  .db ' q - quits the os', 0x0a, 0x0d
+                  .db ' h - prints this help', 0x0a, 0x0d, 0x00
+data_tape_check0: .db 'recorder ', 0x00
+data_tape_check1: .db 'not ready: ', 0x00
+data_tape_check2: .db 'write failure: ', 0x00
+data_tape_check3: .db 'read failure: ', 0x00
+data_load_prbad1: .db 'load error bad preamble', 0x0a, 0x0d, 0x00
+data_load_dtbad1: .db 'load error bad data', 0x0a, 0x0d, 0x00
+data_load_prinf1: .db 'load ', 0x00
+data_load_prinf2: .db 'for ', 0x00
+data_bdos_boot:   .db 'booting from FDD', 0x00
+;
+; subroutines
+;=============
+; #00: PRINT_NEWLINE - prints new line 
+; IN:
+; OUT:   a - rubbish
+print_newline: psh cs
+               mov cs, 0x01
+               mov a, 0x0a
+               out #cs, a
+               mov a, 0x0d
+               out #cs, a
+               pop cs
+               ret
+;=============
+; #01: PRINT_SPACE - prints ' '
+; IN:
+; OUT:   a - rubbish
+print_space:   psh cs
+               mov cs, 0x01
+               mov a, 0x20
+               out #cs, a
+               pop cs
+               ret
+;=============
+; #02: PRINTSTR(*dsdi) - sends chars to printer
+; IN: dsdi - address of 0-ended char table
+; OUT:   a - set to 0x00
+;       ci - set to 0x01
+;     dsdi - set to end of char table
+printstr:      mov ci, 0x01
+printstr_loop: mov a, #dsdi
+               jmr z, :printstr_end
+               out #ci, a
+               inc dsdi
+               xor a
+               jmr z, :printstr_loop
+printstr_end:  ret
+;=============
+; #03: PRINTHEX4(a) - prints hex number from 0 to f
+; IN:    a - number to print
+; OUT:   a - unchanged      10 -> 0 -> 41
+;       cs - set to 1
+printhex4:     mov cs, 0x01
+               psh a
+               sub 0x0a
+               jmr nc, :printhex4_af
+printhex4_09:  pop a
+               add 0x30
+               out #cs, a
+               ret
+printhex4_af:  pop a
+               add 0x37
+               out #cs, a
+               ret
+;=============
+; #04: PRINTHEX8(a) - prints hex number 
+; IN:    a - number to print
+; OUT:   a - set to lower half
+;     csci - unchanged
+;     dsdi - unchanged
+printhex8:     psh cs
+               psh ci
+               mov ci, a
+               shr 0x04
+               cal :printhex4
+               mov a, ci
+               and 0x0f
+               cal :printhex4
+               pop ci
+               pop cs
+               ret
+;=============
+; #05: PRINTHEX16(csci) - prints hex number 4 digits
+; IN:    csci - hex number 4 digits
+; OUT:   csci - unchanged
+;           a - ci
+printhex16:    mov a, cs
+               psh ci
+               cal :printhex8
+               pop a
+               cal :printhex8
+               ret
+;=============
+; #06: INC16(dsdi) - removed
+inc16:         nop
+;=============
+; #07: DEC16(dsdi) - removed
+dec16:         cal :os12_comperror
+;=============
+; #08: SETVARPARAM16(csci) - stores dsdi value under sys variable
+; var_param16 (2 bytes)
+; IN:   csci - value for var_param16
+; OUT:  dsdi - unchanged
+;       csci - unchanged
+;       a    - lo(var_param16) + 1
+setvarparam16: psh ds
+               psh di
+               .mv dsdi, :var_param16
+               cal :poke16
+               pop di
+               pop ds
+               ret
+;=============
+; #09: POKE16(#dsdi, csci) - stores csci value under #dsdi address (2 bytes)
+; IN:   dsdi - address to store
+;       csci - value to store
+; OUT:  dsdi - address to store + 1
+;       csci - unchanged
+;       a    - rubbish
+poke16:        mov #dsdi, cs
+               inc dsdi
+               mov #dsdi, ci
+poke16_ok:     ret             
+;=============
+; #0a: PEEK16(#dsdi) - returns value under dsdi address (2 bytes)
+; IN:   dsdi - address to read
+; OUT:  dsdi - address to read + 1
+;       csci - value
+;       a    - rubbish
+peek16:        mov cs, #dsdi
+               inc dsdi
+               mov ci, #dsdi
+peek16_ok:     ret
+;=============
+; #0b: ADD16(csci,dsdi) - removed
+add16:         nop
+;=============
+; #0c: SUB16(csci,dsdi) - removed
+sub16:         cal :os12_comperror
+;=============
+; #0d: READSTR(#dsdi, ci) - reads characters to the buffer
+; IN:   dsdi - buffer address for chars
+;         ci - length of the buffer (since last char has to be 0x00 we can
+;         enter one less)
+; OUT:  dsdi - preserved
+;         ci - preserved
+;         cs - how many chars can we could still add
+readstr:       psh ds
+               psh di
+               psh ci
+readstr_loop:  in a, #0x0
+               mov cs, a
+               sub 0x0d
+               jmr z, :readstr_end
+               mov a, cs
+               sub 0x08
+               jmr z, :readstr_del
+               mov a, ci
+               dec a
+               jmr z, :readstr_loop
+               mov ci, a
+               mov #dsdi, cs
+               inc dsdi
+               mov a, 0x01
+               out #a, cs
+               jmr nz, :readstr_loop
+readstr_del:   pop a
+               psh a
+               sub ci
+               jmr z, :readstr_loop
+               mov a, ci
+               inc a
+               mov ci, a
+               dec dsdi
+               xor a
+               mov #dsdi, a
+               mov cs, 0x01
+               mov a, 0x08
+               out #cs, a
+               mov a, 0x20
+               out #cs, a
+               mov a, 0x08
+               out #cs, a
+               jmr nz, :readstr_loop
+readstr_end:   xor a
+               mov #dsdi, a
+               mov cs, ci
+               pop ci
+               cal :print_newline
+               pop di
+               pop ds
+               ret
+;=============
+; #0e: PARSEHEX4(#dsdi) - parses single char to hex number chars 0-9 and
+; a-z and A-Z are supported
+; IN:   dsdi - buffer address for char-hex
+; OUT:     a - 0 if ok, 0xff if parse error
+;         ci - hexval of a char
+parsehex4:     mov a, #dsdi
+               mov ci, a
+               sub 0x30
+               jmr n, :parsehex4_err
+               mov a, ci
+               sub 0x3a
+               jmr nn, :parsehex4_af
+parsehex4_09:  mov a, ci
+               sub 0x30
+               mov ci, a
+               xor a
+               ret
+parsehex4_af:  mov a, ci
+               cal :upchar
+               mov ci, a
+               sub 0x47
+               jmr nn, :parsehex4_err
+               mov a, ci
+               sub 0x37
+               mov ci, a
+               xor a
+               ret
+parsehex4_err: mov a, 0xff
+               ret
+;=============
+; #0f: PARSEHEX8(#dsdi) - parses two char to hex number
+; IN:   dsdi - buffer address for char
+; OUT:    a - success = 0 or >0 error
+;        ci - hex value for byte
+;      dsdi - moved + 2 if ok
+parsehex8:     psh cs
+               cal :parsehex4
+               jmr nz, :parsehex8_err
+               mov cs, ci
+               inc dsdi
+               cal :parsehex4
+               jmr nz, :parsehex8_err
+               inc dsdi
+               mov a, cs
+               shl 0x04
+               and 0xf0
+               or  ci
+               mov ci, a
+               xor a
+parsehex8_err: pop cs
+parsehex8_ok:  ret
+;=============
+; #10: PARSEHEX16(#dsdi) - parses four char to hex number
+; IN:   dsdi - buffer address for char
+; OUT:  csci - hex value for value
+;          a - success = 0 or error code
+;       dsdi - moved + 4 if ok
+parsehex16:    cal :parsehex8
+               jmr nz, :parsehex16_end
+               mov cs, ci
+               cal :parsehex8
+parsehex16_end:ret
+;=============
+; #11: UPCHAR(a) - if a is an a-z char returns A-Z
+; IN:     a - char code
+; OUT:    a - char code A-Z or same
+;         ci - old a val
+upchar:        mov ci, a
+               sub 0x7a
+               jmr nc, :upchar_skip
+               mov a, ci
+               sub 0x61
+               jmr c, :upchar_skip
+               add 0x41
+               ret
+upchar_skip:   mov a, ci
+               ret
+;=============
+; #12: NEXTWORD(dsdi) - moves to the end of current word
+; IN:     dsdi - char buffer address
+; OUT:    dsdi - address of the next word or end of buffer
+;            a - >0 if next word exist
+nextword:      mov a, #dsdi
+               jmr z, :nextword_eof
+               sub 0x20
+               jmr z, :nextword_eatws
+               inc dsdi
+               xor a
+               jmr z, :nextword
+nextword_eatws:inc dsdi
+               mov a, #dsdi
+               jmr z, :nextword_eof
+               sub 0x20
+               jmr z, :nextword_eatws
+               mov a, 0x01
+nextword_eof:  ret
+;=============
+; #13: NEXTVAL8(dsdi) - moves until expected value
+; IN:     dsdi - char buffer address
+;           ci - expected 8bit value
+;           cs - max length to check
+; OUT:    dsdi - address of the next byte or end of buffer
+;           cs - how much was left to end of buffer
+;           ci - unchanged
+;            a - >0 if value was found
+nextval8:      mov a, #dsdi
+               psh a
+               inc dsdi
+               pop a
+               sub ci
+               jmr z, :nextval8_found
+               mov a, cs
+               dec a
+               jmr z, :nextval8_eof
+               mov cs, a
+               xor a
+               jmr z, :nextval8
+nextval8_found:mov a, 0x01
+nextval8_eof:  ret
+;=============
+; #14: FATAL(a) - prints error message and stops
+; IN:   a - error code
+;   stack - as error address
+; OUT:  KILL, messed stack
+;
+fatal:         psh a
+               cal :print_newline
+               .mv dsdi, :data_fatal
+               cal :printstr
+               pop a
+               cal :printhex8
+               .mv dsdi, :data_at
+               cal :printstr
+               pop ci
+               pop cs
+               cal :printhex16
+               kil
+;=============
+; #15: ERROR(a)  - prints error message and continues
+; IN:     a - error code
+; OUT: dsdi - preserved
+;      csci - preserved
+error:         psh ds
+               psh di
+               psh cs
+               psh ci
+               psh a
+               cal :print_newline
+               .mv dsdi, :data_error
+               cal :printstr
+               pop a
+               cal :printhex8
+               cal :print_newline
+               pop ci
+               pop cs
+               pop di
+               pop ds
+               ret
+;=============
+; #16: PRINT_FORMAT(a)  - prints value
+; IN:     a - value to print
+;  sysvar16 - print mode = 0 - hex with space, 1 - char without space
+; OUT:    a - 0x20 - char less that 0x10, 0x0d - print mode 1 and new line
+;         char, val > 0x20 normal print, 0x0f - normal hex print
+print_format:  psh ds
+               psh di
+               psh cs
+               psh ci
+               psh a
+               .mv dsdi, :var_param16
+               cal :peek16
+               mov a, ci
+               jmr z, :prnt_fmt_hexsp
+prnt_fmt_char: pop a
+               mov ci, a
+               mov cs, 0x01
+               sub 0x80
+               jmr nc, :prnt_fmt_char3
+               mov a, ci
+               sub 0x20
+               jmr nc, :prnt_fmt_char2
+               mov a, ci
+               sub 0x0d
+               jmr nz, :prnt_fmt_char3
+               mov a, 0x0d
+               jmr nz, :prnt_fmt_end
+prnt_fmt_char3:mov ci, 0x20
+prnt_fmt_char2:mov a, ci
+               out #cs, a
+               xor a
+               jmr z, :prnt_fmt_end
+prnt_fmt_hexsp:pop a
+               cal :printhex8
+               cal :print_space
+               mov a, 0x0f
+prnt_fmt_end:  pop ci
+               pop cs
+               pop di
+               pop ds
+               ret
+;=============
+; #17: STR_CPY(csci,dsdi)  - copy string from dsdi to csci
+; IN: dsdi - source  
+;     csci - desc
+; OUT: dsdi = source + length + 1
+str_cpy:       mov a, #dsdi
+               mov #csci, a
+               or a
+               jmr z, :str_cpy_end
+               inc dsdi
+               inc csci
+               xor a
+               jmr z,:str_cpy
+str_cpy_end:   ret
+;=============
+; #18: STR_LEN8(dsdi)  - length of the string ending with 0x00
+; IN: dsdi - source  
+;     cs   - max length
+; OUT: dsdi - preserved, cs = rubbish, ci = actual length
+str_len8:      psh ds
+               psh di
+               mov ci, 0x00
+str_len8_loop: mov a, #dsdi
+               jmr z, :str_len8_end
+               inc dsdi
+               mov a, ci
+               inc a
+               mov ci, a
+               mov a, cs
+               dec a
+               mov cs, a
+               jmr z, :str_len8_end
+               jmr nz, :str_len8_loop
+str_len8_end:  pop di
+               pop ds
+               ret

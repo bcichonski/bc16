@@ -2,6 +2,7 @@
 Run from scripts/: python3 -m unittest discover -s tests -t . -p "test_*.py"
 """
 
+import fnmatch
 import os
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import unittest
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SCRIPTS)
 import make_source_discs as msd  # noqa: E402
+import ftool_text  # noqa: E402
 
 
 class DiscNameTests(unittest.TestCase):
@@ -64,6 +66,53 @@ class SourceChoiceTests(unittest.TestCase):
             with open(path, "w") as f:
                 f.write("ok\n")
             self.assertIsNone(msd.text_error(path))
+
+
+class SourceDiscPatternTests(unittest.TestCase):
+    def test_srcbcc_takes_the_split_compiler_and_linker_files(self):
+        names = {name for _, name in msd.disc_sources("srcbcc")}
+        for want in ("BCC2.B", "BCC2.H", "BCC3.B", "BCC3.H", "BLINK.B", "BLINKLAY.B", "BCC2EXPR.B", "BCC3CODE.B"):
+            self.assertIn(want, names)
+
+    def test_a_future_numbered_compiler_source_matches_without_an_edit(self):
+        patterns = dict(msd.DISCS["srcbcc"])["bcc64"]
+        for entry in ("bcc4.b", "bcc4.h", "bcc4part.b"):
+            self.assertTrue(any(fnmatch.fnmatch(entry, p) for p in patterns), entry)
+
+    def test_no_source_is_excluded(self):
+        self.assertEqual(msd.EXCLUDED, {})
+
+    def test_no_disc_source_fails_the_text_rules(self):
+        for disc in msd.DISCS:
+            for host, name in msd.disc_sources(disc):
+                self.assertIsNone(msd.text_error(host), "{} ({})".format(host, disc))
+
+
+class SectorGuardTests(unittest.TestCase):
+    """Every tracked source must encode to at most one disc file (255 sectors)."""
+
+    FOLDERS = ("bdos", "bcc64", "bc81asmc/bcOS")
+    SUFFIXES = (".b", ".h", ".basm")
+
+    def guarded_files(self):
+        files = ["bc/runtime.basm"]
+        for folder in self.FOLDERS:
+            files += [folder + "/" + n for n in msd.tracked_files(folder) if n.endswith(self.SUFFIXES)]
+        return files
+
+    def test_guard_covers_bcos_and_its_modules(self):
+        files = self.guarded_files()
+        self.assertIn("bc81asmc/bcOS/bcos.basm", files)
+        self.assertIn("bdos/bdio.b", files)
+        self.assertIn("bcc64/blink.b", files)
+
+    def test_no_tracked_source_is_over_255_sectors(self):
+        for rel in self.guarded_files():
+            with open(os.path.join(msd.SRC, rel), "rb") as f:
+                try:
+                    ftool_text.encode_text(f.read())
+                except ftool_text.TextError as e:
+                    self.assertNotIn("sectors, a file holds", str(e), rel)
 
 
 if __name__ == "__main__":

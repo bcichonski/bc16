@@ -15,7 +15,7 @@ Sources are in `src/bdos/`:
 |---|---|
 | `boot.basm` | boot loader (assembly, loaded at `0x0e00`) |
 | `bdos.b` | the shell (`main`) plus start-up |
-| `bdio.h`, `bdio.b` | the disk/file I/O layer and the `bdio_dispatch` dispatcher (the entry stub `bdio_call` is in `bdioa.basm`); `bdio.h` holds its prototypes (no defines: they stay in `bdioh.h`) |
+| `bdio.h`, `bdio.b`, `bdiocat.b`, `bdiofile.b`, `bdiorw.b` | the disk/file I/O layer and the `bdio_dispatch` dispatcher (the entry stub `bdio_call` is in `bdioa.basm`); `bdio.h` holds its prototypes (no defines: they stay in `bdioh.h`); `bdiocat.b` (catalog), `bdiofile.b` (descriptors, open, close, create, delete, load) and `bdiorw.b` (buffered read/write, random, dispatch) are parts of `bdio.b` pasted by `#include` (no `.h`, C31, #252) so that each source fits a disc file |
 | `bdioh.h`, `bdioh.b` | `bdioh.h` holds the constants, memory addresses, error codes and call numbers and the prototypes of `bdioh.b`; `bdioh.b` holds `bdio_tracksector_add` and `bdio_printexecres` |
 | `bdosh.b` | wrappers that user programs include to call bdio |
 | `bdostls.b` | `bdio_fnormalize` (converts `name.ext` to the catalog form) |
@@ -729,8 +729,7 @@ sectors 192 to 2047 (1,856 sectors) are free. An all-zero image does not work: `
 discs to `src/` with the sources as TextEd files (D16, attributes `RW`): `srcbdos.bdd` holds `src/bdos` (`*.b`, `*.basm`, the headers
 that are not on `bcc.bdd`) and `bc/runtime.basm`; `srcbasm.bdd` the assembler sources of `src/bcc64` (basm, basm2, basmi, basma, basm2a,
 rdr, pre, bofw); `srcbcc.bdd` the compiler and linker sources (bcc, blink, rdr, pre). `X.basm` is stored as `X.BAS`, `helloworld.b` as
-`HELLOWRD.B`. Each disc starts with the system lines of `work.bddmanifest`. Only git-tracked files are taken. `bdio.b` and `blink.b`
-are left off (over 255 sectors, #252), and a source that breaks a TextEd rule (a line over 80 characters) is skipped and listed;
+`HELLOWRD.B`. Each disc starts with the system lines of `work.bddmanifest`. Only git-tracked files are taken. Sources over 255 sectors are split into part files (#252, C31), so every source is on a disc (the `bcc*`, `blink*` and `basm*` patterns take the parts); a source that breaks a TextEd rule (a line over 80 characters) is skipped and listed;
 the build still succeeds. The source discs are not part of `./makedisc` or the release zip.
 
 ### The assembler disc (`basm.bdd`)

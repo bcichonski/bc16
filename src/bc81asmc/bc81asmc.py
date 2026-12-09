@@ -7,7 +7,7 @@ from pathlib import Path
 from bc81asmc_ast import *
 from bc81asmc_grammar import program
 from bc81asmc_listing import LineRecord, format_listing, format_map
-from bc81asmc_pre import prepass
+from bc81asmc_pre import prepass, locate
 from bc81asmc_diag import Diagnostic, AssemblerError, format_diagnostics, parse_error_to_diagnostic
 from bc81asmc_obj import compile_object, module_name
 import bof
@@ -64,10 +64,10 @@ def first_pass(ast, verbose, context):
             namecol = getattr(line, 'label_col', None) or col
             if name in labellines:
                 diagnostics.append(Diagnostic(lineno, namecol,
-                    "duplicate label '{0}' (first defined at line {1})".format(name, labellines[name])))
+                    "duplicate label '{0}' (first defined at {1})".format(name, context.line_name(labellines[name]))))
             elif name in deflines:
                 diagnostics.append(Diagnostic(lineno, namecol,
-                    "duplicate symbol '{0}' (first defined at line {1})".format(name, deflines[name])))
+                    "duplicate symbol '{0}' (first defined at {1})".format(name, context.line_name(deflines[name]))))
             else:
                 labellines[name] = lineno
                 labeladdresses[name] = context.curraddr
@@ -77,7 +77,7 @@ def first_pass(ast, verbose, context):
             if name in deflines or name in labellines:
                 first = deflines[name] if name in deflines else labellines[name]
                 diagnostics.append(Diagnostic(lineno, namecol,
-                    "duplicate symbol '{0}' (first defined at line {1})".format(name, first)))
+                    "duplicate symbol '{0}' (first defined at {1})".format(name, context.line_name(first))))
             else:
                 deflines[name] = lineno
         if isinstance(line, ASSERT):
@@ -86,7 +86,8 @@ def first_pass(ast, verbose, context):
             skip = False
             if result.orgline is not None:
                 diagnostics.append(Diagnostic(lineno, col,
-                    'duplicate .org (first .org at line {0}); use .org once, at the top'.format(result.orgline)))
+                    'duplicate .org (first .org at {0}); use .org once, at the top'.format(
+                    context.line_name(result.orgline))))
                 skip = True
             elif context.bytes or labellines:
                 diagnostics.append(Diagnostic(lineno, col, '.org must come before any code or label'))
@@ -199,9 +200,11 @@ def evaluate_asserts(asserts, context, labeladdresses, diagnostics):
                     node.left, node.op, node.right, values[0], values[1])))
 
 
-def compile(ast, verbose, defines=None, link_names=None, link_occurrences=None):
-    """Two-pass compile of a parsed program. `defines` (a DefineTable) and `link_names` come from the pre-pass."""
+def compile(ast, verbose, defines=None, link_names=None, link_occurrences=None, line_map=None):
+    """Two-pass compile of a parsed program. `defines` (a DefineTable), `link_names` and `line_map` (parser line
+    -> file and line, None without a part) come from the pre-pass."""
     context = CodeContext()
+    context.line_map = line_map
     context.define_table = defines
     context.link_names = list(link_names or [])
     context.link_occurrences = list(link_occurrences or [])
@@ -246,7 +249,9 @@ def compile(ast, verbose, defines=None, link_names=None, link_occurrences=None):
 
 def assemble_text(text, path, verbose=False, obj=False):
     """Pre-pass, parse and compile `text` (read from `path`). Returns the CodeContext, with the non-fatal
-    warnings in `context.warnings`. Raises AssemblerError (warnings included, in reading order) on any error.
+    warnings in `context.warnings` and the listing source (the main file with its parts pasted in, A17) in
+    `context.source_text`. Raises AssemblerError (warnings included, in reading order) on any error; every
+    diagnostic names its own file and line (a part's, a header's or the main file's).
     With `obj`, the program is assembled into a BOF v1 module named after the file (`--obj`, #115): the
     bytes are in `context.object_bytes`."""
     pre = prepass(text, path)
@@ -257,20 +262,21 @@ def assemble_text(text, path, verbose=False, obj=False):
     try:
         ast = program.parse(pre.text)
     except parsy.ParseError as error:
-        raise AssemblerError(warnings + [parse_error_to_diagnostic(error, pre.text)])
+        raise AssemblerError(warnings + locate([parse_error_to_diagnostic(error, pre.text)], pre.line_map))
     print('Generating code')
     try:
         if obj:
             context = compile_object(ast, verbose, module_name(path), pre.defines, pre.link_occurrences,
-                                     pre.addr_directives)
+                                     pre.addr_directives, pre.line_map)
         else:
-            context = compile(ast, verbose, pre.defines, pre.link_names, pre.link_occurrences)
+            context = compile(ast, verbose, pre.defines, pre.link_names, pre.link_occurrences, pre.line_map)
     except AssemblerError as error:
-        raise AssemblerError(warnings + error.diagnostics)
+        raise AssemblerError(warnings + locate(error.diagnostics, pre.line_map))
     if obj:
-        context.warnings = warnings + context.warnings
+        context.warnings = warnings + locate(context.warnings, pre.line_map)
     else:
         context.warnings = warnings
+    context.source_text = pre.source
     return context
 
 def save_output_file(fname, code):
@@ -381,7 +387,7 @@ def main():
     _, short_fname = os.path.split(Path(args.infile).with_suffix(""))
     save_output_btap(outfile, short_fname, output)
     if args.lst:
-        save_output_file(args.lst, format_listing(input, output).encode('utf8'))
+        save_output_file(args.lst, format_listing(output.source_text, output).encode('utf8'))
     if args.map:
         save_output_file(args.map, format_map(os.path.basename(args.infile), output).encode('utf8'))
 

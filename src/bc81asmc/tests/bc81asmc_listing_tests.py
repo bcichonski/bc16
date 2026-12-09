@@ -8,6 +8,7 @@ import unittest
 
 import bc81asmc
 import bc81asmc_listing
+import bcos_rom  # the ROM text: bcos.basm and its modules joined (D-14)
 from bc81asmc_grammar import program
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -128,8 +129,8 @@ class TestListing(unittest.TestCase):
 
 
 class TestRealImages(unittest.TestCase):
-    def check(self, path):
-        src = read(path)
+    def check(self, path, src=None):
+        src = read(path) if src is None else src
         ctx = build(src)
         listing = bc81asmc_listing.format_listing(src, ctx)
         rows = parse_rows(listing)
@@ -142,7 +143,7 @@ class TestRealImages(unittest.TestCase):
         return bc81asmc_listing.read_map(bc81asmc_listing.format_map(os.path.basename(path), ctx))
 
     def test_bcos(self):
-        parsed = self.check(BCOS)
+        parsed = self.check(BCOS, bcos_rom.joined_text())
         self.assertEqual(parsed.value_of('os_metacall'), 0x0008)
         self.assertEqual(parsed.value_of('os_metatab'), 0x000c)
         self.assertEqual(parsed.org, 0x0000)
@@ -216,7 +217,7 @@ class TestCli(unittest.TestCase):
     def test_bcos_btap_identical_with_flags(self):
         for src, name in ((BCOS, 'bcos'), (BOOT, 'boot')):
             with open(self.path(name + '.basm'), 'w', encoding='utf8', newline='') as f:
-                f.write(read(src))
+                f.write(bcos_rom.joined_text() if src == BCOS else read(src))
             subprocess.run([sys.executable, SCRIPT, name + '.basm'], cwd=self.dir,
                            capture_output=True, check=True)
             with open(self.path(name + '.btap'), 'rb') as f:
