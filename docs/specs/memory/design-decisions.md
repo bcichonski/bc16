@@ -1495,6 +1495,33 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   `docs/03-compiler.md` (Literals, Stack-machine IR, Object mode) and `src/bcc64/CLAUDE.md` point to it. The `bcc64/bcc3` row of
   `src/bc/code_size.csv` records the size.
 
+### C30. Adjacent string literals join at compile time (#260)
+- **Purpose:** a long string can be split over source lines in `bc` and BCC. BCC's source lines are at most 80 characters, so
+  before #260 BCC could not hold a string that a single line could not give, and a table of strings had to be one long line
+  or several `.def`s.
+- **Decision:**
+  - **Syntax (owner, 2026-12-08):** adjacent string literals join, in C style (`"ab" "cd"` is `"abcd"`). The `..` join operator
+    of the draft was not taken.
+  - **Length (owner):** D17 stays, so a joined literal is at most 254 bytes (`string longer than 254 bytes`). The `STRW` clause of
+    AC 2 is moot, an owner-accepted deviation.
+  - **Where (lexers):** the join is made in the lexers: `bc`'s grammar (`conststring`) for the flat, object and IR modes,
+    `bc.py tokenize` for `--tok`, and BCC's `bcc.b` lexer. The `.TOK` stream, BCC2 and BCC3 are unchanged: a joined literal is one
+    `STR`, there is no new token code and no language version bump.
+  - **Line rule:** the joined `STR` carries the file and line of its first piece. No marker is written for the pieces after it,
+    and the next token gets its own line's marker under the lazy rule (C25). In BCC the pending literal is written before the
+    marker of the token that ends it.
+  - **Leniency, the same in every path (amendment A1):** between two pieces there may be blanks, any number of blank lines,
+    comment-only lines and directive lines that give no token, such as `#define`. A LINK or ADDR item ends a pending literal, a
+    repeated `#link` does not. The D14 rule for binary operators is unchanged.
+  - **Errors:** a string literal directly next to an identifier, a number or a char literal is `only string literals can be
+    joined` (host `bc`: `<file>, line <n>: …` in `--tok`, the usual output in the other modes; BCC: `NAME.EXT:line: error: …`).
+    The over-length error keeps its existing text.
+  - **BCC join buffer:** `BCC_JBUF` (`0xf952`, 256 bytes, the join limit 254 plus one), with `BCC_MARKED`, `BCC_LAST` and
+    `BCC_JLEN` before it. The CPU stack is 1,452 bytes (`0xfa52`–`0xfffe`). BCC.PRG grew by 557 bytes (+2.7 %) to 21,393 bytes;
+    the `bcc64/bcc` row of `src/bc/code_size.csv` records it (A2).
+- **Consequences:** `docs/03-compiler.md` (Literals, Operators, Token stream) and `docs/06-bcc64.md` (BCC section) describe the join;
+  the "BCC cannot receive a longer string" note of C29 and of the D17 text is superseded by the BCC length check.
+
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
   variables start at `0x0d80`).

@@ -1,4 +1,4 @@
-from parsy import forward_declaration, regex, Parser, string, seq, letter, digit
+from parsy import forward_declaration, regex, Parser, Result, ParseError, string, seq, letter, digit
 from bc_ast import *
 
 chr2int = lambda x: ord(x)
@@ -38,7 +38,27 @@ constnumber = lexeme(hexnumber | decnumber | singlechar)\
     .map(EXPRESSION_CONSTANT)\
     .desc("Constant expression")
 
-conststring = lexeme(quotedstr)\
+# #260: adjacent string literals are one literal; between two pieces blanks, comments and any number of line breaks
+# (blank, comment-only lines). Only joins are this lenient: the D14 operator rule below is unchanged.
+join_gap = r'(?:[ \t]*(?://[^\r\n]*)?(?:\r\n|\r|\n))*[ \t]*'
+string_gap = regex(join_gap)
+literal_next = regex(join_gap + r'(?=[A-Za-z0-9\'])')
+string_next = regex(join_gap + r'(?=")')
+
+
+def not_before(next_token):
+    """Succeeds, consuming nothing, unless `next_token` matches here: then the #260 join error, raised at once
+    (a failure would be backtracked over and reported as a generic syntax error far from the literal)."""
+    @Parser
+    def parser(stream, index):
+        if next_token(stream, index).status:
+            raise ParseError(frozenset({'only string literals can be joined'}), stream, index)
+        return Result.success(index, None)
+    return parser
+
+
+conststring = (seq(quotedstr, (string_gap >> quotedstr).many()).combine(lambda first, rest: first + ''.join(rest))
+               << not_before(literal_next))\
     .map(EXPRESSION_CONST_STR)\
     .desc("Constant string")
 
@@ -58,7 +78,9 @@ binary_or = binop(string('||'))
 expression = forward_declaration()
 expression_functioncall = seq(function_name = ident, params = ignore >> leftpar >> ignore >> nl.optional() >> ignore >> expression.sep_by(nl.optional() >> comma << nl.optional()) << ignore << nl.optional() << ignore << rightpar << ignore).combine_dict(EXPRESSION_CALL).desc("function call")
 expression_nested = (leftpar >> ignore >> expression << ignore << rightpar).desc('nested expression')
-expression_term = (expression_nested | conststring | constnumber | expression_functioncall | ident).map(EXPRESSION_TERM).desc('term expression')
+# #260: an identifier, number or char literal directly before a string literal is the same join error
+expression_term = (expression_nested | conststring | constnumber << not_before(string_next)
+                   | expression_functioncall | ident << not_before(string_next)).map(EXPRESSION_TERM).desc('term expression')
 # B 1.5 (C precedence, #18), tightest to loosest, each binary level left-associative:
 # unary > * / % > + - > << >> > < <= > >= > = != > & > | > && > ||
 expression_unary = forward_declaration()

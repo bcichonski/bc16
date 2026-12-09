@@ -53,6 +53,7 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
 - Token mode (`--tok`, #130): `bc.py tokenize()` walks the main file and its includes line by line with the same
   `read_directive` / `apply_defines` rules as object mode (C13), keeps each line's file and line (10 × host line), and
   `bc_tok.py` lexes the text and writes or reads the `.TOK` bytes (`encode`, `decode`; format in `docs/03-compiler.md`, C25).
+  Adjacent string literals join into one `STR` in `tokenize()` (#260, C30); a pending literal is flushed before a LINK or ADDR item.
 - Op layer (`--ir`, #131, C27): every piece of generated code text goes through `Context.op(name, *payload, ref=…)`, which
   records `(name, payload)` per function (`ir_functions`) and appends the op's template from `bc_ir.py` (`OPS`, one table of
   codes, payloads and templates) to `Context.basm`, so the `.basm` is byte-identical to the one before the layer. Comment
