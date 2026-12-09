@@ -111,6 +111,7 @@ MODULE_AREA = {
     "test_e2e_bcc64_bcc_corpus_programs_2": "bcc64",
     "test_e2e_bcc64_bcc_corpus_programs_3": "bcc64",
     "test_e2e_bcc64_bcc_corpus_texted": "bcc64",
+    "test_e2e_bcc64_bcc_join": "bcc64",
     "test_e2e_bcc64_bcc2_smoke": "bcc64",
     "test_e2e_bcc64_bcc2_hello": "bcc64",
     "test_e2e_bcc64_bcc2_probe": "bcc64",
