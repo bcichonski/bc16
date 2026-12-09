@@ -509,13 +509,13 @@ needs a browser.
 | Step | Scope | Exit |
 |---|---|---|
 | 1. Spike (throwaway), #263 | Pyodide in a worker loads `bc64py.zip`, boots `os.bdd` with a hard-coded `ls` | measured instr/s in Chrome, Firefox and Safari; time zone checked; A's rewind and per-slice cost confirmed under Pyodide (otherwise fall back to B) |
-| 2. Python core, #6 | move `Bc64` to `bc64_machine.py`; `media_prompts` switch + `insert`/`eject` in `bc64_io.py`; `bc64_web.py` with `at_prompt()`; `test_web.py` (equivalence, hot swap, prompt detection, rewind guard) | emulator and e2e suites green (console unchanged) |
-| 3. Page MVP, #6 | xterm, key map, status line, Reset/Pause, power-on `os.bdd` + `utils.bdd`, drive panel with swap/eject at the prompt and download | AC 1–3 by hand in three browsers |
-| 4. Build and deploy, #6 | `make_web.py` + tests, `pages.yml`, `docs/01-emulator.md` section, decision record | AC 4–5; site live after the owner turns on Pages |
+| 2. Python core, #275 #276 #277 | move `Bc64` to `bc64_machine.py` (#275); `media_prompts` switch + `insert`/`eject` in `bc64_io.py` (#276); `bc64_web.py` with `at_prompt()` (#277); `test_web.py` (equivalence, hot swap, prompt detection, rewind guard) | emulator and e2e suites green (console unchanged) |
+| 3. Page MVP, #279 | xterm, key map, status line, Reset/Pause, power-on `os.bdd` + `utils.bdd`, drive panel with swap/eject at the prompt and download | AC 1–3 by hand in three browsers |
+| 4. Build and deploy, #278 #6 | `make_web.py` + tests (#278), `pages.yml` (#6), `docs/01-emulator.md` section, decision record | AC 4–5; site live after the owner turns on Pages |
 | 5. Polish (separate issues) | upload #264, tape deck panel #265, IDBFS persistence #266, mobile line input and screen reader #267, deep links #268, themes #269, crash panel with memory dump #270 | — |
 | 6. Extensions (separate issues) | tool windows (4.7): CPU #271 (adds the snapshot mechanism), memory #272, FDD #273 | — |
 
-Steps 2–4 are one story, #6. Steps 5 and 6 are small follow-ups, each its own issue.
+#6 is the story; steps 2–4 are split into #275–#279, and #6 itself is the last one (deploy, docs, AC check). Steps 5 and 6 are small follow-ups. The order of all the issues is in [10-web-console-roadmap.md](10-web-console-roadmap.md).
 
 ## 8. Risks
 
