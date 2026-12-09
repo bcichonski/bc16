@@ -1,0 +1,185 @@
+; bcOS module BCOSMEM: the removed mul16/div16, the 16-bit compares,
+; memory fill and copy (os_metatab #1f-#23, #31-#33)
+; linked into the ROM after bcos.basm by blink.py --rom (G18)
+;
+                   .global gt16
+                   .global gteq16
+                   .global eq16
+                   .global mfill
+                   .global mem_xcpy
+                   .global strncpy
+                   .extern os12_comperror
+                   .extern var_param16
+                   .extern peek16
+;=============
+; #1f: MUL16(csci,dsdi) - removed
+mul16:       nop
+;=============
+; #20: DIV16(csci,dsdi) - removed
+div16:       cal :os12_comperror
+;=============
+; #21: GT16(csci,dsdi) - compares csci with dsdi            
+; IN:   csci - argument 1
+;       dsdi - argument 2
+; OUT:  a - 1 if csci > dsdi
+;       a - 0 otherwise
+;       z - 1 iff a = 0 (last instruction sets a: xor a / mov a, 0x01)
+gt16:        mov a, cs
+             sub ds
+             jmr c, :gt16_false
+             jmr nz, :gt16_true
+             mov a, ci
+             sub di
+             jmr c, :gt16_false
+             jmr nz, :gt16_true
+gt16_false:  xor a
+             ret
+gt16_true:   mov a, 0x01
+             ret
+;=============
+; #22: GTEQ16(csci,dsdi) - compares csci with dsdi            
+; IN:   csci - argument 1
+;       dsdi - argument 2
+; OUT:  a - 1 if csci >= dsdi
+;       a - 0 otherwise
+;       z - 1 iff a = 0 (last instruction sets a: xor a / mov a, 0x01)
+gteq16:      mov a, cs
+             sub ds
+             jmr c, :gteq16_false
+             jmr nz, :gteq16_true
+             mov a, ci
+             sub di
+             jmr c, :gteq16_false
+             jmr nz, :gteq16_true
+gteq16_true: mov a, 0x01
+             ret
+gteq16_false:xor a
+             ret
+;=============
+; #23: EQ16(csci,dsdi) - compares csci with dsdi            
+; IN:   csci - argument 1
+;       dsdi - argument 2
+; OUT:  a - 1 if csci == dsdi
+;       a - 0 otherwise
+;       z - 1 iff a = 0 (last instruction sets a: xor a / mov a, 0x01)
+eq16:       mov a, cs
+            sub ds
+            jmr nz, :gteq16_false
+            mov a, ci
+            sub di
+            jmr nz, :gteq16_false
+eq16_true:  mov a, 0x01
+            ret
+eq16_false: xor a
+            ret
+;=============
+; MFILL(csci,dsdi, a) - fills memory starting from dsdi for csci bytes
+; of value a
+; IN: csci - length
+;     dsdi - address of memory
+;        a - value to fill
+; OUT:csci - address after which free memory begins
+;     dsdi - address of the block after which is enough free memory
+mfill:      psh a
+mfill_loop: mov a, cs
+            or ci
+            jmr z, :mfill_ret
+            pop a
+            psh a
+            mov #dsdi, a
+            inc dsdi
+            dec csci
+            xor a
+            jmr z, :mfill_loop
+mfill_ret:  pop a
+            ret
+;=============
+; MEM_XCPY(csci,dsdi, sysvarparam)  - copy block of memory from csci to dsdi
+; for at most af bytes
+; IN: dsdi - source  
+;     csci - desc
+; SYSVARPARAM - length
+; OUT: dsdi = destroyed
+;      csci = desc + length + 1
+mem_xcpy:   psh ds
+            psh di
+            psh cs
+            psh ci
+            .mv dsdi, :var_param16
+            cal :peek16
+            psh cs
+            psh ci
+            pop f
+            pop a
+            pop ci
+            pop cs
+            pop di
+            pop ds
+            cal :mem_cpy
+            ret
+;=============
+; MEM_CPY(csci,dsdi, af)  - copy block of memory from csci to dsdi for at
+; most af bytes
+; IN: dsdi - source  
+;     csci - desc
+;       af - length
+; OUT: dsdi = destroyed
+;      csci = desc + length + 1
+mem_cpy:    psh f
+            psh a
+mem_cpy_lop:pop a
+            pop f
+            psh f
+            psh a
+            or f
+            jmr z, :mem_cpy_end
+            mov a, #dsdi
+            psh a
+            inc dsdi
+            pop a
+            psh ds
+            psh di
+            mov #csci, a
+            inc csci
+            pop f
+            pop a
+            pop ds
+            pop di
+            psh f
+            psh a
+            dec dsdi
+            mov a, ds
+            mov f, di
+            pop ds
+            pop di
+            psh f
+            psh a
+            xor a
+            jmr z, :mem_cpy_lop
+mem_cpy_end:pop a
+            pop f
+            ret
+;=============
+; strncpy(csci,dsdi, a)  - copy string from dsdi to csci for at most a bytes,
+; or end of string
+; IN: dsdi - source  
+;     csci - desc
+;        a - length
+; OUT: dsdi = desc + length + 1
+;      csci = source + length
+strncpy:    and a
+            jmr z, :strncpy_ret
+strncpy_lop:psh a
+            mov a, #dsdi
+            jmr z, :strncpy_end
+            psh a
+            inc dsdi
+            pop a
+            mov #csci, a
+            inc csci
+            pop a
+            dec a
+            jmr nz, :strncpy_lop
+            jmr z, :strncpy_ret
+strncpy_end:pop a
+strncpy_ret:ret

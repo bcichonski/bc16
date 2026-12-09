@@ -1,0 +1,503 @@
+; bcOS module BCOSCMD: the monitor commands d p w x s l r e (os_metatab #24-#2b)
+; linked into the ROM after bcos.basm by blink.py --rom (G18)
+;
+                   .global exec_dump
+                   .global exec_write
+                   .global exec_xwrite
+                   .global exec_save
+                   .global exec_load
+                   .global exec_run
+                   .global exec_exe
+                   .extern nextword
+                   .extern parsehex16
+                   .extern printhex16
+                   .extern print_space
+                   .extern print_format
+                   .extern print_newline
+                   .extern error
+                   .extern var_promptbuf
+                   .extern readstr
+                   .extern poke16
+                   .extern parsehex8
+                   .extern str_cpy
+                   .extern data_tape_check1
+                   .extern tape_check
+                   .extern tape_write8
+                   .extern tape_write16
+                   .extern str_len8
+                   .extern tape_write_blk
+                   .extern data_tape_check2
+                   .extern setvarparam16
+                   .extern tape_read_blk
+                   .extern nextval8
+                   .extern var_param16
+                   .extern peek16
+                   .extern data_load_prbad1
+                   .extern printstr
+                   .extern data_load_prinf1
+                   .extern data_load_prinf2
+                   .extern data_load_dtbad1
+;=============
+; #24: EXEC_DUMP(#dsdi)  - executes dump command
+; IN:  dsdi - address of var_promptbuf
+;  sysvar16 - 0 = print hex, 1 = print char
+;         a - how many characters per line
+; OUT: rubbish
+exec_dump:     psh a
+               cal :nextword
+               jmr z, :exec_dump_nar1
+               cal :parsehex16
+               jmr nz, :exec_dump_per1
+               psh cs
+               psh ci
+               cal :nextword
+               jmr z, :exec_dump_nar2
+               cal :parsehex16
+               jmr nz, :exec_dump_per2
+               mov di, ci
+               mov ds, cs
+               pop ci
+               pop cs
+               cal :printhex16
+               cal :print_space
+               psh cs
+               psh ci
+               psh ds
+               psh di
+               pop ci
+               pop cs
+               pop di
+               pop ds
+exec_dump_prnt:pop a
+               psh a
+               psh a
+exec_dump_loop:mov a, #dsdi
+               cal :print_format
+               psh a
+               dec csci
+               pop a
+               sub 0x0d
+               jmr nz,:exec_dmp_loop2
+               pop a
+               mov a, 0x01
+               psh a
+exec_dmp_loop2:mov a, cs
+               or  ci
+               jmr z,:exec_dump_end
+               inc dsdi
+               pop a
+               dec a
+               jmr z,:exec_dump_nl
+               psh a
+               jmr nz, :exec_dump_loop
+exec_dump_nl:  pop a
+               psh a
+               psh a
+               psh cs
+               psh ci
+               cal :print_newline
+               mov ci, di
+               mov cs, ds
+               cal :printhex16
+               cal :print_space
+               pop ci
+               pop cs
+               xor a
+               jmr z, :exec_dump_loop
+exec_dump_nar1:mov a, 0x02
+               jmr nz, :exec_dump_err
+exec_dump_nar2:pop cs
+               pop ci
+               mov a, 0x04
+               jmr nz, :exec_dump_err
+exec_dump_per1:mov a, 0x03
+               jmr nz, :exec_dump_err
+exec_dump_per2:pop cs
+               pop ci
+               mov a, 0x05
+               jmr nz, :exec_dump_err
+exec_dump_err: cal :error
+exec_dump_end: cal :print_newline
+               pop a
+               pop a
+               ret               
+;=============
+; #25: EXEC_WRITE(#dsdi)  - executes write command
+; IN:  dsdi - address of var_promptbuf
+; OUT: rubbish
+exec_write:    cal :nextword
+               jmr z,:exec_write_nr1
+               cal :parsehex16
+               jmr nz, :exec_write_pr1
+               psh ci
+               psh cs
+exec_wrt_addr: cal :printhex16
+               cal :print_space
+               pop cs
+               pop ci
+               psh ci
+               psh cs
+exec_wrt_start: .mv dsdi, :var_promptbuf
+               mov ci, 0x21
+               cal :readstr
+               mov a, cs
+               sub 0x21
+               jmr z,:exec_write_fin
+exec_wrt_copy: .mv dsdi, :var_promptbuf
+exec_wrt_loop: mov a, #dsdi
+               jmr z,:exec_wrt_eol
+               mov cs, a
+               inc dsdi
+               mov a, cs
+               pop cs
+               pop ci
+               mov #csci, a
+               inc csci
+               psh ci
+               psh cs
+               xor a
+               jmr z,:exec_wrt_loop
+exec_wrt_eol:  pop cs
+               pop ci
+               mov ds,cs
+               mov di,ci
+               mov cs,0x0a
+               mov ci,0x0d
+               cal :poke16
+               inc dsdi
+               psh di
+               psh ds
+               mov cs,ds
+               mov ci,di             
+               xor a
+               jmr z,:exec_wrt_addr
+exec_write_nr1:mov a, 0x02
+               jmr nz,:exec_write_err
+exec_write_pr1:mov a, 0x03
+exec_write_err:cal :error
+               xor a
+               jmr z,:exec_write_end         
+exec_write_fin:pop cs
+               pop ci
+exec_write_end:ret
+;=============
+; #26: EXEC_XWRITE(#dsdi)  - executes Xwrite command
+; IN:  dsdi - address of var_promptbuf
+; OUT: rubbish
+exec_xwrite:   cal :nextword
+               jmr z,:exec_xwrt_nr1j
+               cal :parsehex16
+               jmr nz, :exec_xwrt_pr1j
+               psh ci
+               psh cs
+exec_xwrt_addr:cal :printhex16
+               cal :print_space
+               pop cs
+               pop ci
+               psh ci
+               psh cs
+exec_xwrt_strt:.mv dsdi, :var_promptbuf
+               mov ci, 0x21
+               cal :readstr
+               mov a, cs
+               sub 0x21
+               jmr nz,:exec_xwrt_copy
+               jmr z, :exec_xwrt_fin
+exec_xwrt_copy:.mv dsdi, :var_promptbuf
+               jmr nz,:exec_xwrt_loop
+exec_xwrt_nr1j:jmr z, :exec_xwrt_nr1
+exec_xwrt_pr1j:jmr nz, :exec_xwrt_pr1
+exec_xwrt_loop:mov a, #dsdi
+               jmr z,:exec_xwrt_eol
+               cal :parsehex8
+               jmr nz,:exec_xwrt_pr2
+               mov a, ci
+               pop cs
+               pop ci
+               mov #csci, a
+               inc csci
+               psh ci
+               psh cs
+               xor a
+               jmr z,:exec_xwrt_loop
+exec_xwrt_eol: xor a
+               jmr z,:exec_xwrt_addr
+exec_xwrt_nr1: mov a, 0x02
+               jmr nz,:exec_xwrt_err
+exec_xwrt_pr1: mov a, 0x03
+exec_xwrt_err: cal :error
+               xor a
+               jmr z,:exec_xwrt_end
+exec_xwrt_pr2: mov a, 0x06
+               cal :error         
+exec_xwrt_fin: pop cs
+               pop ci
+exec_xwrt_end: ret
+;=============
+; #27: EXEC_SAVE(#dsdi)  - executes save command
+; IN:  dsdi - address of var_promptbuf
+; OUT: rubbish
+exec_save:     cal :nextword
+               jmr z,:exec_save_nr1
+               cal :parsehex16
+               jmr nz, :exec_save_pr1
+               psh ci
+               psh cs
+               cal :nextword
+               jmr z,:exec_save_nr2
+               cal :parsehex16
+               jmr nz, :exec_save_pr2
+               psh ci
+               psh cs
+               cal :nextword
+               mov a, #dsdi
+               or a
+               jmr z, :exec_save_nr3
+               .mv csci, :var_promptbuf
+               cal :str_cpy
+               xor a
+               jmr z, :exec_s_inittap
+exec_save_nr1: mov a, 0x02
+               jmr nz,:exec_save_err
+exec_save_pr1: mov a, 0x03
+               jmr nz,:exec_save_err
+exec_save_nr2: pop cs
+               pop ci
+               mov a, 0x04
+               jmr nz,:exec_save_err
+exec_save_pr2: pop cs
+               pop ci
+               mov a, 0x05
+               jmr nz,:exec_save_err
+exec_save_nr3: pop cs
+               pop ci
+               pop cs
+               pop ci
+               mov a, 0x07
+exec_save_err: cal :error
+               xor a
+               jmr z,:exec_save_end
+exec_s_inittap:.mv dsdi, :data_tape_check1
+               mov cs, 0x10
+               cal :tape_check
+               jmr nz, :exec_save_fn1
+               mov ci, 0x02
+               mov a, 0x42
+               out #ci, a
+               mov cs, 0x50
+               cal :tape_check
+               jmr nz, :exec_save_fn1
+               mov a, 0x22
+               out #ci, a               
+               mov cs, 0x60
+               cal :tape_check
+               jmr nz, :exec_save_fn1
+               xor a
+               jmr z, :exec_s_preamb
+exec_save_fn1: pop cs
+               pop ci
+exec_save_fin: pop cs
+               pop ci
+exec_save_end: ret
+exec_s_preamb: mov ci, 0xff
+               cal :tape_write8
+               mov ci, 0x00
+               cal :tape_write8
+               mov ci, 0xff
+               cal :tape_write8
+               mov ci, 0x00
+               cal :tape_write8
+               mov ci, 0xBC
+               cal :tape_write8
+               mov ci, 0x05
+               cal :tape_write8
+               pop ds
+               pop di
+               pop cs
+               pop ci
+               psh ci
+               psh cs
+               cal :tape_write16
+               mov ci, di
+               mov cs, ds
+               psh di
+               psh ds
+               cal :tape_write16
+               mov ci, 0x00
+               cal :tape_write8
+               .mv dsdi, :var_promptbuf
+               mov cs, 0x0C
+               cal :str_len8
+               psh cs
+               mov cs, 0x00
+               mov a, ci
+               mov ci, a
+               cal :tape_write_blk
+               pop cs
+               mov a, cs
+exec_s_fnfil:  or a
+               jmr z, :exec_s_dtsav
+               mov ci, 0x00
+               cal :tape_write8
+               mov a, cs
+               dec a
+               mov cs, a
+               jmr nz, :exec_s_fnfil
+exec_s_dtsav:  mov ci, 0x00
+               cal :tape_write8
+               pop cs
+               pop ci
+               pop ds
+               pop di
+               cal :tape_write_blk
+exec_s_stop:   mov ci, 0x02
+               mov a, 0x12
+               out #ci, a
+               mov cs, 0x10
+               .mv dsdi, :data_tape_check2
+               cal :tape_check
+               ret
+;=============
+; #28: EXEC_LOAD(#dsdi)  - executes load command
+; IN:  dsdi - address of var_promptbuf
+; OUT: rubbish
+exec_load:     cal :nextword
+               jmr z,:exec_load_def
+               cal :parsehex16
+               jmr nz, :exec_load_pr1
+               jmr z,:exec_load_addr
+exec_load_pr1: mov a, 0x03
+               cal :error
+exec_load_err: ret
+exec_load_def: xor a
+               mov cs, a
+               mov ci, a
+exec_load_addr:cal :setvarparam16
+exec_load_init:.mv dsdi, :data_tape_check1
+               mov cs, 0x10
+               cal :tape_check
+               jmr nz, :exec_load_end
+               mov ci, 0x02
+               mov a, 0x82
+               out #ci, a
+               mov cs, 0x90
+               cal :tape_check
+               jmr nz, :exec_load_end
+               mov a, 0x22
+               out #ci, a
+;cannot check state, it would eat one bit
+exec_l_preamb: .mv dsdi, :var_promptbuf
+               mov cs, 0x00
+;size of the preamble
+               mov ci, 0x18
+               cal :tape_read_blk
+               or a
+               jmr nz, :exec_load_end
+               .mv dsdi, :var_promptbuf
+               mov cs, 0x18
+               mov ci, 0xbc
+               cal :nextval8
+               or a
+               jmr z, :exec_l_error
+               mov a, #dsdi
+               sub 0x05
+               jmr nz, :exec_l_error
+               inc dsdi
+               psh ds
+               psh di
+               .mv dsdi, :var_param16
+               cal :peek16
+               inc dsdi
+               mov a, cs
+               or ci
+               jmr nz, :exec_l_addrset
+               jmr z, :exec_l_addrget
+exec_l_error:  .mv dsdi, :data_load_prbad1
+               cal :printstr
+exec_load_end: ret
+exec_l_addrget:pop di
+               pop ds
+               cal :peek16
+               inc dsdi
+               psh ds
+               psh di
+exec_l_addrset:psh cs
+               psh ci
+               .mv dsdi, :data_load_prinf1
+               cal :printstr
+               pop ci
+               pop cs
+               cal :printhex16
+               pop di
+               pop ds
+               psh cs
+               psh ci
+               cal :peek16
+               inc dsdi
+               inc dsdi
+               psh ds
+               psh di
+               psh cs
+               psh ci
+               cal :print_space
+               .mv dsdi, :data_load_prinf2
+               cal :printstr
+               pop ci
+               pop cs
+               cal :printhex16
+               cal :print_space
+               pop di
+               pop ds
+               psh cs
+               psh ci
+               cal :printstr
+               cal :print_newline
+               pop ci
+               pop cs
+               pop di
+               pop ds
+               cal :tape_read_blk
+               or a
+               jmr nz, :exec_l_err2
+               jmr z, :exec_load_ret
+exec_l_err2:   .mv dsdi, :data_load_dtbad1
+               cal :printstr
+exec_load_ret: mov ci, 0x02
+               mov a, 0x12
+               out #ci, a
+               ret
+;=============
+; #29: EXEC_RUN(#dsdi)  - executes run command
+; IN:  dsdi - address of var_promptbuf
+; OUT: rubbish
+exec_run:      cal :nextword
+               jmr z,:exec_run_nr1
+               cal :parsehex16
+               jmr nz, :exec_run_pr1
+               cal csci
+               ret
+exec_run_nr1:  mov a, 0x02
+               jmr nz,:exec_run_err
+exec_run_pr1:  mov a, 0x03
+               jmr nz,:exec_run_err
+exec_run_err:  cal :error
+               xor a
+               jmr z,:exec_run_end
+exec_run_end:  ret                              
+;=============
+; #2a: EXEC_EXE(#dsdi)  - executes exe command
+; IN:  dsdi - address of var_promptbuf
+; OUT: rubbish
+exec_exe:      cal :nextword
+               jmr z,:exec_exe_nr1
+               cal :parsehex16
+               jmr nz, :exec_exe_pr1
+               jmp z, csci
+exec_exe_nr1:  mov a, 0x02
+               jmr nz,:exec_exe_err
+exec_exe_pr1:  mov a, 0x03
+               jmr nz,:exec_exe_err
+exec_exe_err:  cal :error
+               xor a
+               jmr z,:exec_exe_end
+exec_exe_end:  ret

@@ -44,7 +44,8 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
 - `bc_log.py` is the compiler's only output channel: trace (stdout, `--verbose` only), the summary
   line (stdout) and errors/warnings (stderr). `bc.py` and `bc_ast.py` never call `print` directly.
 - `bc.py preprocess()` handles `#include` (resolved relative to the **main** file's
-  directory), `#define` (token replace: name = first token, value = rest of line; whole identifiers
+  directory; in object mode `#include X.b` reads `X.h` and links `X` (C13), or with no `X.h` pastes the part `X.b`, whose
+  lines count as main-file lines (C31, `read_directive`); a cycle is an error), `#define` (token replace: name = first token, value = rest of line; whole identifiers
   in code only, never other strings, char literals or `//` comments (with `--asm-extensions`, also in the `asm "..."` text);
   a redefinition with a different value warns, last wins; a malformed define is an error), `#code` / `#heap` (module globals for the code and heap addresses), `#codelimit`
   (reset on every `preprocess()`, so it does not leak between compiles), `#link NAME` (one identifier;

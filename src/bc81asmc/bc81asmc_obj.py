@@ -73,15 +73,18 @@ def _line_refs(context, span, refpos):
     return refs
 
 
-def compile_object(ast, verbose, module, defines=None, link_occurrences=None, addr_directives=None):
+def compile_object(ast, verbose, module, defines=None, link_occurrences=None, addr_directives=None,
+                   line_map=None):
     """Assemble a parsed program into a BOF v1 module named `module`. Returns the CodeContext with the
     object bytes in `context.object_bytes` and the object-mode warnings in `context.warnings`.
-    `link_occurrences` and `addr_directives` (the pre-pass lists) give the NEED and ADDR records.
+    `link_occurrences` and `addr_directives` (the pre-pass lists) give the NEED and ADDR records; `line_map`
+    (the pre-pass LineMap, None without a part) names the lines in messages.
     Raises AssemblerError (warnings included) on any error."""
     from bc81asmc import first_pass, patch_reference, evaluate_asserts
     from bc81asmc_ast import CodeContext
 
     context = CodeContext()
+    context.line_map = line_map
     context.define_table = defines
     context.link_occurrences = list(link_occurrences or [])
     context.link_names = []
@@ -110,8 +113,8 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
         if isinstance(node, ORG) and first.orgline == lineno:
             if directive_line is not None:
                 diagnostics.append(Diagnostic(lineno, col,
-                    '.org must come before .sect, .global and .extern with --obj (first one at line {0})'
-                    .format(directive_line)))
+                    '.org must come before .sect, .global and .extern with --obj (first one at {0})'
+                    .format(context.line_name(directive_line))))
             else:
                 org_ok = True
         if isinstance(node, (GLOBAL, EXTERN, SECT)) and directive_line is None:
@@ -122,8 +125,8 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
             this, other = (globals_, externs) if isinstance(node, GLOBAL) else (externs, globals_)
             if name in other:
                 diagnostics.append(Diagnostic(nline, ncol,
-                    "'{0}' is declared both .global and .extern (other declaration at line {1})"
-                    .format(name, other[name])))
+                    "'{0}' is declared both .global and .extern (other declaration at {1})"
+                    .format(name, context.line_name(other[name]))))
                 continue    # the name keeps its first class: one error, not two
             this.setdefault(name, lineno)
     for span in spans:
@@ -137,7 +140,8 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
                 ".sect is not allowed in an .org file with --obj (the file is one absolute section)"))
         elif node.name in sections:
             diagnostics.append(Diagnostic(nline, ncol,
-                "duplicate section '{0}' (first started at line {1})".format(node.name, sections[node.name])))
+                "duplicate section '{0}' (first started at {1})".format(
+                    node.name, context.line_name(sections[node.name]))))
         else:
             sections[node.name] = lineno
     for name, line in globals_.items():
@@ -157,8 +161,8 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
         for name, (nline, ncol) in names:
             if name in externs:
                 diagnostics.append(Diagnostic(nline, ncol,
-                    "'{0}' is declared .extern (line {1}) and must not be defined in this module"
-                    .format(name, externs[name])))
+                    "'{0}' is declared .extern ({1}) and must not be defined in this module"
+                    .format(name, context.line_name(externs[name]))))
 
     def is_symbol(name):
         return name in globals_ or name in externs
@@ -253,7 +257,7 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
     # -- records ---------------------------------------------------------------------------------
     try:
         writer = bof.BofWriter(module)
-        # NEED (#link) and ADDR (#code, #heap, #codelimit) records by main-file line, in source order
+        # NEED (#link) and ADDR (#code, #heap, #codelimit) records by parser line, in source order
         events = sorted(list(context.link_occurrences) + list(addr_directives or []), key=lambda e: e.line)
         event_index = 0
 

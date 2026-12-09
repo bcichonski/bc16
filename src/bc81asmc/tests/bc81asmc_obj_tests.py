@@ -12,6 +12,7 @@ import bc81asmc
 from bc81asmc_diag import AssemblerError
 
 import bof
+import bcos_rom  # the ROM: bcos.basm and its modules, linked (G18, D-12)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASM_DIR = os.path.dirname(HERE)
@@ -618,7 +619,19 @@ class TestConsistencyWithFlat(unittest.TestCase):
             with self.subTest(path=path):
                 data = obj(read_source(path), os.path.basename(path)).object_bytes
                 self.assertEqual(sum(1 for t in tags(data) if t == bof.TAG_SECTABS), 1)
-                self.check(read_source(path), os.path.basename(path))
+                if os.path.basename(path) == 'bcos.basm':
+                    self.check_rom()    # D-12: bcos.basm links its modules into the ROM
+                else:
+                    self.check(read_source(path), os.path.basename(path))
+
+    def check_rom(self):
+        """`check` for the ROM: the linked image of bcos.basm and its modules against the flat joined text."""
+        with tempfile.TemporaryDirectory() as d:
+            build = bcos_rom.build(bcos_rom.copy_sources(d))
+        self.assertTrue(build.ok, build.text)
+        flat_context = flat(bcos_rom.joined_text(), 'bcos.basm')
+        self.assertEqual(build.org, flat_context.startaddr, 'bcos.basm')
+        self.assertEqual(build.image, bytes(flat_context.bytes), 'bcos.basm')
 
     def test_multi_section_relocatable(self):
         data = obj(MULTI, 'multi.basm').object_bytes

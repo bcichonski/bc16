@@ -25,7 +25,7 @@ linkNames = []  # #link names of the current compile, first-seen order (written 
 addrDirectives = []  # #code/#heap/#codelimit of the current compile: (kind, address), source order, repeats kept
 lastContext = None  # the Context of the last compile() (--ir reads its recorded ops, #131)
 irDirectives = []  # the same #link / #addr directives as IR ops (bc_ir), in source order (--ir, #131)
-mainFunctions = set()  # functions whose body is in the main source file, not in an #included file (--obj, D3a)
+mainFunctions = set()  # functions whose body is in the main source file or a part (C31), not a header (--obj, D3a)
 linkDir = '.'  # folder of the main source of the current compile: first place a #link NAME.basm module is looked up
 # the library folder (src/bdos): second place a #link NAME.basm module is looked up (flat mode, C14)
 LIBRARY_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bdos')
@@ -206,7 +206,8 @@ LITERAL = re.compile(r"'.'|\"[^\"]*\"")
 
 def find_main_functions(lines, origins):
     """Names of the functions whose body ('{' after the head, at the top level) is on a line of the
-    main source file. `origins[i]` is True when preprocessed line i comes from the main file."""
+    main source file. `origins[i]` is True when preprocessed line i comes from the main file or one of its
+    parts (C31)."""
     found = set()
     depth = 0
     last = None  # (name, from the main file) of the last function head at the top level
@@ -286,11 +287,13 @@ def read_directive(newline, defines, defaultdir, obj):
     token mode (tokenize, --tok): None for a code line, else one of
         ('define',)                   the define is already in `defines` (redefinition warns, last wins)
         ('link', NAME)                a valid #link NAME
-        ('include', FILE, LINK)       read FILE from `defaultdir`; LINK is NAME for an object-mode #include NAME.b (C13)
+        ('include', FILE, LINK, PART) read FILE from `defaultdir`; LINK is NAME for an object-mode #include NAME.b
+                                      of a library (C13); PART is True for an object-mode #include NAME.b with no
+                                      NAME.h: NAME.b is pasted as a part of the including module (C31)
         ('addr', KIND, VALUE)         #codelimit / #code / #heap, KIND 'codelimit' / 'code' / 'heap'
         ('comment',)                  a line starting with //
-    A malformed #define / #link or a missing object-mode header is an error (exit 1); a malformed address
-    raises ValueError."""
+    A malformed #define / #link or an object-mode #include NAME.b with neither NAME.h nor NAME.b is an error
+    (exit 1); a malformed address raises ValueError."""
     if(newline.startswith('#define')):
         parsed = parse_define(newline)
         if parsed is None:
@@ -312,17 +315,22 @@ def read_directive(newline, defines, defaultdir, obj):
     if(newline.startswith('#include')):
         fname = newline[9:].strip()
         link = None
+        part = False
         if obj and fname.endswith('.b'):
-            # object mode (C13): a library is linked, not pasted: read NAME.h and link NAME.o
+            # object mode (C13): a library is linked, not pasted: read NAME.h and link NAME.o.
+            # C31: with no NAME.h, NAME.b is a part of this module and is pasted (no link).
             stem = fname[:-2]
             header = stem + '.h'
-            if not os.path.isfile(os.path.join(defaultdir, header)):
-                bc_log.error('object mode: #include {0} needs {1}'.format(fname, header))
+            if os.path.isfile(os.path.join(defaultdir, header)):
+                if IDENTIFIER.fullmatch(stem) is not None:
+                    link = stem
+                fname = header
+            elif os.path.isfile(os.path.join(defaultdir, fname)):
+                part = True
+            else:
+                bc_log.error('object mode: #include {0}: neither {1} nor {0} found'.format(fname, header))
                 sys.exit(1)
-            if IDENTIFIER.fullmatch(stem) is not None:
-                link = stem
-            fname = header
-        return ('include', fname, link)
+        return ('include', fname, link, part)
 
     if(newline.startswith('#codelimit')):
         return ('addr', 'codelimit', int(newline[11:], 16))
@@ -351,7 +359,9 @@ def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
     irDirectives.clear()
 
     lines = input.splitlines()
-    origins = [True] * len(lines)  # True: a line of the main file, False: of an #included file
+    # True: a line of the main file or of one of its parts (C31), False: of an #included header
+    origins = [True] * len(lines)
+    chains = [()] * len(lines)  # the real paths of the files that #include the file of each line
 
     newlines = []
     neworigins = []
@@ -372,19 +382,22 @@ def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
                 irDirectives.append(('LINK', (directive[1],)))
             bc_log.trace('Link {}'.format(directive[1]))
         elif directive[0] == 'include':
-            fname, link = directive[1], directive[2]
+            fname, link, part = directive[1], directive[2], directive[3]
             if link is not None:
                 if link not in linkNames:
                     linkNames.append(link)
                     irDirectives.append(('LINK', (link,)))
                 bc_log.trace('Link {} (from #include {}.b)'.format(link, link))
-            bc_log.trace('Including file {}'.format(fname))
-            content = read_input_file(os.path.join(defaultdir, fname))
-            j = 1
-            for contentline in content.splitlines():
-                lines.insert(i + j, contentline)
-                origins.insert(i + j, False)
-                j += 1
+            bc_log.trace('Including {0} {1}'.format('part' if part else 'file', fname))
+            path = os.path.join(defaultdir, fname)
+            real = os.path.realpath(path)
+            if real in chains[i]:
+                bc_log.error('#include cycle through {}'.format(fname))
+                sys.exit(1)
+            content = read_input_file(path).splitlines()
+            lines[i + 1:i + 1] = content
+            origins[i + 1:i + 1] = [part] * len(content)
+            chains[i + 1:i + 1] = [chains[i] + (real,)] * len(content)
         elif directive[0] == 'addr':
             kind, value = directive[1], directive[2]
             if kind == 'codelimit':
@@ -408,6 +421,7 @@ def tokenize(infile, verbose=False, asm_extensions=False):
     directive rules as preprocess() in object mode (read_directive, apply_defines); every line keeps its
     file and its texted line number (10 x host line, blank lines counted). A #link and the link of an
     #include NAME.b become one LINK token each (first-seen order), #code/#heap/#codelimit an ADDR token.
+    A part (#include NAME.b with no NAME.h, C31) gives no LINK; its lines follow under its own FILE marker.
     Any error is reported and exits 1."""
     bc_log.set_verbose(verbose)
     defaultdir = os.path.dirname(infile)

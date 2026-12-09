@@ -21,6 +21,7 @@ import bof
 
 BDOS_LIBS = ("std", "stdio", "strings", "stdmem", "bdostls", "bdosargs", "bdosh", "bdioh", "bdio", "random")
 BCC64_LIBS = ("rdr", "pre", "bofw", "basmi")
+PART_INCLUDE = re.compile(r"^#include[ \t]+(\w+\.b)[ \t]*$", re.M)
 PROTOTYPE = re.compile(r"^(?:byte|word)[ \t]+(\w+)[ \t]*\(", re.M)
 
 
@@ -44,6 +45,10 @@ class LibraryNeedsTests(unittest.TestCase):
             for lib in libs:
                 for ext in (".b", ".h"):
                     shutil.copy(os.path.join(SRC, folder, lib + ext), cls.temp)
+                for part in PART_INCLUDE.findall(read(os.path.join(SRC, folder, lib + ".b"))):
+                    if not any(os.path.exists(os.path.join(SRC, f, part[:-2] + ".h"))
+                               for f in ("bdos", "bcc64")):
+                        shutil.copy(os.path.join(SRC, folder, part), cls.temp)
         cls.needs = {}
         for lib in BDOS_LIBS + BCC64_LIBS:
             result = subprocess.run([sys.executable, BC, "--obj", lib + ".b"], cwd=cls.temp,

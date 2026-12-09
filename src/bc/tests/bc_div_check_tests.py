@@ -9,7 +9,7 @@ import unittest
 
 from bc_stdlib import runtime_fragments
 from tests.bc_codegen_tests import compile_source
-from tests.bc_compare_helpers_flags_tests import BCOS, DRIVER_AT, MEMSIZE, SRC, assemble_image
+from tests.bc_compare_helpers_flags_tests import DRIVER_AT, MEMSIZE, SRC, assemble_image
 
 
 def division_lines(expression):
@@ -89,8 +89,8 @@ class CheckedDivisionRunTests(unittest.TestCase):
     def setUpClass(cls):
         if SRC not in sys.path:
             sys.path.append(SRC)
-        with open(BCOS, encoding='utf8', newline='') as f:
-            cls.rom = assemble_image(f.read())
+        import bcos_rom  # the ROM text: bcos.basm and its modules joined (D-14)
+        cls.rom = assemble_image(bcos_rom.joined_text())
         cls.driver = assemble_image(driver_source())
 
     def run_entry(self, entry, csci, dsdi):

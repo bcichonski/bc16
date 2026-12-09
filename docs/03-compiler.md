@@ -95,7 +95,7 @@ The preprocessor works line by line, before parsing:
 
 | Directive | Effect |
 |---|---|
-| `#include file.b` | flat: paste the file in (path relative to the **main** source file's directory). With `--obj`, `#include X.b` reads `X.h` from the same folder and adds `#link X` instead, see [Object mode](#object-mode-bc---obj). Any other include (`X.h`) is pasted in both modes |
+| `#include file.b` | flat: paste the file in (path relative to the **main** source file's directory). With `--obj`, `#include X.b` reads `X.h` from the same folder and adds `#link X` instead; with no `X.h`, `X.b` is a part of the module and is pasted (C31), see [Object mode](#object-mode-bc---obj). Any other include (`X.h`) is pasted in both modes |
 | `#define NAME value` | token replacement. `NAME` is the first token, `value` is the rest of the line. Whole identifier tokens equal to `NAME` are replaced in code. Strings, char literals and `//` comments are untouched; with `--asm-extensions` the text of `asm "…"` is replaced too (host only, see [Host-only extension](#host-only-extension---asm-extensions)). A redefinition with a different value warns and the last value wins; a malformed define is an error |
 | `#link NAME` | records `NAME` (one B identifier) as an object the program needs. Without `--obj` the line is dropped and `NAME.basm`, if one exists (main source's folder, then `src/bdos`), is pasted in: its used sections, see [Library modules](#library-modules-link-in-flat-mode). With `--obj` it becomes a `de` record. Names are kept per compile, in order, duplicates once. A malformed line is an error: `malformed #link (expected: #link NAME): <line>` |
 | `#code 0xHHHH` | address of the code (`.org`). Default `0x1000`; bdos programs use `0x6000` |
@@ -300,16 +300,21 @@ cd src && ./bcl bdos/helloworld                       # the two commands above i
 - **Include rule (#126).** With `--obj`, `#include X.b` (in the main file or in any header it includes) does not paste
   `X.b`. The preprocessor reads `X.h` from the folder `X.b` would have been read from, and adds `X` to the `#link` list
   (first-seen order, no repeats, interleaved with explicit `#link` lines in the order met), so the object gets a `de X`
-  record. A missing `X.h` is an error: `object mode: #include X.b needs X.h`, exit code 1, no `.o`. `#include X.h` is pasted as
-  in flat mode, and the main file is never rewritten. So no library function is compiled into a program module: each
+  record. `#include X.h` is pasted as in flat mode, and the main file is never rewritten. So no library function is compiled into a program module: each
   library function exists once, in `X.o`, and a program that links against it holds one copy of what it reaches.
+- **Part files (#252, C31).** With `--obj` (and `--ir`, `--tok`), `#include X.b` where **no `X.h`** exists in that folder
+  pastes `X.b` at the include line as a **part** of the including module: no link, and its lines count as the main file's,
+  so its functions are `.global F_name` and `main` may be in it. A part may include headers and other parts; an include
+  cycle is an error (`#include cycle through X.b`). With neither `X.h` nor `X.b` the include is an error:
+  `object mode: #include X.b: neither X.h nor X.b found`, exit code 1, no `.o`. So a long source is split into a main file
+  and parts (`bdiocat.b`, …) that build the same object as the one file. Flat mode is unchanged (it pastes every `.b`).
 - **Libraries are compiled alone.** `bc --obj X.b` compiles a library as the main file: every function it defines is
   `.global F_name`. A library names its own dependencies at its top: `#include X.h`, then `#include Y.h` and `#link Y` for each
   library `Y` it uses (blink follows the `de` records of `X.o`, so a program only needs `#link X`, or `#include X.b`). In flat
   mode the extra `#link Y` lines have no effect (no `Y.basm` exists for a B library, C14) and the repeated header lines are
   harmless, so a flat program that includes the `.b` files in order builds as before. `./buildos` builds the library objects of
   `src/bdos` and `./buildasm` those of `src/bcc64`; the list is in [05-bdos.md](05-bdos.md#libraries-as-objects).
-- **Globals.** Each function defined in the main source file is `.global F_name`, plus the entry cells described below.
+- **Globals.** Each function defined in the main source file or one of its parts is `.global F_name`, plus the entry cells described below.
   A function whose body comes from an `#include`d file that is not a `.b` (a header with a body) keeps a local label.
 - **Externs.** A prototype without a body becomes `.extern F_name`. So does every other label the code references, such as
   `sys_stackhead`, `sys_heaphead` or a runtime routine. Runtime constants that are `.def`s in `runtime.basm` (for example
@@ -399,8 +404,9 @@ Keywords are recognised only as whole identifiers. `hi` and `lo` are ordinary id
   of `ftool importtext`. A line number above 65535 is an error.
 - **Include and link (D2).** Token mode follows the object-mode rule (C13). `#include X.b` reads `X.h` from the folder of the
   main file and counts as `#link X`: a `LINK X` token on the include line. `#include X.h` (any other name) is read as given.
-  A `#link` and the link of an `#include` are deduplicated in first-seen order, so each `LINK` is one `de` record. A missing
-  `X.h` is an error. An `#include` of a file already on the include stack is an error.
+  A `#link` and the link of an `#include` are deduplicated in first-seen order, so each `LINK` is one `de` record. With no
+  `X.h`, `X.b` is a part (C31): its tokens follow under its own `FILE X.B` marker and line numbers, with no `LINK`. Neither
+  `X.h` nor `X.b` is an error. An `#include` of a file already on the include stack is an error.
 - **Define substitution.** A line that is not a directive gets `#define` substitution as in the compiler, and then the
   substituted text is lexed. A define's value can be any tokens, and a defined name never reaches the stream (no `NEWID`).
 - **Dropped text.** A line starting with `//` is dropped, and a `//` outside a string or char literal starts a comment to the
@@ -455,7 +461,7 @@ cd src && python3 bc/bc_ir.py --expand bdos/helloworld.ir    # -> bdos/helloworl
 ```
 
 - **A full compile.** `--ir` parses and generates code exactly as `--obj` does: the same preprocessing (`#include X.b` reads
-  `X.h` and counts as `#link X`, C13), `#heap` is required for `main`, and the same errors are reported. It writes only `NAME.ir`:
+  `X.h` and counts as `#link X`, C13; with no `X.h` it pastes the part `X.b`, C31), `#heap` is required for `main`, and the same errors are reported. It writes only `NAME.ir`:
   no `.basm`, no `.obj.basm`, no `.o`, no `.genb`. `--verbose` and `--asm-extensions` are accepted.
 - **Conflicts.** `--ir` cannot be combined with `--obj`, `--tok` or `--btap` (`--ir cannot be combined with --obj, --tok or
   --btap`, exit code 2). The text form `asm "…"` has no IR form: with `--asm-extensions` it is an error
@@ -567,7 +573,8 @@ a link here is a test of the object format and of that algorithm.
 ### Command line
 
 ```
-cd src && python3 blink.py NAME [--lib DIR] [--map FILE]
+cd src && python3 blink.py NAME [--lib DIR] [--map FILE] [--assert EXPR] [--assert-file FILE]
+cd src && python3 blink.py --rom NAME [--out FILE] [--lib DIR] [--map FILE] [--assert EXPR] [--assert-file FILE]
 ```
 
 - `NAME` is a module name or a path (`hello`, `build/hello`, `hello.o`). The main object is `NAME.o` (lower case).
@@ -661,6 +668,39 @@ A usage error (for example a missing `NAME`) is reported by the argument parser 
 On a clean link the image goes to `NAME.prg.tmp` first and then replaces `NAME.prg`. So a failed link never creates
 or changes `NAME.prg`, and a write that fails midway leaves no partial file. The output is deterministic: the same
 objects give the same bytes.
+
+### ROM link mode (`--rom`)
+
+`--rom` links a ROM image, such as bcOS, from an absolute main object and relocatable modules (#252). It is a
+host-only mode: BLINK on the BC64 has none.
+
+- `NAME.o` is the main object: it holds one SECTABS section (an `.org` file assembled with `bc81asmc --obj`), and that
+  section holds the image's first bytes. The module list is `NAME`, then its `de` (NEED) names in first-seen order, as in a
+  program link, but there is no `RUNTIME` module and `F_main` is not needed.
+- **No dead-code elimination:** every section of every module is kept. The image starts at the main object's
+  absolute section, at its `.org` address; every SECTSTAT section follows it in module-list order, then section order.
+  So a ROM whose modules are listed in source order has the same layout as the flat assembly of the same text.
+- `__end` (the address after the last placed byte) is defined; `__heap` is not. `#code` is ignored, and the program
+  limits (32,640 bytes, `#heap`, `#codelimit`) do not apply.
+- Errors, besides those of a program link (undefined symbol, duplicate global, relative jump out of range):
+  `ROM link: the main module M has no absolute section (.org)`, `ROM link: section 'x' of module M at AAAA is a
+  second absolute section (only the main object has one)`, and `image end AAAAA is beyond the address space` when the
+  image ends past `0xffff` (a last byte at `0xffff` is fine).
+- The output is the raw image: `NAME.b81` (lower case) beside the main object, or the file given by `--out FILE`
+  (`--out` without `--rom` is a usage error). Like the `.prg` it is written through a temp file, only by a clean link.
+  `--map FILE` writes the map as in a program link; its first line names the output file
+  (`; bc81asmc map NAME.b81 (linked by blink)`) and `org` is the main object's `.org` address.
+
+### Link-time asserts (`--assert`, `--assert-file`)
+
+An `.assert` that names a relocatable label is only a warning in `bc81asmc --obj` (A14), so the link checks it once the
+addresses are known. Both options are repeatable and work in both modes.
+
+- `--assert EXPR`: `EXPR` has the `.assert` operand syntax, `:a OP :b` or `:a OP 0xHHHH`, `OP` one of `= != < <= > >=`.
+- `--assert-file FILE`: every `.assert` line of the assembler source `FILE` (the file itself, not its `#include` parts).
+- A name is looked up in the link's global symbols, then in the `.def name, 0xHHHH` lines of the same file.
+- A failed assert (`assertion failed: ...`), a name that is neither (`... is not a global symbol of the link`) or a
+  malformed `EXPR` (`bad assert ...`) is an error, so nothing is written.
 
 ### Example
 

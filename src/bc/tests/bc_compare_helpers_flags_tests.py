@@ -67,9 +67,8 @@ class CompareHelpersFlagsTests(unittest.TestCase):
     def setUpClass(cls):
         if SRC not in sys.path:
             sys.path.append(SRC)
-        with open(BCOS, encoding='utf8', newline='') as f:
-            bcos = f.read()
-        cls.rom = assemble_image(bcos)
+        import bcos_rom  # the ROM text: bcos.basm and its modules joined (D-14)
+        cls.rom = assemble_image(bcos_rom.joined_text())
         cls.driver = assemble_image(wrapper_source())
 
     def run_helper(self, name, csci, dsdi):

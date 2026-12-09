@@ -1,0 +1,290 @@
+; bcOS module BCOSMON: os_call, start-up, FDD boot, prompt, command parser,
+; the variables and user_mem, the last byte of the ROM
+; linked into the ROM after bcos.basm by blink.py --rom (G18)
+;
+                   .global os12_comperror
+                   .global os_call
+                   .global os_init
+                   .global os_boot
+                   .global os_hello_nxt
+                   .global os_prompt
+                   .global os_parse
+                   .global os_end
+                   .global var_param16
+                   .global var_user_mem
+                   .global var_top_mem
+                   .global var_promptbuf
+                   .global var_oscall
+                   .global var_oscalladdr
+                   .global user_mem
+                   .extern fatal
+                   .extern os_metatab
+                   .extern poke16
+                   .extern data_os
+                   .extern printstr
+                   .extern data_bdos_boot
+                   .extern error
+                   .extern bdos_bootaddr
+                   .extern data_free
+                   .extern peek16
+                   .extern printhex16
+                   .extern data_from
+                   .extern data_to
+                   .extern print_newline
+                   .extern data_helphint
+                   .extern data_prompt
+                   .extern readstr
+                   .extern upchar
+                   .extern data_help
+                   .extern setvarparam16
+                   .extern exec_dump
+                   .extern exec_write
+                   .extern exec_xwrite
+                   .extern exec_save
+                   .extern exec_load
+                   .extern exec_run
+                   .extern exec_exe
+;=============
+; OS12_COMPERROR()  - prints message about incompatibility of code with
+; version 1.2 of bcos (os_metatab entries #06 #07 #0b #0c #1f #20)
+os12_comperror:mov a, 0xce
+               cal :fatal
+;=============
+; OS_CALL(f) - calls the os subroutine (not in os_metatab, reached via
+; os_metacall at 0x0008)
+; IN:  as for the subroutine
+; OUT: as from the subroutine
+os_call:       psh a
+               psh cs
+               psh ci
+               psh ds
+               psh di
+               psh f
+               pop ci
+               mov cs, 0x00
+               shl csci, 0x01
+               .mv dsdi, :os_metatab
+               add dsdi, csci
+               mov cs, #dsdi
+               inc dsdi
+               mov ci, #dsdi
+               .mv dsdi, :var_oscalladdr
+               cal :poke16
+               pop di
+               pop ds
+               pop ci
+               pop cs
+               pop a
+               cal :var_oscall
+               ret
+;=============
+; #2c: OS_INIT - main code
+; 1.initialize os
+os_init:       mov cs, ss
+               mov ci, si
+               .mv dsdi, :var_top_mem
+               cal :poke16
+               .mv csci, :user_mem
+               .mv dsdi, :var_user_mem
+               cal :poke16
+; 2.write greetings
+os_hello:      .mv dsdi, :data_os
+               cal :printstr
+; #2b: OS_BOOT
+; checks if floppy drive is present, if so loads the bootsector to memory
+; and executes it
+os_boot:       mov a, 0xf0
+               mov ci, 0x08
+               out #ci, a
+               in a, #ci
+               and 0x10
+               jmr z, :os_hello_nxt
+bdos_boot:     .mv dsdi, :data_bdos_boot
+               cal :printstr
+               mov ci, 0x08
+               mov a, 0xfa
+               out #ci, a
+               in a, #ci
+               mov cs, a
+               shr 0x04
+               sub 0x0e
+               jmr nz, :bdos_boot_cfg
+               mov cs, a
+               cal :error
+               xor a
+               jmr z, :os_hello_nxt
+bdos_boot_cfg: .mv dsdi, :bdos_bootaddr
+               mov a, 0xf1
+               out #ci, a
+               mov a, ds
+               out #ci, a
+               mov a, di
+               out #ci, a
+               in a, #ci
+               mov cs, a
+               shr 0x04
+               sub 0x0e
+               jmr nz, :bdos_boot_read
+               mov cs, a
+               cal :error
+               xor a
+               jmr z, :os_hello_nxt
+bdos_boot_read:mov a, 0xf2
+               out #ci, a
+               xor a
+               out #ci, a
+               out #ci, a
+               in a, #ci
+               mov cs, a
+               shr 0x04
+               sub 0x0e
+               jmr nz, :bdos_boot_run
+               mov cs, a
+               cal :error
+               xor a
+               jmr z, :os_hello_nxt
+bdos_boot_run: xor a
+               jrx z, :bdos_bootaddr
+; #2d: OS_HELLO_NXT continue bcos
+os_hello_nxt:  .mv dsdi, :data_free
+               cal :printstr
+               .mv dsdi, :var_user_mem
+               cal :peek16
+               psh cs
+               psh ci
+               .mv dsdi, :var_top_mem
+               cal :peek16
+               pop di
+               pop ds
+               psh cs
+               psh ci
+               psh ds
+               psh di
+               sub csci, dsdi
+               cal :printhex16
+               .mv dsdi, :data_from
+               cal :printstr
+               pop ci
+               pop cs
+               cal :printhex16
+               .mv dsdi, :data_to
+               cal :printstr
+               pop ci
+               pop cs
+               cal :printhex16
+               cal :print_newline
+               .mv dsdi, :data_helphint
+               cal :printstr
+; #2e: OS_PROMPT
+os_prompt:     .mv dsdi, :data_prompt
+               cal :printstr
+               .mv dsdi, :var_promptbuf
+               mov ci, 0x21
+               cal :readstr
+; #2f: OS_PARSE
+os_parse:      mov a, #dsdi
+               cal :upchar
+               mov #dsdi, a
+               mov ci, a
+               sub 0x51
+               jmr nz, :os_parse_notq
+os_exec_q:     mov a, 0xf0
+               cal :fatal
+os_parse_notq: mov a, ci
+               sub 0x48
+               jmr nz, :os_parse_noth
+os_exec_help:  .mv dsdi, :data_help
+               cal :printstr
+               xor a
+               jmr z, :os_exec_back
+os_parse_noth: mov a, ci
+               sub 0x44
+               jmr nz, :os_parse_notd
+os_exec_dump:  mov cs, 0x00
+               mov ci, 0x00
+               cal :setvarparam16
+               mov a, 0x10
+               cal :exec_dump
+               xor a
+               jmr z, :os_exec_back
+os_parse_notd: mov a, ci
+               sub 0x50
+               jmr nz, :os_parse_notp
+os_exec_print: mov cs, 0x00
+               mov ci, 0x01
+               cal :setvarparam16
+               mov a, 0x40
+               cal :exec_dump
+               xor a
+os_exec_back: jmr z, :os_goto_parse
+os_parse_notp: mov a, ci
+               sub 0x57
+               jmr nz, :os_parse_notw
+os_exec_write: .mv dsdi, :var_promptbuf
+               cal :exec_write
+               xor a
+               jmr z, :os_goto_parse
+os_parse_notw: mov a, ci
+               sub 0x58
+               jmr nz, :os_parse_notx
+os_exec_xwrite:.mv dsdi, :var_promptbuf
+               cal :exec_xwrite
+               xor a
+               jmr z, :os_goto_parse
+os_parse_notx: mov a, ci
+               sub 0x53
+               jmr nz, :os_parse_nots
+os_exec_save:  .mv dsdi, :var_promptbuf
+               cal :exec_save
+               xor a
+               jmr z, :os_goto_parse
+os_parse_nots: mov a, ci
+               sub 0x4C
+               jmr nz, :os_parse_notl
+os_exec_load:  .mv dsdi, :var_promptbuf
+               cal :exec_load
+               xor a
+               jmr z, :os_goto_parse
+os_parse_notl: mov a, ci
+               sub 0x52
+               jmr nz, :os_parse_notr
+os_exec_run:   .mv dsdi, :var_promptbuf
+               cal :exec_run
+               xor a
+               jmr z, :os_goto_parse
+os_parse_notr: mov a, ci
+               sub 0x45
+               jmr nz, :os_parse_unrec
+os_exec_exe:   .mv dsdi, :var_promptbuf
+               cal :exec_exe
+               xor a
+               jmr z, :os_goto_parse
+os_parse_unrec:mov a, 0x01
+               cal :error               
+os_goto_parse: xor a
+               jrx z, :os_prompt
+; #30: OS_END
+os_end:        mov a, 0xff
+               cal :fatal
+;
+; os variables
+;
+; #00:
+var_param16:   .db 0x00, 0x00
+; #02:
+var_user_mem:  .db 0x00, 0x00
+; #03
+var_top_mem:   .db 0x00, 0x00
+; #04: 
+var_promptbuf: .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+               .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+               .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+               .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+               .db 0x00
+; #05
+var_oscall:    .db 0xa8
+; #06
+var_oscalladdr:.db 0x00, 0x00
+               .db 0xb0
+; #07
+user_mem:      nop

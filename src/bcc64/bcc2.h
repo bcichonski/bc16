@@ -22,11 +22,9 @@
 //   live bytes, a { saves them and its } restores them; the frame is the
 //   highest value reached). A type and a name not
 //   followed by ( is the error "variable outside a function". At the end one
-//   SYM op per entry, in table order, and
-//   the main file is the file of the last FILE marker (the headers come first
-//   in a library, so it is not the first);
-//   read 2 (the bodies): FUNC sym flags (bit 0: global = the head is in the
-//   main file or the name is main), ENTER F
+//   SYM op per entry, in table order;
+//   read 2 (the bodies): FUNC sym flags (bit 0: global = the head is in a .B
+//   file, the main file or a part (C31), or the name is main), ENTER F
 //   when F > 0, the statements (bcc2_body), then, unless the last statement was
 //   a return, LEAVE F (F > 0) and RET;
 //   ENDF. At the end END.
@@ -140,7 +138,6 @@
 //   the .IR name
 //   BCC2_FILE    0xfb60  the file of the current token (length, NAME.EXT, at
 //   most 31 characters)
-//   BCC2_MAIN    0xfb80  the main file (length, NAME.EXT)
 //   BCC2_SBASE   0xfba0  the parser state: BCC2_SBASE, BCC2_SOFF, BCC2_SPEND
 //   (see above), BCC2_FRAME the frame size,
 //     BCC2_LABEL the next label number, BCC2_NTOP / BCC2_STOP the next free
@@ -205,7 +202,6 @@
 #define BCC2_NAME 0xfb40
 #define BCC2_OUT 0xfb50
 #define BCC2_FILE 0xfb60
-#define BCC2_MAIN 0xfb80
 #define BCC2_SBASE 0xfba0
 #define BCC2_SOFF 0xfba2
 #define BCC2_SPEND 0xfba4

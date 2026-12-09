@@ -9,7 +9,7 @@
 | `bc81asmc.py` | CLI, the two passes (emit + label fix-ups), `.btap`, `.lst` and `.map` writers |
 | `bc81asmc_grammar.py` | the parsy grammar (the real syntax reference) |
 | `bc81asmc_ast.py` | one dataclass per instruction/directive, each with its own `emit()`; opcodes and encodings come from `src/bc8183_isa.py` |
-| `bc81asmc_pre.py` | the pre-pass: `#include`, `#define` and `#link` lines, the header reader and the define table (see [`#include`, `#define` and `#link`](#include-define-and-link)) |
+| `bc81asmc_pre.py` | the pre-pass: `#include`, `#define` and `#link` lines, the header reader, assembler parts (`#include X.basm`, the line map, `expand_source`) and the define table (see [`#include`, `#define` and `#link`](#include-define-and-link)) |
 | `bc81asmc_diag.py` | error records (`Diagnostic`, `AssemblerError`), the `file:line:col` formatter, parsy `ParseError` conversion |
 | `bc81asmc_obj.py` | object mode: `--obj` turns one parsed program into a BOF v1 module (see [Object files](#object-files---obj)); the BOF writer, reader and dump are in the shared `src/bof.py` |
 | `bc81asmc_listing.py` | the `.lst` listing and `.map` symbol map text (no I/O); `read_map` parses a map for other tools |
@@ -36,7 +36,9 @@ bc81asmc --dump path/to/file.o                    # print the records of an obje
   writes a symbol map (labels and `.def` constants with their values). Both are optional and
   are described in [`.lst` and `.map` output formats](#lst-and-map-output-formats). They are
   written only when assembly succeeds, after the `.btap`. The `.btap` is the same with or
-  without them. The build scripts write `<name>.lst` and `<name>.map` next to each `.btap`.
+  without them. The build scripts write `<name>.lst` and `<name>.map` next to each `.btap`. The ROM is the exception
+  (G18): it is linked from objects, so `bcos.map` comes from `blink.py --rom --map` and `bcos.lst` is the listing of the
+  joined flat text of `bcos.basm` and its modules (`src/bcos_rom.py`).
 - `--obj` writes a BOF v1 object file `path/to/file.o` **instead of** the `.btap` (no `.btap` is written). See
   [Object files](#object-files---obj). `--obj` cannot be combined with `--lst` or `--map` (usage error, exit status 2).
 - `--dump FILE.o` reads an object file and prints one line per record on stdout (exit `0`). It takes the `.o` as
@@ -188,6 +190,7 @@ Three line kinds are handled by a pre-pass (`bc81asmc_pre.py`) before the parser
 
 ```
 #include NAME          ; the B header NAME (see below)
+#include NAME.basm     ; an assembler part: the lines of NAME.basm are pasted here (see below)
 #define NAME value     ; NAME stands for value
 #link NAME             ; the module NAME this file links to (recorded for --obj)
 ```
@@ -196,8 +199,20 @@ A directive line is a line whose first non-blank text is `#include`, `#define` o
 end of the line. Any other `#word` at the start of a line is still a syntax error.
 
 - A directive line emits nothing and has no address. It is listed in the `.lst` with no address, and it is not in the
-  `.map`. Line numbers do not change, so every diagnostic keeps its position in the main file.
-- An included file is a **B header**. Its lines may be blank, `//` comments, `#define`, `#include`, `#link`, or
+  `.map`. Line numbers do not change, so every diagnostic keeps its position in the main file (in a part: in the part,
+  see below).
+- `#include NAME.basm` is an **assembler part** (#252,
+  [A17](specs/memory/design-decisions.md#a17-include-xbasm-pastes-the-assembler-lines-of-a-part-252)): the lines of
+  `NAME.basm` are pasted right after the include line and assembled exactly as if they were written there, in a flat
+  build and with `--obj`. Labels, `.def`, `.assert`, `#define`, `#link` and `#code` work across the files. A part may
+  include headers and other parts. A diagnostic in a part names the part and its own line
+  (`bcosp1.basm:12:9: error: ...`, with the part's line printed), a message that names another line says
+  `line 12 of bcosp1.basm`, and the `.lst` lists each line once, in reading order: the include line, then the part's
+  lines. A missing part (`cannot read include file`) and an include cycle are errors at the include line. Only the
+  `.basm` extension pastes: any other included file is a B header, and a `.basm` included from a header is read as a
+  header. `bc81asmc_pre.expand_source(path)` returns the whole source with every part in place of its include line
+  (it assembles to the same bytes), for tools and tests that need the program as one text.
+- Any other included file is a **B header**. Its lines may be blank, `//` comments, `#define`, `#include`, `#link`, or
   one-line prototypes (`byte` or `word`, a name, a parenthesised parameter list), which are skipped. Any other line is
   an error, reported in the header's own file at its own line. A header contributes no code and no listing rows.
   The real headers are the `src/bdos/*.h` files of the shared B libraries (for example `#include bdioh.h` gives the
@@ -618,6 +633,9 @@ before it. They are not tied to a section.
 - In a relocatable module an `.assert` that names a label cannot be evaluated (the address exists only after
   linking). It is skipped with a warning, `.assert not checked with --obj: ':x' is relocatable`; the `.o` is still
   written and the exit status is `0`. An `.assert` of `.def`s and literals is evaluated.
+- The same holds in an `.org` file for an `.assert` that names an `.extern` label. The bcOS ROM uses this (G18): `bcos.basm`
+  is an `.org` file whose contract asserts on its own labels are checked by `--obj`, while `.assert :user_mem <= 0x0d80`
+  (a label of a module) is checked at link by `blink.py --rom --assert-file bcos.basm` ([the linker section](03-compiler.md#linker-blinkpy)).
 
 ### The dump format
 

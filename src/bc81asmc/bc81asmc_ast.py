@@ -172,6 +172,12 @@ class CodeContext:
         self.define_table = None
         self.operand_errors = []
         self.warnings = []
+        self.line_map = None    # the pre-pass LineMap when the source has parts (A17), else None
+
+    def line_name(self, lineno):
+        """How a message names parser line `lineno`: `line L`, or `line L of NAME.basm` in a part."""
+        return self.line_map.name(lineno) if self.line_map is not None else 'line {0}'.format(lineno)
+
     def number(self, ref, bits):
         """The value of a defined name `ref` used as a `bits`-wide operand, or None after recording a positioned
         error in `operand_errors` (undefined, not a number, too big)."""

@@ -436,6 +436,24 @@ byte basm_header(word Ppre, word P)
     return basm_error(Ppre, "unexpected line in a header");
 }
 
+byte basm_inhdr(word Ppre)
+{
+    //TRUE when the line comes from a header: a file below the main file on
+    //the include stack is not a NAME.BAS part (parts are pasted, A17)
+    byte i;
+
+    i <- rdr_depth(Ppre);
+    while(i > 1)
+    {
+        i <- i - 1;
+        if(pre_same(rdr_level(Ppre, i) + RDR_L_NAME + 8, "BAS", 3) = 0)
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 byte basm_line(word Ppre)
 {
     //one expanded source line: skipped, or one STMT record; BASM_OK, or
@@ -453,7 +471,7 @@ byte basm_line(word Ppre)
     byte type;
 
     P <- pre_skipblanks(pre_text(Ppre));
-    if(rdr_depth(Ppre) > 1)
+    if(basm_inhdr(Ppre))
     {
         return basm_header(Ppre, P);
     }
@@ -594,9 +612,9 @@ byte basm_pass(byte drive)
             if(result >= PRE_EV_CODE)
             {
                 //an ADDR record; in a header ("#") the line is an error as in
-                //bc81asmc (the main file: "" is fine)
+                //bc81asmc (the main file or a part: "" is fine)
                 status <- basm_header(BASM_PRE,
-                    "#" + (rdr_depth(BASM_PRE) = 1));
+                    "#" + (basm_inhdr(BASM_PRE) = 0));
                 if(status = BASM_OK)
                 {
                     basmi_wbegin(BASM_BAI, BAI_K_ADDR);

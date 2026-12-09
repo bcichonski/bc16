@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import sys
 import unittest
 
 import bc81asmc
@@ -10,6 +11,9 @@ from bc81asmc_grammar import program
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOOT = os.path.join(HERE, '..', 'bdos', 'boot.basm')
 BCOS = os.path.join(HERE, 'bcOS', 'bcos.basm')
+if os.path.dirname(HERE) not in sys.path:
+    sys.path.append(os.path.dirname(HERE))
+import bcos_rom  # noqa: E402  (the ROM text: bcos.basm and its modules joined, D-14)
 
 BCOS_ASSERTS = ("  .assert :os_metacall = 0x0008\n"
                 "  .assert :os_metatab = 0x000c\n"
@@ -54,15 +58,15 @@ class TestBootContract(unittest.TestCase):
 
 class TestBcosContract(unittest.TestCase):
     def test_committed_bcos_satisfies_contract(self):
-        compile_source(read(BCOS) + BCOS_ASSERTS)
+        compile_source(bcos_rom.joined_text() + BCOS_ASSERTS)
 
     def test_byte_before_os_metacall_fails(self):
-        src = insert_before_label(read(BCOS), 'os_metacall', '                 nop')
+        src = insert_before_label(bcos_rom.joined_text(), 'os_metacall', '                 nop')
         msgs = messages_of(src + BCOS_ASSERTS)
         self.assertTrue(any('os_metacall' in m for m in msgs), msgs)
 
     def test_padding_before_user_mem_fails(self):
-        src = insert_before_label(read(BCOS), 'user_mem', '\n'.join(['                 nop'] * 0x400))
+        src = insert_before_label(bcos_rom.joined_text(), 'user_mem', '\n'.join(['                 nop'] * 0x400))
         msgs = messages_of(src + BCOS_ASSERTS)
         self.assertTrue(any('user_mem' in m for m in msgs), msgs)
 

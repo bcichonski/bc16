@@ -52,12 +52,15 @@ and the `--lst`/`--map` flags as subprocesses).
 - **Pre-pass (#114)**, `bc81asmc_pre.py`, before the parser. `assemble_text(text, path)` in `bc81asmc.py` runs
   `prepass()` first. It replaces each `#include`, `#define` and `#link` line in the text handed to the parser with a bare
   `;` comment line (blank lines are a syntax error in bc81asmc), so line numbers stay the same;
-  it reads B headers in the directory of the main file, and records the define table (`context.define_table`, a `DefineTable`), the `#link` names (`context.link_names`) and the non-fatal warnings
+  it reads B headers in the directory of the main file, pastes assembler parts (`#include X.basm`, #252, A17: the
+  parser text is then the main file with the parts pasted in, `result.line_map` maps a parser line back to its file and
+  line, `assemble_text` translates the parse and compile diagnostics with it, and `context.source_text` is the listing
+  source; `expand_source(path)` returns the whole text of a split source for tests), and records the define table (`context.define_table`, a `DefineTable`), the `#link` names (`context.link_names`) and the non-fatal warnings
   (`context.warnings`). Any pre-pass error stops the run before parsing. Name resolution is not in the pre-pass: a
   name in a numeric operand is resolved in `bc81asmc_ast.py` (`CodeContext.number`, through `NameRef` in the grammar),
   so the width comes from the operand. Tests: `tests/bc81asmc_pre_tests.py` (the pre-pass),
   `tests/bc81asmc_pre_cli_tests.py` (the CLI, as subprocesses) and `tests/bc81asmc_define_operand_tests.py` (names in
-  operands).
+  operands), `tests/bc81asmc_part_tests.py` (parts).
 - Output is a `.btap` file: a 24-byte preamble (`00 ff 00 ff bc 05`, org, length, name),
   then every byte expanded to 8 bit-bytes, LSB first.
 - `--lst FILE` and `--map FILE` (#9). `compile()` keeps a `LineRecord` (line number, start and end address) per
@@ -79,9 +82,10 @@ and the `--lst`/`--map` flags as subprocesses).
 
 ## Rules
 
-- `src/bc81asmc/bcOS/bcos.basm` follows the 80-character source rule (`src/tests/test_source_line_rules.py`): every line
-  is at most 80 characters, tab and printable ASCII only. Split a long `.db` list into several `.db` lines (the same
-  bytes) and rewrap `;` comments. Keep the file's CRLF line endings.
+- `src/bc81asmc/bcOS/bcos.basm` and its modules `bcos*.basm` (G18) follow the 80-character source rule
+  (`src/tests/test_source_line_rules.py`, `src/tests/test_bcos_rom.py`): every line is at most 80 characters, tab and
+  printable ASCII only, each file at most 255 TextEd sectors. Split a long `.db` list into several `.db` lines (the same
+  bytes) and rewrap `;` comments. Keep the files' CRLF line endings.
 - Opcodes and encodings live in `src/bc8183_isa.py` (shared with `src/bc64/bc8183_cpu.py`; G14). Change them there only,
   never write an opcode value in the assembler, and add tests
   on both sides (`tests/bc81asmc_tests.py`, `tests/bc81asmc_emit_tests.py`, `src/bc64/tests/test_cpu_*.py`).

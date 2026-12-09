@@ -23,6 +23,11 @@ LIBRARIES = ['std', 'stdio', 'strings', 'stdmem', 'bdostls', 'bdosargs', 'bdosh'
 ADDR_DIRECTIVES = {0: '#code', 1: '#heap', 2: '#codelimit'}
 
 
+def is_main_part(file_name, main_file):
+    """The main file itself or a headerless part file of its module: any .B file (a library comes as its .H)."""
+    return file_name == main_file or file_name.endswith('.B')
+
+
 def respell(tokens, main_file):
     """B text of decoded tokens: directive lines for LINK / ADDR, one line per LINE marker, and for every
     code line whether it comes from the main file. Returns (text, origins of the code lines)."""
@@ -32,7 +37,7 @@ def respell(tokens, main_file):
     for kind, value in tokens:
         if kind in ('FILE', 'LINE', 'LINK', 'ADDR'):
             if current:
-                lines.append((' '.join(current), file_name == main_file))
+                lines.append((' '.join(current), is_main_part(file_name, main_file)))
                 current = []
         if kind == 'FILE':
             file_name = value
@@ -51,7 +56,7 @@ def respell(tokens, main_file):
         else:
             current.append(value)
     if current:
-        lines.append((' '.join(current), file_name == main_file))
+        lines.append((' '.join(current), is_main_part(file_name, main_file)))
     code = [line for line in lines if not line[0].startswith('#')]
     return '\n'.join(text for text, _ in lines), [main for _, main in code]
 
@@ -111,7 +116,7 @@ class TokCorpusTests(unittest.TestCase):
                 self.assertTrue(1 <= value // 10 <= files[file_name], '{0} line {1}'.format(file_name, value))
         self.assertIn(main_file, files)
         for header in files:
-            self.assertTrue(header == main_file or header.endswith('.H'), header)
+            self.assertTrue(is_main_part(header, main_file) or header.endswith('.H'), header)
 
         with open(path, encoding='utf8') as handle:
             source = handle.read()
