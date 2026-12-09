@@ -95,6 +95,7 @@ Every machine generation is a tagged GitHub Release with a zip. The tags are:
 | `bc16-v1.0` | BC16 (tape only) | `bd2498a` |
 | `bc32-v1.0` | BC32 (adds clock, random generator, floppy drive) | `6304761` |
 | `bc64-v0.1` | BC64 preview (the current machine; bc64 tags start at `v0.1`, and pre-1.0 means in progress) | the merge commit of #109, tagged by the owner |
+| `bc64-v1.0` | BC64 (the current machine; first full release, the toolchain runs on the BC64) | a `master` commit, tagged by the owner |
 | `bc-v0.5` | an early tag that already existed | |
 
 What the zips contain:
@@ -112,7 +113,7 @@ What the zips contain:
 anywhere). Output goes to `dist/` unless `--out DIR` is given:
 
 ```bash
-python3 scripts/make_release.py bc64 --tag bc64-v0.1      # dist/bc64-v0.1.zip, from HEAD
+python3 scripts/make_release.py bc64 --tag bc64-v1.0      # dist/bc64-v1.0.zip, from HEAD
 python3 scripts/make_release.py legacy bc16               # dist/bc16-v1.0.zip
 python3 scripts/make_release.py legacy bc32               # dist/bc32-v1.0.zip
 python3 scripts/make_release.py notes bc16                # prints the release notes (the README "# BC16" section)
@@ -129,9 +130,9 @@ available only after the file is there.
 The bc64 release is published by the repo owner. Optional dry run, then tag a `master` commit and push the tag:
 
 ```bash
-gh workflow run release.yml -f name=bc64-v0.1
-git tag bc64-v0.1 <master commit>
-git push origin bc64-v0.1
+gh workflow run release.yml -f name=bc64-v1.0
+git tag bc64-v1.0 <master commit>
+git push origin bc64-v1.0
 ```
 
 The two legacy releases are published once, by the repo owner:
@@ -149,40 +150,56 @@ gh release create bc32-v1.0 dist/bc32-v1.0.zip --title bc32-v1.0 --notes-file di
 ```
 
 # BC64
-## release notes: bc64-v0.1 (first preview)
-`bc64-v0.1` is the first, preview release of the BC64. Pre-1.0 means the machine, the OS and the toolchain are still changing.
+## release notes: bc64-v1.0
+`bc64-v1.0` is the first full release of the BC64, after the `bc64-v0.1` preview. The machine can now build its own programs:
+the B compiler (three passes), the assembler and the linker run on the BC64 itself, from their own discs.
 
 ### Running it
-Unpack the zip, then `cd bc64-v0.1/src && ./run` (Python 3.10 or later is needed). At the `Disk A name:` prompt enter
-`os.bdd`, and at the `Disk B name:` prompt enter `utils.bdd`. Type `b:` to switch to the apps disc.
+Unpack the zip, then `cd bc64-v1.0/src && ./run` (Python 3.10 or later is needed). At the `Disk A name:` prompt enter
+`os.bdd`, and at the `Disk B name:` prompt enter `utils.bdd`. Type `b:` to switch to the apps disc. To build programs on the
+machine, start it with `bcc.bdd` (or `basm.bdd`) in drive A and `work.bdd` (or a copy) in drive B.
 
 ### What is on the discs
-- `os.bdd` (drive A): bcOS 1.2 boot and bdos (`BDOS.SYS`), the system utilities `ls`, `cp`, `rm`, `format`, `cha` and `cat`,
-  the `hellowrd` sample and the sample file `TEST.B`. 1,599 sectors are free.
-- `utils.bdd` (drive B, also bootable on its own): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 1,728 sectors are free.
-- `bcc.bdd` (drive A, bootable): the compiler disc. Boot, bdos (`BDOS.SYS`), the utilities `ls`, `cp`, `rm` and `cat`, the editor `texted`, the runtime
-  `RUNTIME.O`, the library objects (`.O`) `std`, `stdio`, `strings`, `stdmem`, `bdostls`, `bdosargs`, `bdosh`, `bdioh` and `random`,
-  and their headers (`.H`, TextEd files). 797 sectors are free (measured by `./makedisc`). With a work disc in drive B, the tools on A work on the files on B.
-  BLINK (`BLINK.PRG`), BCC (`BCC.PRG`, pass 1: `.B` to `.TOK`), BCC2 (`BCC2.PRG`, pass 2: `.TOK` to `.IR`) and BCC3 (`BCC3.PRG`, pass 3: `.IR` to `.O`) are on it too.
-- `basm.bdd` (drive A, bootable): boot, bdos (`BDOS.SYS`), the file tools `ls`, `cp`, `rm` and `cat`, the assembler `basm` (`BASM.PRG`, pass 1, and `BASM2.PRG`, pass 2) and
-  the nine library headers (`.H`, TextEd files), so `#include stdio.h` in a source on drive B finds the header on drive A.
-  1,229 sectors are free.
-- `work.bdd` (drive B, bootable): an empty disc for your own files. It holds only the system files (boot, catalog, `BDOS.SYS`), so
-  the tools work on it; 1,856 sectors (192 to 2047) are free.
+Every disc is logically double-sided: 128 tracks of 16 sectors of 128 bytes (256 KB), and every disc boots.
+- `os.bdd` (drive A): boot, bdos (`BDOS.SYS`), the system utilities `ls`, `cp`, `rm`, `format`, `cha` and `cat`,
+  the `hellowrd` sample and the sample file `TEST.B`. 1,608 sectors are free.
+- `utils.bdd` (drive B): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 1,723 sectors are free.
+- `bcc.bdd` (drive A): the compiler disc. The compiler passes `bcc` (`.B` to `.TOK`), `bcc2` (`.TOK` to `.IR`) and `bcc3`
+  (`.IR` to `.O`), the linker `blink` (`.O` to `.PRG`), the editor `texted`, the file tools `ls`, `cp`, `rm` and `cat`, the
+  runtime `RUNTIME.O`, the library objects (`std`, `stdio`, `strings`, `stdmem`, `bdostls`, `bdosargs`, `bdosh`, `bdioh`,
+  `random`) and their headers (`.H`, TextEd files). 787 sectors are free.
+- `basm.bdd` (drive A): the assembler `basm` (`BASM.PRG`, pass 1, and `BASM2.PRG`, pass 2), the file tools `ls`, `cp`, `rm`
+  and `cat` and the nine library headers. 1,227 sectors are free.
+- `work.bdd` (drive B): an empty disc for your own files (only the system files); 1,856 sectors are free.
 
-`bcc.bdd`, `basm.bdd` and `work.bdd` are built from source with `./makedisc` (see the build above), and the bc64 zip ships all of
-the discs built: the ROM, `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`.
+With `bcc.bdd` in A and a source `HELLO.B` on B, `bcc b:hello`, `bcc2 b:hello`, `bcc3 b:hello` and `blink b:hello` build
+`HELLO.PRG` on B; the shell searches the active drive, then the other one. The tools are described in `docs/06-bcc64.md`.
 
-### Toolchain
-The zip also holds the B compiler (`bc`, `bcc`), the assembler (`bc81asmc`), `ftool` (disc images) and the build scripts.
-Building from source needs `pip install -e .` (it installs `parsy`). The reference docs are listed in `docs/README.md`.
+### What changed since bc64-v0.1
+- Toolchain on the BC64: BASM (#119), BLINK (#105, #207) and the three compiler passes BCC, BCC2 and BCC3 (#106–#108, #209), with
+  the compiler, assembler and work discs (#129) and the shell search path over both drives (#128).
+- Host toolchain: BOF v1 object files and the frozen B calling convention (#113, #115, #121), the linker `blink.py` (#117),
+  libraries as `.h` + `.o` (#126), listings and symbol maps (#9), and every disc program and `BDOS.SYS` linked from objects.
+- B language 1.5: `return` anywhere in a function (#20), C-like operator precedence (#18), dead-code elimination (#16), smaller and
+  faster code (#211–#214), `/` and `%` check for a zero divisor and a runtime fatal returns to the shell (#136).
+- bdos: freed disc space is reused (#41), double-sided discs with 1,856 free sectors (#216), `cp`, `ls` and `format` fixes
+  (#73, #159, #158, #165, #166), shared argument parsing (#43); `malloc` no longer grows the heap into the stack (#282).
+- CPU, assembler and bcOS fixes: the v0.1 known limitations #53–#58, #64–#67 and #82 are fixed; bcOS has build-time asserts on its
+  contract addresses and 71 bytes of ROM headroom (#30, #31).
+
+The full list is in `docs/CHANGELOG.md`.
+
+### Toolchain on the host
+The zip also holds the B compiler (`bc`, `bcc`), the assembler (`bc81asmc`), the linker (`blink.py`), `ftool` (disc images)
+and the build scripts. Building from source needs `pip install -e .` (it installs `parsy`). The reference docs are listed in
+`docs/README.md`.
 
 ### Known limitations
-- `cp` reads keys until the input runs out and never creates the copy (#73).
-- Files only grow on a disc: free space is not reused (#41).
-- For people writing programs: `strnextword` in `strings.b` never returns 0 (#82), CPU flag and ALU issues (#55, #56, #57, #58), the compiler has no `return`
-  anywhere in a function (#20) and crashes on an undeclared variable (#68), and the assembler has issues with labels at
-  address 0 (#64), labels after a second `.org` (#65) and `clr af` (#67).
+- The compiler passes and the linker are run one by one; chaining them is planned (#132). The emulator is slow by design, so a
+  large source takes minutes to compile on the machine.
+- The B language has no `for`, `break`/`continue`, arrays, signed numbers or structs yet (#21, #22, #23, #25, #26).
+- BLINK links at most 254 sections (#236).
+- bcOS `l <addr>` reads the tape's saved address as the length (#239).
 
 ## roadmap
 0. memory increased to 64kb
