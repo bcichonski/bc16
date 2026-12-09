@@ -10,9 +10,9 @@ The order is: **fixes** (emulator, assembler, compiler, bdos) → **host assembl
 → **compiler passes** → chaining.
 
 The "Done" column marks finished steps with the PR that closed the issue (status on
-2026-12-06: phases 0–3 are done; every phase 3.1 step is done (48b closed by the owner as not
-done, #17), but its exit is not fully met: doc 07's size table is not yet re-measured after
-48g–48j (see the exit check). Phase 4 is next; no step is in progress).
+2026-12-09: phases 0–4 are done. Phase 3.1's last open exit criterion is closed by the measured
+sizes of BCC, BCC2 and BCC3 in doc 07 (see its exit check). Phase 5 (#132, chaining) is next;
+no step is in progress).
 
 Work one step at a time, top to bottom. Steps inside the same phase and track can sometimes
 run in parallel (the "Track" column), but every step depends only on steps above it.
@@ -203,8 +203,8 @@ code or new CPU instructions. #214's entries (48j) stay the size lever; #220 wid
 
 *48c (#136).* Division by zero is now a runtime check: `cal :divc`/`:modc` costs 1 byte more per
 site than `div`/`mod`, only where the divisor may be 0 (a non-zero constant stays inline).
-Follow-ups: #230 (more runtime checks that return to the shell), #232 (bcOS `upchar` misses
-`z`).
+Follow-ups: #230 (more runtime checks that return to the shell, open), #232 (bcOS `upchar` misses
+`z`; ✅ #280).
 
 *48e (#207).* BLINK links BASM2 and BASM byte-identical to `blink.py`
 (`test_e2e_bcc64_blink_basm2`, `test_e2e_bcc64_blink_basm`), with no denser format, streaming or
@@ -255,18 +255,49 @@ double-sided (#216).
   optimistic, and BCC2 is the program at risk. This needs a doc 07 update (or the BCC spike of
   step 50, which replaces the estimates) before #107 relies on those numbers.
 
+**Exit check (2026-12-09):** the open criterion is closed by measurement. Doc 07 now gives the
+linked sizes of all three programs: BCC 20,836 B (#106), BCC2 20,095 B (#107), BCC3 20,390 B
+(#108), each about 10 KB under the 30,640 B budget, so BCC2 was not at risk. Each one has its
+`code_size.csv` row. The phase is done.
+
 ## Phase 4: the compiler on the BC64
 
 | Step | Done | Issue | What |
 |---|:-:|---|---|
-| 49 |  | #130 | `bc --tok`, the oracle for BCC |
-| 50 |  | #106 | **`BCC.PRG`** (reader, preprocessor and lexer, writes `.TOK`); spike first |
-| 51 |  | #131 | `bc --ir`, the oracle for BCC2 |
-| 52 |  | #107 | **`BCC2.PRG`** (statements, expressions, symbols and checks, reads `.TOK`, writes `.IR`); the tight program, 30,640 B hard budget |
-| 53 |  | #108 | **`BCC3.PRG`**, code generator (`.IR` to `.o`) |
+| 49 | ✅ #246 | #130 | `bc --tok`, the oracle for BCC |
+| 50 | ✅ #248 | #106 | **`BCC.PRG`** (reader, preprocessor and lexer, writes `.TOK`); spike first |
+| 51 | ✅ #251 | #131 | `bc --ir`, the oracle for BCC2 |
+| 52 | ✅ #254 | #107 | **`BCC2.PRG`** (statements, expressions, symbols and checks, reads `.TOK`, writes `.IR`); the tight program, 30,640 B hard budget |
+| 53 | ✅ #256 | #108 | **`BCC3.PRG`**, code generator (`.IR` to `.o`) |
 
 **Exit:** `.TOK`, `.IR` and `.o` from the BC64 are byte-identical to the host's for
 `helloworld`, `ls`, `cp`, `rm`, `cha`, `cat`, `texted` and the B parts of the libraries.
+
+**Exit check (2026-12-09, master `c9f65ac`):** met. Each stage is compared byte for byte with
+the host on the same corpus: the programs above and nine libraries (`bdio.b` is left out as
+BDOS-internal, C28).
+- `.TOK`: BCC against `bc --tok` (`test_e2e_bcc64_bcc_corpus_programs_1`–`3`, `_libs_1`–`3`,
+  `_texted`).
+- `.IR`: BCC2 against `bc --ir` (`test_e2e_bcc64_bcc2_corpus_programs_1`–`2`, `_libs`, `_texted`).
+- `.o`: BCC3 against `bc --obj` (`test_e2e_bcc64_bcc3_corpus_programs_1`–`2`, `_libs`, `_texted`).
+
+Beyond the criterion, BCC3's objects link on the BC64 to a `NAME.PRG` equal to the host build
+(`test_e2e_bcc64_bcc3_link_1`–`4`). The whole session, from TextEd through `bcc`, `bcc2`, `bcc3` and
+`blink`, stays within C20's budgets for `helloworld` (`test_e2e_bcc64_bcc3_session`).
+
+*Findings for phase 5.*
+- Each pass deletes its input on success (`.TOK` by BCC2, `.IR` by BCC3), so a chain leaves only
+  `.O` and `.PRG`. That is safe in one session because #247 (✅ #255) keeps the catalog compact.
+- Compile time is the cost: `texted.b` through the three passes takes 362 M instructions (about
+  880 host seconds), and BCC's `#define` lookup is about 38 % of the `ls.b` step.
+- Along the way:
+  - #60 (✅ #250): a failed disc write is `0xf4 write error`.
+  - #257 (✅ #261) and #260 (✅ #262): every BC64 source has lines of at most 80 characters, and
+    adjacent string literals join.
+  - #252 (✅ #281): oversized sources are split into part files, and the bcOS ROM into `.o`
+    modules, so each source fits one disc file for the source discs.
+- Still open, not blocking: #236 (one-byte section numbers; the passes are linked by `blink.py`
+  on the host) and #220 (linker-provided entries).
 
 ## Phase 5 and later
 

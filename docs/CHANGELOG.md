@@ -12,6 +12,178 @@ PR on GitHub, and drafts from the diff. The format for an entry is in
 
 ---
 
+## [252] Split the oversized sources so every source fits one disc file — 2026-12-09
+
+Tags: `compiler` `assembler` `bcos` `bdos` `build` `tests` `docs`
+PR: [#281](https://github.com/bcichonski/bc16/pull/281)
+Builds on: #129, #106, #107
+
+### What was built
+- **Part files in B (C31):** in object mode (`bc --obj`, `--ir`, `--tok`) `#include X.b` with no `X.h` pastes `X.b` as a part of the module (no link, its functions global, `main` may be in it); neither file is `object mode: #include X.b: neither X.h nor X.b found`; an include cycle is an error. PRE's object mode and BCC2 follow the same rule. New tests `src/bc/tests/bc_part_include_tests.py`.
+- **Part files in assembler (A17):** `#include NAME.basm` pastes the lines of a part in `bc81asmc` (`bc81asmc_pre.py`, a `LineMap` reports diagnostics with the part's file and line) and in BASM on the BC64. New tests `src/bc81asmc/tests/bc81asmc_part_tests.py`, `src/tests/test_e2e_basm_parts.py`, `test_e2e_bcc64_bcc_parts.py`.
+- **Sources split** at logical boundaries: `bdio.b` → `bdiocat.b`, `bdiofile.b`, `bdiorw.b`; `bcc2.b` → `bcc2expr.b`, `bcc2stmt.b`; `bcc3.b` → `bcc3code.b`; `blink.b` → `blinklay.b`; `basm2.b` → `basm2stm.b`. The objects are byte-identical.
+- **bcOS ROM from modules (G18):** `bcos.basm` is the `.org 0x0000` main file with the contract labels and asserts; `bcoslib`, `bcostape`, `bcosmem`, `bcoscmd` and `bcosmon.basm` are relocatable modules named by `#link`. `src/bcos_rom.py` builds them with `bc81asmc --obj` and links with the new host-only `blink.py --rom` mode (`--assert-file` checks the module asserts at link); the joined flat text must assemble to the same ROM bytes, else the build fails. `buildos` calls it. New tests `src/tests/test_bcos_rom.py`, `test_blink_rom.py`.
+- `scripts/make_source_discs.py` lists the new part files; docs `02`–`06`, the `CLAUDE.md` files and the design decisions updated.
+
+### Key decisions reflected in the diff
+- Owner (#252): split by `#include .b` parts first, new `.o` modules only where that fails; a header still marks a library (C13 unchanged), so no existing build changes.
+- bcOS uses `.o` modules (owner, A5), not pasted parts; `bcos.map` now holds only the globals, local labels are in `bcos.lst`.
+
+---
+
+## [232] bcOS upchar converts z to Z — 2026-12-09
+
+Tags: `bcos` `tests` `docs`
+PR: [#280](https://github.com/bcichonski/bc16/pull/280)
+
+### What was built
+- `src/bc81asmc/bcOS/bcos.basm`: `upchar`'s upper bound is `sub 0x7b` (was `0x7a`), so `z` becomes `Z`; every other byte is unchanged and `ci` holds the old `a`. Comment and the `docs/04-bcos.md` table row updated.
+- New unit test `src/bc81asmc/tests/bcos_upchar_tests.py` (every byte value) and e2e `src/tests/test_e2e_upchar_z.py`: a program and a file name typed with a lower-case `z` reach the upper-case name on the disc.
+
+---
+
+## [257] Reflow every BC64 source to at most 80 characters per line — 2026-12-09
+
+Tags: `bdos` `bcos` `compiler` `tests` `docs`
+PR: [#261](https://github.com/bcichonski/bc16/pull/261)
+Builds on: #129, #260
+
+### What was built
+- Every tracked `.b`, `.h` and `.basm` in `src/bdos/`, `src/bcc64/`, plus `src/bc/runtime.basm` and `bcos.basm`, is reflowed to TextEd lines of at most 80 characters (calls and conditions broken after a comma or operator, comments rewrapped, long string tables as adjacent literals, long `.db` lists split); the generated code is unchanged.
+- New test `src/tests/test_source_line_rules.py` (`SourceLineRulesTests`): finds the sources by pattern and checks the `ftool_text` line rules (≤ 80 characters, tab and printable ASCII only, no line of exactly one space).
+- The rule is written down in the root, `src/bdos`, `src/bcc64` and `src/bc81asmc` `CLAUDE.md` files.
+
+### Key decisions reflected in the diff
+- A function header cannot span lines in the host `bc`, so long parameter lists are shortened or passed through memory (as `bdio_new_fdesc` does).
+
+---
+
+## [260] Adjacent string literals join at compile time (bc and BCC) — 2026-12-09
+
+Tags: `compiler` `tests` `docs`
+PR: [#262](https://github.com/bcichonski/bc16/pull/262)
+Builds on: #106, #108
+
+### What was built
+- C-style join: `"ab" "cd"` is `"abcd"`, in `bc`'s grammar (`conststring`, flat, object and IR modes), in `bc.py tokenize` (`--tok`) and in BCC's lexer (`bcc.b`). A joined literal is one `STR` with the file and line of its first piece; `.TOK`, BCC2 and BCC3 are unchanged.
+- Blanks, blank lines, comment lines and token-less directives may sit between pieces; a `LINK`/`ADDR` item ends a pending literal. A string next to an identifier, number or char literal is `only string literals can be joined`; the joined length stays at most 254 bytes (D17).
+- BCC gets the join buffer `BCC_JBUF` (256 bytes, `bcc.h`); BCC.PRG grows by 557 bytes to 21,393 (row in `code_size.csv`).
+- Tests `src/bc/tests/bc_string_join_tests.py` and e2e `src/tests/test_e2e_bcc64_bcc_join.py`; C30 and `docs/03-compiler.md`, `docs/06-bcc64.md`.
+
+### Key decisions reflected in the diff
+- Owner: adjacent literals rather than a `..` operator, and the 254-byte limit stays (the `STRW` clause of the AC is moot).
+
+---
+
+## [108] BCC3, pass 3 of the B compiler on the BC64 (.IR to .o) — 2026-12-08
+
+Tags: `compiler` `apps` `build` `tests` `docs`
+PR: [#256](https://github.com/bcichonski/bc16/pull/256)
+Builds on: #107, #131, #118
+
+### What was built
+- New program `src/bcc64/bcc3.b` + `bcc3.h` (BCC3.PRG on `bcc.bdd`): `bcc3 [d:]name` reads `NAME.IR` and writes `NAME.O`, byte-identical to `bc --obj`. Read 1 lays out symbols, label offsets and string/function labels; read 2 writes the object op by op through BOFW, with the op templates as byte strings and same-section jumps filled in place.
+- Errors `NAME.IR: error: <function>: <text>`; on error the `.O` is deleted and the `.IR` kept, on success the `.IR` is deleted.
+- A string literal is at most 254 bytes in `bc` (every mode), `bc --tok` and BCC3 (`string longer than 254 bytes`, D17); BASM's and BASM2's long table literals are split to fit.
+- Discs: `BCC3.PRG` and `CAT.PRG` on `bcc.bdd`; `LS`, `CP`, `RM`, `CAT` on `basm.bdd`.
+- Size: 20,390 bytes linked (flat 20,396), 10,250 under the 30,640-byte budget. The helloworld step is about 3.43 M instructions.
+- E2E tests `src/tests/test_e2e_bcc64_bcc3_*.py`: corpus identity, the op probe, forms, errors, the full session (TextEd → `bcc` → `bcc2` → `bcc3` → `blink`), and links on the BC64 whose `NAME.PRG` equals the host `.prg`.
+
+---
+
+## [247] bdio_fdelete keeps the catalog compact — 2026-12-08
+
+Tags: `bdos` `filesystem` `apps` `tests` `docs`
+PR: [#255](https://github.com/bcichonski/bc16/pull/255)
+Builds on: #106, #107
+
+### What was built
+- New `bdio_fcat_delete` in `src/bdos/bdio.b`: a delete moves the last used catalog entry (found by a fresh scan) into the deleted row, keeps the entry-number byte, zeroes the last row, writes only the changed sectors and leaves `BDIO_VAR_FCAT_FREEENTRY` at the new end.
+- `rm.b` drops its own compaction code and calls `bdio_fdelete` (−~100 lines); return codes unchanged.
+- New e2e `src/tests/test_e2e_bdio_fdelete.py`; D21 in the design decisions; `code_size.csv` rows for `bdos` and `rm`.
+
+### Key decisions reflected in the diff
+- Compaction in bdio, not "skip zero-length rows" in every scan: bdio, BLINK, the host `read_catalog` and `ls` all rely on "first empty entry = end".
+- A write handle must not be open during a delete (documented, not guarded); an older catalog that already has a hole is not repaired.
+
+---
+
+## [107] BCC2, pass 2 of the B compiler on the BC64 (.TOK to .IR) — 2026-12-07
+
+Tags: `compiler` `apps` `build` `tests` `docs`
+PR: [#254](https://github.com/bcichonski/bc16/pull/254)
+Builds on: #106, #131, #212
+
+### What was built
+- New program `src/bcc64/bcc2.b` + `bcc2.h` (BCC2.PRG on `bcc.bdd`): `bcc2 [d:]name` reads `NAME.TOK` and writes `NAME.IR`, byte-identical to `bc --ir` for the corpus. Read 1 writes `LINK`/`ADDR`, one `SYM` per function, frame sizes and flags; read 2 parses bodies, with each expression built in a 64-node arena and emitted with the host's templates.
+- Errors `NAME.EXT:line: error: …` (undeclared names, duplicates, argument counts, syntax, table overflows) and the shadowing warning (#212 A1). On success `NAME.TOK` is deleted; on error the `.IR` is deleted and the `.TOK` kept.
+- Size: 20,095 bytes linked (flat 20,101), 10,545 under the budget, recorded in `code_size.csv`. The helloworld step is 4,029,569 instructions.
+- E2E tests `src/tests/test_e2e_bcc64_bcc2_*.py` (corpus, hello, smoke, errors, the op probe `e2e_bcc2_probe.py`), the instruction-count launcher `e2e_count_launcher.py`.
+
+### Key decisions reflected in the diff
+- Documented differences from `bc --ir` (C28): stricter argument count (too few is an error), a char literal as a raw asm item is accepted, `main` without `#heap` still compiles.
+
+---
+
+## [131] bc --ir writes the .IR stack-machine IR (test oracle for BCC2) — 2026-12-07
+
+Tags: `compiler` `tests` `docs`
+PR: [#251](https://github.com/bcichonski/bc16/pull/251)
+Builds on: #130
+
+### What was built
+- Op layer: every code text the compiler writes goes through `Context.op(name, *payload)`; the op table and templates are in the new `src/bc/bc_ir.py`, so each `.basm` stays byte-identical. `Context.strict_ops` turns code text outside an op into an error.
+- `bc.py --ir f.b` writes `f.ir` (header `49 01`) from an object-mode compile; `bc_ir.py --dump` prints it, `--expand` rebuilds the object `.basm`. `bc_ast.py` shares `object_declarations` / `object_section` / `object_entry_text` with the expander.
+- Op set: 17 `BIN` codes (`40`–`50`), the zero forms and checked divide as their own ops, `TEST`/`CMP*`, the jumps; one `SYM` per declared function in declaration order.
+- Tests `bc_ir_tests.py`, `bc_ir_ops_tests.py`, `bc_ir_expand_tests.py` and `bc_ir_corpus_tests.py` (the corpus `.ir` expanded and assembled gives the same `.o` as `--obj`); C27, `docs/03-compiler.md`.
+
+### Key decisions reflected in the diff
+- `SYM` in declaration order (as `object_basm()` lists them), not at first use as doc 07 sketched.
+
+---
+
+## [60] An FDD write failure is status 0xe3, and bdos reports write error 0xf4 — 2026-12-07
+
+Tags: `devices` `bdos` `apps` `abi` `tests` `docs`
+PR: [#250](https://github.com/bcichonski/bc16/pull/250)
+
+### What was built
+- `src/bc64/bc64_io.py`: a short host write, an out-of-range write or an `OSError` on seek/write ends in FDD status `0xe3` (write failure) instead of raising; out-of-range reads stay `0xe2`.
+- `src/bdos/bdio.b`: a failed data-sector write stores the new `BDIO_FILE_WRITEERR` (`0xf4`, `bdioh.h`) in the write-stop variable (first stop wins over disc full), and `fclose` returns it; `bdioh.b` prints `write error`. `cp` and `format` report any error code `>= 0xe0`.
+- Test-only launcher `src/tests/e2e_fail_write_launcher.py` (fails one chosen sector write) and e2e `test_e2e_write_error.py` (`cp` prints `F4 write error`); unit tests in `test_devices.py`. E17 and the bdio code-domain note in the design decisions.
+
+---
+
+## [106] BCC, pass 1 of the B compiler on the BC64 (lexer, preprocessor) — 2026-12-07
+
+Tags: `compiler` `apps` `bdos` `build` `tests` `docs`
+PR: [#248](https://github.com/bcichonski/bc16/pull/248)
+Builds on: #130, #122, #129
+
+### What was built
+- New program `src/bcc64/bcc.b` + `bcc.h` (BCC.PRG on `bcc.bdd`, built by `buildasm`): `bcc [d:]name` reads `NAME.B` and its headers (TextEd) and writes `NAME.TOK`, byte-identical to `bc --tok` for the 16-file corpus. On error the unfinished `.TOK` is deleted.
+- PRE gets an opt-in object mode (`pre_objmode`): `#include X.b` reads `X.H` and gives a `LINK X` event; BASM does not turn it on.
+- The corpus (bdos programs and libraries) is reflowed to lines of at most 80 characters, and the host grammar accepts a line break after a binary operator (`bc_grammar.py`, `bc_line_break_tests.py`); generated code is unchanged.
+- Size: 20,836 bytes linked (flat 20,842), 9,804 under the 30,640-byte budget; the helloworld step is about 7.5 M instructions.
+- E2E tests `src/tests/test_e2e_bcc64_bcc_*.py` (smoke, hello, errors, corpus split in 7 modules), `e2e_bcc_corpus_lib.py`, `test_bdos_corpus_textlines.py`; C26.
+
+---
+
+## [130] bc --tok writes the .TOK token stream (test oracle for BCC) — 2026-12-06
+
+Tags: `compiler` `tests` `docs`
+PR: [#246](https://github.com/bcichonski/bc16/pull/246)
+
+### What was built
+- `bc.py --tok f.b` lexes the program and its headers (same directive and `#define` rules as object mode, C13) and writes `f.tok`; no `.basm`/`.o`; cannot be combined with `--obj`/`--btap`.
+- New `src/bc/bc_tok.py`: lexer, `encode` and `decode` of the format: header `54 01`, interned identifiers (`NEWID`, `80+n`, `IDW`), lazy `FILE`/`LINE` markers, `LINK`, `ADDR`, `STR`/`STRW`, keyword and operator codes (17 binary operators, `!=` is `50`).
+- Tests `bc_tok_tests.py` and `bc_tok_corpus_tests.py`; the format table in `docs/03-compiler.md` and C25.
+
+### Key decisions reflected in the diff
+- Fixed the open points of doc 07: `#include X.b` is a `LINK X` (D2), lazy markers (D4), upper-cased base file names (D5), line = 10 × host line (D6).
+
+---
+
 ## [31] bcOS wins back 50 ROM bytes (short jumps, shared recorder prefix) — 2026-12-06
 
 Tags: `bcos` `docs`
