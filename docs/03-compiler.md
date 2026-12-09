@@ -125,8 +125,20 @@ takes; assigning to a `byte` stores the low byte. Types aren't checked otherwise
 - There are no negative literals and no unary minus.
 - **Length (D17, #108).** A string is at most **254 bytes**, so one line of the object is one unit. The host `bc` rejects a
   longer one in every mode (flat, `--obj`, `--tok`, `--ir`) with `<file>: error: string longer than 254 bytes` (exit code 1, no
-  output file). BCC has no check of its own: its source lines are at most 80 characters, so it cannot receive one. BCC3 rejects one
+  output file). BCC checks the joined length too, with the same text (`string longer than 254 bytes`). BCC3 rejects one
   in a hand-made `.IR` with `NAME.IR: error: <function>: string longer than 254 bytes`.
+- **Adjacent literals join (C style, #260, [C30](specs/memory/design-decisions.md#c30-adjacent-string-literals-join-at-compile-time-260)).**
+  Two or more string literals written one after another are one literal: the same bytes, one `0x00` terminator and no run-time
+  cost. Between two pieces there may be blanks, any number of blank lines, comment-only lines and `#define` lines, and a piece
+  may come from a `#define`. The joined length counts against the 254-byte limit above. The host `bc` and BCC accept the same
+  layouts. A literal directly next to an identifier, a number or a char literal is the error
+  `only string literals can be joined`. A long string split over lines:
+
+  ```c
+  puts("alpha"
+       "beta"
+       "gamma");          // one literal: "alphabetagamma"
+  ```
 
 ### Operators
 
@@ -154,6 +166,9 @@ A binary operator (any operator in the table above, including `=` and `!=`) may 
 expression can be split after the operator: `x <- a |` newline `b;`. This works wherever an expression is parsed (assignments,
 `return`, call arguments, `if` and `while` conditions) and changes neither the syntax tree nor the generated code. A line break
 before an operator, inside a two-character operator, after a unary operator or after `<-` is still a syntax error.
+
+Joins between string literals are more lenient: blank lines, comment-only lines and `#define` lines may sit between the pieces
+(see [Literals](#literals)). The operator rule above does not change.
 
 ### Statements
 
@@ -341,7 +356,7 @@ cd src && python3 bc/bc.py --tok bdos/ls.b     # -> bdos/ls.tok; prints: bc: bdo
   The summary line `bc: <name>.b -> <name>.tok` is printed on success, exit code 0, nothing else on stdout.
 - **Errors.** Every error goes to stderr as `<file>: error: …`, with the file and line of the failing source line where
   there is one, and the compiler exits with code 1 without writing a `.tok`. The errors are: a character that starts no token;
-  an unterminated string or char literal; a malformed number (`0x` with no digits, `12ab`) or one above `0xffff`; a string
+  an unterminated string or char literal; a string literal next to an identifier, number or char literal (`only string literals can be joined`); a malformed number (`0x` with no digits, `12ab`) or one above `0xffff`; a string
   longer than 254 bytes (D17); an identifier longer than 255 bytes; a `#include` that is not found or is cyclic; a malformed
   `#define` or `#link`; a malformed address; an address above `0xffff`; a line number above 65535; more than 65536 identifiers.
   A `_` that starts a token is a character that starts no token; identifiers start with a letter, as in the grammar.
@@ -394,6 +409,10 @@ Keywords are recognised only as whole identifiers. `hi` and `lo` are ordinary id
 - **Strings (D11, D17).** A string of 0 to 255 bytes is `STR`; one of 256 bytes or more is `STRW`. Since #108 a source cannot
   give a string of more than 254 bytes, so `bc --tok` and BCC never write a `STRW` from a source; BCC2 still reads one from a
   host-made `.tok`. The format itself is unchanged.
+- **Joined literals (#260).** Adjacent string literals (see [Literals](#literals)) are one `STR` token. It carries the file and
+  line of its **first** piece, and no marker is written for the pieces after it. The first token after the joined literal gets
+  the marker of its own line under the usual lazy rule. The token mode error list also has `only string literals can be joined`
+  (exit code 1, no `.tok`), and the 254-byte check applies to the joined length.
 
 `word main() { puts("hi"); return 0; }` on texted line 10 of `HELLO.B` is the example of the design doc, and it comes out
 byte for byte (44 bytes):
