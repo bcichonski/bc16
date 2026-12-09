@@ -25,6 +25,9 @@ byte main()
     word d;
     word e;
     word f;
+    word g;
+    word h;
+    word i;
 
     show("t0", mtotal());
 
@@ -86,5 +89,16 @@ byte main()
     show("ra8b", #(a + 8));
     show("rx0b", #x);
     show("rx6b", #(x + 6));
+    // out of memory: a chunk that would reach the CPU stack is refused (NULL),
+    // mtotal unchanged; a size near 0xffff must not wrap around the check
+    g <- malloc(mtotal());
+    show("g", g);
+    h <- malloc(0xfff0);
+    show("h", h);
+    show("t11", mtotal());
+    // a chunk that leaves the stack reserve free still goes to the heap end
+    i <- malloc(mtotal() - 0x0200);
+    show("i", i);
+    show("t12", mtotal());
     putsnl("done");
 }
