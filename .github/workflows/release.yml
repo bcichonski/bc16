@@ -56,8 +56,12 @@ jobs:
             exit 1
           fi
 
-      - name: Tests
-        run: python run_tests.py --no-build < /dev/null
+      # the full e2e suite (~50 min) runs nightly on master; a release runs unit + happy-path e2e
+      - name: Unit tests
+        run: python run_tests.py --group unit < /dev/null
+
+      - name: E2E tests (happy path)
+        run: python run_tests.py --group e2e --tier happy --no-build < /dev/null
 
       - name: Build the zip and its notes
         shell: bash
