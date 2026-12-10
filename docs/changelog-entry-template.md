@@ -34,7 +34,7 @@ the spec planner can match changelog entries with the decisions that govern them
 
 | Tag | Use when the story… |
 |---|---|
-| `emulator` | changes the bc8183 CPU or the emulator core (`src/bc64.py`, `src/bc64/bc8183_cpu.py`) |
+| `emulator` | changes the bc8183 CPU or the emulator core (`src/bc64.py`, `src/bc64/bc64_machine.py`, `src/bc64/bc8183_cpu.py`) |
 | `devices` | adds or changes an emulated peripheral or its port protocol (`src/bc64/bc64_io.py`) |
 | `assembler` | changes bc81asmc grammar, encoding, directives or `.btap` output (`src/bc81asmc/`) |
 | `compiler` | changes the B language, preprocessor, code generation or the asm runtime (`src/bc/`) |

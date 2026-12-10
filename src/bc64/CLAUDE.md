@@ -1,7 +1,8 @@
 # Emulator (bc64 / bc8183 CPU)
 
-Reference: `docs/01-emulator.md`. The entry point is `src/bc64.py`. It wires the bus, loads
-the ROM image at `0x0000`, runs the CPU, and dumps memory to `bc64.dmp` on `KIL`. The tests
+Reference: `docs/01-emulator.md`. The entry point is `src/bc64.py`, the console front end: it parses
+the options, runs the machine and dumps memory to `bc64.dmp` on exit. The machine is in
+`src/bc64/bc64_machine.py`: it wires the bus, loads the ROM image at `0x0000` and runs the CPU. The tests
 live in `src/bc64/tests/` (`src/tests/test_ftool.py` for `ftool.py`).
 
 ## Commands (from `src/`)
@@ -67,7 +68,7 @@ see `docs/01-emulator.md`.
   on top work as an indirect jump. A single push frame (or an unknown tag) on top stops the CPU at `RET`, like `KIL`. `print_cpu_stack` relies on the tags.
 - Relative offsets (`JMR` 7-bit, `JRX`/`CLR` 15-bit) are **sign-magnitude**.
 - Devices in `bc64_io.py` subclass `IODevice`: they set `io_port` and implement
-  `read_byte()`/`write_byte()`, and are registered on `IOBus` in `bc64.py`. The ports are:
+  `read_byte()`/`write_byte()`, and are registered on `IOBus` in `bc64_machine.py`. The ports are:
   - `0x0` keyboard
   - `0x1` printer
   - `0x2` tape

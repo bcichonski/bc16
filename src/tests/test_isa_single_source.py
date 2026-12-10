@@ -25,6 +25,7 @@ SRC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUARDED_FILES = (
     'bc64/bc8183_cpu.py',
     'bc64.py',
+    'bc64/bc64_machine.py',
     'bc81asmc/bc81asmc_ast.py',
     'bc81asmc/bc81asmc_grammar.py',
 )
