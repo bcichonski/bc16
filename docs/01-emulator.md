@@ -2,11 +2,12 @@
 
 The BC64 is a made-up 8-bit computer that exists only as a Python emulator. It has the
 **bc8183** CPU, 64 KB of RAM and a few peripherals on 16 I/O ports. The emulator is in
-`src/bc64.py` (it wires the machine together) and `src/bc64/`:
+`src/bc64.py` (the console front end) and `src/bc64/`, where the machine is in `bc64_machine.py`:
 
 | File | Contents |
 |---|---|
-| `bc64.py` | builds the machine, loads the ROM image, runs the CPU, dumps memory on exit |
+| `bc64.py` | console front end: options, `main`, dumps memory on exit (`bc64.dmp`) |
+| `bc64/bc64_machine.py` | the machine: builds it (bus, devices, CPU), loads the ROM image, runs the CPU; importable as `from bc64.bc64_machine import Bc64, import_rom` |
 | `bc64/bc8183_cpu.py` | the CPU: registers, flags, instruction decoder, ALU, call stack, debug trace |
 | `bc8183_isa.py` (in `src/`) | the bc8183 instruction set as plain data: the single source of the encoding, shared with the assembler (G14) |
 | `bc64/bc64_mem.py` | `MemBus`, a flat `bytearray` memory |
@@ -285,7 +286,7 @@ When a fix lands, the test reports an unexpected success: remove its decorator t
 ## Memory
 
 - One flat address space with 16-bit addresses: 65,536 bytes (`0x0000`–`0xffff`). Three
-  constants in `bc64.py` name it: the memory size `0x10000`, the top address `0xffff` and the
+  constants in `bc64/bc64_machine.py` name it: the memory size `0x10000`, the top address `0xffff` and the
   stack top `0xfffe`.
 - There is no ROM write protection. The OS image is just loaded into RAM at `0x0000`.
 - At startup the CPU stack pointer `SS:SI` is `0xfffe`, and the emulator writes `0xff` (`KIL`)
