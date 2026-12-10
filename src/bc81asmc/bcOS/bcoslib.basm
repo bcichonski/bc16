@@ -28,6 +28,7 @@
                    .global poke16
                    .global peek16
                    .global readstr
+                   .global readstr_loop
                    .global parsehex4
                    .global parsehex8
                    .global parsehex16

@@ -53,6 +53,7 @@ MODULE_AREA = {
     "test_e2e_double_sided": "bdos",
     "test_e2e_rm_alloc": "bdos",
     "test_e2e_ls_free": "bdos",
+"test_e2e_web": "bdos",
     "test_e2e_compile_cycles": "bdos",
     "test_e2e_disc": "bdos",
     "test_e2e_utils_disc": "bdos",

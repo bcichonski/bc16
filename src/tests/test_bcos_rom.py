@@ -80,6 +80,16 @@ class LinkedRomTests(unittest.TestCase):
             self.assertIn(name, self.build.symbols)
 
 
+    def test_map_has_readstr_loop_at_the_keyboard_in(self):
+        # the web machine (bc64_web) reads this address from bcos.map
+        loop = self.build.symbols['readstr_loop']
+        start = self.build.symbols['readstr']
+        self.assertGreater(loop, start)
+        self.assertLess(loop - start, 0x10)
+        # IN a, #0x0 (opcode OP_IN, port 0) is the first instruction after the pushes
+        self.assertEqual(self.build.image[loop - self.build.org:][:2], bytes([0xc0, 0x10]))
+
+
 class SourceTests(unittest.TestCase):
     def test_main_first_then_modules_in_link_order(self):
         names = bcos_rom.module_names()
