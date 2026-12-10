@@ -1,0 +1,156 @@
+{
+  "engine": "Chromium 153.0.8010.12 (Playwright headless shell, no GPU)",
+  "pyodide_version": "314.0.8",
+  "python_version": "3.14.2",
+  "load_ms": 1885.5,
+  "fixed_slice": 5000,
+  "boot": {
+    "instructions": 52742,
+    "ms": 214.20000000018626,
+    "state": "wait",
+    "instr_per_s": 246228
+  },
+  "ls": {
+    "instructions": 238377,
+    "ms": 897.2000000001863,
+    "state": "wait",
+    "instr_per_s": 265690
+  },
+  "runs": [
+    {
+      "boot_ms": 214.20000000018626,
+      "ls_ms": 899.2000000001863,
+      "boot_instr": 52742,
+      "ls_instr": 238377
+    },
+    {
+      "boot_ms": 208.39999999990687,
+      "ls_ms": 897.2000000001863,
+      "boot_instr": 52742,
+      "ls_instr": 238377
+    },
+    {
+      "boot_ms": 216.60000000009313,
+      "ls_ms": 856.8000000002794,
+      "boot_instr": 52742,
+      "ls_instr": 238377
+    }
+  ],
+  "equality": {
+    "pass": true,
+    "actual_len": 237,
+    "expected_len": 237,
+    "first_difference": null,
+    "all_runs_same": true
+  },
+  "adaptive": {
+    "boot": {
+      "state": "wait",
+      "instructions": 52742,
+      "ms": 193.10000000009313,
+      "instr_per_s": 273133
+    },
+    "ls": {
+      "state": "wait",
+      "instructions": 238377,
+      "ms": 859.8000000002794,
+      "instr_per_s": 277247
+    },
+    "slices": {
+      "boot": 7,
+      "ls": 29,
+      "last_n": 8377
+    },
+    "target_ms": 30,
+    "equal": true
+  },
+  "step_overhead": {
+    "noop_call_us": 0.6850000000093133,
+    "n1": {
+      "reps": 2000,
+      "us_per_call": 15.449999999953434,
+      "us_per_instr": 15.449999999953434
+    },
+    "n100": {
+      "reps": 500,
+      "us_per_call": 366.20000000018626,
+      "us_per_instr": 3.6620000000018624
+    },
+    "n5000": {
+      "reps": 30,
+      "us_per_call": 18186.66666666977,
+      "us_per_instr": 3.637333333333954
+    },
+    "n0_us_per_call": 7.45999999998603,
+    "fixed_cost_us": 7.45999999998603,
+    "share_at_5000": 0.0004101906158349389
+  },
+  "need_input": {
+    "reps": 10000,
+    "step_from_js_us": 11.110000000009313,
+    "step_in_python_us": 9.079999999999977,
+    "raise_rewind_only_us": 0.7160000000000011,
+    "state_unchanged": true
+  },
+  "timezone": {
+    "js_intl_timezone": "Europe/Warsaw",
+    "js_offset_min": 60,
+    "js_local_hour": 8,
+    "js_local": "Thu Dec 10 2026 08:44:28 GMT+0100 (Central European Standard Time)",
+    "python_default": {
+      "datetime_now": "2026-12-10T08:44:28",
+      "utc_now": "2026-12-10T07:44:28+00:00",
+      "tzname": [
+        "UTC+0100",
+        "UTC+0200"
+      ],
+      "timezone_s": -3600,
+      "utcoffset_min": 60,
+      "clock_hour": 8
+    },
+    "python_matches_js": true,
+    "fix_iana": {
+      "TZ": "Europe/Warsaw",
+      "datetime_now": "2026-12-10T08:44:34",
+      "utc_now": "2026-12-10T07:44:34+00:00",
+      "tzname": [
+        "UTC+0100",
+        "UTC+0200"
+      ],
+      "timezone_s": -3600,
+      "utcoffset_min": 60,
+      "TZ_env": "Europe/Warsaw",
+      "clock_hour": 8,
+      "tzset_available": false,
+      "matches_js": true
+    },
+    "fix_posix_offset": {
+      "TZ": "<+0100>-1:00",
+      "datetime_now": "2026-12-10T08:44:34",
+      "utc_now": "2026-12-10T07:44:34+00:00",
+      "tzname": [
+        "UTC+0100",
+        "UTC+0200"
+      ],
+      "timezone_s": -3600,
+      "utcoffset_min": 60,
+      "TZ_env": "<+0100>-1:00",
+      "clock_hour": 8,
+      "tzset_available": false,
+      "matches_js": true
+    }
+  },
+  "machine": {
+    "hardwareConcurrency": 12,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+    "crossOriginIsolated": false,
+    "nproc": 12,
+    "cpu": "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz",
+    "loadavg": [
+      1.06,
+      0.4,
+      0.25
+    ],
+    "timezoneId": "Europe/Warsaw"
+  }
+}

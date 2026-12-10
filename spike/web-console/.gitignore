@@ -1,0 +1,8 @@
+# spike (#263): vendored Pyodide, npm download, built media, Python caches
+pyodide/
+.npm-pack/
+.pyodide-extract/
+node_modules/
+dist/
+__pycache__/
+cpudebug.log
