@@ -56,12 +56,14 @@ class TapeRecorder(IODevice):
         self.env = env
         self.end_of_tape = False
         self.file_handle = None
+        self.file_open = False
+        self.cassette = None
         self.set_state(TapeRecorder.READY)
         self.io_port = TapeRecorder.DEFAULT_IO_PORT
         random.seed()
 
     def read_byte(self):
-        if not self.end_of_tape and self.intstate == TapeRecorder.MOVE and self.state.get_flag(TapeRecorder.F_TAPE4READ):
+        if not self.end_of_tape and self.file_open and self.intstate == TapeRecorder.MOVE and self.state.get_flag(TapeRecorder.F_TAPE4READ):
            data = self.env.read_byte(self.file_handle)
            if not data:
                self.enter_end_of_tape()
@@ -73,6 +75,8 @@ class TapeRecorder(IODevice):
     def enter_end_of_tape(self):
         # sticky end-of-tape status (TAPE4READ + ERROR); only the ready command leaves it
         self.end_of_tape = True
+        self.state.set_flag(TapeRecorder.F_TAPE4READ, True)
+        self.state.set_flag(TapeRecorder.F_TAPE4WRITE, False)
         self.state.set_flag(TapeRecorder.F_ERROR, True)
         self.state.set_flag(TapeRecorder.F_READY, False)
         self.state.set_flag(TapeRecorder.F_MOVE, False)
@@ -111,6 +115,8 @@ class TapeRecorder(IODevice):
             self.state.set_flag(TapeRecorder.F_TX, False)
 
     def read_bit(self):
+        if not self.file_open:
+            return  # no open file: device errors are statuses, never raised
         if(self.state.get_flag(TapeRecorder.F_TX)==True):
             data = self.env.read_byte(self.file_handle)
             if not data:
@@ -121,6 +127,8 @@ class TapeRecorder(IODevice):
     def get_random(self, up=0xff):
         return random.randint(0,up)
     def write_bit(self):
+        if not self.file_open:
+            return  # no open file: device errors are statuses, never raised
         if(self.state.get_flag(TapeRecorder.F_TX)):
             bit = self.state.get_flag(TapeRecorder.F_DX)
             #byte = self.get_random(TapeRecorder.HALF_BYTE-1)
@@ -145,15 +153,21 @@ class TapeRecorder(IODevice):
             error = False
         elif newstate == TapeRecorder.TAPE4WRITE:
             if(self.intstate == TapeRecorder.READY):
-                filename = self.env.get_string("Type name of the tape to write: ")
-                filename += ".btap"
+                if self.env.media_prompts:
+                    filename = self.env.get_string("Type name of the tape to write: ")
+                    filename += ".btap"
+                else:
+                    filename = self.cassette
                 try:
+                    if filename is None:
+                        raise OSError("no cassette in the tape recorder")
                     self.openwrite(filename)
                     self.intstate = newstate
                     error = False
                 except Exception as e:
                     self.env.log(str(e))
-                    print(str(e))
+                    if self.env.media_prompts:
+                        print(str(e))
                     error = True
                     newstate = TapeRecorder.ERROR
                 ready = True
@@ -168,9 +182,14 @@ class TapeRecorder(IODevice):
                 error = True
         elif newstate == TapeRecorder.TAPE4READ:
             if(self.intstate == TapeRecorder.READY):
-                filename = self.env.get_string("Type name of the tape to read: ")
-                filename += ".btap"
+                if self.env.media_prompts:
+                    filename = self.env.get_string("Type name of the tape to read: ")
+                    filename += ".btap"
+                else:
+                    filename = self.cassette
                 try:
+                    if filename is None:
+                        raise OSError("no cassette in the tape recorder")
                     self.openread(filename)
                     self.intstate = newstate
                     error = False
@@ -210,13 +229,27 @@ class TapeRecorder(IODevice):
 
     def openread(self, filename):
         self.file_handle = self.env.open_file_to_read(filename)
+        self.file_open = True
 
     def openwrite(self, filename):
         self.file_handle = self.env.open_file_to_write(filename)
+        self.file_open = True
 
     def close(self):
-        self.env.close_file(self.file_handle)
+        if self.file_handle is not None:
+            self.env.close_file(self.file_handle)
         self.file_handle = None
+        self.file_open = False
+
+    def insert(self, path):
+        # host-managed media: the cassette in the deck (None = no cassette); path used as given
+        if self.file_handle is not None:
+            self.close()
+            self.enter_end_of_tape()
+        self.cassette = path
+
+    def eject(self):
+        self.insert(None)
 
 class IOBus:
     def __init__(self):
@@ -348,6 +381,23 @@ class FloppyDriveV1(IODevice):
         self.fileB_handle = None
         self.active_drive = 'A'
 
+    def insert(self, drive, path):
+        # host-managed media: path used as given (None = empty drive); closes the previous image
+        if drive not in ('A', 'B'):
+            raise ValueError("unknown drive {!r}".format(drive))
+        handle = self.fileA_handle if drive == 'A' else self.fileB_handle
+        if handle is not None:
+            self.env.close_file(handle)
+        if drive == 'A':
+            self.fileA_name = path
+            self.fileA_handle = None
+        else:
+            self.fileB_name = path
+            self.fileB_handle = None
+
+    def eject(self, drive):
+        self.insert(drive, None)
+
     def read_byte(self):
         # self.env.log("FDD]>0x{0:02x}".format(self.state))
         return self.state
@@ -361,6 +411,9 @@ class FloppyDriveV1(IODevice):
         self.env.close_file(handle)
     
     def eject_disk(self, handle, name):
+        if handle is None and name is not None:
+            # disc not opened yet: a software eject still empties the drive (prompt mode asks again)
+            return (None, None)
         if handle is not None:
             self.env.close_file(handle)
             self.env.log("Disk {}: {} ejected.".format(self.active_drive, name))
@@ -375,6 +428,9 @@ class FloppyDriveV1(IODevice):
         if self.track < 0 or self.track >= FloppyDriveV1.TRACKS:
             return (handle, name, failure_state)
         
+        if name is None and not self.env.media_prompts:
+            return (handle, name, failure_state)
+
         if name is None:
             name = self.env.get_string('Disk {} name:'.format(self.active_drive))
             if not name.endswith('.bdd'):

@@ -711,5 +711,385 @@ class TapeRecorderTests(TempDirTestCase):
         self.assertTrue(tape.read_byte() & TR.ERROR)
 
 
+class HostMediaEnvironment(ScriptedEnvironment):
+    """Host-managed media: the devices must never prompt."""
+    media_prompts = False
+
+
+class MediaPromptsDefaultTests(unittest.TestCase):
+    def test_environment_prompts_by_default(self):
+        self.assertTrue(bc64_env.Environment.media_prompts)
+        self.assertTrue(bc64_env.ScriptedEnvironment.media_prompts)
+
+
+class HostManagedFloppyTests(TempDirTestCase):
+    def create_fdd(self):
+        env = HostMediaEnvironment()
+        mem = bc64_mem.MemBus(env, 0x1000)
+        fdd = FDD(env, mem)
+        self.addCleanup(FloppyDriveTests.close_handles, fdd)
+        return fdd, env, mem
+
+    @staticmethod
+    def send(fdd, *data):
+        for b in data:
+            fdd.write_byte(b)
+
+    def make_disc(self, name, marker):
+        path = self.path(name)
+        data = bytearray(FDD.TRACKS * FDD.SECTORS * FDD.SECTOR_SIZE)
+        data[0:FDD.SECTOR_SIZE] = bytes([marker]) * FDD.SECTOR_SIZE
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def read0(self, fdd, mem):
+        self.send(fdd, FDD.CMD_CFG, 0x01, 0x00, FDD.CMD_READSECT, 0, 0)
+        return mem.read_byte(0x0100), fdd.read_byte()
+
+    def test_empty_drive_read_fails_without_prompt(self):
+        fdd, env, mem = self.create_fdd()
+        self.send(fdd, FDD.CMD_CFG, 0x01, 0x00, FDD.CMD_READSECT, 0, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_READ_FAILURE)
+        self.assertEqual(env.prompts, [])
+
+    def test_empty_drive_write_fails_without_prompt(self):
+        fdd, env, mem = self.create_fdd()
+        self.send(fdd, FDD.CMD_CFG, 0x01, 0x00, FDD.CMD_WRITESECT, 0, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_WRITE_FAILURE)
+        self.assertEqual(env.prompts, [])
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_inserted_disc_is_read(self):
+        fdd, env, mem = self.create_fdd()
+        fdd.insert('A', self.make_disc("a.bdd", 0x5a))
+        self.assertEqual(self.read0(fdd, mem), (0x5a, FDD.STATE_READY))
+        self.assertEqual(env.prompts, [])
+
+    def test_inserted_disc_is_written(self):
+        fdd, env, mem = self.create_fdd()
+        path = self.make_disc("a.bdd", 0)
+        fdd.insert('A', path)
+        for i in range(FDD.SECTOR_SIZE):
+            mem.write_byte(0x0100 + i, 0x30 + (i & 0x0f))
+        self.send(fdd, FDD.CMD_CFG, 0x01, 0x00, FDD.CMD_WRITESECT, 0, 1)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_READY)
+        with open(path, "rb") as f:
+            f.seek(FDD.SECTOR_SIZE)
+            self.assertEqual(f.read(4), bytes([0x30, 0x31, 0x32, 0x33]))
+
+    def test_path_is_used_as_given_without_suffix(self):
+        fdd, env, mem = self.create_fdd()
+        path = self.make_disc("plain", 0x11)
+        fdd.insert('A', path)
+        self.assertEqual(self.read0(fdd, mem), (0x11, FDD.STATE_READY))
+        self.assertEqual(fdd.fileA_name, path)
+
+    def test_swap_closes_old_handle_and_reads_new_image(self):
+        fdd, env, mem = self.create_fdd()
+        fdd.insert('A', self.make_disc("one.bdd", 0x01))
+        self.assertEqual(self.read0(fdd, mem)[0], 0x01)
+        old = fdd.fileA_handle
+        self.assertFalse(old.closed)
+        fdd.insert('A', self.make_disc("two.bdd", 0x02))
+        self.assertTrue(old.closed)
+        self.assertIsNone(fdd.fileA_handle)
+        self.assertEqual(self.read0(fdd, mem), (0x02, FDD.STATE_READY))
+        self.assertEqual(env.prompts, [])
+
+    def test_eject_then_access_fails_without_prompt(self):
+        fdd, env, mem = self.create_fdd()
+        fdd.insert('A', self.make_disc("one.bdd", 0x01))
+        self.read0(fdd, mem)
+        handle = fdd.fileA_handle
+        fdd.eject('A')
+        self.assertTrue(handle.closed)
+        self.assertIsNone(fdd.fileA_name)
+        self.assertEqual(self.read0(fdd, mem)[1], FDD.STATE_READ_FAILURE)
+        self.assertEqual(env.prompts, [])
+
+    def test_drives_are_independent(self):
+        fdd, env, mem = self.create_fdd()
+        fdd.insert('A', self.make_disc("a.bdd", 0x0a))
+        fdd.insert('B', self.make_disc("b.bdd", 0x0b))
+        self.assertEqual(self.read0(fdd, mem)[0], 0x0a)
+        self.send(fdd, FDD.CMD_SETDRVB)
+        self.assertEqual(self.read0(fdd, mem)[0], 0x0b)
+        fdd.eject('A')
+        self.assertEqual(self.read0(fdd, mem), (0x0b, FDD.STATE_READY))
+        self.send(fdd, FDD.CMD_SETDRVA)
+        self.assertEqual(self.read0(fdd, mem)[1], FDD.STATE_READ_FAILURE)
+
+    def test_bad_drive_letter_raises_value_error(self):
+        fdd, env, mem = self.create_fdd()
+        with self.assertRaises(ValueError):
+            fdd.insert('C', "x.bdd")
+        with self.assertRaises(ValueError):
+            fdd.eject('c')
+
+    def test_software_eject_empties_the_drive(self):
+        fdd, env, mem = self.create_fdd()
+        fdd.insert('A', self.make_disc("a.bdd", 0x77))
+        self.send(fdd, FDD.CMD_EJECT)
+        self.assertIsNone(fdd.fileA_name)
+        self.assertEqual(self.read0(fdd, mem)[1], FDD.STATE_READ_FAILURE)
+        self.assertEqual(env.prompts, [])
+
+    def test_software_eject_after_access_closes_and_empties_the_drive(self):
+        fdd, env, mem = self.create_fdd()
+        fdd.insert('A', self.make_disc("a.bdd", 0x77))
+        self.assertEqual(self.read0(fdd, mem)[0], 0x77)
+        handle = fdd.fileA_handle
+        self.send(fdd, FDD.CMD_EJECT)
+        self.assertTrue(handle.closed)
+        self.assertEqual(self.read0(fdd, mem)[1], FDD.STATE_READ_FAILURE)
+        self.assertEqual(env.prompts, [])
+
+    def test_software_eject_in_prompt_mode_empties_unopened_host_disc(self):
+        env = ScriptedEnvironment([self.path("p")])
+        mem = bc64_mem.MemBus(env, 0x1000)
+        fdd = FDD(env, mem)
+        self.addCleanup(FloppyDriveTests.close_handles, fdd)
+        fdd.insert('A', self.make_disc("a.bdd", 0x42))
+        self.send(fdd, FDD.CMD_EJECT)
+        self.assertIsNone(fdd.fileA_name)
+        self.send(fdd, FDD.CMD_CFG, 0x01, 0x00, FDD.CMD_READSECT, 0, 0)
+        self.assertEqual(env.prompts, ["Disk A name:"])
+
+    def test_host_mode_insert_eject_then_write_fails_without_prompt(self):
+        fdd, env, mem = self.create_fdd()
+        path = self.make_disc("a.bdd", 0)
+        fdd.insert('A', path)
+        self.send(fdd, FDD.CMD_EJECT)
+        self.send(fdd, FDD.CMD_CFG, 0x01, 0x00, FDD.CMD_WRITESECT, 0, 0)
+        self.assertEqual(fdd.read_byte(), FDD.STATE_WRITE_FAILURE)
+        self.assertEqual(env.prompts, [])
+
+    def test_insert_in_prompt_mode_does_not_prompt(self):
+        env = ScriptedEnvironment()
+        mem = bc64_mem.MemBus(env, 0x1000)
+        fdd = FDD(env, mem)
+        self.addCleanup(FloppyDriveTests.close_handles, fdd)
+        fdd.insert('A', self.make_disc("a.bdd", 0x42))
+        self.send(fdd, FDD.CMD_CFG, 0x01, 0x00, FDD.CMD_READSECT, 0, 0)
+        self.assertEqual(mem.read_byte(0x0100), 0x42)
+        self.assertEqual(env.prompts, [])
+
+    def test_empty_drive_in_prompt_mode_still_prompts(self):
+        env = ScriptedEnvironment([self.path("p")])
+        mem = bc64_mem.MemBus(env, 0x1000)
+        fdd = FDD(env, mem)
+        self.addCleanup(FloppyDriveTests.close_handles, fdd)
+        self.send(fdd, FDD.CMD_CFG, 0x01, 0x00, FDD.CMD_READSECT, 0, 0)
+        self.assertEqual(env.prompts, ["Disk A name:"])
+
+
+class HostManagedTapeTests(TempDirTestCase):
+    EOF_STATUS = TR.TAPE4READ | TR.ERROR
+
+    def create_tape(self):
+        env = HostMediaEnvironment()
+        tape = TR(env)
+        self.addCleanup(TapeRecorderTests.close_handle, tape)
+        return tape, env
+
+    def make_tape_file(self, name, bits):
+        with open(self.path(name), "wb") as f:
+            f.write(bytes(bits))
+
+    def start_moving_read(self, bits):
+        self.make_tape_file("in.tape", bits)
+        tape, env = self.create_tape()
+        tape.insert(self.path("in.tape"))
+        tape.write_byte(TR.TAPE4READ | TR.TX)
+        tape.write_byte(TR.MOVE | TR.TX)
+        return tape, env
+
+    def test_inserted_cassette_written_like_prompt_path(self):
+        bits = (1, 0, 1, 1, 0, 0, 1)
+        tape, env = self.create_tape()
+        tape.insert(self.path("host.tape"))
+        tape.write_byte(TR.TAPE4WRITE | TR.TX)
+        tape.write_byte(TR.MOVE | TR.TX)
+        for bit in bits:
+            tape.write_byte(bit | TR.TX)
+        tape.write_byte(TR.READY | TR.TX)
+        penv = ScriptedEnvironment([self.path("prompt")])
+        ptape = TR(penv)
+        ptape.write_byte(TR.TAPE4WRITE | TR.TX)
+        ptape.write_byte(TR.MOVE | TR.TX)
+        for bit in bits:
+            ptape.write_byte(bit | TR.TX)
+        ptape.write_byte(TR.READY | TR.TX)
+        with open(self.path("host.tape"), "rb") as f, open(self.path("prompt.btap"), "rb") as g:
+            host_bytes = f.read()
+            self.assertEqual(host_bytes, g.read())
+        self.assertEqual(host_bytes, bytes(bits))
+        self.assertEqual(env.prompts, [])
+
+    def test_inserted_cassette_matches_tape_dir_prompt_run_byte_for_byte(self):
+        bits = (1, 0, 1, 1, 0, 0, 1, 0, 1)
+        tape_dir = os.path.join(self.tmp, "tapes")
+        os.mkdir(tape_dir)
+        penv = bc64_env.ScriptedEnvironment(debug=False, tape_dir=tape_dir,
+                                            input_source=io.BytesIO(b"cas\n"))
+        ptape = TR(penv)
+        ptape.write_byte(TR.TAPE4WRITE | TR.TX)
+        ptape.write_byte(TR.MOVE | TR.TX)
+        for bit in bits:
+            ptape.write_byte(bit | TR.TX)
+        ptape.write_byte(TR.READY | TR.TX)
+        tape, env = self.create_tape()
+        tape.insert(self.path("host.tape"))
+        tape.write_byte(TR.TAPE4WRITE | TR.TX)
+        tape.write_byte(TR.MOVE | TR.TX)
+        for bit in bits:
+            tape.write_byte(bit | TR.TX)
+        tape.write_byte(TR.READY | TR.TX)
+        with open(os.path.join(tape_dir, "cas.btap"), "rb") as f, open(self.path("host.tape"), "rb") as g:
+            prompt_bytes = f.read()
+            self.assertEqual(prompt_bytes, g.read())
+        self.assertEqual(prompt_bytes, bytes(bits))
+
+    def test_eject_while_writing_enters_sticky_end_of_tape(self):
+        tape, env = self.create_tape()
+        tape.insert(self.path("w.tape"))
+        tape.write_byte(TR.TAPE4WRITE | TR.TX)
+        tape.write_byte(TR.MOVE | TR.TX)
+        tape.write_byte(1 | TR.TX)
+        handle = tape.file_handle
+        tape.eject()
+        self.assertTrue(handle.closed)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        tape.write_byte(1 | TR.TX)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        tape.write_byte(TR.READY | TR.TX)
+        status = tape.read_byte()
+        self.assertTrue(status & TR.READY)
+        self.assertFalse(status & (TR.ERROR | TR.TAPE4READ | TR.TAPE4WRITE | TR.MOVE))
+        with open(self.path("w.tape"), "rb") as f:
+            self.assertEqual(f.read(), bytes([1]))
+
+    def test_swap_while_writing_enters_end_of_tape(self):
+        tape, env = self.create_tape()
+        tape.insert(self.path("w.tape"))
+        tape.write_byte(TR.TAPE4WRITE | TR.TX)
+        tape.write_byte(TR.MOVE | TR.TX)
+        tape.insert(self.path("w2.tape"))
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+
+    def test_eject_while_write_armed_enters_end_of_tape(self):
+        tape, env = self.create_tape()
+        tape.insert(self.path("w.tape"))
+        tape.write_byte(TR.TAPE4WRITE | TR.TX)
+        handle = tape.file_handle
+        tape.eject()
+        self.assertTrue(handle.closed)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        tape.write_byte(TR.READY | TR.TX)
+        self.assertTrue(tape.read_byte() & TR.READY)
+
+    def test_inserted_cassette_is_read_back(self):
+        tape, env = self.start_moving_read([1, 0, 1])
+        self.assertTrue(tape.read_byte() & TR.DX)
+        self.assertFalse(tape.read_byte() & TR.DX)
+        self.assertTrue(tape.read_byte() & TR.DX)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        self.assertEqual(env.prompts, [])
+
+    def test_no_cassette_read_sets_error_without_prompt(self):
+        tape, env = self.create_tape()
+        tape.write_byte(TR.TAPE4READ | TR.TX)
+        self.assertEqual(tape.intstate, TR.ERROR)
+        self.assertTrue(tape.read_byte() & TR.ERROR)
+        self.assertEqual(env.prompts, [])
+
+    def test_no_cassette_write_sets_error_without_prompt_or_output(self):
+        tape, env = self.create_tape()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            tape.write_byte(TR.TAPE4WRITE | TR.TX)
+        self.assertEqual(tape.intstate, TR.ERROR)
+        self.assertTrue(tape.read_byte() & TR.ERROR)
+        self.assertEqual(env.prompts, [])
+        self.assertEqual(out.getvalue(), "")
+
+    def test_eject_while_moving_enters_sticky_end_of_tape(self):
+        tape, env = self.start_moving_read([1, 1, 1])
+        handle = tape.file_handle
+        tape.eject()
+        self.assertTrue(handle.closed)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        tape.write_byte(TR.READY | TR.TX)
+        status = tape.read_byte()
+        self.assertTrue(status & TR.READY)
+        self.assertFalse(status & (TR.ERROR | TR.TAPE4READ | TR.MOVE))
+        tape.write_byte(TR.TAPE4READ | TR.TX)
+        self.assertEqual(tape.intstate, TR.ERROR)
+
+    def test_swap_while_moving_enters_end_of_tape_and_new_cassette_reads(self):
+        tape, env = self.start_moving_read([1, 1, 1])
+        self.make_tape_file("two.tape", [0, 1])
+        tape.insert(self.path("two.tape"))
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        tape.write_byte(TR.READY | TR.TX)
+        tape.write_byte(TR.TAPE4READ | TR.TX)
+        self.assertFalse(tape.read_byte() & TR.ERROR)
+        tape.write_byte(TR.MOVE | TR.TX)
+        self.assertFalse(tape.read_byte() & TR.DX)
+        self.assertTrue(tape.read_byte() & TR.DX)
+
+    def test_eject_while_armed_enters_end_of_tape(self):
+        self.make_tape_file("in.tape", [1])
+        tape, env = self.create_tape()
+        tape.insert(self.path("in.tape"))
+        tape.write_byte(TR.TAPE4READ | TR.TX)
+        handle = tape.file_handle
+        tape.eject()
+        self.assertTrue(handle.closed)
+        self.assertEqual(tape.read_byte(), self.EOF_STATUS)
+        tape.write_byte(TR.READY | TR.TX)
+        self.assertTrue(tape.read_byte() & TR.READY)
+
+    def test_eject_while_ready_only_changes_cassette(self):
+        tape, env = self.create_tape()
+        tape.insert(self.path("x.tape"))
+        tape.eject()
+        status = tape.read_byte()
+        self.assertTrue(status & TR.READY)
+        self.assertFalse(status & TR.ERROR)
+
+    def test_insert_in_prompt_mode_does_not_suppress_tape_prompt(self):
+        self.make_tape_file("in.tape", [1])
+        env = ScriptedEnvironment([self.path("in")])
+        self.make_tape_file("in.btap", [1])
+        tape = TR(env)
+        self.addCleanup(TapeRecorderTests.close_handle, tape)
+        tape.insert(self.path("other.tape"))
+        tape.write_byte(TR.TAPE4READ | TR.TX)
+        self.assertEqual(env.prompts, ["Type name of the tape to read: "])
+        self.assertEqual(tape.intstate, TR.TAPE4READ)
+
+
+    def test_no_cassette_write_then_data_commands_do_not_raise(self):
+        tape, env = self.create_tape()
+        tape.write_byte(TR.TAPE4WRITE | TR.TX)
+        self.assertTrue(tape.state.get_flag(TR.F_ERROR))
+        for byte in (TR.TX, TR.TX | TR.DX, TR.TX):
+            tape.write_byte(byte)
+        tape.read_byte()
+        self.assertTrue(tape.state.get_flag(TR.F_ERROR))
+
+    def test_no_cassette_read_then_data_commands_do_not_raise(self):
+        tape, env = self.create_tape()
+        tape.write_byte(TR.TAPE4READ | TR.TX)
+        self.assertTrue(tape.state.get_flag(TR.F_ERROR))
+        for byte in (TR.TX, TR.TX | TR.DX, TR.TX):
+            tape.write_byte(byte)
+            tape.read_byte()
+        self.assertTrue(tape.state.get_flag(TR.F_ERROR))
+
+
 if __name__ == "__main__":
     unittest.main()

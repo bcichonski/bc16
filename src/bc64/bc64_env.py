@@ -23,6 +23,8 @@ except ImportError:
 # end from
 
 class Environment:
+    # True: devices prompt on the console for media names; False: the host inserts/ejects media
+    media_prompts = True
     def __init__(self, debug = True):
         self.debug = debug
     def log(self, msg):
