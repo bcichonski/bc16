@@ -8,8 +8,8 @@ The order is: **spike** (prove option A under Pyodide) → **Python core** (the 
 media switch, `bc64_web.py`, all tested on CPython) → **page and release** (site build, page,
 deploy; this closes #6) → **polish** → **tool windows**.
 
-The "Done" column marks finished steps with the PR that closed the issue (status on
-2026-12-09: no step is started; the design is in review in PR #274).
+The "Done" column names the PR that closed each finished step (steps 1 to 6). A ✅ marks
+a step done by the PR that closes #6 (step 7). Status on 2026-12-10: steps 1 to 7 are done.
 
 Work one step at a time, top to bottom. Steps inside the same phase with different tracks can
 run in parallel (the "Track" column), but every step depends only on steps above it.
@@ -21,7 +21,7 @@ any code is merged. Nothing from the spike is kept.
 
 | Step | Done | Issue | Track | What | Why it comes first |
 |---|:-:|---|---|---|---|
-| 1 | – | #263 | web | Pyodide in a Web Worker boots `os.bdd` + `utils.bdd`, types `ls`; measure instr/s in Chrome, Firefox and Safari, the cost of `step()` and `NeedInput`, the time zone | it is the only thing that could still change the design (fall back to option B) |
+| 1 | #287 | #263 | web | Pyodide in a Web Worker boots `os.bdd` + `utils.bdd`, types `ls`; measure instr/s in Chrome, Firefox and Safari, the cost of `step()` and `NeedInput`, the time zone | it is the only thing that could still change the design (fall back to option B) |
 
 **Exit:** speed measured in three browsers and recorded in doc 09; the `ls` output matches a
 headless console run; option A confirmed (or B chosen, and doc 09 amended before phase 1 step 4).
@@ -33,9 +33,9 @@ suites. The console keeps its behaviour at every step.
 
 | Step | Done | Issue | Track | What | Why here |
 |---|:-:|---|---|---|---|
-| 2 | – | #275 | emulator | move `Bc64`, `import_rom` and the constants into `src/bc64/bc64_machine.py`; `bc64.py` keeps the console front end | the web code cannot import the machine from the script; a pure move, best done alone |
-| 3 | – | #276 | emulator | `Environment.media_prompts` and `insert`/`eject` on `FloppyDriveV1` and `TapeRecorder`; decision record (media are chosen by the host) | removes every host prompt except the keyboard, which the rewind relies on |
-| 4 | – | #277 | emulator | `src/bc64/bc64_web.py`: `NeedInput`, `WebEnvironment`, `WebMachine` (`step`, key map, `insert_*`), `at_prompt()`; `test_web.py` (equivalence, hot swap, prompt detection, rewind guard); decision record (only the keyboard defers) | needs steps 2 and 3; the whole browser behaviour, tested without a browser |
+| 2 | #288 | #275 | emulator | move `Bc64`, `import_rom` and the constants into `src/bc64/bc64_machine.py`; `bc64.py` keeps the console front end | the web code cannot import the machine from the script; a pure move, best done alone |
+| 3 | #290 | #276 | emulator | `Environment.media_prompts` and `insert`/`eject` on `FloppyDriveV1` and `TapeRecorder`; decision record (media are chosen by the host) | removes every host prompt except the keyboard, which the rewind relies on |
+| 4 | #291 | #277 | emulator | `src/bc64/bc64_web.py`: `NeedInput`, `WebEnvironment`, `WebMachine` (`step`, key map, `insert_*`), `at_prompt()`; `test_web.py` (equivalence, hot swap, prompt detection, rewind guard); decision record (only the keyboard defers) | needs steps 2 and 3; the whole browser behaviour, tested without a browser |
 
 Steps 2 and 3 do not depend on the spike and can run alongside it (and each other). Step 4
 waits for the spike's exit.
@@ -49,9 +49,9 @@ The site itself. The last step closes #6 and checks its acceptance criteria.
 
 | Step | Done | Issue | Track | What | Why here |
 |---|:-:|---|---|---|---|
-| 5 | – | #278 | build | `scripts/make_web.py`: `dist/web/` with `bc64py.zip`, ROM, the five discs, `manifest.json` (with the `bcos.map` prompt addresses); tests in the release suite | the page needs a built site to run locally; can start once step 2 is done |
-| 6 | – | #279 | web | page MVP in `src/web/`: worker and slice loop, xterm.js 80 × 25, key map, status line, Reset/Pause, power-on `os.bdd` + `utils.bdd`, drive panel (swap/eject at the prompt, download), help | needs steps 4 and 5 |
-| 7 | – | #6 | build + docs | `.github/workflows/pages.yml` (build on `bc64-v*` tags and `workflow_dispatch`, deploy to GitHub Pages); "How to build and run the web console" in `docs/01-emulator.md`; the Pyodide G entry in design decisions; all AC checked by hand in three browsers | closes the story |
+| 5 | #292 | #278 | build | `scripts/make_web.py`: `dist/web/` with `bc64py.zip`, ROM, the five discs, `manifest.json` (with the `bcos.map` prompt addresses); tests in the release suite | the page needs a built site to run locally; can start once step 2 is done |
+| 6 | #293 | #279 | web | page MVP in `src/web/`: worker and slice loop, xterm.js 80 × 25, key map, status line, Reset/Pause, power-on `os.bdd` + `utils.bdd`, drive panel (swap/eject at the prompt, download), help | needs steps 4 and 5 |
+| 7 | ✅ | #6 | build + docs | `.github/workflows/pages.yml` (build on `bc64-v*` tags and `workflow_dispatch`, deploy to GitHub Pages); "How to build and run the web console" in `docs/01-emulator.md`; the Pyodide G entry in design decisions; all AC checked by hand in Chrome (Chrome only, owner 2026-12-10) | closes the story |
 
 Turning on GitHub Pages in the repo settings and pushing the next `bc64-v*` tag are the owner's
 steps; the site goes live then.

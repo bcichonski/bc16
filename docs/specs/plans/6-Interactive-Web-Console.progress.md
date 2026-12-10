@@ -1,0 +1,12 @@
+# Progress — 6 Interactive web console: Pages deploy, how-to and AC check
+
+Plan revision: A2
+Wave snapshot: —
+
+| Task | Title | Depends on | Complexity | Status | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| T1 | `pages.yml` workflow + release-suite structural test | — | Medium | Done | sonnet, started 18:33Z, finished 18:35Z; verify: PASS (unit group incl. release suite + actionlint, verifier haiku; scripts.tests.test_pages_workflow 4 OK); wave 2 verify PASS (unit + e2e quick changed + actionlint); rework r1 (codex review round 1), started 19:01Z, finished 19:02Z; rework wave: test-guard PASS, unit PASS; rework r2 (codex round 2), sonnet, started 19:07Z, finished 19:08Z; agent mutated live pages.yml during its check, verified restored byte-identical (mode reset 644) |
+| T2 | e2e area rule for `pages.yml` + trigger test + README area row | — | Low | Done | haiku, started 18:33Z, finished 18:35Z; test-guard: src/tests/e2e_areas.py (1 line changed — the rule edit T2's own pointer and D8 require; T2's Tests to modify is None, so a retry would hit the same guard); restored; reset by A1; haiku r2, started 18:40Z, finished 18:40Z (wave barrier pending); wave 2 verify PASS (unit + e2e quick changed + actionlint) |
+| T3 | Docs: how-to section, G19, README/CLAUDE.md paragraphs, roadmap | T1 | Medium | Done | sonnet, started 18:40Z, finished 18:41Z; test-guard PASS; note: README pages URL is a placeholder (<owner>.github.io/<repo>) — real is bcichonski.github.io/bc16; wave 2 verify PASS (unit + e2e quick changed + actionlint); rework r1 (codex review round 1), started 19:01Z, finished 19:01Z; rework wave: test-guard PASS, unit PASS |
+| T4 | One-off AC check in Chromium against a local site (uncommitted) | T3 | Medium | Done | sonnet, started 18:51Z, finished 18:57Z; all 5 AC pass in Chromium 153 + Pyodide 314.0.8, no defects; report scratchpad t4-report.md; no repo changes; rework r1 (codex review round 1); sonnet r2, started 19:04Z, finished 19:05Z; all AC pass with documented commands + http://localhost:8000/; no repo changes; rework r2 (codex round 2), sonnet, started 19:07Z, finished 19:10Z; report renumbered per AC, Pyodide 314.0.8 captured |
+| T5 | Mark roadmap step 7 done after a passing AC check | T4 | Low | Done | haiku, started 18:57Z, finished 18:58Z; no edits; reset by A2; haiku r2, started 18:59Z, finished 18:59Z; test-guard PASS; docs-only (no test run); rework r1 (codex review round 1); haiku r3 (rework r1), started 19:05Z, finished 19:05Z; docs-only |

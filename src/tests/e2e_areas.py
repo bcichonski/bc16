@@ -238,7 +238,7 @@ _E2E_INFRA = ("src/tests/e2e_harness.py", "src/tests/e2e_areas.py", "src/tests/_
 
 RULES = (
     (("docs/*", "*.md", "LICENSE", "bc/*", "scripts/*", ".github/workflows/release.yml",
-      "src/bc/code_size.csv"), NONE),
+      ".github/workflows/pages.yml", "src/bc/code_size.csv"), NONE),
     (("src/bc64/tests/*", "src/bc/tests/*", "src/bc81asmc/tests/*"), NONE),
     # the web console page (#279): no e2e test exercises it, so its edits select no area
     (("src/web/*",), NONE),
