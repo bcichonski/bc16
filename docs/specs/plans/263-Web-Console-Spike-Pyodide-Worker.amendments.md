@@ -1,0 +1,4 @@
+# Amendment requests — 263 Web Console Spike
+
+## A1 — 2026-12-10 — requested by owner (mid-run note)
+- contradiction — Owner decision 2026-12-10: "we can support only chrome for now". AC 1's Firefox and Safari measurements are out of scope; the web console targets Chrome (Chromium) only for now. The plan currently hands Firefox/Safari rows to the owner (§2.2 conflict log, §3 decisions, T2 DoD, §5 owner step). Change: measure Chrome only (plus Node/V8 data point); the design doc states Chrome-only support for now (sections 1/7/8, and wherever it says "three browsers") as an owner decision, and drops the "owner to run Firefox/Safari" hand-off. The spike README may keep a one-line note that the page is plain HTML/JS so other browsers can be tried later. — evidence: owner message in this /grind session, 2026-12-10.
