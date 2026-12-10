@@ -541,6 +541,19 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - bcOS never writes, and bdos compares the status with ready only, so neither needs a change.
 - **Trade-offs:** the status does not say which cause it was (range, short write or host error), and only `OSError` is caught; other exceptions still propagate.
 
+### E18. Media are chosen by the host; `media_prompts` switches the console prompts
+- **Purpose:** a host front end can insert and eject the floppy disks and the cassette, so a program other than the console can drive the machine's media without any prompt.
+- **Rationale:** the console prompt was the only way to pick a disk or a tape. The host has to own the media, so the devices need a host API, and the console prompt must stay the default. `Environment.media_prompts` (default `True`) is the switch. It is read by the devices at the moment they would prompt, so no other code changes.
+- **Usage:**
+  - `Environment.media_prompts` is an attribute of the environment, class default `True`; each device reads it from its environment when it would prompt. `True` is today's console behaviour. A subclass or an instance sets it to `False`: the devices then never ask for a name, and the host inserts and ejects the media instead. Two machines in one process can use different modes;
+  - `FloppyDriveV1.insert(drive, path)` sets drive `A` or `B` to a file, or to nothing (`None`, an empty drive). Any other drive letter raises `ValueError`, because that is a host programming error, not a machine status. `eject(drive)` is `insert(drive, None)`;
+  - `TapeRecorder.insert(path)` and `eject()` do the same for the cassette in the deck;
+  - paths are used as given: no `.bdd` or `.btap` is added;
+  - in host mode an empty drive gives `0xe2` on read and `0xe3` on write, and no cassette gives the tape `ERROR` path. No new status value is added;
+  - whenever a tape file is open (armed for read or write, moving, or back in ready with the file still open), `insert` or `eject` closes it and the recorder enters end of tape, status `0x88`, sticky until the ready command ([E16](#e16-end-of-tape-is-a-status-error-set-motor-stopped-sticky-until-ready)). With no open file, `insert` and `eject` only change the cassette;
+  - software `EJECT` (`0xf4`) empties the drive in both modes: it closes the handle and clears the drive's name. In console mode the next access asks for a name again. In host mode there is no prompt, so the next access gives the empty-drive failure (`0xe2` on read, `0xe3` on write) until the host inserts a disc;
+- **Trade-offs:** bdos issues `EJECT` on `exit`, so a web drive is empty after `exit`. How the web console reacts to that is a separate issue (#289). `media_prompts` is read per device from its environment, so two machines in one process can run in different modes.
+
 ---
 
 ## Assembler (`src/bc81asmc/`)

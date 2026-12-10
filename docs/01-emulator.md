@@ -86,6 +86,10 @@ All options are optional and can be combined.
   the name does not end with it.
 - Any other prompt, and a disk prompt for a drive with no option, takes the next line of the
   input. So `printf 'os.bdd\nls\n' | python3 bc64.py ROM` mounts `os.bdd` and then types `ls`.
+- The devices ask for a name only when `Environment.media_prompts` is `True`, the default and
+  the command line's setting. A host program that sets it to `False` never gets a prompt. It
+  puts the media in with `insert` and takes them out with `eject`: on `FloppyDriveV1` for the
+  disks (see Port 0x8) and on `TapeRecorder` for the cassette (see Port 0x2). See [E18](specs/memory/design-decisions.md).
 
 ### End of input
 
@@ -100,6 +104,9 @@ All options are optional and can be combined.
   `.btap` to the name typed at the prompt, so `test` means `DIR/test.btap`. Absolute names are
   used as they are, and disk images are not affected. Without the option, tape files are in
   the current directory.
+- A host program with `media_prompts` set to `False` gives the cassette path to
+  `TapeRecorder.insert(path)`. The path is used as it is: no `.btap` is added. `eject()` takes
+  the cassette out.
 
 ### Exit codes
 
@@ -433,20 +440,30 @@ always comes from a register (`out #ci, a`) or a 4-bit immediate on `IN`.
 
 ### Port 0x2: cassette tape recorder
 
-The tape is a host file `<name>.btap` in the current directory, or in the `--tape-dir` folder
-(see [Running it](#running-it)). The recorder asks for the name when a tape is opened: on the
-console, or from the next input line in headless mode. One tape bit is stored as one byte (`0x00`/`0x01`),
+The tape is a host file. In console mode (`media_prompts` `True`, the default) the recorder asks for
+the name when a tape is opened: on the console, or from the next input line in headless mode. The
+typed name gets `.btap` added, and the file is in the current directory, or in the `--tape-dir` folder
+(see [Running it](#running-it)). In host mode (`media_prompts` `False`) there is no prompt: the inserted
+path is used as given, with no suffix added. One tape bit is stored as one byte (`0x00`/`0x01`),
 LSB first, so a `.btap` file is 8× the size of its data.
+
+With `media_prompts` `False` the recorder never asks for a name. The host puts a cassette in
+with `TapeRecorder.insert(path)` and takes it out with `eject()`; with no cassette, opening a
+tape for read or write gives the tape error state. Whenever a tape file is open (armed for read
+or write, moving, or back in ready with the file still open), `insert` and `eject` close it and
+the recorder ends the tape as end of tape, status `0x88`, sticky until the ready command (see
+[End of tape](#end-of-tape)). Only with no open file do `insert` and `eject` just change the
+cassette.
 
 Command byte written to the port. The `TX` bit `0x02` must be set; the first matching bit
 wins:
 
 | Bit | Meaning |
 |---|---|
-| `0x40` | open a tape for **write** (asks for the file name) |
-| `0x80` | open a tape for **read** (asks for the file name) |
+| `0x40` | open a tape for **write**: asks for the file name in console mode; in host mode it uses the inserted cassette, and with none it gives the tape error state |
+| `0x80` | open a tape for **read**: asks for the file name in console mode; in host mode it uses the inserted cassette, and with none it gives the tape error state |
 | `0x20` | start the motor (begin the read/write sequence) |
-| `0x10` | stop and go back to ready (closes the file) |
+| `0x10` | stop and go back to ready. The file is closed only if the tape was moving (`0x20`) or is at end of tape; a tape armed for read or write and returned to ready without `0x20` keeps its file open, and `insert` / `eject` then close it and give `0x88` |
 | `0x01` | data bit (when none of the above is set): written to the tape, or a read is triggered |
 
 Status byte read from the port:
@@ -504,8 +521,10 @@ There are two drives, **A** and **B**, for 3" disks. Each disk has 128 tracks ×
 16 sectors × 128 bytes = **256 KB** (2,048 sectors). Tracks 64 to 127 are the "second side" only in
 the numbers: the emulator has no sides or heads, so the drive addresses all 128 tracks the same way.
 
-Each disk is a host file `<name>.bdd`. The drive asks for the name on the console the first
-time a drive is used, and creates an empty (zeroed) disk file if it doesn't exist. Sectors
+Each disk is a host file. In console mode (`media_prompts` `True`, the default) the drive asks for the
+name on the console the first time a drive is used, adds `.bdd` to the typed name, and creates an
+empty (zeroed) disk file if it doesn't exist. In host mode (`media_prompts` `False`) there is no prompt:
+the inserted path is used as given, with no suffix added. Sectors
 are moved by **DMA**, straight between the disk file and emulator memory.
 
 | Command (OUT) | Extra bytes | Effect | Status afterwards |
@@ -515,7 +534,14 @@ are moved by **DMA**, straight between the disk file and emulator memory.
 | `0xfa` / `0xfb` | – | make drive A / B active | `0x10` |
 | `0xf2` read | track, sector | copy 128 bytes from the disk to memory at the DMA address | `0x10` or `0xe2` |
 | `0xf3` write | track, sector | copy 128 bytes from memory at the DMA address to the disk | `0x10` or `0xe3` |
-| `0xf4` eject | – | close the active drive's disk file (the next access asks for a name again) | – |
+| `0xf4` eject | – | close the active drive's disk file and clear its name, in both modes. Console mode: the next access asks for a name again. Host mode (`media_prompts` `False`): no prompt, so the next access gives the empty-drive failure (`0xe2` / `0xe3`) until the host inserts a disc | – |
+
+**Host API.** A host program puts the disks in with `FloppyDriveV1.insert(drive, path)`: `drive`
+is `'A'` or `'B'`, and `path` is the disk file used as given. `None` makes the drive empty. Any
+other drive letter raises `ValueError`. `eject(drive)` is `insert(drive, None)`. Adding `.bdd` to
+a name and asking for the name the first time a drive is used are console behaviour, that is,
+`media_prompts` `True` (the default). With `media_prompts` `False` the devices never ask (see
+[E18](specs/memory/design-decisions.md)).
 
 Bytes sent while a command waits for its extra bytes (the address, track and sector bytes) are
 always data, whatever their value, even `0xf0` to `0xfb`; a track or sector out of range
