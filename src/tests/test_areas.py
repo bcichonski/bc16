@@ -89,6 +89,10 @@ class TriggerTests(unittest.TestCase):
         self.check(["src/web/index.html", "src/web/app.js"], [])
         self.check(["src/web/sub/nested/worker.js"], [])
 
+    def test_pages_workflow_triggers_nothing_and_tests_workflow_triggers_all(self):
+        self.check([".github/workflows/pages.yml"], [])
+        self.check([".github/workflows/tests.yml"], areas.AREAS)
+
     def test_unit_test_only_changes_trigger_nothing(self):
         self.check(["src/tests/test_ftool.py", "src/tests/test_areas.py"], [])
         self.check(["src/bc64/tests/test_cpu.py", "src/bc/tests/test_x.py",

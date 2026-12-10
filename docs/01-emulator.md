@@ -41,6 +41,7 @@ python bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 d      # any 2nd argument turns on 
   (see below). Printer output goes to stdout, or to `--output` when given.
 - The repo's shell scripts call `winpty python …`, because they were written for Git Bash on
   Windows. On Linux or macOS, call `python` directly.
+- To run the machine in a browser instead, see [How to build and run the web console](#how-to-build-and-run-the-web-console).
 
 ### Options
 
@@ -585,6 +586,40 @@ The e2e test `src/tests/test_e2e_web.py` runs the machine on the real built syst
 scripted runs, checks the prompt states and a disc hot swap, and checks the rewind guard.
 
 The browser page of the web console is `src/web/` (`index.html`, `app.js`, `worker.js`, `style.css`). `app.js` runs the page and the xterm terminal. `worker.js` is a module worker: it hosts Pyodide, loads the site assets into it and drives `WebMachine` in slices, so the page never blocks on the machine. `scripts/make_web.py` copies the page into the site root beside `bc64py.zip`, `rom/`, `discs/` and `manifest.json`. The release-suite test `scripts/tests/test_web_site.py` checks that layout from stand-in build outputs, without a browser: local references resolve, and external URLs are https and version-pinned. The xterm script and stylesheet also carry integrity and crossorigin. The Pyodide runtime is loaded from a version-pinned https URL with no integrity metadata (no SRI). The page itself is checked by hand in Chrome.
+
+## How to build and run the web console
+
+The web console is the BC64 in a browser tab: the Python emulator runs under Pyodide in a module Web Worker, and the page
+is a static site. Chrome is the only supported browser for now.
+
+You need:
+
+- a Git clone (`scripts/make_web.py` reads the commit and the tracked page files), Python 3.10 or later, and
+  `pip install -e .` at the repo root;
+- Chrome, and network access (the page loads Pyodide and xterm.js from jsDelivr);
+- an HTTP server: `file://` does not work, because the worker is a module worker.
+
+Build the ROM and the discs, build the site, and serve it:
+
+```bash
+cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc && cd ..
+python3 scripts/make_web.py
+python3 -m http.server -d dist/web
+```
+
+Open `http://localhost:8000/` in Chrome (the server prints the port). At power-on the page boots `os.bdd` in drive A and
+`utils.bdd` in drive B, and you get the `A>` prompt. Keys typed in the terminal go to the machine like on the console.
+
+Discs can be changed only at a command prompt (shell or monitor). Writes to a disc live in the tab only: *Download* in the
+drive panel saves the image, and a reload brings back the factory discs. The reasons are in
+[E18](specs/memory/design-decisions.md#e18-media-are-chosen-by-the-host-media_prompts-switches-the-console-prompts) and [E19](specs/memory/design-decisions.md#e19-only-the-keyboard-may-defer-host-input-get_char-raises-needinput-and-the-web-machine-rewinds-the-in) and in
+[Web machine](#web-machine-bc64_webpy) above.
+
+Deployment: the `pages` workflow (`.github/workflows/pages.yml`) builds the same site in CI and deploys it to GitHub Pages.
+It runs on a pushed `bc64-v*` tag and on `workflow_dispatch` (the dispatched ref is deployed; GitHub offers dispatch only
+for workflow files on `master`). It is independent of the `release` workflow: it runs no tests, so a deployed site does not
+prove that the release of the same tag passed. The owner sets this up once in the repo settings: Pages source "GitHub
+Actions", and the `github-pages` environment admits the `master` branch and `bc64-v*` tags.
 
 ## Known quirks
 

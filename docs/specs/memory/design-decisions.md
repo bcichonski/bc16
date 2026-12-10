@@ -267,6 +267,26 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   `bcos.lst`). The flat assembly of the joined text is a second assembly per build (about a second), kept as a free cross-check
   and to keep the whole-ROM listing.
 
+### G19. The web console runs the Python emulator under Pyodide in a module Web Worker, served as a static site (#6)
+- **Purpose:** let anyone try the BC64 in a browser tab with no install, without a second emulator to keep in step with the
+  Python one.
+- **Rationale:** option A of `docs/analysis/09-web-console.md`: the same `bc64` package as the console runs in Pyodide
+  (314.0.8, Python 3.14); `scripts/make_web.py` zips it into the site. The machine runs in a module Web Worker in slices, so
+  the page never blocks, and a keyboard `IN` with no key queued stops the slice and is re-executed after a key arrives
+  (keyboard rewind, [E18](#e18-media-are-chosen-by-the-host-media_prompts-switches-the-console-prompts) and
+  [E19](#e19-only-the-keyboard-may-defer-host-input-get_char-raises-needinput-and-the-web-machine-rewinds-the-in)).
+- **Usage:**
+  - **runtime dependencies:** Pyodide and xterm.js 6.0.0 come from jsDelivr at pinned versions (xterm with SRI, Pyodide
+    without). They are browser dependencies only, so G10 (host toolchain, `parsy` the only dependency) is unaffected. There is
+    no npm, bundler or Node step;
+  - **site:** `scripts/make_web.py` builds a static site (`dist/web`); `.github/workflows/pages.yml` deploys it to GitHub
+    Pages on `bc64-v*` tags and on `workflow_dispatch`. It is independent of `release.yml`;
+  - **browsers:** Chrome only for now (owner, 2026-12-10);
+  - **tests:** `scripts/tests/test_web_site.py` checks the site layout; the page has no browser test and is checked by hand;
+  - **how to:** `docs/01-emulator.md`, "How to build and run the web console".
+- **Trade-offs:** the page needs the CDN (vendoring is a later option); the first load is about 10 MB; disc changes live only
+  in the tab (keeping them is #266); Firefox and Safari are unsupported.
+
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
 ### E1. One device class per peripheral, one fixed port each

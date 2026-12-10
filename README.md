@@ -65,6 +65,7 @@ shared B libraries, so these work as a chain reaction:
 | an e2e test module | the area of that module |
 | docs, `scripts/`, unit tests | none |
 | `src/web/` (the web console page) | none |
+| `.github/workflows/pages.yml` (the Pages workflow) | none |
 | a path the rules do not know | all |
 
 The map (modules to areas, the happy-path list and these rules) lives in `src/tests/e2e_areas.py`. Adding an e2e test means adding its
@@ -127,6 +128,15 @@ builds the zip and creates the GitHub Release with the zip attached. Running the
 (`workflow_dispatch`, input: zip name) does the same without publishing and uploads the zip as a workflow artifact.
 GitHub only offers `workflow_dispatch` for a workflow file on the default branch (`master`), so the dry run is
 available only after the file is there.
+
+`.github/workflows/pages.yml` publishes the web console: pushing a `bc64-v*` tag builds the intermediates and the site
+(`scripts/make_web.py`) and deploys it to GitHub Pages, and `workflow_dispatch` does the same for the dispatched ref. As for
+`release.yml`, GitHub only offers dispatch once the file is on `master`, so the first deployment before the next tag is a
+dispatch after the merge. The two workflows are independent: `pages` runs no tests, so the site does not prove that the
+release of the same tag passed. The console goes live at the project's GitHub Pages address (`https://bcichonski.github.io/bc16/`)
+after the repo owner sets the Pages source to "GitHub Actions" and lets the `github-pages` environment admit the `master`
+branch and `bc64-v*` tags. To build and run it locally, see
+[How to build and run the web console](docs/01-emulator.md#how-to-build-and-run-the-web-console).
 
 The bc64 release is published by the repo owner. Optional dry run, then tag a `master` commit and push the tag:
 

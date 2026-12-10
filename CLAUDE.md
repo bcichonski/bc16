@@ -174,6 +174,11 @@ pipeline, checks that the build left the tree clean, runs `run_tests.py --no-bui
 the GitHub Release. `workflow_dispatch` is a dry run that uploads the zip as an artifact; GitHub offers it
 only for workflow files on the default branch (`master`).
 
+The `pages` workflow (`.github/workflows/pages.yml`) runs on a pushed `bc64-v*` tag and on `workflow_dispatch` (same `master`
+rule): it builds the pipeline, checks the tree is clean, runs `scripts/make_web.py` and deploys `dist/web` to GitHub Pages
+(job `deploy`, environment `github-pages`, which must admit the `master` branch and `bc64-v*` tags). It runs no tests and is
+independent of `release`. How to run the site locally: `docs/01-emulator.md`, "How to build and run the web console".
+
 CI must be green before merge. For `/grind`, a PR is finished only when its `tests` checks pass; the PR
 monitor watches those check runs. Nothing is restored in CI, so a source change is tested through the
 build. Making `tests` a required status check on

@@ -1,0 +1,71 @@
+name: pages
+
+# A pushed bc64-v* tag builds the web console site (scripts/make_web.py) and deploys it to GitHub Pages.
+# workflow_dispatch does the same for the dispatched ref (GitHub only offers dispatch for workflows on
+# the default branch). Turning on Pages (source "GitHub Actions") and letting the github-pages
+# environment admit the master branch and bc64-v* tags are the owner's steps in the repo settings.
+
+on:
+  push:
+    tags: ["bc64-v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install dependencies
+        run: pip install -e .
+
+      - name: Build the ignored intermediates
+        shell: bash
+        working-directory: src
+        run: |
+          set -euo pipefail
+          ./buildos && ./buildtools && ./buildapps && ./makedisc
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::the build changed or left tracked/untracked files, so an output is not ignored"
+            git status --porcelain
+            exit 1
+          fi
+
+      - name: Build the site
+        run: python scripts/make_web.py < /dev/null
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
