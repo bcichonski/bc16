@@ -67,10 +67,41 @@ A headless boot of `os.bdd` with the input `ls`, `exit`:
 | after `ls` and `exit` (whole session) | 300,481 | 1.61 s |
 | speed | ~187k instructions/s | (with a counting wrapper, so slightly low) |
 
-CPython on WebAssembly is usually 1.5 to 3 times slower than native. That puts the boot under
-a second and `ls` at 1–3 s. The emulator is slow on purpose (G10, "Performance (deferred)" in
-[01-emulator.md](01-emulator.md)), so this is acceptable. The first spike must measure it in
-real browsers (see section 8).
+CPython on WebAssembly is usually 1.5 to 3 times slower than native, so the boot was expected
+under a second and `ls` at 1–3 s. The emulator is slow on purpose (G10, "Performance (deferred)" in
+[01-emulator.md](01-emulator.md)), so this is acceptable. The spike measured it in Chrome; the
+result is in the next subsection: about 2 times slower, inside the estimate.
+
+### Measured under Pyodide (spike #263, 2026-12-10)
+
+The spike lives on the unmerged branch `ai/spike/263-pyodide-worker` (commit b5f4eea), folder
+`spike/web-console/`, with the full results in its `RESULTS.md`. Nothing from it is merged.
+
+| Engine | Pyodide load | boot instr/s | `ls` instr/s | ratio to native (boot / `ls`) |
+| :--- | ---: | ---: | ---: | ---: |
+| native CPython 3.14 | – | 511,815 | 518,185 | 1.00 / 1.00 |
+| Node 24 + Pyodide 314.0.8 | 1.7 s | 262,198 | 273,563 | 0.51 / 0.53 |
+| Chromium 153 headless + Pyodide 314.0.8 | 1.9 s | 249,018 | 265,690 | 0.49 / 0.51 |
+
+Same session in every engine: 52,742 instructions to `A>` (boot), 238,377 for `ls`. Medians of
+3 rounds.
+
+- Pyodide runs the emulator at about **0.5× native**: ≈265k instr/s in Chromium against ≈515k
+  native on this machine. The 187k figure above was measured with a counting wrapper. The native
+  baseline here uses the same slice loop, so compare the ratios, not the absolute numbers.
+- In Chromium a boot takes ≈0.2 s and `ls` ≈0.9 s, after a ≈1.9 s Pyodide load.
+- **The rewind works.** The spike's output is byte-equal to the headless console run (237 bytes),
+  with equal instruction counts, in native CPython, Node and Chromium.
+- **Costs.** The fixed cost of a slice (`step(0)`) is ≈7.5 µs in Chromium, 0.04 % of a
+  5000-instruction slice. A `NeedInput` slice costs ≈12 µs from JS. A bare raise and rewind takes
+  under 1 µs. Adaptive 30 ms slices settle at ≈8,000 instructions.
+- **Findings that change the design.**
+  - Pyodide 314 needs a **module** worker (`new Worker(url, { type: "module" })`). Classic
+    workers are rejected.
+  - Pyodide was vendored from npm in the spike, not loaded from a CDN.
+  - The time zone needs no fix (3.6).
+
+**Verdict: option A confirmed; option B not needed.**
 
 ## 2. Options
 
@@ -236,6 +267,8 @@ onmessage = (e) => {            // keys, pause, resume, reset, insert/eject disc
 };
 ```
 
+- The worker is a **module** worker (`new Worker(url, { type: "module" })`): Pyodide 314 rejects
+  classic workers (spike #263).
 - While the machine waits for a key, the worker **does no work**. It sleeps until a message
   arrives, so an idle tab uses no CPU.
 - Slices are counted in instructions (deterministic), and their size is tuned to wall time. The
@@ -292,8 +325,10 @@ onmessage = (e) => {            // keys, pause, resume, reset, insert/eject disc
 
 ### 3.6 Clock, random numbers, halts and errors
 
-- `Clock` uses `datetime.now()`. Pyodide's local time zone has to be checked in the spike. If it
-  turns out to be UTC, the bootstrap sets `TZ` from `Intl.DateTimeFormat().resolvedOptions()`.
+- `Clock` uses `datetime.now()`. Under Pyodide it follows the browser's time zone. The spike
+  checked Europe/Warsaw, America/New_York and Asia/Kolkata (Chromium) and UTC (Node), and Python
+  gave the page's hour and UTC offset each time, DST included. So **no `TZ` fix is needed**.
+  `time.tzset` does not exist in Pyodide, and setting `TZ` has no effect.
 - `RandomGenerator` with no seed uses `os.urandom`, which Pyodide backs with
   `crypto.getRandomValues`. `?seed=N` in the URL makes a session reproducible, as `--random-seed`
   does.
@@ -500,7 +535,7 @@ needs a browser.
 - **`scripts/tests/test_make_web.py`** (release suite): the site layout, the zip holds no tests,
   `manifest.json` lists every disc and the two prompt addresses, and a missing build output
   gives a clear error.
-- **No browser test for now** (owner, 2026-12-09). The page is checked by hand in three browsers
+- **No browser test for now** (owner, 2026-12-09). The page is checked by hand in Chrome
   at step 3. A Playwright smoke in `pages.yml` can be added later; it would stay out of
   `run_tests.py`.
 
@@ -508,9 +543,9 @@ needs a browser.
 
 | Step | Scope | Exit |
 |---|---|---|
-| 1. Spike (throwaway), #263 | Pyodide in a worker loads `bc64py.zip`, boots `os.bdd` with a hard-coded `ls` | measured instr/s in Chrome, Firefox and Safari; time zone checked; A's rewind and per-slice cost confirmed under Pyodide (otherwise fall back to B) |
+| 1. Spike (throwaway), #263 | Pyodide in a worker loads `bc64py.zip`, boots `os.bdd` with a hard-coded `ls` | **Done** (branch `ai/spike/263-pyodide-worker`, `spike/web-console/`, not merged). Option A confirmed. Pyodide runs at about 0.5× native (Chromium), rewind output equal, time zone OK (no `TZ` fix), slice and `NeedInput` costs small (section 1) |
 | 2. Python core, #275 #276 #277 | move `Bc64` to `bc64_machine.py` (#275); `media_prompts` switch + `insert`/`eject` in `bc64_io.py` (#276); `bc64_web.py` with `at_prompt()` (#277); `test_web.py` (equivalence, hot swap, prompt detection, rewind guard) | emulator and e2e suites green (console unchanged) |
-| 3. Page MVP, #279 | xterm, key map, status line, Reset/Pause, power-on `os.bdd` + `utils.bdd`, drive panel with swap/eject at the prompt and download | AC 1–3 by hand in three browsers |
+| 3. Page MVP, #279 | xterm, key map, status line, Reset/Pause, power-on `os.bdd` + `utils.bdd`, drive panel with swap/eject at the prompt and download | AC 1–3 by hand in Chrome |
 | 4. Build and deploy, #278 #6 | `make_web.py` + tests (#278), `pages.yml` (#6), `docs/01-emulator.md` section, decision record | AC 4–5; site live after the owner turns on Pages |
 | 5. Polish (separate issues) | upload #264, tape deck panel #265, IDBFS persistence #266, mobile line input and screen reader #267, deep links #268, themes #269, crash panel with memory dump #270 | — |
 | 6. Extensions (separate issues) | tool windows (4.7): CPU #271 (adds the snapshot mechanism), memory #272, FDD #273 | — |
@@ -521,7 +556,7 @@ needs a browser.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Pyodide is slower than estimated (more than 3× native) | `ls` takes over 5 s and TextEd feels sluggish | measure in the spike. The deferred performance pass in [01-emulator.md](01-emulator.md) (plain-int registers, a bitfield `F`) speeds up the console as well, so a slow web console is a good trigger for it |
+| Pyodide is slower than estimated (more than 3× native) | `ls` takes over 5 s and TextEd feels sluggish | Measured in the spike (Chrome): about 0.5× native, so 2 times slower, inside the 1.5–3× estimate in section 1; `ls` takes ≈0.9 s. The deferred performance pass in [01-emulator.md](01-emulator.md) (plain-int registers, a bitfield `F`) speeds up the console as well, so a slow web console is a good trigger for it |
 | ~10 MB first download | slow first visit on mobile | progress bar; the CDN caches it; the 1.3 MB of discs is small next to Pyodide |
 | A future device asks the host for input | it would hang or break the rewind in the browser | the rewind guard (section 6); the rule in `docs/01-emulator.md`: only the keyboard may defer, media come from the host |
 | Prompt detection misses a prompt (a future program reads into `0x0dd2`, or bcOS changes `READSTR`) | swaps allowed where they should not be, or not offered | the addresses come from `bcos.map` at build time; `at_prompt()` tests (section 6); `0x0dd2` is in the documented memory map |
@@ -557,3 +592,5 @@ needs a browser.
 
 8. **Waiting for keys:** option A, the sliced loop with the `IN` rewind (section 2). B stays only
    as a fallback if the spike finds a Pyodide problem with A.
+9. **Browsers (2026-12-10):** the web console supports only Chrome for now. Firefox and Safari
+   are not measured or tested (sections 6, 7).
