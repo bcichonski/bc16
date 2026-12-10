@@ -13,6 +13,7 @@ The BC64 is a made-up 8-bit computer that exists only as a Python emulator. It h
 | `bc64/bc64_mem.py` | `MemBus`, a flat `bytearray` memory |
 | `bc64/bc64_io.py` | `IOBus` and the devices: keyboard, printer, tape recorder, clock, random generator, floppy drive |
 | `bc64/bc64_env.py` | host abstraction: console I/O (raw `getch`), files, debug log |
+| `bc64/bc64_web.py` | browser-side machine (stdlib only): runs in slices, stops in `wait` on the keyboard, key map, prompt detection, media changes at a prompt ([E19](specs/memory/design-decisions.md)) |
 
 Older generations are frozen as GitHub Releases, tagged `bc16-v1.0` (bc8181/8182 CPU, 16 KB, tape only) and
 `bc32-v1.0` (bc8182 CPU, 32 KB, adds clock, random generator and floppy drive). See "Releases" in the README.
@@ -176,6 +177,7 @@ printer output with a golden file. They are the `test_e2e_*.py` modules in `src/
 | `test_e2e_toolchain.py` | a B program compiled, assembled, put on a disc and run |
 | `test_e2e_harness.py` | self-tests of the harness |
 | `test_e2e_layout_shift.py` | the bdos scenarios and the smoke session on a disc with a grown `HELLOWRD.PRG`; proves layout changes need no golden edit |
+| `test_e2e_web.py` | the web machine ([`bc64_web.py`](#web-machine-bc64_webpy)) on the built system: sliced equals scripted runs, prompt states, a disc hot swap without reset, and the rewind guard |
 
 The harness is `src/tests/e2e_harness.py`. For each scenario it:
 
@@ -432,6 +434,7 @@ always comes from a register (`out #ci, a`) or a 4-bit immediate on `IN`.
 - `IN` blocks until a key is pressed and returns its ASCII code. There is no echo; bcOS
   echoes keys itself.
 - `OUT` is ignored.
+- In the web machine ([`bc64_web.py`](#web-machine-bc64_webpy)) an `IN` with no key queued stops the run in the `wait` status, with PC on the `IN`, and re-executes it when a key is typed ([E19](specs/memory/design-decisions.md)). Only the keyboard may defer host input: every other host interaction (floppy, tape, printer, clock, random) completes synchronously, and the machine raises if another port defers.
 
 ### Port 0x1: terminal printer
 
@@ -555,6 +558,31 @@ Status codes (read with `IN`): `0x10` ready, `0x01` FDD v1 version bit, `0xe1` d
 failure, `0xe2` read failure (also used for a track or sector out of range on a read), `0xe3` write
 failure (also used for a track or sector out of range on a write, a short write, or a host
 `OSError`). Software checks for errors with `status & 0xe0`.
+
+### Web machine (`bc64_web.py`)
+
+`bc64/bc64_web.py` is the browser-side machine: pure Python and stdlib only, so it also runs under
+Pyodide. It runs the same machine as the console in slices, and it never blocks on the host. Only the keyboard may defer host input (the `IN` on port 0x0 stops in `wait`); every other host interaction (floppy, tape, printer, clock, random) completes synchronously ([E19](specs/memory/design-decisions.md)).
+
+- `WebMachine(rom, readstr_loop, promptbuf, disk_a=, disk_b=, tape=, random_seed=)` powers on with the
+  discs and cassette given (each is a host path, or `None`); the two addresses come from `bcos.map`
+  (`read_map_addresses(path)`).
+- `step(n)` runs at most `n` instructions (`n` < 1 is `ValueError`) and returns `(status, output)`.
+  The statuses are `"running"` (the slice ended), `"wait"` (the program reads the keyboard with no key
+  queued) and `"halted"` (a `KIL`, or an empty-stack `RET`; sticky). `drain()` returns the printer
+  bytes buffered since the last call. The results do not depend on the slice size.
+- `type_keys(data)` queues host keys for the keyboard port. Host keys map to machine bytes: CR, LF and
+  CR LF (also split across two calls) give one `0x0d`; `0x7f` and `0x08` give `0x08`; Tab and printable
+  ASCII are kept; arrow and function-key sequences (`ESC [ …`, `ESC O …`), OSC/DCS strings ending in
+  `BEL` or `ESC \`, Alt+key, a lone ESC, other control bytes and bytes `≥ 0x80` are dropped.
+- `at_prompt()` returns `"shell"`, `"monitor"` or `None`. It is not `None` only at the shell or monitor
+  command prompt (the `readstr_loop` wait with the matching command buffer; see
+  [E19](specs/memory/design-decisions.md)).
+- `insert_disc(drive, path)` and `insert_tape(path)` change the media (`None` ejects) only at a prompt;
+  otherwise `MediaNotAllowed`. Media come from the host (see [E18](specs/memory/design-decisions.md)).
+
+The e2e test `src/tests/test_e2e_web.py` runs the machine on the real built system, compares sliced and
+scripted runs, checks the prompt states and a disc hot swap, and checks the rewind guard.
 
 ## Known quirks
 

@@ -140,7 +140,7 @@ Register notation: `csci`/`dsdi` are 16-bit pairs, and `#dsdi` means "the buffer
 | `09` | `poke16` | mem[`dsdi`] = `csci` (big-endian); `dsdi` += 1 |
 | `0a` | `peek16` | `csci` = mem[`dsdi`]; `dsdi` += 1 |
 | `0b`, `0c` | *(removed: add16, sub16)* | → `os12_comperror` |
-| `0d` | `readstr` | `dsdi` = buffer, `ci` = size; reads a line with echo |
+| `0d` | `readstr` | `dsdi` = buffer, `ci` = size; reads a line with echo; its keyboard loop is the label `readstr_loop`, exported and listed in `bcos.map` so the web machine can detect a command prompt (E19) |
 | `0e` / `0f` / `10` | `parsehex4` / `parsehex8` / `parsehex16` | `#dsdi` → `ci` / `ci` / `csci`; `a` = 0 if ok; `dsdi` moves past the digits |
 | `11` | `upchar` | `a`–`z` → `A`–`Z`; every other byte unchanged; `ci` = old `a` |
 | `12` | `nextword` | moves `dsdi` to the next word; `a` > 0 if one exists |

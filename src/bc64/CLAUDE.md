@@ -2,7 +2,8 @@
 
 Reference: `docs/01-emulator.md`. The entry point is `src/bc64.py`, the console front end: it parses
 the options, runs the machine and dumps memory to `bc64.dmp` on exit. The machine is in
-`src/bc64/bc64_machine.py`: it wires the bus, loads the ROM image at `0x0000` and runs the CPU. The tests
+`src/bc64/bc64_machine.py`: it wires the bus, loads the ROM image at `0x0000` and runs the CPU. The browser-side
+machine is `src/bc64/bc64_web.py` (stdlib only: slices, `wait` on the keyboard, prompt detection; E19). The tests
 live in `src/bc64/tests/` (`src/tests/test_ftool.py` for `ftool.py`).
 
 ## Commands (from `src/`)
@@ -87,6 +88,9 @@ see `docs/01-emulator.md`.
 
 ## Rules
 
+- **Only the keyboard may defer host input.** `bc64_web.py` stops the run when `WebEnvironment.get_char`
+  raises `NeedInput`; any other device that needs host input must complete synchronously, and the guard
+  raises if another port defers (E19). Media come from the host (E18).
 - **Opcode or encoding changes are made in `src/bc8183_isa.py` only** (the assembler imports it too; G14), and
   documented in `README.md` / `docs/02-assembler.md`. Add a test for any new opcode to `tests/test_cpu_alu.py` or `tests/test_cpu_control.py`, and
   extend `src/bc81asmc/tests/bc81asmc_opcode_agreement_tests.py` so the assembler and the CPU agree on it, and the
