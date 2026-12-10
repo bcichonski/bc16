@@ -117,11 +117,12 @@ cd src && python3 -m unittest discover -s bc64/tests -t . -p "test_*.py"    # em
 cd src && python3 -m unittest discover -s tests -t . -p "test_*.py"         # src/tests: ftool, toolchain, run_tests, e2e (system tests)
 cd src/bc81asmc && python3 -m unittest discover -s tests -t . -p "*_tests.py"   # one suite: assembler
 cd src/bc && python3 -m unittest discover -s tests -t . -p "*_tests.py"         # one suite: compiler
-cd scripts && python3 -m unittest discover -s tests -t . -p "test_*.py"         # one suite: release (scripts/make_release.py)
+cd scripts && python3 -m unittest discover -s tests -t . -p "test_*.py"         # one suite: release (scripts/make_release.py, scripts/make_web.py)
 python3 scripts/code_size.py                             # code size of every program vs src/bc/code_size.csv (report)
 python3 scripts/code_size.py --check                     # optional, local: exit 1 when a program differs from its latest CSV row
 python3 scripts/code_size.py --record                    # after an intended codegen change: append the changed rows to the CSV
 python3 scripts/check_memory_map.py                      # after a build: check the G2 addresses in the symbol maps (exit 1 on a violation)
+python3 scripts/make_web.py                              # after a build: assemble the web console site into dist/web/ (serve: python3 -m http.server -d dist/web)
 cd src && python3 -m unittest bc64.tests.test_cpu.CpuTests.test_CLC16_opcodes   # one test (same form elsewhere)
 ```
 
