@@ -584,6 +584,8 @@ Pyodide. It runs the same machine as the console in slices, and it never blocks 
 The e2e test `src/tests/test_e2e_web.py` runs the machine on the real built system, compares sliced and
 scripted runs, checks the prompt states and a disc hot swap, and checks the rewind guard.
 
+The browser page of the web console is `src/web/` (`index.html`, `app.js`, `worker.js`, `style.css`). `app.js` runs the page and the xterm terminal. `worker.js` is a module worker: it hosts Pyodide, loads the site assets into it and drives `WebMachine` in slices, so the page never blocks on the machine. `scripts/make_web.py` copies the page into the site root beside `bc64py.zip`, `rom/`, `discs/` and `manifest.json`. The release-suite test `scripts/tests/test_web_site.py` checks that layout from stand-in build outputs, without a browser: local references resolve, and external URLs are https and version-pinned. The xterm script and stylesheet also carry integrity and crossorigin. The Pyodide runtime is loaded from a version-pinned https URL with no integrity metadata (no SRI). The page itself is checked by hand in Chrome.
+
 ## Known quirks
 
 Each quirk has an issue. Where the fix is decided, a test in `src/bc64/` asserts the

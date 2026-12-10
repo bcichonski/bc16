@@ -85,6 +85,10 @@ class TriggerTests(unittest.TestCase):
                     "bc/grammar.txt", ".github/workflows/release.yml",
                     "src/bc/code_size.csv"], [])
 
+    def test_web_page_changes_trigger_nothing(self):
+        self.check(["src/web/index.html", "src/web/app.js"], [])
+        self.check(["src/web/sub/nested/worker.js"], [])
+
     def test_unit_test_only_changes_trigger_nothing(self):
         self.check(["src/tests/test_ftool.py", "src/tests/test_areas.py"], [])
         self.check(["src/bc64/tests/test_cpu.py", "src/bc/tests/test_x.py",

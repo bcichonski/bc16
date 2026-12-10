@@ -64,6 +64,7 @@ shared B libraries, so these work as a chain reaction:
 | `src/bcc64/` (the BC64 toolchain modules) | `bcc64` |
 | an e2e test module | the area of that module |
 | docs, `scripts/`, unit tests | none |
+| `src/web/` (the web console page) | none |
 | a path the rules do not know | all |
 
 The map (modules to areas, the happy-path list and these rules) lives in `src/tests/e2e_areas.py`. Adding an e2e test means adding its

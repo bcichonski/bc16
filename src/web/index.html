@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BC64 web console</title>
+<link rel="stylesheet" data-xterm-css onerror="window.__xtermCssFailed=true"
+      href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css"
+      integrity="sha384-n2n7twoohnW+d3myBKaUgl7DSiwidw6MkQy9oesGzkPpMjejKRR3XlnD+5yCdtBD"
+      crossorigin="anonymous">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>BC64 &middot; web console</h1>
+  <span id="version" class="version"></span>
+  <button id="help-button" type="button" class="icon-button" title="Help" aria-label="Help">?</button>
+</header>
+
+<div class="toolbar">
+  <button id="reset" type="button" disabled title="Power the machine off and on again with the discs in the drives">Reset</button>
+  <button id="pause" type="button" disabled title="Stop or continue the machine">Pause</button>
+  <span id="status" class="status" data-state="loading" role="status" aria-live="polite">Loading&hellip;</span>
+  <span id="ips" class="ips"></span>
+  <span id="notice" class="notice" role="status" aria-live="polite"></span>
+</div>
+
+<main class="main">
+  <section class="screen">
+    <div id="terminal-frame" class="terminal-frame">
+      <div id="terminal" class="terminal"></div>
+      <div id="overlay" class="overlay">
+        <p id="overlay-text" class="overlay-text">Loading&hellip;</p>
+        <pre id="overlay-detail" class="overlay-detail" hidden></pre>
+        <p id="overlay-actions" class="overlay-actions" hidden>
+          <button id="retry" type="button">Retry</button>
+          <a href="https://github.com/bcichonski/bc16/releases" target="_blank" rel="noopener">Download the release (zip)</a>
+        </p>
+      </div>
+    </div>
+    <div id="chips-slot" class="chips-slot">
+      <span class="chips-label">Try:</span>
+      <button type="button" class="chip" data-cmd="ls" title="List the files on the current disc">ls</button>
+      <button type="button" class="chip" data-cmd="b:" title="Switch to drive B (the apps disc utils.bdd)">b:</button>
+      <button type="button" class="chip" data-cmd="texted" title="Start the TextEd text editor (run b: first)">texted</button>
+      <button type="button" class="chip" data-cmd="theodore" title="Start the game theodore (run b: first)">theodore</button>
+      <button type="button" class="chip" data-cmd="calc" title="Start the calculator (run b: first)">calc</button>
+      <button type="button" class="chip" data-cmd="help" title="Show the bcOS help">help</button>
+      <span class="chips-note">Changes are kept until you close this tab. Download!</span>
+    </div>
+  </section>
+  <aside id="side-slot" class="side-slot">
+    <section class="drives" aria-label="Drives">
+      <h2>Drives</h2>
+      <div class="drive" id="drive-A">
+        <div class="drive-head"><strong>A:</strong> <span class="drive-name" data-role="name">(empty)</span>
+          <span class="changed" data-role="changed" hidden title="This disc was written to since it joined the session">changed</span></div>
+        <div class="drive-buttons">
+          <button type="button" data-role="download" disabled>Download</button>
+          <button type="button" data-role="swap" disabled>Swap&hellip;</button>
+          <button type="button" data-role="eject" disabled>Eject</button>
+        </div>
+        <div class="picker" data-role="picker" hidden></div>
+      </div>
+      <div class="drive" id="drive-B">
+        <div class="drive-head"><strong>B:</strong> <span class="drive-name" data-role="name">(empty)</span>
+          <span class="changed" data-role="changed" hidden title="This disc was written to since it joined the session">changed</span></div>
+        <div class="drive-buttons">
+          <button type="button" data-role="download" disabled>Download</button>
+          <button type="button" data-role="swap" disabled>Swap&hellip;</button>
+          <button type="button" data-role="eject" disabled>Eject</button>
+        </div>
+        <div class="picker" data-role="picker" hidden></div>
+      </div>
+      <p class="hint">(swap at the A&gt;, B&gt; or &gt; prompt)</p>
+    </section>
+    <section id="help-panel" class="help" hidden aria-label="Help">
+      <h2>Help</h2>
+      <p>The BC64 is an 8-bit computer (bc16 project) emulated in your browser. You are talking to its
+        operating system, bcOS, through a terminal.</p>
+      <h3>Keys</h3>
+      <p>Type as usual. <kbd>Enter</kbd> runs a command, <kbd>Backspace</kbd> deletes, <kbd>Tab</kbd> is sent to the
+        machine. Paste works (click the terminal first).</p>
+      <h3>Discs</h3>
+      <ul>
+        <li>Power-on: A is <code>os.bdd</code>, B is <code>utils.bdd</code>. Type <code>b:</code> to use the apps disc.</li>
+        <li>Swap or eject a disc only at a prompt (<code>A&gt;</code>, <code>B&gt;</code> or the monitor <code>&gt;</code>).</li>
+        <li>A <em>Blank</em> disc is not formatted yet. <code>format</code> lives only on <code>os.bdd</code> and formats the other drive (the current drive cannot be formatted). Simplest: put the Blank in B and, at <code>A&gt;</code>, run <code>format b:</code>. For a Blank in A, first swap <code>os.bdd</code> into B, then at <code>B&gt;</code> run <code>format a:</code>. For an empty disc that is ready to use, insert <code>work.bdd</code> instead.</li>
+        <li>Changes live only in this tab. Download the discs before you close it.</li>
+      </ul>
+      <h3>Build programs</h3>
+      <ul>
+        <li>Compiler: swap A to <code>bcc.bdd</code> and B to <code>work.bdd</code>. At <code>A&gt;</code> write a source
+          <code>HELLO.B</code> on B (with <code>texted</code>), then run <code>bcc b:hello</code>,
+          <code>bcc2 b:hello</code>, <code>bcc3 b:hello</code> and <code>blink b:hello</code>. That builds
+          <code>HELLO.PRG</code> on B.</li>
+        <li>Assembler: swap A to <code>basm.bdd</code> (it holds <code>basm</code>) and B to <code>work.bdd</code> for your files.</li>
+      </ul>
+      <p><a href="https://github.com/bcichonski/bc16#readme" target="_blank" rel="noopener">README</a> ·
+        <a href="https://github.com/bcichonski/bc16/releases" target="_blank" rel="noopener">Releases</a></p>
+    </section>
+  </aside>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js"
+        integrity="sha384-f/1U6Z9wM4D71a5eRXEZnyOTMOvjqxr2XLwh+Go1OvIl3L3tOcvUrzudnhbECwl4"
+        crossorigin="anonymous"></script>
+<script src="app.js"></script>
+</body>
+</html>
