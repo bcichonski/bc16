@@ -35,12 +35,14 @@ jobs:
       - name: Install dependencies
         run: pip install -e .
 
+      # The source discs (srcbdos.bdd, srcbasm.bdd, srcbcc.bdd) are built after the release discs
+      # and go to the site too, so the picker can offer them.
       - name: Build the ignored intermediates
         shell: bash
         working-directory: src
         run: |
           set -euo pipefail
-          ./buildos && ./buildtools && ./buildapps && ./makedisc
+          ./buildos && ./buildtools && ./buildapps && ./makedisc && ./makesrcdisc
           if [ -n "$(git status --porcelain)" ]; then
             echo "::error::the build changed or left tracked/untracked files, so an output is not ignored"
             git status --porcelain

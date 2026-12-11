@@ -9,12 +9,15 @@
 "use strict";
 
 const COLS = 80;
-const ROWS = 25;
+const MIN_ROWS = 8;
 const SCROLLBACK = 1000;
-const FONT_FAMILY = '"Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace';
-const FONT_MIN = 3;
+const FONT_FAMILY = '"IBM Plex Mono", "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace';
+const FONT_MIN = 8.5;   // 80 columns fit the 432 px minimum page width
 const FONT_MAX = 28;
 const NOTICE_MS = 6000;
+const FONT_FACE = '"IBM Plex Mono"';
+const SMOOTH_MAX_LINES = 2; // more line feeds than this in one frame is bulk output: the paper jumps
+const SCROLL_MS = 80;       // paper-scroll ease
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -25,6 +28,7 @@ const els = {
   ips: $("ips"),
   notice: $("notice"),
   frame: $("terminal-frame"),
+  chips: $("chips-slot"),
   terminal: $("terminal"),
   overlay: $("overlay"),
   overlayText: $("overlay-text"),
@@ -34,6 +38,7 @@ const els = {
   screen: document.querySelector(".screen"),
   helpButton: $("help-button"),
   helpPanel: $("help-panel"),
+  upload: $("upload-input"),
 };
 const DRIVES = ["A", "B"];
 const driveEls = {};
@@ -59,6 +64,11 @@ let lastState = null;    // last "state" message
 let runErrorPanel = null;
 let noticeTimer = 0;
 let fontSize = 14;
+let fontSettling = false;  // a font change was made and not measured yet
+let fitAvailable = 0;     // frame content width the font was last fitted to
+let fontTooBig = Infinity; // smallest font size that overflowed that width
+let scrollPending = false;  // rows below the cursor are being scrolled up before a shrink
+let scrollbackCapacity = 0; // rows + scrollback never decreases: no printed line is trimmed on a resize
 let haltedPc = null;      // PC reported by the last "halted" message
 
 // ---------------------------------------------------------------- worker
@@ -88,6 +98,7 @@ function startWorker() {
 const handlers = {
   progress: (m) => showLoading(m.text),
   ready: onReady,
+  // output is written at once; the print head and paper scroll only follow it (never hold it back)
   out: (m) => { if (term) term.write(m.data); },
   state: onState,
   stats: (m) => { els.ips.textContent = formatRate(m.ips); },
@@ -204,6 +215,7 @@ function onReady(message) {
   if (message.buildDate) els.version.title = "built " + message.buildDate;
   term.focus();
   updateButtons();
+  scheduleMotion();
 }
 
 function onState(message) {
@@ -260,30 +272,73 @@ function updateDrives() {
   }
 }
 
+const GROUPS = [["system", "System"], ["source", "Source"], ["work", "Work"]];
+const DISC_SIZE = 262144;   // a disc image is exactly this many bytes
+
+function pickerButton(label, onClick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
 function buildPicker(drive) {
   const d = driveEls[drive];
   const other = (lastState.drives || {})[drive === "A" ? "B" : "A"] || "";
+  const groups = lastState.groups || {};
   d.picker.textContent = "";
-  for (const name of lastState.discs || []) {
-    if (name === other) continue;
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = name;
-    b.addEventListener("click", () => {
-      d.picker.hidden = true;
-      send({ type: "swap", drive, disc: name });
-    });
-    d.picker.append(b);
+  for (const [group, label] of GROUPS) {
+    const names = (lastState.discs || []).filter((name) => name !== other
+      && (GROUPS.some(([g]) => g === groups[name]) ? groups[name] : "system") === group);
+    if (!names.length) continue;
+    const heading = document.createElement("div");
+    heading.className = "picker-group";
+    heading.textContent = label;
+    d.picker.append(heading);
+    for (const name of names) {
+      d.picker.append(pickerButton(name, () => {
+        d.picker.hidden = true;
+        send({ type: "swap", drive, disc: name });
+      }));
+    }
   }
-  const blank = document.createElement("button");
-  blank.type = "button";
-  blank.textContent = "Blank (new, needs format)";
-  blank.addEventListener("click", () => {
+  d.picker.append(pickerButton("Blank (new, needs format)", () => {
     d.picker.hidden = true;
     send({ type: "swap", drive, blank: true });
-  });
-  d.picker.append(blank);
+  }));
+  d.picker.append(pickerButton("Upload…", () => {
+    d.picker.hidden = true;
+    els.upload.dataset.drive = drive;
+    els.upload.value = "";
+    els.upload.click();
+  }));
 }
+
+// The size is checked before the file is read; a wrong size leaves the drive's disc alone.
+els.upload.addEventListener("change", async () => {
+  const file = els.upload.files && els.upload.files[0];
+  const drive = els.upload.dataset.drive;
+  els.upload.value = "";   // choosing the same file again must fire "change" again
+  if (!file || !drive) return;
+  if (!mediaAllowed()) {
+    showNotice(NOT_AT_PROMPT);
+    return;
+  }
+  if (file.size !== DISC_SIZE) {
+    showNotice("Upload refused: a disc image must be exactly " + DISC_SIZE + " bytes ("
+      + file.name + " has " + file.size + "); drive " + drive + " keeps its disc");
+    return;
+  }
+  let data;
+  try {
+    data = new Uint8Array(await file.arrayBuffer());
+  } catch (error) {
+    showNotice("Upload failed: the file could not be read");
+    return;
+  }
+  send({ type: "upload", drive, name: file.name, data }, [data.buffer]);
+});
 
 for (const drive of DRIVES) {
   const d = driveEls[drive];
@@ -354,27 +409,51 @@ els.pause.addEventListener("click", () => {
 function createTerminal() {
   term = new Terminal({
     cols: COLS,
-    rows: ROWS,
+    rows: MIN_ROWS,
     scrollback: SCROLLBACK,
     cursorBlink: false,
     cursorStyle: "block",
     convertEol: false,
     fontFamily: FONT_FAMILY,
     fontSize,
+    minimumContrastRatio: 4.5,   // WCAG AA for any ANSI colour a program picks, on paper
     theme: {
-      background: "#000000",
-      foreground: "#6dff8b",
-      cursor: "#6dff8b",
-      cursorAccent: "#000000",
-      selectionBackground: "#2f6b3f",
+      background: "#fbf8ef",
+      foreground: "#1f1d1a",
+      cursor: "#1f1d1a",
+      cursorAccent: "#fbf8ef",
+      selectionBackground: "#c9dcf0",
+      selectionForeground: "#1f1d1a",
+      black: "#1f1d1a", red: "#b3261e", green: "#1e6b34", yellow: "#7a5200",
+      blue: "#1f4e8c", magenta: "#8a2a7a", cyan: "#0b6670", white: "#5a554c",
+      brightBlack: "#4a463f", brightRed: "#a3180f", brightGreen: "#17602b", brightYellow: "#6e4a00",
+      brightBlue: "#1a4480", brightMagenta: "#7c1f6c", brightCyan: "#075a63", brightWhite: "#3b3833",
     },
   });
+  scrollbackCapacity = MIN_ROWS + SCROLLBACK;
   term.open(els.terminal);
   // onData gives typed keys and a paste as one string; the key map lives in WebMachine.type_keys.
   term.onData(sendKeys);
   els.frame.addEventListener("click", () => term.focus());
-  new ResizeObserver(fitFont).observe(els.frame);
+  // frame width changes and window height changes (the row count follows the viewport, never the
+  // frame's own height, so resizing the terminal cannot feed back into itself)
+  // the toolbar (a wrapped notice) and the chips row move the paper without resizing it
+  const observer = new ResizeObserver(layoutTerminal);
+  for (const el of [els.frame, els.terminal.querySelector(".xterm-screen"), els.chips, els.notice.parentElement, els.version.parentElement]) {
+    if (el) observer.observe(el);
+  }
+  window.addEventListener("resize", layoutTerminal);
+  initMotion();
+  layoutTerminal();
+}
+
+// Fit 80 columns to the frame width, then pick the row count that fills the viewport.
+function layoutTerminal() {
+  if (fontSettling) return;   // xterm has not re-measured after the last font change yet
+  cancelNudge();
   fitFont();
+  fitRows();
+  measureMotion();
 }
 
 // Scale the font so 80 columns fill the frame width; the grid never reflows.
@@ -383,14 +462,227 @@ function fitFont() {
   const cs = getComputedStyle(els.frame);
   const available = els.frame.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   if (available <= 0) return;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const screen = els.terminal.querySelector(".xterm-screen");
-    const width = screen ? screen.getBoundingClientRect().width : 0;
-    if (!width) return;
-    const next = Math.min(FONT_MAX, Math.max(FONT_MIN, Math.floor(fontSize * available / width * 2) / 2));
-    if (Math.abs(next - fontSize) < 0.5) return;
-    fontSize = next;
-    term.options.fontSize = fontSize;
+  // Cell widths are whole pixels, so the width is not proportional to the size. One step per call,
+  // toward the largest size that fits and never back to one that overflowed; xterm re-measures
+  // after the size change and the screen's ResizeObserver calls this again until nothing changes.
+  if (available !== fitAvailable) {
+    fitAvailable = available;
+    fontTooBig = Infinity;
+  }
+  const screen = els.terminal.querySelector(".xterm-screen");
+  const width = screen ? screen.getBoundingClientRect().width : 0;
+  if (!width) return;
+  let next = fontSize;
+  if (width > available + 0.5) {
+    fontTooBig = Math.min(fontTooBig, fontSize);
+    next = Math.min(fontSize - 0.5, Math.floor(fontSize * available / width * 2) / 2);
+  } else {
+    // Grow toward the estimate or at least one half-pixel step (cell widths are whole pixels, so the
+    // estimate can fall short), but never to or past a size that overflowed. A step that overflows
+    // is recorded and undone, so this converges on the largest half-pixel size that fits.
+    const grown = Math.min(Math.max(Math.floor(fontSize * available / width * 2) / 2, fontSize + 0.5), fontTooBig - 0.5);
+    if (grown > fontSize) next = grown;
+  }
+  next = Math.min(FONT_MAX, Math.max(FONT_MIN, next));
+  if (next === fontSize) return;
+  fontSize = next;
+  term.options.fontSize = fontSize;
+  // xterm updates the screen size on a later frame: measure again only after that
+  fontSettling = true;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    fontSettling = false;
+    layoutTerminal();
+  }));
+}
+
+// Rows = whole cell heights between the top of the paper and the bottom of the viewport (less the
+// chips row), at least MIN_ROWS. Only the viewport height and the frame's top are used.
+function fitRows(afterScroll = false) {
+  if (!term) return;
+  const screen = els.terminal.querySelector(".xterm-screen");
+  const screenHeight = screen ? screen.getBoundingClientRect().height : 0;
+  if (!screenHeight || !term.rows) return;
+  const cellHeight = screenHeight / term.rows;
+  const frameStyle = getComputedStyle(els.frame);
+  const mainStyle = getComputedStyle(els.frame.closest(".main") || document.body);
+  const chromeY = parseFloat(frameStyle.paddingTop) + parseFloat(frameStyle.paddingBottom)
+    + parseFloat(frameStyle.borderTopWidth) + parseFloat(frameStyle.borderBottomWidth);
+  const chipsStyle = getComputedStyle(els.chips);
+  const chipsY = els.chips.offsetHeight + parseFloat(chipsStyle.marginTop) + parseFloat(chipsStyle.marginBottom);
+  const top = els.frame.getBoundingClientRect().top + window.scrollY;
+  const room = window.innerHeight - top - chromeY - chipsY - (parseFloat(mainStyle.paddingBottom) || 0);
+  const rows = Math.max(MIN_ROWS, Math.floor(room / cellHeight));
+  if (rows === term.rows) return;
+  // A shrink pops the rows below the cursor. Scroll them up into the scrollback first (line feeds
+  // on the bottom row; xterm.js saves the cursor as an absolute buffer line, so restoring it keeps
+  // it on its own line) so nothing is lost, then resize.
+  const below = rows < term.rows && !afterScroll ? rowsBelowCursor() : 0;
+  if (below > rows) {
+    if (scrollPending) return;
+    const k = below - rows;
+    scrollPending = true;
+    // the scrollback grows by the lines pushed into it, so a full buffer drops nothing
+    scrollbackCapacity += k;
+    term.options.scrollback = scrollbackCapacity - term.rows;
+    term.write("\x1b7\x1b[" + term.rows + ";1H" + "\n".repeat(k) + "\x1b8", () => {
+      scrollPending = false;
+      fitRows(true);
+    });
+    return;
+  }
+  // keep rows + scrollback from decreasing: lines pushed off a shrinking paper stay in the scrollback
+  scrollbackCapacity = Math.max(scrollbackCapacity, rows + term.options.scrollback);
+  term.options.scrollback = scrollbackCapacity - rows;
+  term.resize(COLS, rows);
+}
+
+// Rows the screen must keep so no text below the cursor is popped: 0 when only blank rows follow
+// the cursor (lines above it just move into the scrollback).
+function rowsBelowCursor() {
+  const buf = term.buffer.active;
+  for (let y = term.rows - 1; y > buf.cursorY; y--) {
+    const line = buf.getLine(buf.baseY + y);
+    if (line && line.translateToString(true).length) return y + 1;
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------- print head and paper scroll
+//
+// Decorative only, never on the output path. Terminal events just count line feeds and mark a frame
+// as pending; one animation frame then does a constant amount of work. Nothing runs while idle.
+
+const motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+let printHead = null;
+let screenEl = null;
+let headOrigin = { x: 0, y: 0 };  // the screen's top-left inside #terminal (measured untransformed)
+let frameId = 0;
+let pendingScrolls = 0;           // paper scrolls since the last frame, capped at SMOOTH_MAX_LINES + 1
+let contentScrolled = false;      // the buffer scrolled at the bottom since the last line feed
+let lastViewportY = 0;            // viewport and buffer position at the last scroll event
+let lastBaseY = 0;
+let nudgeEnd = 0;
+
+function reducedMotion() {
+  return !!(motionQuery && motionQuery.matches);
+}
+
+function scheduleMotion() {
+  if (!frameId) frameId = requestAnimationFrame(updateMotion);
+}
+
+function initMotion() {
+  screenEl = els.terminal.querySelector(".xterm-screen");
+  printHead = document.createElement("div");
+  printHead.className = "print-head";
+  printHead.setAttribute("aria-hidden", "true");
+  printHead.hidden = true;
+  els.terminal.append(printHead);
+  term.onLineFeed(onLineFeed);
+  // a scroll without a line feed (a wrapped line) is never carried over to a later line feed
+  term.onWriteParsed(() => { contentScrolled = false; });
+  term.onCursorMove(scheduleMotion);
+  // user scrolling only shows or hides the head; it never adds a paper scroll
+  term.onScroll(onBufferScroll);
+  term.onResize(() => {
+    cancelNudge();
+    resetLineFeeds();
+    scheduleMotion();
+  });
+  if (motionQuery) {
+    const onChange = () => { cancelNudge(); scheduleMotion(); };
+    if (motionQuery.addEventListener) motionQuery.addEventListener("change", onChange);
+    else if (motionQuery.addListener) motionQuery.addListener(onChange);
+  }
+}
+
+// After a resize: start again from the buffer position now.
+function resetLineFeeds() {
+  pendingScrolls = 0;
+  contentScrolled = false;
+  const buf = term.buffer.active;
+  lastViewportY = buf.viewportY;
+  lastBaseY = buf.baseY;
+}
+
+// xterm fires the scroll event synchronously inside the line feed that scrolls the buffer (before
+// the line feed event), also once the scrollback is full and the buffer position stays put; a user
+// scroll fires it only when the viewport moves. So a scroll that starts and ends at the bottom is
+// the paper moving up; one that leaves or returns to the bottom is the user's.
+function onBufferScroll() {
+  const buf = term.buffer.active;
+  const atBottom = buf.viewportY === buf.baseY;
+  if (atBottom && lastViewportY === lastBaseY) contentScrolled = true;
+  lastViewportY = buf.viewportY;
+  lastBaseY = buf.baseY;
+  if (!atBottom) cancelNudge();   // scrolled back: the paper stops at once (the head hides next frame)
+  scheduleMotion();
+}
+
+// A line feed counts as a paper scroll only when it actually scrolled the buffer, never by where the
+// cursor was at an earlier line feed (cursor moves between line feeds do not scroll).
+function onLineFeed() {
+  const buf = term.buffer.active;
+  const atBottom = buf.viewportY === buf.baseY;
+  const scrolled = contentScrolled;
+  contentScrolled = false;
+  if (scrolled && atBottom && pendingScrolls <= SMOOTH_MAX_LINES) pendingScrolls++;
+  scheduleMotion();
+}
+
+// After a font or row change: where the screen sits inside #terminal (no nudge is running then).
+function measureMotion() {
+  if (!screenEl) return;
+  const host = els.terminal.getBoundingClientRect();
+  const screen = screenEl.getBoundingClientRect();
+  headOrigin = { x: screen.left - host.left, y: screen.top - host.top };
+  scheduleMotion();
+}
+
+// startNudge leaves the inline transform empty while the computed one is still easing back, so a
+// running (or finished) nudge is recognised by its transition: dropping it ends the ease at once.
+function cancelNudge() {
+  nudgeEnd = 0;
+  if (!screenEl || !screenEl.style.transition || screenEl.style.transition === "none") return;
+  screenEl.style.transition = "none";
+  screenEl.style.transform = "";
+}
+
+function startNudge(dy) {
+  screenEl.style.transition = "none";
+  screenEl.style.transform = "translateY(" + dy + "px)";
+  void screenEl.offsetHeight;   // commit the start position before easing back
+  screenEl.style.transition = "transform " + SCROLL_MS + "ms ease-out";
+  screenEl.style.transform = "";
+  nudgeEnd = performance.now() + SCROLL_MS;
+}
+
+function updateMotion() {
+  frameId = 0;
+  if (!term || !screenEl) return;
+  const n = pendingScrolls;
+  pendingScrolls = 0;
+  const buf = term.buffer.active;
+  const atBottom = buf.viewportY === buf.baseY;
+  const reduced = reducedMotion();
+  // the current cell size, read from the untransformed layout size of the screen
+  const cellW = screenEl.offsetWidth / term.cols;
+  const cellH = screenEl.offsetHeight / term.rows;
+  if (!atBottom) cancelNudge();
+  if (n > 0) {
+    const running = performance.now() < nudgeEnd;
+    if (reduced || n > SMOOTH_MAX_LINES || running || !atBottom || !cellH) cancelNudge();
+    else startNudge(n * cellH);
+  }
+  const showHead = !reduced && atBottom && cellW > 0 && ready;
+  printHead.hidden = !showHead;
+  if (showHead) {
+    printHead.style.width = cellW + "px";
+    printHead.style.height = cellH + "px";
+    // xterm keeps the cursor at column 80 (cursorX = cols) while waiting to wrap; it draws it on the last cell
+    const col = Math.min(buf.cursorX, term.cols - 1);
+    printHead.style.transform = "translate(" + (headOrigin.x + col * cellW) + "px, "
+      + (headOrigin.y + buf.cursorY * cellH) + "px)";
   }
 }
 
@@ -403,9 +695,14 @@ if (typeof Terminal !== "function") {
 } else if (window.__xtermCssFailed) {
   showLoadError("the terminal styles could not be loaded from the CDN.", "", true);
 } else {
-  createTerminal();
+  // measure the cells only after the bundled font has loaded (or failed: the fallback stack is used)
+  const fontReady = document.fonts && document.fonts.load
+    ? document.fonts.load("14px " + FONT_FACE).catch(() => {}) : Promise.resolve();
   showLoading("Loading…");
-  startWorker();
+  fontReady.then(() => {
+    createTerminal();
+    startWorker();
+  });
   // a stylesheet that fails late must not leave a silently broken terminal
   if (xtermCss) xtermCss.addEventListener("error", () => {
     if (worker) worker.terminate();

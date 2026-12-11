@@ -137,6 +137,22 @@ class PagesWorkflowTests(unittest.TestCase):
         deploy_steps = steps(deploy)
         self.assertTrue(any(re.match(r"(      - |        )uses:\s*actions/deploy-pages@", l) for s in deploy_steps for l in s))
 
+    def test_build_makes_source_discs_after_release_discs_and_before_the_guard(self):
+        build = steps(job_lines(self.lines, "build"))
+        runs = [run_commands(step) for step in build]
+        hits = [i for i, text in enumerate(runs) if command_index(text, "./makesrcdisc") >= 0]
+        self.assertEqual(len(hits), 1, "build job does not run ./makesrcdisc exactly once")
+        step = runs[hits[0]]
+        words = commands(step)
+        makedisc = command_index(step, "./makedisc")
+        makesrc = command_index(step, "./makesrcdisc")
+        guard = next(i for i, command in enumerate(words) if "status" in command)
+        self.assertLess(makedisc, makesrc)
+        self.assertLess(makesrc, guard)
+        make_web_step = [i for i, text in enumerate(runs) if command_index(text, "scripts/make_web.py") >= 0]
+        self.assertTrue(make_web_step)
+        self.assertLess(hits[0], make_web_step[0])
+
 
 if __name__ == "__main__":
     unittest.main()

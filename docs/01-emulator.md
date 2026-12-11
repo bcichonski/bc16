@@ -585,7 +585,7 @@ Pyodide. It runs the same machine as the console in slices, and it never blocks 
 The e2e test `src/tests/test_e2e_web.py` runs the machine on the real built system, compares sliced and
 scripted runs, checks the prompt states and a disc hot swap, and checks the rewind guard.
 
-The browser page of the web console is `src/web/` (`index.html`, `app.js`, `worker.js`, `style.css`). `app.js` runs the page and the xterm terminal. `worker.js` is a module worker: it hosts Pyodide, loads the site assets into it and drives `WebMachine` in slices, so the page never blocks on the machine. `scripts/make_web.py` copies the page into the site root beside `bc64py.zip`, `rom/`, `discs/` and `manifest.json`. The release-suite test `scripts/tests/test_web_site.py` checks that layout from stand-in build outputs, without a browser: local references resolve, and external URLs are https and version-pinned. The xterm script and stylesheet also carry integrity and crossorigin. The Pyodide runtime is loaded from a version-pinned https URL with no integrity metadata (no SRI). The page itself is checked by hand in Chrome.
+The browser page of the web console is `src/web/` (`index.html`, `app.js`, `worker.js`, `style.css`, and `fonts/`, the IBM Plex Mono font with its OFL licence). `app.js` runs the page, the drive picker and the xterm terminal; the terminal is sized to 80 columns for every window width from 432 px up, and the print head and paper scroll are decorative and off under reduced motion. `worker.js` is a module worker: it hosts Pyodide, loads the site assets into it, keeps the disc groups and the user uploads, and drives `WebMachine` in slices, so the page never blocks on the machine. `scripts/make_web.py` copies the page into the site root beside `bc64py.zip`, `rom/`, `discs/`, `fonts/` and `manifest.json`, and writes each disc's group (System, Source or Work) into the manifest. The release-suite test `scripts/tests/test_web_site.py` checks that layout from stand-in build outputs, without a browser: local references resolve, and external URLs are https and version-pinned. The xterm script and stylesheet also carry integrity and crossorigin. The Pyodide runtime is loaded from a version-pinned https URL with no integrity metadata (no SRI). The page itself is checked by hand in Chrome.
 
 ## How to build and run the web console
 
@@ -599,16 +599,30 @@ You need:
 - Chrome, and network access (the page loads Pyodide and xterm.js from jsDelivr);
 - an HTTP server: `file://` does not work, because the worker is a module worker.
 
-Build the ROM and the discs, build the site, and serve it:
+Build the ROM and the discs (including the source discs from `./makesrcdisc`), build the site, and serve it:
 
 ```bash
-cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc && cd ..
+cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc && ./makesrcdisc && cd ..
 python3 scripts/make_web.py
 python3 -m http.server -d dist/web
 ```
 
 Open `http://localhost:8000/` in Chrome (the server prints the port). At power-on the page boots `os.bdd` in drive A and
 `utils.bdd` in drive B, and you get the `A>` prompt. Keys typed in the terminal go to the machine like on the console.
+
+The drive picker groups the discs into **System** (the release discs), **Source** (the `src*` source discs from
+`./makesrcdisc`) and **Work** (`work.bdd`, blanks and uploads). *Upload…* in the picker inserts your own disc image into
+the chosen drive: the file must be exactly 262,144 bytes (128 × 16 × 128), it is refused otherwise, and the name is
+sanitised to a `.bdd` name, with `-2`, `-3`, … appended when it clashes with a disc already in the session. The upload
+is only inserted at a command prompt, like any other disc change, and it lives in the tab. *Download* returns the image
+byte for byte.
+
+The page has a teleprinter-paper look: off-white paper, dark ink and the IBM Plex Mono font, which is served from the
+site (`src/web/fonts/`, OFL 1.1) and not from a CDN. The terminal always shows 80 columns and fits the window width from
+432 px up (below that the page scrolls sideways); the font scales between 8.5 px and 28 px, and the number of visible
+lines follows the window height. On narrow
+windows (960 px or less) the side panel moves below the paper. A print head follows the cursor, and the paper scrolls
+smoothly; both are switched off when the system asks for reduced motion.
 
 Discs can be changed only at a command prompt (shell or monitor). Writes to a disc live in the tab only: *Download* in the
 drive panel saves the image, and a reload brings back the factory discs. The reasons are in

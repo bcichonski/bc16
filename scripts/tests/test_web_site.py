@@ -216,6 +216,45 @@ class LocalReferenceTests(WebSiteCase):
             self.assertTrue(os.path.isfile(self.site_path(path)), path)
 
 
+CSS_URL_RE = re.compile(r"url\(\s*['\"]?([^'\")\s]+)['\"]?\s*\)")
+FONT_FACE_RE = re.compile(r"@font-face\s*\{[^}]*\}", re.DOTALL)
+
+
+class StylesheetUrlTests(WebSiteCase):
+    def css_urls(self, text):
+        return [url for url in CSS_URL_RE.findall(text) if not url.startswith("data:")]
+
+    def test_local_stylesheet_urls_resolve_to_files_of_the_site(self):
+        text = read_text(self.site_path("style.css"))
+        urls = self.css_urls(text)
+        self.assertTrue(urls, "style.css references no local file (the bundled font)")
+        for url in urls:
+            self.assertFalse(is_external(url), url)
+            path = urllib.parse.urlsplit(url).path
+            self.assertTrue(os.path.isfile(self.site_path(path)), url)
+
+    def test_font_face_sources_and_stylesheet_urls_are_not_external(self):
+        text = read_text(self.site_path("style.css"))
+        faces = FONT_FACE_RE.findall(text)
+        self.assertTrue(faces, "style.css has no @font-face")
+        for face in faces:
+            for url in self.css_urls(face):
+                self.assertFalse(is_external(url), url)
+        for url in self.css_urls(text):
+            self.assertFalse(is_external(url), url)
+        self.assertNotRegex(text, r"@import\s+(url\(\s*)?['\"]?(https?:)?//")
+
+    def test_preloaded_local_font_resolves(self):
+        parser = html.parser.HTMLParser()
+        hrefs = []
+        parser.handle_starttag = lambda tag, attrs: hrefs.append(dict(attrs).get("href", "")) \
+            if tag == "link" and dict(attrs).get("rel") == "preload" else None
+        parser.feed(read_text(self.site_path("index.html")))
+        for href in hrefs:
+            self.assertFalse(is_external(href), href)
+            self.assertTrue(os.path.isfile(self.site_path(urllib.parse.urlsplit(href).path)), href)
+
+
 class ExternalUrlTests(WebSiteCase):
     def test_external_script_and_stylesheet_are_pinned_and_carry_sri(self):
         refs = self.index_refs()

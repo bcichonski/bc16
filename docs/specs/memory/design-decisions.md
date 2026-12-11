@@ -280,7 +280,11 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     without). They are browser dependencies only, so G10 (host toolchain, `parsy` the only dependency) is unaffected. There is
     no npm, bundler or Node step;
   - **site:** `scripts/make_web.py` builds a static site (`dist/web`); `.github/workflows/pages.yml` deploys it to GitHub
-    Pages on `bc64-v*` tags and on `workflow_dispatch`. It is independent of `release.yml`;
+    Pages on `bc64-v*` tags and on `workflow_dispatch`. It is independent of `release.yml`. The `pages` build runs
+    `./makesrcdisc` as well, so the source discs (`srcbdos.bdd`, `srcbasm.bdd`, `srcbcc.bdd`) are on the site; the drive
+    picker groups them as System, Source and Work (#295);
+  - **font:** IBM Plex Mono (OFL 1.1) is part of the site, in `src/web/fonts/`, not a CDN dependency;
+  - **look:** teleprinter paper is the default look (off-white paper, dark ink); other themes are #269;
   - **browsers:** Chrome only for now (owner, 2026-12-10);
   - **tests:** `scripts/tests/test_web_site.py` checks the site layout; the page has no browser test and is checked by hand;
   - **how to:** `docs/01-emulator.md`, "How to build and run the web console".

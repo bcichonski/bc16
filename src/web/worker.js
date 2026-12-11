@@ -14,12 +14,15 @@
 //     {type: "swap", drive: "A"|"B", disc: name}  or  {type: "swap", drive, blank: true}
 //     {type: "eject", drive: "A"|"B"}
 //     {type: "download", drive: "A"|"B"}
+//     {type: "upload", drive: "A"|"B", name, data: Uint8Array}  insert an uploaded disc image
+//         (exactly 262144 bytes; the worker sanitises and uniquifies the name; it joins as "work")
 //     {type: "retry"}                         repeat loading after a load error
 //   worker -> page:
 //     {type: "progress", text}
 //     {type: "ready", discs: [names], rom: version, commit, buildDate}
 //     {type: "out", data: Uint8Array}         printer bytes of one slice
-//     {type: "state", status, prompt, drives: {A, B}, discs: [names], changed: [names]}
+//     {type: "state", status, prompt, drives: {A, B}, discs: [names], changed: [names],
+//             groups: {name: "system"|"source"|"work"}}
 //         status: "running" | "wait" | "paused" | "halted" | "error"
 //         prompt: "shell" | "monitor" | null (only set in "wait")
 //         drives.A / drives.B: disc name or "" (empty drive)
@@ -53,6 +56,10 @@ const BLANK_SIZE = 262144;         // zeroed disc image
 const STATS_EVERY_MS = 500;        // post instr/s at most about twice a second
 const STATS_SMOOTH_MS = 1000;      // smoothing window of instr/s
 const CHANGE_CHECK_MS = 1000;      // re-check inserted discs while running
+
+const NAME_MAX = 64;               // cap of a sanitised upload name (with ".bdd")
+const GROUP_DEFAULT = "system";    // manifest disc without a group
+const GROUP_WORK = "work";         // blanks and uploads
 
 const DISC_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -195,6 +202,7 @@ let pendingBytes = 0;        // their total size, capped at TYPEAHEAD_CAP
 const drives = { A: "", B: "" };
 const sessionDiscs = [];     // names, manifest order, then blanks
 const originals = new Map(); // name -> Uint8Array the disc had when it joined the session
+const groups = new Map();    // name -> "system" | "source" | "work"
 const changed = new Set();
 const touched = new Set();   // discs that may have changed since the last check
 let blankCount = 0;
@@ -237,6 +245,7 @@ function postState() {
     drives: { A: drives.A, B: drives.B },
     discs: sessionDiscs.slice(),
     changed: sessionDiscs.filter((name) => changed.has(name)),
+    groups: Object.fromEntries(sessionDiscs.map((name) => [name, groups.get(name) || GROUP_WORK])),
   });
 }
 
@@ -355,7 +364,8 @@ async function load() {
     const rom = await fetchBytes(manifest.rom.path, "the ROM");
     const discs = [];
     for (const disc of manifest.discs) {
-      discs.push([disc.name, await fetchBytes(disc.path, "the disc " + disc.name)]);
+      discs.push([disc.name, await fetchBytes(disc.path, "the disc " + disc.name),
+        ["system", "source", "work"].includes(disc.group) ? disc.group : GROUP_DEFAULT]);
     }
 
     progress("Powering on…");
@@ -379,11 +389,13 @@ async function load() {
     makeDir(DISC_DIR);
     sessionDiscs.length = 0;
     originals.clear();
+    groups.clear();
     changed.clear();
     touched.clear();
-    for (const [name, bytes] of discs) {
+    for (const [name, bytes, group] of discs) {
       pyodide.FS.writeFile(discPath(name), bytes);
       originals.set(name, bytes);
+      groups.set(name, group);
       sessionDiscs.push(name);
     }
     drives.A = POWER_ON_A;
@@ -629,8 +641,70 @@ function makeBlank() {
   const zeros = new Uint8Array(BLANK_SIZE);
   pyodide.FS.writeFile(discPath(name), zeros);
   originals.set(name, zeros);
+  groups.set(name, GROUP_WORK);
   sessionDiscs.push(name);
   return name;
+}
+
+// Sanitised, unique ".bdd" name for an uploaded image.
+function uploadName(raw) {
+  let base = String(raw || "").replace(/[^A-Za-z0-9._-]/g, "_").replace(/^[^A-Za-z0-9]+/, "");
+  base = base.replace(/\.bdd$/i, "");
+  if (!base) base = "upload";
+  base = base.slice(0, NAME_MAX - 4 - 8);   // room for ".bdd" and a "-N" suffix
+  let name = base + ".bdd";
+  for (let n = 2; originals.has(name); n++) name = base + "-" + n + ".bdd";
+  return name;
+}
+
+function removeStaged(name) {
+  try {
+    pyodide.FS.unlink(discPath(name));
+  } catch (error) {
+    // nothing staged
+  }
+  originals.delete(name);
+  groups.delete(name);
+  const index = sessionDiscs.indexOf(name);
+  if (index >= 0) sessionDiscs.splice(index, 1);
+  changed.delete(name);
+  touched.delete(name);
+}
+
+function upload(message) {
+  const drive = message.drive;
+  if (!validDrive(drive)) return;
+  if (!mediaAllowed()) return;
+  const data = message.data instanceof Uint8Array ? message.data
+    : new Uint8Array(message.data || []);
+  if (data.length !== BLANK_SIZE) {
+    notice("Upload refused: the disc image must be exactly " + BLANK_SIZE + " bytes ("
+      + data.length + " received); drive " + drive + " keeps its disc");
+    return;
+  }
+  const name = uploadName(message.name);
+  const bytes = data.slice();
+  pyodide.FS.writeFile(discPath(name), bytes);
+  originals.set(name, bytes);
+  groups.set(name, GROUP_WORK);
+  sessionDiscs.push(name);
+  let done;
+  try {
+    done = changeDisc(drive, name);
+  } catch (error) {
+    removeStaged(name);
+    notice("Upload failed: " + lastLine(errorText(error)));
+    postState();
+    return;
+  }
+  if (!done) {
+    removeStaged(name);   // changeDisc already showed the refusal
+    postState();
+    return;
+  }
+  checkChanged(false);
+  notice(drive + ": " + name + " inserted");
+  postState();
 }
 
 function swap(message) {
@@ -776,6 +850,7 @@ const handlers = {
   resume,
   reset,
   swap,
+  upload,
   eject,
   download,
   retry: () => {

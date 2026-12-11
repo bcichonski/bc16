@@ -8,6 +8,7 @@
       href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css"
       integrity="sha384-n2n7twoohnW+d3myBKaUgl7DSiwidw6MkQy9oesGzkPpMjejKRR3XlnD+5yCdtBD"
       crossorigin="anonymous">
+<link rel="preload" href="fonts/IBMPlexMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -86,6 +87,7 @@
         <li>Power-on: A is <code>os.bdd</code>, B is <code>utils.bdd</code>. Type <code>b:</code> to use the apps disc.</li>
         <li>Swap or eject a disc only at a prompt (<code>A&gt;</code>, <code>B&gt;</code> or the monitor <code>&gt;</code>).</li>
         <li>A <em>Blank</em> disc is not formatted yet. <code>format</code> lives only on <code>os.bdd</code> and formats the other drive (the current drive cannot be formatted). Simplest: put the Blank in B and, at <code>A&gt;</code>, run <code>format b:</code>. For a Blank in A, first swap <code>os.bdd</code> into B, then at <code>B&gt;</code> run <code>format a:</code>. For an empty disc that is ready to use, insert <code>work.bdd</code> instead.</li>
+        <li>The <em>Source</em> group holds discs with the system sources (<code>srcbdos.bdd</code> and the like). <em>Upload&hellip;</em> inserts a disc image from your computer (<code>.bdd</code>, exactly 262,144 bytes) as a Work disc, only at a prompt.</li>
         <li>Changes live only in this tab. Download the discs before you close it.</li>
       </ul>
       <h3>Build programs</h3>
@@ -101,6 +103,8 @@
     </section>
   </aside>
 </main>
+
+<input id="upload-input" type="file" accept=".bdd" hidden aria-hidden="true" tabindex="-1">
 
 <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js"
         integrity="sha384-f/1U6Z9wM4D71a5eRXEZnyOTMOvjqxr2XLwh+Go1OvIl3L3tOcvUrzudnhbECwl4"
