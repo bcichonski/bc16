@@ -13,7 +13,7 @@ The site is written to DIR (default dist/web/ in the repo root) and holds:
     bc64py.zip   bc8183_isa.py, bc64.py and the top-level src/bc64/*.py, entries at the zip root
     rom/         the bcOS ROM, bytes unchanged
     discs/       every *.bdd disc image directly in src/ (the release discs first, then the rest)
-    manifest.json  generator ("make_web"), commit, build_date, rom{path,version}, discs[{name,path}], readstr_loop,
+    manifest.json  generator ("make_web"), commit, build_date, rom{path,version}, discs[{name,path,group}], readstr_loop,
                  var_promptbuf (the two addresses read from bcos.map)
 
 The site is staged in a temp folder beside DIR and swapped in only when complete. An existing DIR
@@ -69,6 +69,21 @@ def disc_paths(built_root):
                    and os.path.isfile(os.path.join(join(built_root, "src"), name))
                    and "src/" + name not in required)
     return required + ["src/" + name for name in extra]
+
+
+def disc_group(name):
+    """The group of a disc in the site picker: system, source or work.
+
+    work.bdd is work; another release disc is system; an extra disc named src* (the source discs of
+    make_source_discs.py) is source; any other extra disc is work.
+    """
+    if name == "work.bdd":
+        return "work"
+    if "src/" + name in make_release.BC64_BUILT_FILES:
+        return "system"
+    if name.startswith("src"):
+        return "source"
+    return "work"
 
 
 def check_inputs(root, built_root):
@@ -267,7 +282,8 @@ def make_web(root, out_dir, built_root=None, commit=None, build_date=None, note=
         "commit": commit,
         "build_date": build_date,
         "rom": {"path": "rom/" + os.path.basename(rom), "version": version},
-        "discs": [{"name": os.path.basename(p), "path": "discs/" + os.path.basename(p)}
+        "discs": [{"name": os.path.basename(p), "path": "discs/" + os.path.basename(p),
+                   "group": disc_group(os.path.basename(p))}
                   for p in disc_paths(built_root)],
         "readstr_loop": addresses[0],
         "var_promptbuf": addresses[1],

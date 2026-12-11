@@ -129,8 +129,8 @@ builds the zip and creates the GitHub Release with the zip attached. Running the
 GitHub only offers `workflow_dispatch` for a workflow file on the default branch (`master`), so the dry run is
 available only after the file is there.
 
-`.github/workflows/pages.yml` publishes the web console: pushing a `bc64-v*` tag builds the intermediates and the site
-(`scripts/make_web.py`) and deploys it to GitHub Pages, and `workflow_dispatch` does the same for the dispatched ref. As for
+`.github/workflows/pages.yml` publishes the web console: pushing a `bc64-v*` tag builds the intermediates (including the source
+discs from `./makesrcdisc`) and the site (`scripts/make_web.py`) and deploys it to GitHub Pages, and `workflow_dispatch` does the same for the dispatched ref. As for
 `release.yml`, GitHub only offers dispatch once the file is on `master`, so the first deployment before the next tag is a
 dispatch after the merge. The two workflows are independent: `pages` runs no tests, so the site does not prove that the
 release of the same tag passed. The console goes live at the project's GitHub Pages address (`https://bcichonski.github.io/bc16/`)

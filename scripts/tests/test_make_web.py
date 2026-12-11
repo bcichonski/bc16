@@ -495,5 +495,25 @@ class RealOutputTests(MakeWebCase):
         self.assertEqual((manifest["readstr_loop"], manifest["var_promptbuf"]), expected)
 
 
+class DiscGroupTests(MakeWebCase):
+    def test_disc_groups_follow_the_rule(self):
+        write_built(self.built, extra_discs=("srcbdos.bdd", "notes.bdd"))
+        self.build()
+        groups = {disc["name"]: disc["group"] for disc in self.manifest()["discs"]}
+        self.assertEqual(groups["os.bdd"], "system")
+        self.assertEqual(groups["bcc.bdd"], "system")
+        self.assertEqual(groups["work.bdd"], "work")
+        self.assertEqual(groups["srcbdos.bdd"], "source")
+        self.assertEqual(groups["notes.bdd"], "work")
+        self.assertTrue(set(groups.values()) <= {"system", "source", "work"})
+
+    def test_rule_for_stand_in_names(self):
+        self.assertEqual(make_web.disc_group("work.bdd"), "work")
+        self.assertEqual(make_web.disc_group("os.bdd"), "system")
+        self.assertEqual(make_web.disc_group("srcnew.bdd"), "source")
+        self.assertEqual(make_web.disc_group("userdisc.bdd"), "work")
+        self.assertEqual(make_web.disc_group("sourcelike.bdd"), "work")
+
+
 if __name__ == "__main__":
     unittest.main()
