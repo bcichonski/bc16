@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Variable access offsets per program, and the choice of the short-form entry set (#214, D2).
 
-Usage: python3 docs/analysis/07-measurements/varaccess.py [ROOT] [--max-entries N] [--max-fill F]
+Usage: python3 scripts/measurements/varaccess.py [ROOT] [--max-entries N] [--max-fill F]
        (ROOT defaults to the repo root; N defaults to 8, F is a fraction, default 0.80)
 
 Needs a built tree (cd src && ./buildos && ./buildtools && ./buildapps && ./buildasm && ./makedisc): it reads the
@@ -51,7 +51,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+DEFAULT_ROOT = os.path.dirname(os.path.dirname(HERE))
 VARIANTS = ('gt16', 'gt8', 'st16', 'st8')
 SHORT_VARIANT = {'g16': 'gt16', 'g8': 'gt8', 's16': 'st16', 's8': 'st8'}
 NAMED = {'bdos/bdos': 'BDOS.SYS', 'bcc64/blink': 'BLINK', 'bcc64/basm': 'BASM', 'bcc64/basm2': 'BASM2',
@@ -497,8 +497,8 @@ def main():
     w = out.append
     w('# Variable access histogram and the short-form entry set (#214)')
     w('')
-    w('Measured by `docs/analysis/07-measurements/varaccess.py` on the current build. Re-run after a build: '
-      '`python3 docs/analysis/07-measurements/varaccess.py` (repo root as the optional argument).')
+    w('Measured by `scripts/measurements/varaccess.py` on the current build. Re-run after a build: '
+      '`python3 scripts/measurements/varaccess.py` (repo root as the optional argument).')
     w('')
     w('Programs measured (%d): %s' % (len(programs), ', '.join(
         NAMED.get(pid, pid) for pid in sorted(programs))))

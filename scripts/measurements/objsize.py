@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Object file size against code size, before and after #188 (two-pass `--obj`).
 
-Usage: python3 docs/analysis/07-measurements/objsize.py src OLD_SRC [file.basm ...]
+Usage: python3 scripts/measurements/objsize.py src OLD_SRC [file.basm ...]
 
 `src` is the current tree, `OLD_SRC` a directory with `bof.py` and `bc81asmc/` of the old assembler (for
 example the tree of origin/master copied elsewhere). Each source is copied to a scratch directory and
@@ -9,7 +9,7 @@ assembled with both assemblers (`bc81asmc.py --obj`). Prints, per file, the code
 the .o size before and after, the .o/code ratios and the record counts (LABEL, fixes) after.
 Without file arguments it measures bcos, boot, helloworld and a few larger compiled B objects (they need the
 `*.obj.basm` files that `buildos`/`buildapps` leave in src/bdos).
-See docs/analysis/07-self-hosted-compiler.md, "Size".
+See docs/07-toolchain-design.md, "Object file format".
 """
 import os
 import shutil

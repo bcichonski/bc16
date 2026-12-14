@@ -1,6 +1,13 @@
 I have always wanted to build 8bit computer, as i am to lazy to work with hardware, this is the closest thing to that. Ultimate goal is to have a language compiler working for it.
 
-Detailed documentation of the current BC64 (emulator, assembler, compiler, bcOS, bdos) is in [docs/](docs/README.md).
+**That goal is reached.** The current machine, the **BC64**, runs its own toolchain: the B compiler (three passes), the
+assembler and the linker run on the BC64 itself and build its programs (`bc64-v1.0`). It also runs in a web browser
+(the [web console](docs/01-emulator.md#how-to-build-and-run-the-web-console), live at
+<https://bcichonski.github.io/bc16/> once Pages is enabled).
+
+Detailed documentation of the current BC64 (emulator, assembler, compiler, bcOS, bdos, the toolchain on the BC64 and the web
+console) is in [docs/](docs/README.md). What could come next, the **bc64-2** generation, is analysed in
+[docs/analysis/](docs/analysis/README.md).
 
 [![tests](https://github.com/bcichonski/bc16/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/bcichonski/bc16/actions/workflows/tests.yml)
 
@@ -98,6 +105,7 @@ Every machine generation is a tagged GitHub Release with a zip. The tags are:
 | `bc32-v1.0` | BC32 (adds clock, random generator, floppy drive) | `6304761` |
 | `bc64-v0.1` | BC64 preview (the current machine; bc64 tags start at `v0.1`, and pre-1.0 means in progress) | the merge commit of #109, tagged by the owner |
 | `bc64-v1.0` | BC64 (the current machine; first full release, the toolchain runs on the BC64) | a `master` commit, tagged by the owner |
+| `bc64-v1.0-emu-v2.0`, `bc64-v1.0-emu-v2.1` | BC64 v1.0 software with the emulator of the web console (`bc64_machine.py`, `bc64_web.py`, #275–#279, #6) | the merge commit of #294, tagged by the owner |
 | `bc-v0.5` | an early tag that already existed | |
 
 What the zips contain:
@@ -212,65 +220,45 @@ and the build scripts. Building from source needs `pip install -e .` (it install
 - BLINK links at most 254 sections (#236).
 - bcOS `l <addr>` reads the tape's saved address as the length (#239).
 
-## roadmap
-0. memory increased to 64kb
-1. cpu 16bit arithmetic and binary operations, long relative jumps? improved cpu stack frames
-2. related changes in basmc
-2. related changes and optimizations in bcc (usage of new arithmetic)
-2. bcos 1.2 (move from bcc stdlib, other improvements)
-3. bdos 1.1 (buffered read and buffered writes)
-4. texted and game new versions (done: TextEd v1.2 #1, theodore v1.1 #2)
-5. bcc (new optimization to drop unused code and managing stacks inside subroutines)
-6. bdos 1.1b (fcat with dates! and load addresses)
-7. new discs (increase number of tracks and sectors 80 tracks by 32 sectors)
-8. basm on bc64
-9. bcc on bc64
-10. networking?
+## the machine at a glance (bc64-v1.0)
 
-## architectural notes
-### OS
-bcos v1.2
- - some procedures from b compiler stdlib incorporated
- - usage of new arithmetic for bc8083 cpu
- - minor fixes
+| Part | What it is |
+|---|---|
+| CPU | **bc8183** v1.2 (20240814): 8-bit accumulator `A` and flags `F`; register pairs `CS:CI`, `DS:DI` and the stack `SS:SI`; 16-bit add, sub, mul, div, mod, and, or, xor, shifts, not, inc, dec on the pairs; relative jumps `jmr` (7-bit) and `jrx` (15-bit) and the relative call `clr`; a tagged CPU stack; no interrupts. Reference: [docs/01-emulator.md](docs/01-emulator.md#the-bc8183-cpu), instruction set: [docs/02-assembler.md](docs/02-assembler.md#instruction-set) |
+| Memory | 64 KB: bcOS `0x0000–0x0d39`, bdos `0x0d80–0x5fff` (with its file buffers), user programs from `0x6000` (40,958 bytes, shared with the stacks) |
+| Devices | terminal keyboard `0x0`, terminal printer `0x1`, tape recorder `0x2`, real-time clock `0x3`, random generator `0x5`, two floppy drives `0x8` (256 KB discs: 128 tracks × 16 sectors × 128 bytes, DMA) |
+| ROM | bcOS 1.2: the monitor, tape routines and the `os_metacall` system-call table ([docs/04-bcos.md](docs/04-bcos.md)) |
+| OS | bdos 1.1: boot loader, the bdio file layer, a shell with a search path over both drives, the BFS file system (flat catalog, contiguous files) ([docs/05-bdos.md](docs/05-bdos.md)) |
+| Language | B 1.5: `word`/`byte`, C operator precedence, `if`/`else`/`while`/`return`, block scopes, raw-byte `asm` ([docs/03-compiler.md](docs/03-compiler.md)) |
+| Programs | system utilities `ls`, `cp`, `rm`, `cat`, `cha`, `format`; apps TextEd 1.2, calc 1.1, theodore 1.1; the toolchain BASM, BLINK, BCC, BCC2, BCC3 ([docs/06-bcc64.md](docs/06-bcc64.md)) |
+| Emulator | Python (only `parsy` for the host tools), about 0.5 M instructions per second; the same code runs in the browser under Pyodide |
 
-bcos v1.1 
- - some procedures from b compiler stdlib incorporated
- - minor fixes
- - still tape-only suport with for .btap files
- - new code to recognize presence of floppy disk drive to boot their system
+## roadmap (done)
 
-bdos v1
- - disk operation system
-   - micromode (the os itself just knows how to load and run executables)
- - bfs file system
-   - only files
-   - but with some attributes
+The BC64 roadmap is complete:
 
-bdos v1.1
- - buffered reads and writes
+| # | Item | Status |
+|---|---|---|
+| 0 | memory increased to 64 KB | done |
+| 1 | CPU 16-bit arithmetic and binary operations, long relative jumps (bc8183) | done; "improved stack frames" moved to bc64-2 (#215) |
+| 2 | matching changes in the assembler, the compiler and bcOS 1.2 | done |
+| 3 | bdos 1.1 (buffered reads and writes) | done |
+| 4 | TextEd and game new versions | done (TextEd v1.2 #1, theodore v1.1 #2) |
+| 5 | compiler: drop unused code, cheaper frames | done (#16, #211–#214) |
+| 6 | bdos 1.1b: catalog with dates and load addresses | moved to bdos 2.0 in bc64-2 (#39, #42) |
+| 7 | bigger discs | done as logically double-sided discs (#216); linear sector addressing (#40) moved to bc64-2 |
+| 8 | assembler on the BC64 | done (BASM, #119) |
+| 9 | compiler on the BC64 | done (BCC, BCC2, BCC3, BLINK; #105–#108) |
+| 10 | networking | moved to bc64-2 |
+| – | web console (not on the original roadmap) | done (#6) |
 
-bdos v2.0
- - support for the clock
- - fcat 2.0 extended to have file modification dates and program loading adresses and manifest
-   - still no directories
-   - still primitive allocation management
+## what's next: bc64-2
 
-### CPU
-microprocessor: bc8183 (cpu 16bit arithmetic and binary operations, long relative jumps? improved cpu stack frames)
-64kb address space
-16 in/out ports
-no interrupts
-one extension slot (basically allows a device to use memory directly)
-
-## memory
-memory: 64kb
-~3.5kb bcos (0x0000-0x0d39) + bdos with its buffers (0x0d80-0x5fff, ~21kb), user programs are loaded at 0x6000 leaving about 40kb free (up to the cpu stack at the top of memory)
-
-### peripherals
-same as BC32 plus
-  - double drive for 3" floppy disks, logically double-sided: 128 tracks of 16 sectors of 128 bytes = 256 KB (tracks 64-127 are the logical second side)
-  - planned monitor support later!
+The next generation is analysed in [docs/analysis/](docs/analysis/README.md): a **bc8184** CPU with frame-relative
+addressing, banked memory (and the name **BC128**), a pollable keyboard, a terminal screen and later a video card, a
+timer, a serial port for machine-to-machine links, bdos 2.0, faster assemblers and compilers, B 1.6–2.0, a BASIC for
+easy use, full-screen tools and games. The recommended route is in
+[docs/analysis/08-roadmap.md](docs/analysis/08-roadmap.md). It is a proposal: nothing in it is decided yet.
 
 # BC32
 ## roadmap

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 # `cal :<prefix>_<k>` (k decimal, `m<n>` for a negative offset); the entry loads the encoded offset into a
 # and runs its own copy of the shared routine. Other offsets keep `mov a, k` + `cal :<routine>`.
 # The ranges are capped (D2, A6: at most 8 entries, and the BDOS.SYS link fills each BLINK table to at most 80 %;
-# measured by docs/analysis/07-measurements/varaccess.py); a routine without a range has no entries.
+# measured by scripts/measurements/varaccess.py); a routine without a range has no entries.
 SHORT_VAR_ENTRIES = {
     'stackvar8gt16': ('vg16', -2, -2),
     'stackvar8gt8': ('vg8', -1, -1),

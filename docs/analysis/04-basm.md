@@ -1,0 +1,128 @@
+# bc64-2: the assemblers (BASM and bc81asmc)
+
+Part of the [bc64-2 analysis](README.md). Two assemblers write the same objects: the host `bc81asmc` (Python, the
+reference, [02-assembler.md](../02-assembler.md)) and BASM on the BC64 (B: `BASM.PRG` + `BASM2.PRG`,
+[06-bcc64.md](../06-bcc64.md#the-assembler-basm-and-basm2-basmb-basm2b-basmib)). Every change below lands in both, and
+BASM's output stays byte-identical to `bc81asmc --obj` (the test that holds the toolchain together).
+
+## Where they stand
+
+- **Language:** deliberately minimal (A3): lowercase mnemonics, hex immediates of fixed width, `:label` references, `;`
+  comments, `.org .db .mv .def .assert`, the object directives `.global .extern .sect`, `#include`/`#define`/`#link` from
+  `.h` files (A13), `hi(:x)`/`lo(:x)` in `.db` (A12), `#include X.basm` parts (A17). No expressions, no macros, no
+  conditional assembly.
+- **Output:** `.btap` (flat), `.o` (BOF v1, two-pass since #188, A14), `.lst` and `.map` on the host.
+- **BASM on the BC64:** two programs, because the shared modules (RDR, PRE, BOFW) and the runtime alone are 26.7 KB of the
+  32,640-byte file limit (C16). `BASM.PRG` is 26,452 B (6,188 B of room), `BASM2.PRG` about 23.9 KB. Pass 2 holds about
+  150 names; only the first error is reported.
+- **Speed on the machine:** pass 1 costs **100,000–140,000 instructions per code line** (about 0.25 s natively), pass 2
+  about 100,000 per statement, 70 % of it bdos file I/O. Assembling `runtime.basm` (656 lines) takes 186 s + 66 s.
+
+## What bc64-2 asks of the assemblers
+
+1. **The bc8184 instructions** ([01-machine.md](01-machine.md#cpu-bc8184)): the new pair `bsbi`, frame-relative and
+   pair-indirect loads and stores, `cmp`, `sar`/`sxt`, signed conditions, `cpy`/`fil`, `brk`, `enter`/`leave`.
+2. **A way to say which CPU** a source is for, so a bc64 build cannot use a bc8184 instruction by accident.
+3. **Better ergonomics** for the larger assembly that bc64-2 brings: device drivers, a ROM page for bcOS 2.0, the hot loops
+   of games, a BASIC interpreter's inner loop.
+4. **Speed on the machine.** 0.25 s per line is acceptable for a 600-line module, not for an assembler people use
+   interactively.
+
+## Proposals
+
+### 1. New instructions without a second encoder
+
+Today the encoding is written once in `src/bc8183_isa.py` (G14) and imported by the CPU and `bc81asmc`. BASM's encoder
+(`ENC`, in B) is the one copy that is written by hand: the agreement is held by the byte-identical e2e tests, not by
+construction.
+
+- **Generate BASM's encoder tables from the ISA module.** A host script writes `basmenc.h` (or a `.basm` data module) with
+  the mnemonic → form → bytes tables, and BASM's code becomes a table interpreter. A new instruction is then one row in
+  the ISA module plus the regenerated table; a unit test checks the generated file is current (like the other generated
+  artefacts, it is a build output, or committed and guarded by a test, by G12's rule for each case).
+- **Feature tags** in the ISA table (`bc8183`, `bc8184`): `bc81asmc --cpu bc8184` and a `.cpu bc8184` directive (first line,
+  like `.org`) enable the new forms; the default stays `bc8183`. BASM reads the same directive. An object records its CPU
+  level (a BOF header field, or a `ad`-like record) and BLINK refuses to link bc8184 code into a program for a bc64
+  profile.
+- **Disassembler #178** from the same table: it is the third consumer that proves the table, and the round-trip test
+  (assemble → disassemble → assemble) covers every new form.
+
+### 2. Expressions, carefully
+
+A3 ("no expressions") kept the assembler small enough to port. BASM now exists, and the missing pieces cost the hand-written
+code real workarounds (`.mv` + `inc` for `:label+1`, constants copied by hand). Proposal: **constant expressions only**,
+evaluated by the assembler, never by the linker:
+
+- `+ - * / & | << >>` and parentheses on numbers and `#define`d names (`mov a, BDIO_FREAD + 1`);
+- `:label + n` and `:label - n` where the label is in the same section or an `.org` file (resolved in pass 2), and as a
+  BOF fix with an **addend** otherwise. BOF v1 has no addend (G15: "there is no addend"), so this one needs a BOF v1.1
+  record (`ABS16A` with a 2-byte addend) and a BLINK change; it can be left out at first;
+- `sizeof`-style helpers are not needed: `.def` + expressions do it.
+
+Cost in BASM: an expression evaluator of perhaps 150–250 lines of B (3–4 KB), in pass 1, which has 6 KB of room. That is
+tight; it may have to move to a shared module or to pass 2.
+
+### 3. Conditional assembly and macros
+
+- **`.if` / `.else` / `.endif`** on a constant expression: one source for bc64 and bc64-2 (`.if CPU >= 8184`), debug
+  code behind a define (the convention #46 asks for). Small in both assemblers.
+- **Macros: still no.** The compiler is the place for higher-level code (A3's reasoning holds), and a macro processor in
+  BASM costs memory it does not have. Repeated sequences go into routines; generated tables come from host scripts.
+
+### 4. Ergonomics for larger assembly
+
+- **Local labels** (`.loop` scoped to the last global label): fewer unique names in the tables (BASM2 holds about 150),
+  and shorter, clearer sources.
+- **`.ds n`** (reserve n zero bytes) and **`.dw`** (16-bit big-endian words): today `.db` with many zeros or pairs of bytes.
+- **`.incbin file`** for fonts, sprites and level data of the video card and games.
+- **All errors, not only the first** on the BC64 (up to a limit such as 10): the host already sorts and reports all.
+- **A listing on the BC64** (`basm2 -l` writes `NAME.LST` with address, bytes and source line). It needs a second write
+  handle (bdos 1.3, [03-bcos-bdos.md](03-bcos-bdos.md#2-files-and-handles)) or a third pass.
+
+### 5. Speed on the machine
+
+Pass 1 at 100,000+ instructions per line is mostly not assembling: it is reading TextEd records, preprocessing
+(`#define` lookup over 132+ names from `bdioh.h`), and bdos calls. The same pattern costs BCC 38 M of its 98 M
+instructions on `ls.b` (#249). In order:
+
+1. **Profile** BASM on `runtime.basm` with the emulator profiler ([02-emulator.md](02-emulator.md#5-debugging)).
+2. **Hash the `#define` table** in PRE (shared with BCC, #249): a 64-entry hash on the first and last character and the
+   length, instead of a linear scan. One change speeds up BASM and BCC.
+3. **Precompiled headers**: `bdioh.h` parsed once into a binary `BDIOH.HP` that PRE loads with one read; most sources
+   include it.
+4. **Bigger reads**: RDR reads one sector at a time through the buffered calls; reading whole files into a bank (when
+   banking exists) or several sectors per call cuts bdos overhead.
+5. **The bc8184 itself**: BASM is compiled B, so frame-relative access speeds it up with no source change.
+
+A realistic target is 3–5× faster before the bc8184 and another 2× with it.
+
+### 6. One program again?
+
+With banking, BASM's tables (the define table, the name table) can live in a bank page, and the two programs could
+become one: no `.BAI` file, half the disc I/O. It is worth doing only if the `.BAI` round trip shows up as a large share in
+the profile; otherwise the two-program design (C16) stays, as it is tested and byte-identical.
+
+## Host assembler (`bc81asmc`)
+
+Everything above lands here first (it is the reference). Host-only extras that cost BASM nothing:
+
+- `--bin` output with padding (ROM pages for bcOS 2.0, the boot sector) instead of `ftool btap2bin`;
+- `--cpu` and profile-aware `.assert`s (the memory map of the bank window, the ROM page);
+- a `--strict` mode that rejects what BASM rejects, so a source that builds on the host builds on the machine.
+
+## Order
+
+1. Feature tags in the ISA module, `--cpu`/`.cpu`, the disassembler #178 (before any new instruction).
+2. Generated encoder tables for BASM (the same story as the first new instruction, so the generator is proven on it).
+3. The bc8184 instructions, group by group, in the order of [01-machine.md](01-machine.md#proposed-instructions-by-measured-payoff).
+4. Speed: profile, PRE hash (#249), precompiled headers.
+5. `.if`, local labels, `.ds`/`.dw`/`.incbin`, all errors.
+6. Expressions (constant first, label + n with a BOF addend only if needed).
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| BASM pass 1 runs out of its 6 KB of room | measure every change with `scripts/code_size.py`; move code to a shared module or to pass 2; precompiled headers shrink PRE's work, not its code |
+| the generated encoder disagrees with the CPU | the agreement tests run CPU, `bc81asmc`, BASM and the disassembler over every form in the table |
+| BOF changes ripple to BLINK, `blink.py`, `bof.py` and G15 | avoid them where possible (expressions resolved in pass 2 need none); a CPU-level record is the only planned change |

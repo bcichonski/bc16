@@ -200,8 +200,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   BLINK (phase 3) copy them. The rules below are the contract: a change to one is a change to both, like G15.
 - **Rationale:** the linker decides what the program image is, so what it keeps, where it places things and which checks stop a
   link must be fixed before a second implementation exists. Doing it on the host first, with unit tests, catches a wrong rule
-  before BLINK copies it. The algorithm is in [07, "What the linker does"](../../analysis/07-self-hosted-compiler.md#what-the-linker-does)
-  and ["Linker algorithm (BLINK)"](../../analysis/07-self-hosted-compiler.md#linker-algorithm-blink); the decisions that depart from
+  before BLINK copies it. The algorithm is in [07, "What the linker does"](../../07-toolchain-design.md#what-the-linker-does)
+  and ["Linker algorithm (BLINK)"](../../07-toolchain-design.md#linker-algorithm-blink); the decisions that depart from
   it or fill a gap are below.
 - **Usage:**
   - **command line:** `cd src && python3 blink.py NAME [--lib DIR] [--map FILE]`. `NAME` is a module name or a path, with or without `.o`; the
@@ -270,7 +270,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 ### G19. The web console runs the Python emulator under Pyodide in a module Web Worker, served as a static site (#6)
 - **Purpose:** let anyone try the BC64 in a browser tab with no install, without a second emulator to keep in step with the
   Python one.
-- **Rationale:** option A of `docs/analysis/09-web-console.md`: the same `bc64` package as the console runs in Pyodide
+- **Rationale:** option A of `docs/08-web-console.md`: the same `bc64` package as the console runs in Pyodide
   (314.0.8, Python 3.14); `scripts/make_web.py` zips it into the site. The machine runs in a module Web Worker in slices, so
   the page never blocks, and a keyboard `IN` with no key queued stops the slice and is re-executed after a key arrives
   (keyboard rewind, [E18](#e18-media-are-chosen-by-the-host-media_prompts-switches-the-console-prompts) and
@@ -357,12 +357,12 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ### E6. The emulator is intentionally slow; speed is not a goal
 - **Purpose:** keep the emulator simple and readable rather than fast.
-- **Rationale:** the BC64 should feel like a slow 8-bit machine (about 130k
-  instructions/s today), and clear code matters more than throughput.
+- **Rationale:** the BC64 should feel like a slow 8-bit machine (about 0.5 M
+  instructions/s natively since #200, half that under Pyodide), and clear code matters more than throughput.
 - **Usage:**
   - don't optimise the CPU or the devices as part of an unrelated story;
-  - the measured hot spots and possible speed-ups are kept in the "Performance (deferred)"
-    section of `docs/analysis/01-emulator.md`;
+  - the measured hot spots and possible speed-ups are kept in the "Performance"
+    section of `docs/01-emulator.md` (moved from the retired `docs/analysis/01-emulator.md`);
   - revisit only when automated end-to-end runs or the web console become impractically
     slow.
 - **Trade-offs:** long automated runs take longer; a web build on WebAssembly will be
@@ -689,7 +689,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     ALU op with destination `af` is rejected, see A8);
   - any other second operand, and any unknown pair name in a 16-bit form, is a `cannot encode`
     diagnostic with no bytes emitted (`docs/02-assembler.md`, Errors);
-  - BASM's encoder must apply the same rule when it exists (`docs/analysis/08-self-hosted-roadmap.md`, step 8).
+  - BASM's encoder must apply the same rule when it exists (`docs/06-bcc64.md`).
 - **Trade-offs:** the second nibble is now redundant, and a program that wrote `add csci, af`
   to mean `dsdi` must be changed to `add csci, dsdi`. No CPU change, so no emulator behaviour moves.
 
@@ -709,7 +709,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     (`docs/02-assembler.md`, Errors). The `af` check runs before the implied-pair rule, so
     `add af, dsdi` reports the `af` rejection;
   - `af` stays valid in the non-ALU forms (`psh af`, `pop af`, `mov`, ...);
-  - BASM must apply the same rule when it exists (`docs/analysis/08-self-hosted-roadmap.md`, step 13).
+  - BASM must apply the same rule when it exists (`docs/06-bcc64.md`).
 - **Trade-offs:** `af` is no longer a 16-bit pair in the assembler, so A7's `add af, csci` is gone (A7 is
   updated). No CPU change: the emulator still runs a hand-encoded `5F AD 10` / `5F AE 10` (the pair nibble
   of `af` is 1), so only the assembler refuses to produce it. PR #140 (#58, open, not on master) says the
@@ -722,7 +722,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - the register forms of `clr` take the pairs `csci`, `dsdi` and `sssi`; `clr :label` is unchanged;
   - `clr af` is a `cannot encode` diagnostic that gives the reason; any other non-pair (`clr aci`, `clr ssci`) reports `'aci' is not a pair for clr (use csci, dsdi or sssi)`. No bytes are emitted for the line, and assembly goes on (`docs/02-assembler.md`, Errors);
   - `cal af`, `jmp t, af` and `jrx t, a` / `jrx t, f` are rejected the same way since #160 (A16);
-  - BASM must apply the same rule when it exists (`docs/analysis/08-self-hosted-roadmap.md`, step 13).
+  - BASM must apply the same rule when it exists (`docs/06-bcc64.md`).
 - **Trade-offs:** no CPU change: a hand-encoded `A1 1B` still runs and calls relative to `A:F`, so only the assembler refuses to produce it. Odd concatenations such as `clr ssci` that used to assemble are now errors; no repo source used them, so no program changes bytes.
 
 ### A10. One `.org`, before any code or label
@@ -738,8 +738,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - a second `.org` is reported as `duplicate .org (first .org at line n); use .org once, at the top`, and a
     `.org` after code or a label as `.org must come before any code or label`, both at the `.org` line
     (`docs/02-assembler.md`, Errors);
-  - BASM must apply the same rule when it exists: roadmap step 12 says object files allow `.org` only on the
-    first line (`docs/analysis/08-self-hosted-roadmap.md`).
+  - BASM must apply the same rule when it exists: object files allow `.org` only on the
+    first line (`docs/07-toolchain-design.md`, "The assembler (BASM)").
 - **Trade-offs:** no multi-segment sources. Nothing in the repo used them: a full rebuild with the fix-ups
   patched correctly gave no output difference.
 
@@ -749,7 +749,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Usage:**
   - `out #a, 0xHH`, `out #ci, 0xHH` and `out #di, 0xHH` encode `D1 HH`, `D4 HH` and `D5 HH`;
   - `out #cs, 0xHH` (and `ds`, `f`, `si`, `ss`, `pc`) is a `cannot encode` diagnostic that gives the reason, and no bytes are emitted for the line (`docs/02-assembler.md`, Errors);
-  - BASM must encode the same way when it exists (`docs/analysis/08-self-hosted-roadmap.md`, step 15).
+  - BASM must encode the same way when it exists (`docs/06-bcc64.md`).
 - **Trade-offs:** no CPU change: a hand-encoded `D0 xx` still decodes with port register 0, so only the assembler refuses to produce the other forms. The register form `out #r, r2` (`D8 r r2`) is unchanged.
 
 ### A12. `.db` takes `hi(:name)` and `lo(:name)`: one byte of a label address
@@ -1300,7 +1300,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   the plan depends on #211–#214 and #216 landing first. A hard limit means a failed spike goes back to the owner instead of
   being solved by a fourth program. Three programs load three times and write two temporary formats (`.TOK`, `.IR`) on B. The
   estimates are not measurements; the spikes of #106–#108 replace them.
-  Reference: `docs/analysis/07-self-hosted-compiler.md`, `docs/analysis/08-self-hosted-roadmap.md` (phase 3.1).
+  Reference: `docs/07-toolchain-design.md` ("Sizes"); the retired roadmap `docs/analysis/08-self-hosted-roadmap.md` (phase 3.1) is in git history.
 
 ---
 
@@ -1319,7 +1319,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     reference, where `clr` would add a stored relative fix of 6 B to BLINK's `BL_REFS`). Each entry is its own `.sect` + `.global`,
     so dead-code elimination (C9) keeps only the entries a program uses. `enc(k)` is the G16 encoding (bit 7 = negative, magnitude
     in bits 0-6);
-  - **D2 (the cap, A3-A6):** the set is chosen by `docs/analysis/07-measurements/varaccess.py`: per variant one contiguous range of
+  - **D2 (the cap, A3-A6):** the set is chosen by `scripts/measurements/varaccess.py`: per variant one contiguous range of
     offsets, maximising the total net saving (`2 x uses - E` per program, E = the entry size) over all programs. Every entry is a
     `.sect` and a `GLOBL` in `runtime.o`, and BLINK stores all of them, used or not, so the set is capped by BLINK's tables for the
     BDOS.SYS link, the largest link of the system: **every table at most 80 % full** (owner, A4: free space stays for big programs)
@@ -1404,7 +1404,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     operand of `&&`, `||` or `!`.
   - **No short-circuit:** `&&` and `||` still evaluate both operands (C22).
   - **Token rule:** `&` and `|` never take the first character of `&&` / `||`.
-- **Scan result (plan 18, §2.4; [audit](../plans/18-Compiler-C-Like-Operator-Precedence.audit.md), [`precedence_audit.py`](../../analysis/07-measurements/precedence_audit.py)):**
+- **Scan result (plan 18, §2.4; [audit](../plans/18-Compiler-C-Like-Operator-Precedence.audit.md), [`precedence_audit.py`](../../../scripts/measurements/precedence_audit.py)):**
   over the preprocessed text of every tracked B source, one expression changes parse: `src/bdos/stdmem.b` `if (Pnext && count > 0)`.
   Old `(Pnext && count) > 0`, new `Pnext && (count > 0)`; both are true exactly when `Pnext` and `count` are non-zero, and the new
   parse is the author's intent, so the source is kept. The embedded Python test programs and the docs' `!a = b` example were updated.
@@ -1417,7 +1417,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 ### C25. The `.TOK` token stream of `bc --tok` (#130)
 - **Purpose:** BCC (#106) is compared byte for byte with the host compiler, so the `.TOK` format is fixed once, in one place, before
   BCC is written. `bc --tok f.b` writes `f.tok` as the oracle.
-- **Context:** the design in `docs/analysis/07-self-hosted-compiler.md` left four points open or wrong: an `#include X.b` in token
+- **Context:** the design in `docs/07-toolchain-design.md` left four points open or wrong: an `#include X.b` in token
   mode, the `FILE` marker timing (headers that only `#define`), the host file name, and the line numbers. The design table also
   lists 17 binary operators in 16 codes.
 - **Decision:**
@@ -1471,7 +1471,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 ### C27. The `.IR` stack-machine IR of `bc --ir` (#131)
 - **Purpose:** BCC2 (parser) and BCC3 (code generator) are compared with the host compiler stage by stage. `bc --ir f.b` writes
   `f.ir` as the oracle for BCC2's output and the input of BCC3, whose `.o` must be byte-identical to `bc --obj`'s.
-- **Context:** the design in `docs/analysis/07-self-hosted-compiler.md` sketched the op table before ABI v2 (#211), blocks (#212),
+- **Context:** the design in `docs/07-toolchain-design.md` sketched the op table before ABI v2 (#211), blocks (#212),
   the `dsdi` loads, short variable access (C21, #214), the compare-with-zero forms (C22, #213) and the checked divide (C23, #136);
   it also had 16 binary codes for 17 operators (C25) and `SYM` at the first use of a function.
 - **Decision:**
@@ -1916,8 +1916,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Purpose:** ready-made discs for working on the BC64: a compiler disc for drive A (the tools, the runtime and the library objects
   and headers), the assembler disc with the library headers, and an empty work disc for drive B. The bc64 release zip ships all five
   built discs (see Usage).
-- **Rationale:** TextEd records are the official source format of the BC64 toolchain (owner, #129; the open item of
-  `docs/analysis/08-self-hosted-roadmap.md`). A disc holds no plain text, so one reader format serves every source on a disc. RDR's
+- **Rationale:** TextEd records are the official source format of the BC64 toolchain (owner, #129; an open item of
+  the retired self-hosting roadmap). A disc holds no plain text, so one reader format serves every source on a disc. RDR's
   plain-text reading stays for host files and tests; only what goes on a disc is fixed. A library stem is at most 8 characters because
   `X.O` and `X.H` must be disc names: `bdostools` became `bdostls`. The discs are named after their tools (owner, #129): `bcc.bdd` is
   the compiler disc, `basm.bdd` the assembler disc, and `work.bdd` the work disc.
@@ -2089,7 +2089,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Rationale:** bdos files are read strictly in order (no seek) and a writer can't know sizes before it writes, so the format is a
   stream of short records with no index. One section per function makes dead-code elimination exact. 16-bit fix entries keep the
   target in the placeholder, so a call or jump costs 1 fix byte. The design and its sizes are in
-  [07, "Object file format"](../../analysis/07-self-hosted-compiler.md#object-file-format); the record layout was decided on 2026-11-13
+  [07, "Object file format"](../../07-toolchain-design.md#object-file-format); the record layout was decided on 2026-11-13
   and the section records `SECTSTAT`/`SECTABS` in #113.
 - **Usage:**
   - every record is `tag(1) length(1) content[length]` (content at most 255 bytes; a reader skips a record it doesn't need by its
@@ -2141,7 +2141,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - reader rule (owner, #118): a reader stops at `END` and ignores any bytes after it, because bdos files are whole sectors, so a `.o`
     written on the BC64 has zero padding after `END`. This changes no layout, so the version stays `01`; writers write nothing after `END`;
   - worked example: the byte-exact `HELLO.O` of `word main() { puts("hi"); return 0; }` is in
-    [07, "Object file format"](../../analysis/07-self-hosted-compiler.md#object-file-format).
+    [07, "Object file format"](../../07-toolchain-design.md#object-file-format).
 - **Trade-offs:** no index, so a linker reads every object twice (symbols, then emit); a `CODE` record holds at most 255 bytes and an
   `ee` flushes it, so short records cost 2 bytes of header each (a `.o` measured 1.7–1.9 × the code size in #115, mostly from `LABEL` records, and less after #188; see 07, "Size"). A new kind of section takes a new tag and a version bump. The two section tags are the
   owner's decision in #113 (they replace a flags byte).
@@ -2151,8 +2151,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   (G15). So the way arguments, results and registers are passed, and the names of the symbols, are a contract, like G1 (#113).
 - **Rationale:** until now the convention was only how the host compiler happens to work (C2). Writing it down as it is today costs
   nothing and keeps every existing library working; changing it later would break every assembly routine. The design is in
-  [07, "The calling convention becomes an ABI"](../../analysis/07-self-hosted-compiler.md#the-calling-convention-becomes-an-abi) and
-  ["Symbol names"](../../analysis/07-self-hosted-compiler.md#symbol-names); every rule below was checked against `src/bc/bc_ast.py`
+  [07, "The calling convention becomes an ABI"](../../07-toolchain-design.md#the-calling-convention-becomes-an-abi) and
+  ["Symbol names"](../../07-toolchain-design.md#symbol-names); every rule below was checked against `src/bc/bc_ast.py`
   (`EXPRESSION_CALL`, `FUNCTION_DECLARATION.add_func_params`, `STATEMENT_RETURN`, `Context.push_scope`/`emit_stackhead_down`).
 - **ABI version 2 (#211).** G16 was amended in place; the callee now moves the frame. History: version 1 (#113) had the caller move
   `sys_stackhead` forward past its own locals before `cal` and back after it, and the callee never moved it. Version 2 keeps the

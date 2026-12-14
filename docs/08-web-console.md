@@ -1,37 +1,23 @@
-# Interactive web console (#6): technical design, UX and delivery (analysis, 2026-12-09)
+# Web console: design
 
-Issue #6 asks for the BC64 in a web browser: open a link, boot bdos, use the shell and run
-TextEd and the game, with nothing to install. This page works out how to build it. It is based
-on reading the emulator (`src/bc64.py`, `src/bc64/`), bcOS's keyboard routine and the build and
-release pipeline, and on one measured headless boot (below). Nothing here is implemented yet.
+The web console is the BC64 in a browser tab: the existing Python emulator runs under **Pyodide** in a module **Web
+Worker**, driven in **time slices**; when the machine reads a key and none is queued, the slice stops and the `IN` is
+re-run when a key arrives. This needs no `SharedArrayBuffer` and no special HTTP headers, so the site is static and
+served by GitHub Pages. The terminal is **xterm.js** at 80 columns. Media (discs, tapes) are inserted and ejected by the
+page, only while the machine waits at a command prompt.
 
-**In short:** run the existing Python emulator under **Pyodide** in a **Web Worker**. Drive it
-in **time slices** with `Bc64.run(N)`. When the machine reads a key and none is queued, a new
-`WebEnvironment` raises `NeedInput`; the slice loop rewinds the `IN` instruction by one byte and
-the worker sleeps until a key arrives. This needs no `SharedArrayBuffer` and no special HTTP
-headers, so the page can be served by GitHub Pages. The terminal is **xterm.js** at 80 columns.
+This page explains **why** it is built this way: how the emulator talks to its host, the measured cost, the options
+that were rejected, the Python and worker design and the UX principles. How to build and run the site, the
+`WebMachine` API and the page files are in [01-emulator.md](01-emulator.md#how-to-build-and-run-the-web-console); where
+the two differ, 01-emulator.md and the code win. The standing rules are G19, E18 and E19 in
+[specs/memory/design-decisions.md](specs/memory/design-decisions.md). Only Chrome is supported for now (owner,
+2026-12-10).
 
-**Media are handled by the host, not by prompts.** The console's `Disk A name:` and tape-name
-prompts are only the console's way of choosing a medium. In the web console a switch turns them
-off: the page inserts and ejects discs and tapes itself (the drive panel) **without restarting
-the machine**, like swapping a floppy or a cassette on real hardware, but **only while the machine
-waits at a command prompt** (the bdos shell `A>` or the bcOS monitor `>`). The machine always
-powers on with `os.bdd` in A. The keyboard is the only input the machine ever waits for. The discs live in the Pyodide file system
-for the session, and you can download and upload them. Debug views such as a CPU window, a memory
-view or an FDD view are **extensions** for later (section 4.7).
+The page was first written as the analysis `docs/analysis/09-web-console.md` (2026-12-09) and delivered by #263 (spike),
+#275–#279 and #6 (deploy), then #295 (source discs, `.bdd` upload, responsive width). It moved here when that analysis
+was retired on 2026-12-14. Open follow-ups are issues #264–#273 and #289 (label `web-console`).
 
-## 1. Where things stand
-
-| Precondition from the issue | Status |
-|---|---|
-| #3 headless mode, `Environment` split | **done**: `ScriptedEnvironment` in `src/bc64/bc64_env.py` answers disk prompts from options and reads keys from a stream |
-| #1 TextEd, #2 game | **done**: TextEd v1.2 and `theodore` v1.1 are on `utils.bdd` |
-
-Some names in the issue have changed. The default session is now **two discs**: `os.bdd` in A
-and `utils.bdd` in B (README, "Running it"). TextEd, `calc` and `theodore` are on `utils.bdd`. The
-release also ships `bcc.bdd`, `basm.bdd` and `work.bdd` (D16, #129). The ROM and discs are build
-outputs and are never committed (G12), so the site has to be built by CI, just as the release zip
-is.
+## 1. Where it starts from
 
 ### How the emulator talks to its host
 
@@ -68,8 +54,8 @@ A headless boot of `os.bdd` with the input `ls`, `exit`:
 | speed | ~187k instructions/s | (with a counting wrapper, so slightly low) |
 
 CPython on WebAssembly is usually 1.5 to 3 times slower than native, so the boot was expected
-under a second and `ls` at 1–3 s. The emulator is slow on purpose (G10, "Performance (deferred)" in
-[01-emulator.md](01-emulator.md)), so this is acceptable. The spike measured it in Chrome; the
+under a second and `ls` at 1–3 s. The emulator is slow on purpose (G10, "Performance" in
+[01-emulator.md](01-emulator.md#performance)), so this is acceptable. The spike measured it in Chrome; the
 result is in the next subsection: about 2 times slower, inside the estimate.
 
 ### Measured under Pyodide (spike #263, 2026-12-10)
@@ -234,8 +220,8 @@ unsent characters on the prompt line do not matter: the buffer start is still th
 `op_IN` does exactly one `inc_pc(1)` before calling the device and changes no register before it,
 and `TerminalKeyboard.read_byte` is `ord(get_char())`, with no state. So re-running the
 instruction when a key arrives gives exactly the same result as a blocking call. The rule "only
-the keyboard may defer, and it has no state" goes into [01-emulator.md](../01-emulator.md) and is
-guarded by a test (section 6). `Bc64.run` calls `cpu.inc_pc(0)` at the start of every slice, so
+the keyboard may defer, and it has no state" is decision E19 (described in
+[01-emulator.md](01-emulator.md#web-machine-bc64_webpy)) and is guarded by a test (section 5). `Bc64.run` calls `cpu.inc_pc(0)` at the start of every slice, so
 `nextbyte` is refreshed after the rewind.
 
 **`Bc64` moves into `src/bc64/bc64_machine.py`** (owner, 2026-12-09). In `src/`, `import bc64`
@@ -343,7 +329,7 @@ onmessage = (e) => {            // keys, pause, resume, reset, insert/eject disc
 ```
 src/bc64/bc64_machine.py        Bc64, import_rom, constants (moved out of bc64.py)
 src/bc64/bc64_web.py            WebEnvironment, NeedInput, WebMachine (pure Python, tested)
-src/bc64/tests/test_web.py      unit tests (section 6)
+src/bc64/tests/test_web.py      unit tests (section 5)
 src/web/index.html              page shell
 src/web/app.js                  terminal, toolbar, drive panel, dialogs, messages
 src/web/worker.js               Pyodide bootstrap + slice loop
@@ -362,7 +348,7 @@ commit in its footer.
 Pyodide and xterm.js are loaded from a CDN at **pinned versions**, with SRI hashes where the CDN
 allows. There is no npm, bundler or Node step in the build, and the Python toolchain keeps
 `parsy` as its only dependency. Both are browser-runtime dependencies only, so G10 is not
-affected. This should still be recorded as a new design decision (section 9).
+affected; this is decision G19.
 
 **Deployment** (`pages.yml`): it builds on a pushed `bc64-v*` tag (and `workflow_dispatch`).
 The web console then always matches a published release and the zip next to it. It runs the
@@ -485,21 +471,7 @@ when the first extension needs them, tested on CPython like the rest. Each view 
 docks beside or under the terminal and asks for snapshots while it is open; a closed panel costs
 nothing.
 
-## 5. Acceptance criteria against this design
-
-| AC | How it is met |
-|---|---|
-| Static page boots ROM + `os.bdd` to the shell prompt | power-on is always `os.bdd` in A; Pyodide + `WebMachine` on GitHub Pages |
-| Typing works like the console: shell, texted, the game | xterm → key map (3.4) → type-ahead → `get_char`. TextEd and `theodore` are on `utils.bdd`, which is in B at power-on |
-| Disc writes persist for the session; image can be downloaded | Pyodide FS (3.5); *Download* per drive |
-| Console `bc64.py` keeps working, same CPU/device code | one device implementation for both. The floppy and the recorder gain `insert`/`eject` and the `media_prompts` switch, which is `True` in the console, so its behaviour is unchanged (the existing emulator and e2e suites prove it). `bc64_env.py` gains only the `media_prompts = True` default. The CPU is unchanged; `Bc64` moves to `bc64/bc64_machine.py` and `bc64.py` imports it (3.2) |
-| "How to build and run the web console" section in `docs/01-emulator.md` | new section: run `scripts/make_web.py`, then `python3 -m http.server -d dist/web`; plus the `media_prompts` switch and the keyboard rewind rule |
-
-One deviation to flag: the AC names only `os.bdd`. TextEd and the game are no longer on it
-(they moved to `utils.bdd`). So the design mounts both discs by default, as the console session
-in the README does. This doesn't reinterpret the AC; it is the only way to meet its second item.
-
-## 6. Testing
+## 5. Testing
 
 All of these run on plain CPython in the existing suites. Neither the unit nor the e2e group
 needs a browser.
@@ -538,59 +510,3 @@ needs a browser.
 - **No browser test for now** (owner, 2026-12-09). The page is checked by hand in Chrome
   at step 3. A Playwright smoke in `pages.yml` can be added later; it would stay out of
   `run_tests.py`.
-
-## 7. Delivery plan
-
-| Step | Scope | Exit |
-|---|---|---|
-| 1. Spike (throwaway), #263 | Pyodide in a worker loads `bc64py.zip`, boots `os.bdd` with a hard-coded `ls` | **Done** (branch `ai/spike/263-pyodide-worker`, `spike/web-console/`, not merged). Option A confirmed. Pyodide runs at about 0.5× native (Chromium), rewind output equal, time zone OK (no `TZ` fix), slice and `NeedInput` costs small (section 1) |
-| 2. Python core, #275 #276 #277 | move `Bc64` to `bc64_machine.py` (#275); `media_prompts` switch + `insert`/`eject` in `bc64_io.py` (#276); `bc64_web.py` with `at_prompt()` (#277); `test_web.py` (equivalence, hot swap, prompt detection, rewind guard) | emulator and e2e suites green (console unchanged) |
-| 3. Page MVP, #279 | xterm, key map, status line, Reset/Pause, power-on `os.bdd` + `utils.bdd`, drive panel with swap/eject at the prompt and download | AC 1–3 by hand in Chrome |
-| 4. Build and deploy, #278 #6 | `make_web.py` + tests (#278), `pages.yml` (#6), `docs/01-emulator.md` section, decision record | AC 4–5; site live after the owner turns on Pages |
-| 5. Polish (separate issues) | upload #264, tape deck panel #265, IDBFS persistence #266, mobile line input and screen reader #267, deep links #268, themes #269, crash panel with memory dump #270 | — |
-| 6. Extensions (separate issues) | tool windows (4.7): CPU #271 (adds the snapshot mechanism), memory #272, FDD #273 | — |
-
-#6 is the story; steps 2–4 are split into #275–#279, and #6 itself is the last one (deploy, docs, AC check). Steps 5 and 6 are small follow-ups. The order of all the issues is in [10-web-console-roadmap.md](10-web-console-roadmap.md).
-
-## 8. Risks
-
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Pyodide is slower than estimated (more than 3× native) | `ls` takes over 5 s and TextEd feels sluggish | Measured in the spike (Chrome): about 0.5× native, so 2 times slower, inside the 1.5–3× estimate in section 1; `ls` takes ≈0.9 s. The deferred performance pass in [01-emulator.md](01-emulator.md) (plain-int registers, a bitfield `F`) speeds up the console as well, so a slow web console is a good trigger for it |
-| ~10 MB first download | slow first visit on mobile | progress bar; the CDN caches it; the 1.3 MB of discs is small next to Pyodide |
-| A future device asks the host for input | it would hang or break the rewind in the browser | the rewind guard (section 6); the rule in `docs/01-emulator.md`: only the keyboard may defer, media come from the host |
-| Prompt detection misses a prompt (a future program reads into `0x0dd2`, or bcOS changes `READSTR`) | swaps allowed where they should not be, or not offered | the addresses come from `bcos.map` at build time; `at_prompt()` tests (section 6); `0x0dd2` is in the documented memory map |
-| CDN outage or a blocked CDN | the page doesn't load | pinned versions + SRI; a clear error; vendoring Pyodide into the Pages artifact is a later option (larger artifact, no CDN) |
-| Users lose disc work on reload | frustration | the *changed* marker, a `beforeunload` prompt, *Download*; IDBFS in step 5 |
-| xterm on mobile soft keyboards | poor typing | the line-input bar (4.5) |
-
-## 9. Decisions to record (`docs/specs/memory/design-decisions.md`)
-
-- **New G entry: the web console runs the Python emulator under Pyodide.** It has no second
-  emulator. Browser-only runtime dependencies (Pyodide, xterm.js), pinned and loaded from a CDN,
-  are allowed. The Python toolchain keeps `parsy` as its only dependency (it refines G10).
-- **Emulator rule: media are chosen by the host.** The floppy and the tape recorder have
-  `insert`/`eject`; the `Environment.media_prompts` switch says whether an empty drive or deck
-  prompts for a name (console) or reports empty (web). In the web console media are swapped
-  without a reset, and only at a command prompt (bdos `A>` or bcOS `>`); power-on is always
-  `os.bdd` in A.
-- **Emulator rule: only the keyboard may defer host input**, and it has no device state, so
-  `IN` from port 0 can be retried after `NeedInput` (it complements G8: a device is polled, and
-  the host may defer).
-
-## 10. Owner decisions (2026-12-09)
-
-1. **Loading `Bc64`:** move it into `src/bc64/bc64_machine.py`; `bc64.py` imports it (3.2).
-2. **Deploy trigger:** only on `bc64-v*` tags (and `workflow_dispatch`), so the site matches a
-   release (3.7).
-3. **Web files:** in `src/web/` (3.7).
-4. **Browser smoke:** not now (section 6).
-5. **The switch:** `Environment.media_prompts` (3.2).
-6. **Media swaps:** only at a command prompt, without a restart; power-on is always `os.bdd` in A
-   (3.2, 3.5, 4.4).
-7. **Debug views** (CPU, memory, FDD) are extensions for later (4.7).
-
-8. **Waiting for keys:** option A, the sliced loop with the `IN` rewind (section 2). B stays only
-   as a fallback if the spike finds a Pyodide problem with A.
-9. **Browsers (2026-12-10):** the web console supports only Chrome for now. Firefox and Safari
-   are not measured or tested (sections 6, 7).

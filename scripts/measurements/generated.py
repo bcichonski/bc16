@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Where the generated code goes: bytes per construct in the own functions of BLINK, BASM, BASM2 and texted.
 
-Usage: python3 docs/analysis/07-measurements/generated.py src
+Usage: python3 scripts/measurements/generated.py src
 
 Needs a fully built tree (cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc), because
 it takes the staged sources from src/build/asm/ and the assembly modules from src/bdos/. In a temporary
@@ -13,7 +13,7 @@ files; library functions are left out) by instruction pattern, and prints:
   2. per program the STACKHEAD += adjustments that wrap a call against those that open a { } scope,
      the cs:ci -> ds:di copies before peek, the byte stores of a word constant, and the distribution
      of the variable offsets in variable reads (absolute value below 8 or not, and negative).
-See docs/analysis/07-self-hosted-compiler.md, "Where the generated code goes" and "Appendix: measurements".
+See docs/07-toolchain-design.md, "Where the generated code goes" and "Appendix: measurements".
 """
 import collections
 import glob

@@ -519,7 +519,7 @@ msg:            .db 'Hello!', 0x0a, 0x0d, 0x00
 `bc81asmc --obj file.basm` writes a relocatable object file `file.o` (beside the source) **instead of** the `.btap`.
 The format is BOF v1, a stream of `tag, length, content` records, frozen in design decision
 [G15](specs/memory/design-decisions.md#g15-object-files-are-bof-v1-a-record-stream-whose-layout-is-frozen). The worked
-byte-exact example `HELLO.O` is in [the design page](analysis/07-self-hosted-compiler.md#object-file-format); the
+byte-exact example `HELLO.O` is in [the design page](07-toolchain-design.md#object-file-format); the
 assembler produces exactly those 99 bytes from the matching source. The decisions behind this mode are in
 [A14](specs/memory/design-decisions.md#a14---obj-writes-bof-v1-object-files-names-are-classified-after-a-layout-pass-declarations-in-any-order). The records are written by `src/bof.py`, the module that `blink.py` (#117)
 and `bc --obj` (#121) share. Any error means no `.o` is written (exit status `1`). Without `--obj` nothing changes: every

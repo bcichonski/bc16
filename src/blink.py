@@ -1,6 +1,6 @@
 """blink.py, the bc16 reference linker for BOF v1 objects (#117).
 
-It implements the algorithm BLINK will use (docs/analysis/07-self-hosted-compiler.md, "What the
+It implements the algorithm BLINK uses (docs/07-toolchain-design.md, "What the
 linker does" and "Linker algorithm (BLINK)") on top of `bof.read_records` (G15):
 
 1. the module list starts `RUNTIME`, `NAME`; pass 1 reads every module in order and appends each

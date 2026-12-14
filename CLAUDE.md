@@ -14,10 +14,14 @@ holds its whole stack, and each component has its own `CLAUDE.md` with its speci
 | compiler `bc` (C-like B language) | `src/bc/` | `docs/03-compiler.md` |
 | bcOS ROM monitor | `src/bc81asmc/bcOS/` | `docs/04-bcos.md` |
 | bdos disk OS, utilities, apps, B libraries | `src/bdos/` | `docs/05-bdos.md` |
-| BC64 toolchain on the BC64 (BASM, BLINK, BCC in B; shared modules RDR, PRE, BOFW) | `src/bcc64/` | `docs/06-bcc64.md` |
+| BC64 toolchain on the BC64 (BASM, BLINK, BCC in B; shared modules RDR, PRE, BOFW) | `src/bcc64/` | `docs/06-bcc64.md` (design: `docs/07-toolchain-design.md`) |
+| web console (the emulator in a browser) | `src/web/`, `src/bc64/bc64_web.py`, `scripts/make_web.py` | `docs/01-emulator.md` (design: `docs/08-web-console.md`) |
 
 `docs/0X-*.md` are the detailed reference. Read the relevant page before changing a
-component, and update it in the same change when behaviour changes.
+component, and update it in the same change when behaviour changes. `docs/07-toolchain-design.md` and
+`docs/08-web-console.md` explain the design behind the toolchain and the web console. `docs/analysis/` holds the
+bc64-2 analysis (the next machine generation): a proposal, not a plan of record. The measurement scripts that the
+docs cite are in `scripts/measurements/` (run after a build; not part of any test suite).
 
 **Standing design decisions** (the ABI, memory map, register convention, error codes, and
 per-component conventions) are recorded in `docs/specs/memory/design-decisions.md`. Follow
