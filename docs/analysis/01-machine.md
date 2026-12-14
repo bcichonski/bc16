@@ -72,13 +72,13 @@ continue it, so **one new pair fits the pattern: `BS:BI` (`A`/`6`), "base"**. Th
 
 | # | Instruction | Encoding (sketch) | Replaces | Payoff |
 |---|---|---|---|---|
-| 1 | new pair **`BS:BI`** (`bsbi`) usable everywhere a pair is: `mov`, the 16-bit ALU, `psh`/`pop`, `#bsbi` | register numbers `A`, `6` | — | the frame pointer for 2–4; a third address pair for library code |
+| 1 | new pair **`BS:BI`** (`bsbi`): `BS` and `BI` are ordinary 8-bit registers wherever a register number is accepted (`mov`, `psh`/`pop`, which address one register); 16-bit ALU forms on `bsbi` need **new encodings**, because the register-register ALU forms imply the second pair (`csci` ↔ `dsdi`) | register numbers `A`, `6`; new `5F` group for the pair forms | — | the frame pointer for 2–4; a third address pair for library code |
 | 2 | **frame-relative load and store**: `ldb a, [bsbi±d]`, `ldw csci, [bsbi±d]`, `stb [bsbi±d], a`, `stw [bsbi±d], csci` (also `dsdi`) with an 8-bit sign-magnitude displacement (G5) | `E3`–`E6` + register nibble + `d` (3 bytes) | the 3-byte call of a C21 short entry or the 5-byte `mov a, off` + `cal :stackvar8*`, about 30 executed instructions per access | **the big one.** Variable access becomes one instruction. Size: 0–2 bytes saved per access; speed: an estimated 2–4× on compiled code (see [Measure first](#measure-first)) |
-| 3 | **`enter n` / `leave n`**: `psh bsbi`; `bsbi ← stackhead`; `stackhead += n` and the reverse | `E7` + `n` | the prologue and epilogue moves of ABI v2 (`mov a, n` + `cal :stackheadrll8`) | frame moves were 19 % of generated code before #211; after #211 they are once per function, so this is mostly speed. Needs the software stack head in a register or a fixed cell the CPU knows; see the ABI note below |
+| 3 | **`enter n` / `leave n`** (later, only if the prototype shows prologues matter) | `E7` + `n` | the prologue and epilogue moves of ABI v2 (`mov a, n` + `cal :stackheadrll8`) | after #211 the frame moves once per function, so this is mostly speed. `ENTER`/`LEAVE` in the IR also wrap nested argument lists, and the stack-head cell is per program (see the ABI note below), so this is **not** in the first step |
 | 4 | **16-bit load/store through a pair**: `ldw csci, #dsdi`, `stw #dsdi, csci` (big-endian, G6), optionally with post-increment | `E8`/`E9` | `peek16` / `poke16` calls (4–6 instructions + call) | every `#p`, every word poke, and the runtime itself |
 | 5 | **non-destructive compare**: `cmp csci, dsdi` and `cmp csci, imm16` setting `Z C N O` like `sub` | `5F C_` group | `eq16`/`gt16` helpers or `psh`/`sub`/`pop` sequences | C22 already branches on flags; this removes the save/restore around it |
-| 6 | **signed support**: `sar` (arithmetic shift right) on `A` and on pairs, `sxt csci` (sign-extend `ci` into `cs`), and the signed conditions `lt`/`ge` (`N xor O`) for `jmr`/`jrx` | `5F D_`, `EA` | nothing today: B has no signed numbers (#25) | prerequisite for signed `int` in B ([06-language.md](06-language.md)) |
-| 7 | **block copy and fill**: `cpy` (`csci` → `dsdi`, count in `bsbi`), `fil` (`a` into `dsdi`, count in `bsbi`) | `EB`, `EC` | `mfill`, `mem_xcpy` loops in bcOS and `memcpy` in `std` | screen scrolling, buffers, the linker's copy loops |
+| 6 | **signed support**: `sar` (arithmetic shift right) on `A` and on pairs, `sxt csci` (sign-extend `ci` into `cs`), and signed branches `lt`/`ge`/`le`/`gt` (from `N xor O` and `Z`) as a **new branch form**: the condition field of `jmp`/`jmr`/`jrx` is full (eight conditions and the mode bit) | `5F D_`, `EA` + condition + offset | nothing today: B has no signed numbers (#25) | prerequisite for signed `int` in B ([06-language.md](06-language.md)) |
+| 7 | **block copy and fill**: `cpy` (`csci` → `dsdi`), `fil` (`a` into `dsdi`), with the count as an **explicit operand** (an immediate or a pair named in the instruction, never `bsbi` implicitly, so a live frame base survives) | `EB`, `EC` + count | `mfill`, `mem_xcpy` loops in bcOS and `memcpy` in `std` | screen scrolling, buffers, the linker's copy loops |
 | 8 | **`brk`**: a one-byte trap that calls a vector in a fixed cell (like a `cal` through RAM) | `E0` | `KIL` for breakpoints (the machine stops) | an on-machine debugger ([07-tools-and-games.md](07-tools-and-games.md)); the host debugger uses it too |
 | 9 | **`bank` helpers** (only with banking): none needed; banking is a port (below) | — | — | — |
 
@@ -93,26 +93,38 @@ Not proposed:
 - **Dropping the tagged stack.** It costs a byte per push and call and makes `ret` slower, but programs (and the
   `psh lo; psh hi; ret` indirect jump) depend on it. Keep it.
 
-### What the ABI becomes (ABI v3)
+### The ABI: a prototype under ABI v2 first, ABI v3 only if it pays
 
-The B ABI (G16, version 2) keeps the software stack head in the RAM cell `sys_stackhead`; the callee moves it by its
-frame size. With the bc8184:
+The B ABI (G16, version 2) keeps the software stack head in a RAM cell `sys_stackhead`; the callee moves it by its frame
+size, and BCC2 emits every variable offset relative to the **current** stack head (shifted by k while a nested argument
+list is wrapped in `ENTER k` / `LEAVE k`). Three facts limit what a new CPU can assume:
 
-- `bsbi` holds the **frame base** of the running function. `enter F` saves the caller's `bsbi` on the CPU stack, sets
-  `bsbi` to the current stack head and moves the stack head by F; `leave` undoes it.
-- Locals and parameters are `[bsbi + d]`; arguments for a call are stored at `[bsbi + F + n]` (past the frame), as
-  ABI v2 stores them at `sys_stackhead + n`.
-- Whether the stack head itself moves into a register (fast, but a register is lost) or stays in `sys_stackhead`
-  (compatible with every assembly module and with the bdio stub, D13) is the open design point. Recommendation: keep
-  `sys_stackhead` in RAM, so ABI v2 assembly modules keep working, and let `enter`/`leave` read and write that cell
-  through a fixed address the CPU is told once (a "stack-head pointer" set by `mov` into a CPU control cell). If that
-  is too clever, `enter`/`leave` are dropped and only #2 and #4 are done: they carry most of the payoff.
-- ABI v3 objects are marked (a BOF version or a header flag) so the linker refuses to mix v2 and v3 B code; assembly
-  modules that only use the documented argument layout stay compatible.
+- `ENTER`/`LEAVE` in the IR mean two things: the function's frame and the temporary space around a nested call;
+- the stack-head cell is **per program**: the program's entry stub sets up its own, the bdio stub (D13) marshals arguments
+  into the kernel's, and the fatal escape (D19) restores the kernel's cell and the CPU stack pointer;
+- callers may lose every register across a call (G16).
+
+So the first step is a **prototype under the existing ABI**: `bsbi` **mirrors** the current stack head. The runtime routine
+that moves the stack head (`stackheadrll8` and its entries) also loads `bsbi`; a variable access becomes `ldw csci,
+[bsbi + d]` with the offset BCC2 already emits; nothing in BCC2 or the IR changes. Rules the prototype must state and
+test together (recursion, nested arguments, bdio calls, fatal recovery, long offsets beyond ±127 that fall back to the
+runtime call):
+
+- `bsbi` is **preserved** across calls (a new callee-saved rule): code that moves the stack head restores `bsbi` with it;
+  assembly modules that never touch `BS`/`BI` comply automatically;
+- the bdio stub sets `bsbi` for the kernel's cell on entry and restores the caller's on return; the fatal escape restores
+  it with the kernel cell;
+- the return value in `csci` is untouched by any of it.
+
+Only if the profile after the prototype shows that the prologues, epilogues and argument stores still matter does an
+**ABI v3** follow (a frame base distinct from the stack head, `enter`/`leave`, separate IR ops for frame entry and for
+temporary adjustment). ABI v3 objects would then be marked (a BOF version or header field, see
+[04-basm.md](04-basm.md)) so that no linker mixes v2 and v3 B code.
 
 ### Measure first
 
-The estimate "2–4× faster compiled code" is a guess from one routine. Before any instruction is fixed, measure where the
+The estimate "2–4× faster compiled code" is a guess from one routine, and it is about **guest instructions**, not about
+host time: the emulator's own speed is a separate number ([02-emulator.md](02-emulator.md#1-a-performance-pass-prerequisite)). Before any instruction is fixed, measure where the
 time goes: run BCC, BCC2 and BCC3 on `texted.b` (362 M instructions) and BLINK on a big link with a profiling emulator
 that counts executed instructions per routine (the `.map` files name them). The answer decides the order of #2–#7 and is
 the baseline every later step is compared against. This is step 1 of the CPU phase in [08-roadmap.md](08-roadmap.md).
@@ -129,20 +141,20 @@ parameter of the machine profile).
 
 | Option | Pros | Cons |
 |---|---|---|
-| **A. One 16 KB window at `0x8000`** (recommended) | user programs keep `0x6000`; the stack at the top is never banked; simple to reason about | a program bigger than 8 KB below the window must not be banked out from under itself: the linker places banked data, not code |
+| **A. One 16 KB window at `0x8000`, opt-in** (recommended) | user programs keep `0x6000`; page 0 is today's RAM, so a program that never touches the port is unaffected | the window lies **inside** the user area: a program over 8 KB, its B stack (growing from the image end), BLINK's tables and any buffer passed to bdos can sit in it. A program that banks needs a linker layout with a hole at `0x8000–0xbfff`, bounded stacks, resident trampolines, and a rule that bdos and DMA never see a window address; bdos restores page 0 on a fatal exit |
 | B. Four 16 KB slots, each mappable (MMU) | flexible; bdos could live in a bank | every call across banks needs trampolines; much harder for B code |
 | C. A RAM disc only (memory behind a port, read and written by DMA like the floppy) | no change to the memory map at all; bdos drive `M:` is a few dozen lines | data only; programs cannot run from it directly |
 
-Option C is a good first step even if A follows: it reuses the floppy's DMA model, and a RAM disc makes the toolchain
+Option C is a good first step even if A follows, and it has none of A's layout problems: it reuses the floppy's DMA model, and a RAM disc makes the toolchain
 much faster (the compiler's `.TOK` and `.IR` never touch a floppy). Option A then gives TextEd and the compiler large
 in-memory tables, overlays without disc access and video memory (below).
 
-**ROM.** bcOS has 71 bytes of headroom. A banked ROM page (bcOS 2.0 code in a 16 KB ROM page, a small resident part at
-`0x0000` keeping `os_metacall`, `os_metatab` and slot `0x37`) is how a bigger bcOS fits without moving bdos. It is only
-needed if bcOS gains real features (the terminal driver, a monitor disassembler); see
-[03-bcos-bdos.md](03-bcos-bdos.md#bcos-20).
+**ROM.** bcOS has 71 bytes of headroom. A banked ROM page would let bcOS grow without moving bdos, but there is no
+good place to map it: the only window is in the user area, so mapping ROM there during a system call could hide the
+caller's own buffer. Until a clean answer exists (a second, small window below `0x0d80` is too small to be useful),
+bcOS features go to bdos and libraries instead (O1); see [03-bcos-bdos.md](03-bcos-bdos.md#bcos-20).
 
-**Write protection.** #36 (optional ROM write protection) becomes natural with a ROM page: the page is read-only.
+**Write protection.** #36 (optional ROM write protection) would become natural with a ROM page, if one ever comes: the page is read-only.
 
 ## Devices
 
@@ -151,14 +163,18 @@ is by payoff.
 
 ### 1. Keyboard v2 (port `0x0` + a status port)
 
-- **Status without blocking.** A new status port (or a status command on a new port, say `0x9`) returns "key available"
-  and the next key without consuming it. `IN` on port `0x0` keeps blocking exactly as today, so bcOS's `READSTR` and every
-  bc64 program are unchanged.
-- **Extended keys.** Arrows, Home/End, PgUp/PgDn, Insert/Delete, F1–F10 and Ctrl combinations arrive as single codes
-  `0x80`–`0x9f` (today the console passes raw escape sequences and the web console drops them).
-- **Web console:** a status read never defers, so it needs no rewind; the blocking read keeps the E19 rewind. A program
-  that busy-polls the status burns emulator time, so the tick port (below) should offer "wait for the next tick" for
-  idle loops.
+- **A separate, non-blocking API.** A new port (say `0x9`) has a status read ("key available") and a **consume** read
+  that returns the next key or an unambiguous "none" (`0x00`). `IN` on port `0x0` keeps blocking exactly as today, so
+  bcOS's `READSTR` and every bc64 program are unchanged.
+- **Extended keys only through the new API.** Arrows, Home/End, PgUp/PgDn, Insert/Delete, F1–F10 and Ctrl combinations
+  arrive as single codes `0x80`–`0x9f` on port `0x9`; the legacy port `0x0` keeps receiving only the ASCII it receives
+  today (an extended key is dropped there), so old programs see no new bytes. One queue feeds both ports; the routing rule
+  (which events each port sees) is part of the device contract.
+- **Host decoding** of escape sequences (console) and key events (web) into the codes must handle fragmented sequences,
+  paste, key repeat and queue overflow; the tests cover each.
+- **Web console:** a status or consume read never defers, so it needs no rewind; the blocking read keeps the E19 rewind.
+- **Acceptance:** a small editor viewport and a timed grid demo, before the full editor and the file manager are
+  committed to.
 
 This is the smallest change with the largest effect: real-time games and a full-screen editor both need it.
 
@@ -167,8 +183,11 @@ This is the smallest change with the largest effect: real-time games and a full-
 There are two ways to get a screen, and they are not exclusive.
 
 **Terminal mode (recommended first).** The printer port already passes every byte to the host terminal, and both hosts
-are real terminals: the console's terminal and xterm.js in the browser both understand escape sequences. Defining a small,
-documented control-code set for port `0x1` gives the BC64 a cursor-addressable 80 × 25 screen almost for free:
+are real terminals: the console's terminal and xterm.js in the browser both understand escape sequences. A small,
+documented control-code set gives the BC64 a cursor-addressable 80 × 25 screen cheaply. The mode is **switched
+explicitly, never guessed from the byte stream**: a display command port (`0xa`, later shared with the video card) selects
+*paper* (today's behaviour, the default) or *screen* (fixed 80 × 25 guest geometry), and only in screen mode are the
+codes below interpreted:
 
 | Code | Meaning |
 |---|---|
@@ -179,14 +198,14 @@ documented control-code set for port `0x1` gives the BC64 a cursor-addressable 8
 | `ESC c n` | colour n (8 colours, optional) |
 | `ESC x` / `ESC y` | cursor off / on |
 
-- The emulator translates the set to the host's ANSI sequences, so the machine's contract is the small set, not the
-  host's. The e2e goldens stay byte streams.
+- The emulator keeps **one guest screen model** (80 × 25 cells with attributes) and renders it to the host (ANSI in the
+  console, xterm.js in the browser), so the machine's contract is the small set, not the host's. The transcript goldens
+  stay byte streams; screen-mode programs also get cell-and-attribute goldens, and the web console gets a test for
+  entering and leaving screen mode (the paper view's own scrollback must not leak into the screen).
 - bcOS 1.x print routines need no change: they already pass bytes through. A B library `term.h` (`cls`, `gotoxy`,
-  `inverse`) is enough for the first full-screen programs; bcOS 2.0 can absorb it later.
-- The web console's "paper" view becomes a "screen" view when the first control code arrives (or by a machine
-  profile setting).
-- Status: the printer's status byte gains a "terminal" bit and the screen size, so a program can tell a printer from a
-  screen.
+  `inverse`) is enough for the first full-screen programs.
+- The display command port reports the current mode and the geometry, so a program can tell paper from a screen and
+  fall back to line output.
 
 **Video card (later).** A display controller in the style of the period's video chips: its **own video memory**
 (16 KB), reached through ports and by DMA from main memory, so it costs no address space:
@@ -195,7 +214,10 @@ documented control-code set for port `0x1` gives the BC64 a cursor-addressable 8
   classic way to do game graphics in text mode);
 - a tile-and-sprite mode (for example 32 × 24 tiles of 8 × 8 pixels, 16–32 sprites) for games;
 - optionally a bitmap mode (for example 256 × 192 monochrome, 6 KB);
-- a "frame done" status bit (the vertical blank, polled).
+- a "frame done" status bit (the vertical blank, polled) and a defined frame latch (what a write during a frame shows);
+- DMA from main memory with defined behaviour when the source is in the bank window.
+
+Before sprites, a text or tile demo sets the budget for VRAM, transfer bandwidth and rendering cost in both front ends.
 
 The video card is a large piece of work in the emulator (rendering, two front ends) and in the software (a driver, a
 library, tools). It is worth it only after terminal mode exists and games show they need pixels. In the console front
@@ -204,10 +226,12 @@ end it can render to the terminal in text mode only; graphics modes are a web co
 
 ### 3. Timer (port `0x3` extension or a new port)
 
-The RTC has seconds resolution. Games and tools need a tick: a 16-bit counter of 1/50 s (or milliseconds), and a "wait
-for next tick" command that the emulator can implement without spinning (in the web console the worker can sleep).
-The counter is driven by *emulated* time (instructions executed), not host time, so runs stay deterministic: a test run
-gives the same ticks every time. The clock itself stays host time.
+The RTC has seconds resolution. Games and tools need a tick: a **readable** 16-bit counter of 1/50 s (or
+milliseconds). It is driven by *emulated* time (instructions executed), not host time, so a run gives the same ticks
+under any slice size and on any host; the clock itself stays host time. Programs wait by polling the counter. A "wait for
+the next tick" command is **not** in the first step: it would make the machine sleep, and only the keyboard may defer
+(E19). If idle CPU use in the browser later justifies one, it needs an explicit yield with a defined virtual-time advance,
+designed as its own device rule.
 
 ### 4. Serial port and networking
 
@@ -219,7 +243,13 @@ gives the same ticks every time. The clock itself stays host time.
   (for tests), or in the web console a `BroadcastChannel` between two tabs (two machines in two tabs, no server) or a
   WebSocket to a relay;
 - the speed is limited by emulated time (for example 9,600 baud = 960 bytes per emulated second), so programs see
-  realistic timing.
+  realistic timing;
+- **deterministic arrival**: the host side timestamps every incoming byte in emulated time and the device releases it at
+  that time, so what the guest sees does not depend on the web worker's wall-time slice sizes; a recorded session can be
+  replayed in tests. The contract also specifies FIFO overflow (bytes dropped and an overrun flag), transmit
+  backpressure and disconnects;
+- a **loopback** (the port wired to itself, or two machines in one process) proves a file transfer before any live
+  transport is built.
 
 On top of that, in software ([03-bcos-bdos.md](03-bcos-bdos.md), [07-tools-and-games.md](07-tools-and-games.md)): a
 terminal program, file transfer between machines (an XMODEM-like protocol), chat, a two-player game.
@@ -260,19 +290,21 @@ addressing, which the hard disc needs anyway.
 | `0x6` | — | memory banking / RAM disc |
 | `0x7` | — | serial port |
 | `0x8` | floppy | unchanged |
-| `0x9` | — | keyboard status and extended keys |
-| `0xa`, `0xb` | — | video card (command, data) |
+| `0x9` | — | keyboard status, non-blocking consume, extended keys |
+| `0xa` | — | display command: paper / screen mode, geometry (later also the video card's command port) |
+| `0xb` | — | video card data |
 | `0xc` | — | sound |
 | `0xd` | — | hard disc |
 | `0xe`, `0xf` | — | free (an emulator "debug" port for tests could go here) |
 
 ## Summary: what to build, in order
 
-1. Keyboard status and extended keys; terminal control codes on port `0x1`; the tick timer. Small, compatible, and they
-   unlock full-screen tools and real-time games.
-2. The bc8184: profile first, then `bsbi`, frame-relative load/store and 16-bit load/store through a pair; then compare,
-   signed support, block ops, `brk`; `enter`/`leave` only if the ABI question has a clean answer.
-3. A RAM disc, then the bank window (and the name BC128).
+1. Keyboard status and extended keys; the explicit screen mode with terminal control codes; the readable tick counter.
+   Small, compatible, and they unlock full-screen tools and real-time games.
+2. The bc8184: profile first, then a prototype of `bsbi` mirroring the stack head with frame-relative and pair-indirect
+   loads and stores under ABI v2; then compare, signed support, block ops, `brk`; ABI v3 and `enter`/`leave` only if the
+   profile after the prototype asks for them.
+3. A RAM disc; the bank window later and opt-in, proven first with one data-heavy program (and then the name BC128).
 4. The serial port with machine-to-machine links.
 5. The video card and sound, when games ask for them.
 6. A hard disc, together with bdos 2.0's catalog v2.

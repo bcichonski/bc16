@@ -38,7 +38,13 @@ fast and still run the machine at a fixed emulated speed when the user wants (se
 
 ### 1. A performance pass (prerequisite)
 
-Target: **5–10× natively** (2.5–5 M instructions/s), without changing the public classes the tests use.
+Target: **a stretch goal of 5–10× natively** (2.5–5 M instructions/s), without changing the public classes the tests
+use. The browser (Pyodide, about half the native speed) is measured separately, and neither number gates any later phase:
+the screen and the CPU work start without it. Every measurement records, for the same workloads (the `texted.b`
+compile, the `BDOS.SYS` link, a game loop), the **guest instructions**, the native and browser **wall time** and the
+input latency, so that a gain in the emulator is never confused with a gain from the bc8184 (which saves guest
+instructions). Changes to the fetch path are tested against PC wrap at `0xffff`, faults and the keyboard rewind, not only
+the transcripts.
 
 | Change | Expected gain | Risk |
 |---|---|---|
@@ -76,20 +82,21 @@ Each new device follows E2 (host access only through `Environment`) and E5 (expl
 
 | Device | Console front end | Scripted / headless (tests) | Web console |
 |---|---|---|---|
-| keyboard status, extended keys | raw `getch` + a non-blocking check (`select` on POSIX, `msvcrt.kbhit` on Windows); escape sequences decoded to `0x80`–`0x9f` | keys from the script; "no key" when the script has a pause marker | xterm `onData`; arrows mapped instead of dropped |
-| terminal control codes on `0x1` | translated to ANSI and written to the terminal | written to `--output` as the raw machine bytes, so goldens stay stable; an optional `--screen` dump renders the final 80 × 25 screen as text for tests | passed to xterm.js (which understands ANSI) after the same translation |
-| tick timer | counted from emulated instructions, never from the host clock | same: deterministic | same; "wait for tick" lets the worker sleep |
-| serial port | TCP (listen/connect), a named pipe, or a file | a file or an in-process loopback | `BroadcastChannel` between tabs, or a WebSocket relay |
+| keyboard status, extended keys (port `0x9`) | raw `getch` + a non-blocking check (`select` on POSIX, `msvcrt.kbhit` on Windows); escape sequences decoded to `0x80`–`0x9f`, including fragmented ones | keys from the script with **timestamps in emulated instructions**, so a timed test is reproducible; "no key" between them | xterm `onData`; arrows mapped instead of dropped; paste and key repeat feed the same queue |
+| screen mode (display port `0xa`) and its control codes | one guest screen model (80 × 25 cells and attributes) rendered as ANSI | in paper mode `--output` is the raw machine bytes as today; in screen mode a `--screen` dump renders the cells and attributes for cell goldens | the paper view (with its own scrollback) switches to a fixed 80 × 25 screen and back; a browser test covers both switches |
+| tick timer | a readable counter from emulated instructions, never from the host clock | same: deterministic | same: identical under any slice size |
+| serial port | TCP (listen/connect), a named pipe, or a file | an in-process loopback and replay of a recorded session | `BroadcastChannel` between tabs, or a WebSocket relay; incoming bytes are timestamped in emulated time, so slice sizes do not change what the guest sees |
 | RAM disc / banks | memory only | memory only; an option to load and dump images | memory; download like a disc |
 | video card | text mode in the terminal; graphics modes not shown (or a PNG screenshot option) | `--screen` dump and PNG snapshots for golden tests | `<canvas>` next to or instead of xterm |
 | sound | bell or silent | silent; the tone commands can be logged | Web Audio |
 
 Two rules keep the web console working (E19): only the blocking keyboard `IN` may defer; every new device must answer
-synchronously. The serial port's receive side is a FIFO filled by the host between slices, never a blocking read.
+synchronously. Hence no "wait for tick" instruction in the first step: a program polls the counter. The serial port's
+receive side is a FIFO filled by the host, each byte released at its emulated arrival time, never a blocking read.
 
 ### 4. Speed control
 
-With a 5–10× faster emulator the machine can run too fast to feel like an 8-bit machine, and games written on one
+With a faster emulator the machine can run too fast to feel like an 8-bit machine, and games written on one
 host behave differently on another. Proposal:
 
 - an emulated clock rate (for example 0.5 M "instructions per emulated second") that drives the tick timer and the

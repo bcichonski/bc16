@@ -79,9 +79,11 @@ They live in the repository, not on the discs:
 | games with sound | the sound device | optional |
 
 At about 0.5 M instructions/s, a game running at 20 frames per second has about 25,000 instructions per frame. That is
-plenty for a character-cell game that redraws only what changed, if the inner loop is assembly or bc8184-compiled B; it is
+plenty for a character-cell game that redraws only what changed, if the inner loop is assembly (on the bc8183) or
+bc8184-compiled B; it is
 not enough to redraw 2,000 characters every frame through the printer port byte by byte (each byte is an `OUT` plus
-escape sequences). Games therefore move only what moves, and the video card (with its own memory and DMA) is the answer
+escape sequences). The first real-time game (phase 2) is therefore written with an assembly inner loop on the bc8183,
+and it publishes a measured frame budget on both hosts. Games move only what moves, and the video card (with its own memory and DMA) is the answer
 for anything busier.
 
 ### Proposed games, in order

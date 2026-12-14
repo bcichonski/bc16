@@ -53,7 +53,11 @@ Only what fits in 71 bytes, or what frees bytes first:
   `mfill` and `mem_xcpy` shrink by a third or more;
 - nothing else. The terminal library and the keyboard-status call live in a B library (`term.h`, below) until bcOS 2.0.
 
-### With a ROM page (bcOS 2.0, needs banking)
+### With a ROM page (bcOS 2.0, needs banking): on hold
+
+*On hold after the critique ([09-critique.md](09-critique.md), C3): the only bank window lies in the user area, so mapping
+ROM there during a system call can hide the caller's own buffer. The section stays as the idea; until a clean mapping
+exists, its features go to bdos and libraries (O1).*
 
 A resident part at `0x0000` keeps the ABI: the start vector, `os_metacall` (`0x0008`), `os_metatab` (`0x000c`), slot `0x37`
 (`0x007a`) and `os_vartab` (`0x007c`), all asserted as today (G18). The table's slots point into a 16 KB ROM page that
@@ -85,6 +89,9 @@ than once. Group them:
 
 ### 1. Process: chaining, scripts, redirection
 
+- **Return codes and cleanup first.** Today `bdio_run` zeroes `CS:CI` on a normal return (it clears the fatal record), so
+  `main`'s value is lost. The first chaining step keeps the value as the error level and defines success, failure and
+  fatal cleanup (a fatal drops the rest of a chain and any open redirect). Chaining and scripts build on that.
 - **`bdio_chain(Pcmdline)`** (#132, design in [07-toolchain-design.md](../07-toolchain-design.md#programs-bigger-than-memory)):
   a program stores the next command line and returns; the shell runs it as if it had been typed. `bcc hello` then runs
   `bcc2`, `bcc3` and `blink`. The buffer can hold several commands separated by `;`.
@@ -92,10 +99,11 @@ than once. Group them:
   `pause` and `if errorlevel n` (the last program's return value). Build scripts for the toolchain and `autoexec.bat` at
   boot come with it.
 - **Output redirection** (`prog > file`, `prog >> file`): bdos already redirects bcOS slot `0x14` while a program runs
-  (D19); it can redirect the print slots the same way and send the bytes to a write handle. Input redirection
-  (`prog < file`) through `READSTR`'s slot the same way. **Pipes** (`a | b`) are then the MS-DOS kind: run `a > tmp`, then
+  (D19); it can redirect the print slots the same way and send the bytes to a write handle. This catches only output
+  that goes through the slots: bcOS's own print helpers write to the port directly, so the design states which output is
+  redirected (the slot calls, which B's `printf` and the bdos libraries use) and which is not. Input redirection
+  (`prog < file`) through `READSTR`'s slot the same way, with a defined end of file (an empty line and a flag). **Pipes** (`a | b`) are then the MS-DOS kind: run `a > tmp`, then
   `b < tmp`, then delete `tmp`. No multitasking needed.
-- **Return codes**: `main`'s return value is kept as the error level (programs already return a value in `csci`).
 
 ### 2. Files and handles
 
@@ -118,16 +126,23 @@ Designed once (#39, #40, #42 together), as the old analysis recommended:
 |---|---|---|
 | start | track (1) + sector (1) | linear sector number (2) |
 | length | sectors (1): ≤ 32,640 B | sectors (2) + bytes in the last sector (1): exact byte length, files up to the disc size |
+| catalog size | 31 sectors, 248 entries | 62 sectors to keep 248 entries (31 sectors would hold only 124) |
 | name | 8 + 3 | 8 + 3 |
 | attributes | `SRWX` (1) | `SRWX` + hidden + archive (1) |
 | dates | — | created and modified, from the RTC (2 × 4: date and minutes) |
 | load address | — | 2 (0 = `0x6000`, #42) |
 | owner / directory | — | user area (1), for later |
 
-- The **disc signature** (`BD 05 01 01`) gains a version, bdos reads v1 and v2, and a utility converts v1 discs in place.
+- The **disc signature** (`BD 05 01 01`) gains a version. bdos 2.0 reads and writes v2; reading v1 (to copy files off)
+  and booting v1 discs are separate, smaller promises. A full v1 disc does not always fit a v2 layout in place, so the
+  converter writes a **new image** (`ftool` on the host first, a utility on the machine later) and never converts in place.
   `ftool mkdisc` writes either (by manifest), so the release can ship both during the transition.
-- **Linear sectors** in the boot loader and bdio (#40): only the floppy call converts to track/sector. The boot loader has
-  no spare byte (128 of 128), so it must shrink first (read `BDOS.SYS`'s real length, #45).
+- **Boot.** The boot loader is 128 of 128 bytes and loads a fixed sector range (`0x20`–`0xbf`). It cannot also parse a
+  catalog to find an exact length; the design needs a **bounded boot descriptor** (a few bytes at a fixed place: first
+  sector and count of `BDOS.SYS`) or a second-stage loader, and load ranges are validated against the memory map.
+- **Linear sectors** in the boot loader and bdio (#40): only the floppy call converts to track/sector.
+- A **load address** places a linked image; it is not relocation, which stays a separate feature (as in the earlier
+  decision on #42).
 - **Programs bigger than 32 KB on disc** are possible with v2, but user memory is still 40 KB, so overlays are still the
   answer above that (see BLINK in [05-bcc.md](05-bcc.md)).
 - **Exact byte lengths** remove the "trailing garbage in the last sector" handling every text reader has today.
@@ -183,7 +198,7 @@ and `BDOS.SYS` to a disc, as `format` does today). The full list with the apps i
 | bdos 2.0 | catalog v2 + linear sectors + load addresses (#39, #40, #42), RAM disc `M:`, converter | the RAM disc / banks |
 | bdos 2.1 | hard disc, user areas | the hard disc |
 | bcOS 1.3 | version call (#35) and bytes freed by the bc8184 | bc8184 |
-| bcOS 2.0 | ROM page: console driver, error texts, `b`, disassembler, `brk` handler | banking |
+| bcOS 2.0 (on hold) | ROM page: console driver, error texts, `b`, disassembler, `brk` handler | banking and a clean mapping (critique C3) |
 
 ## Risks
 

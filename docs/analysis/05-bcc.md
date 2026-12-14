@@ -35,8 +35,8 @@ bc64-2:
 
 | Option | How | Cost | Verdict |
 |---|---|---|---|
-| A. Keep both, byte-identical (today) | every change in `bc` first, then BCC*; identity tests over the corpus | ×2 implementation, ×1 risk | **keep for the bc8184 code generation and B 1.6** |
-| B. BCC becomes the reference; `bc` is retired to a bootstrap | the host runs BCC under a fast emulator to build everything | needs the emulator performance pass; host builds get slower | revisit when the emulator is 5–10× faster ([02-emulator.md](02-emulator.md)) |
+| A. Keep both, byte-identical (today) | every change in `bc` first, then BCC*; identity tests over the corpus (IR and objects) | ×2 implementation plus the coordination across three passes and the formats; in return the strongest regression test the project has | **keep through the bc8184 experiment and B 1.6/1.7**; add execution tests (the program runs and prints the right thing) and tests that a mixed-target link is refused |
+| B. BCC becomes the reference; `bc` is retired to a bootstrap | the host runs BCC under the emulator to build everything | host builds get slower; needs a reproducible clean rebuild from a pinned bootstrap | revisit only after a clean rebuild with a pinned bootstrap works and its turnaround is measured ([02-emulator.md](02-emulator.md)) |
 | C. Host-only features | `bc` gains features BCC never sees (like `--asm-extensions`, C18) | ×1, but the BC64 cannot build that code | only for host conveniences, never for the language |
 
 The recommendation is A, with B as the long-term direction once the emulator is fast: it is the classic bootstrap
@@ -58,21 +58,25 @@ The recommendation is A, with B as the long-term direction once the emulator is 
 - **A build script**: a `.BAT` that compiles and links a multi-module project (`make`-like dependency checks need file
   dates, catalog v2).
 
-### 2. Code generation for the bc8184 (ABI v3)
+### 2. Code generation for the bc8184
 
-The big change, after the CPU exists ([01-machine.md](01-machine.md#what-the-abi-becomes-abi-v3)):
+The big change, after the CPU exists. It starts as a **prototype under ABI v2** in which `bsbi` mirrors the current stack
+head, so BCC2's offsets and the IR stay as they are; ABI v3 follows only if the profile asks for it
+([01-machine.md](01-machine.md#the-abi-a-prototype-under-abi-v2-first-abi-v3-only-if-it-pays)):
 
 | Today (ABI v2) | With the bc8184 |
 |---|---|
 | variable read: `cal :vg16_m2` (3 B, short entry, C21) or `mov a, off` + `cal :stackvar8gt16` (5 B); about 30 instructions executed | `ldw csci, [bsbi-2]` (3 B), one instruction |
 | variable write: `cal :vs16_*` or `mov a, off` + `cal :stackvar8st16` | `stw [bsbi-2], csci` (3 B) |
-| prologue / epilogue: `mov a, F` + `cal :stackheadrll8` and the reverse | `enter F` / `leave` (2 B each), or the C21-style calls kept if `enter`/`leave` are not built |
+| prologue / epilogue: `mov a, F` + `cal :stackheadrll8` and the reverse | unchanged in the prototype (the runtime routine also loads `bsbi`); `enter`/`leave` only with ABI v3, as separate IR ops for a frame and for the temporary space around nested arguments, since `ENTER`/`LEAVE` mean both today |
 | `#p` and `peek16`/`poke16` calls | `ldw csci, #dsdi` / `stw #dsdi, csci` |
 | compares through `eq16`/`gt16` or `sub` + flags | `cmp csci, dsdi` / `cmp csci, imm16` and a flag branch (C22) |
 | `memcpy`, string copies | `cpy`, `fil` |
 
-- **Where it lands:** `bc_ast.py`'s templates (host) and BCC3's templates (B). BCC2 and the `.IR` do not change: the IR
-  ops (`LDVB`, `LDVW`, `STVB`, `STVW`, `ENTER`, `LEAVE`, `DEREF`, …) already say *what* to do; BCC3 picks the bytes. This is
+- **Where it lands:** `bc_ast.py`'s templates (host), BCC3's templates (B) and the runtime. In the prototype BCC2 and
+  the `.IR` do not change: the IR ops (`LDVB`, `LDVW`, `STVB`, `STVW`, `DEREF`, …) already say *what* to do and carry
+  offsets from the current stack head, which `bsbi` mirrors; BCC3 picks the bytes. Offsets beyond the 8-bit displacement
+  fall back to the runtime call. This is
   the payoff of the IR design: one pass changes, the oracle (`bc --ir`) stays as it is.
 - **Selected by a flag** (`bc --cpu bc8184`, a `CPU` record from the IR into the object) so bc64 builds stay possible.
 - **The runtime** (`runtime.basm`) gets a bc8184 variant (with `.if`, [04-basm.md](04-basm.md#3-conditional-assembly-and-macros)),

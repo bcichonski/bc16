@@ -43,12 +43,12 @@ have paid off:
 |---|---|---|---|
 | **B 1.6** | `break`, `continue` | trivial in the IR (jumps to the loop's labels); needed by everything after | small |
 | | `for (init; cond; step)` | sugar over `while`; no new IR op | small |
-| | indexing `p[i]` | byte pointers read a byte, word pointers a word (needs pointer types, below); sugar for `peek`/`poke` with the scale | medium |
 | | escapes in strings and chars: `\n` (the machine's newline, LF CR as bcOS prints it), `\t`, `\\`, `\"`, `\0`, `\xHH` | a newline, a tab or a quote inside a string needs a separate call or a byte table today | small, but the `.TOK` gains nothing new (the bytes are already the bytes) |
 | **B 1.7** | pointer types: `byte*`, `word*` (and `T*` for structs later) | indexing and type checking need to know the element size | medium: types travel in BCC2's tables |
+| | indexing `p[i]` | byte pointers read a byte, word pointers a word; sugar for `peek`/`poke` with the scale | medium |
 | | type and call checking (#27): argument counts and sizes, returning a value from a `byte` function, assigning a pointer to a byte | catches the bugs the toolchain authors hit | medium; BCC2's room |
 | | `switch` with `case` constants (a jump chain, no table at first) | 2 % size, readable dispatchers | medium |
-| **B 2.0** (with the bc8184) | signed `int` and `sbyte`, negative literals, signed compare, `>>` as arithmetic shift on signed (#25) | the bc8184's `sar`, `sxt` and signed conditions make it cheap | medium-large |
+| **B 2.0** | first the **type rules**: promotions, mixed signed/unsigned compares, signed `/` and `%`, signed byte returns (G16 zero-extends today), variadics and indirect-call signatures; then signed `int` and `sbyte`, negative literals, signed compare, `>>` as arithmetic shift on signed (#25) | the bc8184's `sar`, `sxt` and signed branches make it cheap; on the bc8183 the same rules run as runtime routines | medium-large |
 | | `struct` with fields, `sizeof`, `p->field`, `.` on a struct variable (#26) | contexts and records everywhere | large |
 | | globals in object mode (`G_name`, in a data section) | today a library passes contexts around because it has no globals | medium; BOF already reserves `G_name` |
 | | function pointers (`word f; f <- &name; f(x);` as an indirect `cal`) | dispatch tables, callbacks in a UI or game loop | medium |
@@ -56,7 +56,7 @@ have paid off:
 
 Principles:
 
-- **Sugar first.** `for`, `break`, `continue`, indexing and `switch` need no new IR op or a very small one, so BCC3 and the
+- **Sugar first.** `for`, `break`, `continue` and `switch` need no new IR op or a very small one, so BCC3 and the
   object format do not move. Types and structs are mostly BCC2 work.
 - **Keep B small.** No floating point (a library if ever), no preprocessor macros with arguments, no heap in the
   language (the library's `malloc` is enough), no exceptions.
@@ -72,7 +72,7 @@ home computer of the period answered this with an interactive language in ROM or
 
 | Language | What it gives | Size and speed (estimates) | Fit |
 |---|---|---|---|
-| **BASIC** (line-numbered, interactive) | immediate mode (`PRINT 2+2`), `LIST`/`RUN`/`LOAD`/`SAVE`, `INPUT`, `FOR`/`NEXT`, `GOSUB`, `IF … THEN`, integer variables and strings; later `LOCATE`, `INKEY$`, `SOUND`, `PLOT` for the bc64-2 devices | a classic integer BASIC is 4–8 KB of 8-bit assembly; written in B at about 17 B per line, a useful one is **15–25 KB**, leaving 15–25 KB for programs (more with a bank). Speed: an interpreter on a 0.5 M instructions/s machine runs a few hundred to a few thousand simple statements per second | **best fit**: period-authentic, interactive, the natural home for games and teaching; TextEd's line-numbered records are already BASIC-shaped |
+| **BASIC** (line-numbered, interactive) | immediate mode (`PRINT 2+2`), `LIST`/`RUN`/`LOAD`/`SAVE`, `INPUT`, `FOR`/`NEXT`, `GOSUB`, `IF … THEN`, integer variables and strings; later `LOCATE`, `INKEY$`, `SOUND`, `PLOT` for the bc64-2 devices | a classic integer BASIC is 4–8 KB of 8-bit assembly; written in B a useful one is **an estimate of 15–25 KB** plus the 2.4–3.4 KB runtime and library base every B program carries, leaving 12–23 KB for programs (more with a bank). Early estimates of the toolchain's size missed widely, so a prototype decides (below). Speed: an interpreter on a 0.5 M instructions/s machine runs a few hundred to a few thousand simple statements per second | **best fit**: period-authentic, interactive, the natural home for games and teaching; TextEd's line-numbered records are already BASIC-shaped |
 | **Forth** | interactive, extensible, compiles to threaded code, very small (a core in 2–4 KB), fast for an interpreter, easy to self-host | small | elegant and fast, but not "easier" for most people; a good second project or a game-scripting core |
 | **Pascal subset** (compiled to p-code + an interpreter) | structured, typed, readable; the UCSD model | compiler 20–30 KB in passes like BCC; p-code interpreter 4–8 KB | the most "teachable" structured language, but a second full compiler next to BCC: a large project |
 | **Logo** (turtle graphics) | very easy, visual | needs the video card's bitmap mode | a fun extension of BASIC (`DRAW`) rather than its own language |
@@ -91,12 +91,18 @@ home computer of the period answered this with an interactive language in ROM or
   With BLINK overlays, rarely used statements (`SAVE`, `DIR`, file I/O) live in an overlay.
 - **Where it runs:** a program on its own disc (`basic.bdd`), started from bdos; with banking, the program text lives in
   a bank page. A ROM BASIC (as most home computers had) would need bcOS's ROM page and is not worth the coupling.
-- **Speed check first:** a spike of the core loop (`FOR I=1 TO 1000: X=X+I: NEXT`) on the emulator decides whether the
+- **A prototype first**, on the bc64 as it is: a line-mode integer BASIC (expressions, `FOR`, `GOTO`, `PRINT`, line
+  editing, `LOAD`/`SAVE` as TextEd files). Measure the linked image, the peak memory and the guest instructions for an
+  arithmetic loop, line lookup, string operations and `LOAD`/`SAVE`. The numbers decide the assembly split and whether
+  overlays or a bank are needed.
+- **Speed check:** within the prototype, the core loop (`FOR I=1 TO 1000: X=X+I: NEXT`) on the emulator decides whether the
   interpreter is pleasant at 0.5 M instructions/s, and what the bc8184 and the emulator performance pass buy.
 - **Testing:** BASIC programs as e2e scenarios (type the program, `RUN`, compare the screen); the interpreter's parts as
   B unit programs on the host.
 
-It is also the best possible test of B 1.6/2.0 and of the toolchain: a 2,000-line B program that people actually use.
+It is also a good test of B 1.6/1.7 and of the toolchain: a large B program that people actually use. (A 2,000-line
+interpreter at the toolchain's density would be over 30 KB, near the 32,640-byte file limit of catalog v1: one more reason
+to measure the prototype before planning the full one.)
 
 ### Not recommended
 

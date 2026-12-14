@@ -277,8 +277,9 @@ onmessage = (e) => {            // keys, pause, resume, reset, insert/eject disc
   (e.g. 16 KB) with a toast when it is full. Pasting a whole B source into TextEd is a real use.
 - Output bytes go straight to `term.write()`. bcOS prints `LF CR`, which xterm shows correctly
   without `convertEol`.
-- The terminal has a fixed **80 columns** (the TextEd line limit, #257) and 25 rows with 1,000
-  lines of scrollback. The font is scaled to fit the width instead of reflowing columns.
+- The terminal has a fixed **80 columns** (the TextEd line limit, #257) and was designed with 25 rows
+  and 1,000 lines of scrollback; the shipped page fits the rows to the viewport (at least 8, `fitRows` in
+  `src/web/app.js`). The font is scaled to fit the width instead of reflowing columns.
 
 ### 3.5 Discs and tapes
 

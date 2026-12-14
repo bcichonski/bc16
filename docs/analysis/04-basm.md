@@ -37,13 +37,18 @@ Today the encoding is written once in `src/bc8183_isa.py` (G14) and imported by 
 construction.
 
 - **Generate BASM's encoder tables from the ISA module.** A host script writes `basmenc.h` (or a `.basm` data module) with
-  the mnemonic → form → bytes tables, and BASM's code becomes a table interpreter. A new instruction is then one row in
+  the mnemonic → form → bytes tables, and BASM's code becomes a table interpreter. The ISA forms describe byte layouts;
+  BASM uses its encoder for pass 1's sizes as well as pass 2's bytes, so the table schema must also carry the CPU level
+  of each form, the legal operands (which registers and pairs a form accepts), symbolic operands and the fixup each one
+  needs. Pass 1 has a 6,188-byte margin, so the first step is a compact table for **one** instruction family, with both
+  passes measured (size and speed), before the whole encoder moves. A new instruction is then one row in
   the ISA module plus the regenerated table; a unit test checks the generated file is current (like the other generated
   artefacts, it is a build output, or committed and guarded by a test, by G12's rule for each case).
 - **Feature tags** in the ISA table (`bc8183`, `bc8184`): `bc81asmc --cpu bc8184` and a `.cpu bc8184` directive (first line,
   like `.org`) enable the new forms; the default stays `bc8183`. BASM reads the same directive. An object records its CPU
-  level (a BOF header field, or a `ad`-like record) and BLINK refuses to link bc8184 code into a program for a bc64
-  profile.
+  level and ABI version. BOF v1 readers reject unknown tags, so this is a BOF v1.1 change in `bof.py`, BOFW, `blink.py`
+  and BLINK together (G15); both linkers refuse to mix CPU levels or ABI versions and carry the level into the
+  executable, so the loader can refuse a bc8184 program on a bc64 profile.
 - **Disassembler #178** from the same table: it is the third consumer that proves the table, and the round-trip test
   (assemble → disassemble → assemble) covers every new form.
 
@@ -112,8 +117,10 @@ Everything above lands here first (it is the reference). Host-only extras that c
 
 ## Order
 
-1. Feature tags in the ISA module, `--cpu`/`.cpu`, the disassembler #178 (before any new instruction).
-2. Generated encoder tables for BASM (the same story as the first new instruction, so the generator is proven on it).
+1. Feature tags in the ISA module, `--cpu`/`.cpu`, the CPU and ABI metadata in BOF v1.1, the disassembler #178 (before
+   any new instruction).
+2. Generated encoder tables for BASM, one family first with both passes measured (the same story as the first new
+   instruction, so the generator is proven on it). This comes before expressions, `.if` and listings.
 3. The bc8184 instructions, group by group, in the order of [01-machine.md](01-machine.md#proposed-instructions-by-measured-payoff).
 4. Speed: profile, PRE hash (#249), precompiled headers.
 5. `.if`, local labels, `.ds`/`.dw`/`.incbin`, all errors.
