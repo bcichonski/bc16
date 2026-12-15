@@ -1,8 +1,8 @@
 # bc64-2: development route
 
 Part of the [bc64-2 analysis](README.md). This page is the order of work across all the other pages. Each step names
-the page that explains it; existing issues are given by number, and "new" marks a step that has no issue yet. Nothing
-here is filed or started: the owner decides first ([README.md](README.md#decisions-for-the-owner)).
+the page that explains it and links its issue. The issues of phases 1 and 2 were filed on 2026-12-15
+([#299](https://github.com/bcichonski/bc16/issues/299)–[#311](https://github.com/bcichonski/bc16/issues/311)); nothing is started. The owner's decisions are in [README.md](README.md#decisions-for-the-owner).
 
 ## The shape of the route
 
@@ -46,14 +46,14 @@ Same memory map, new CPU. Every bc64 program runs unchanged (M2).
 
 | Step | Issue | What | Page |
 |---|---|---|---|
-| 1.1 | new | machine profiles (`--machine bc64` / `bc64+`, later `bc128`) and ISA feature tags, so the bc64 profile stops on a bc8186 instruction; the bc64 e2e set passes on both; the bc64 baseline numbers (total guest instructions for the `texted.b` compile, the `BDOS.SYS` link and a boot; the sizes) recorded | [02](02-emulator.md#2-machine-profiles-one-emulator-two-generations) |
-| 1.2 | #215 | **experiment A**: the pairs `esei` and `xsxi`, `xsxi` mirroring the stack head, the frame instructions, written `mov` (`#[xsxi+o]`, constant, register or pair offset; constant stores; the address form; `mov xsxi, pp`), in the ISA module, CPU, `bc81asmc` and the host `bc` templates only (no BASM/BCC yet); the budget: total guest instructions and size for the `texted.b` compile and `BDOS.SYS`; tests for recursion, nested arguments, bdio calls and fatal recovery | [01](01-machine.md#frame-instructions), [05](05-bcc.md#2-code-generation-for-the-bc8186) |
-| 1.3 | new | BASM for the bc8186: a generated encoder table for one instruction family, both passes measured; then the promoted forms, all written `mov` (width from the operands); `mov pp, :label` / `mov pp, 0xHHHH` replace `.mv` in both assemblers, every source and both compilers' output (same bytes) | [04](04-basm.md) |
-| 1.4 | new | BCC3 and host `bc` emit bc8186 code only: templates and the runtime for the promoted forms; identity and execution tests | [05](05-bcc.md#2-code-generation-for-the-bc8186) |
-| 1.5 | new | block copy and fill `cpl`/`cpr`/`fil` (count in `esei`, one iteration per byte), in the ISA, CPU, both assemblers and `std`'s `memcpy`/`memset` (the bcOS ROM keeps its loops: it stays bc8183 code), with the measured gain; signed support only reserved (`E7`, `5F D_`) | [01](01-machine.md#block-copy-and-fill) |
-| 1.6 | new | emulator performance pass (stretch 5–10× natively, browser measured separately), byte-identical goldens | [02](02-emulator.md#1-a-performance-pass-prerequisite) |
+| 1.1 | [#299](https://github.com/bcichonski/bc16/issues/299) | machine profiles (`--machine bc64` / `bc64+`, later `bc128`) and ISA feature tags, so the bc64 profile stops on a bc8186 instruction; the bc64 e2e set passes on both; the bc64 baseline numbers (total guest instructions for the `texted.b` compile, the `BDOS.SYS` link and a boot; the sizes) recorded | [02](02-emulator.md#2-machine-profiles-one-emulator-two-generations) |
+| 1.2 | [#215](https://github.com/bcichonski/bc16/issues/215) | **experiment A**: the pairs `esei` and `xsxi`, `xsxi` mirroring the stack head, the frame instructions, written `mov` (`#[xsxi+o]`, constant, register or pair offset; constant stores; the address form; `mov xsxi, pp`), in the ISA module, CPU, `bc81asmc` and the host `bc` templates only (no BASM/BCC yet); the budget: total guest instructions and size for the `texted.b` compile and `BDOS.SYS`; tests for recursion, nested arguments, bdio calls and fatal recovery | [01](01-machine.md#frame-instructions), [05](05-bcc.md#2-code-generation-for-the-bc8186) |
+| 1.3 | [#300](https://github.com/bcichonski/bc16/issues/300) | BASM for the bc8186: a generated encoder table for one instruction family, both passes measured; then the promoted forms, all written `mov` (width from the operands); `mov pp, :label` / `mov pp, 0xHHHH` replace `.mv` in both assemblers, every source and both compilers' output (same bytes) | [04](04-basm.md) |
+| 1.4 | [#301](https://github.com/bcichonski/bc16/issues/301) | BCC3 and host `bc` emit bc8186 code only: templates and the runtime for the promoted forms; identity and execution tests | [05](05-bcc.md#2-code-generation-for-the-bc8186) |
+| 1.5 | [#302](https://github.com/bcichonski/bc16/issues/302) | block copy and fill `cpl`/`cpr`/`fil` (count in `esei`, one iteration per byte), in the ISA, CPU, both assemblers and `std`'s `memcpy`/`memset` (the bcOS ROM keeps its loops: it stays bc8183 code), with the measured gain; signed support only reserved (`E7`, `5F D_`) | [01](01-machine.md#block-copy-and-fill) |
+| 1.6 | [#303](https://github.com/bcichonski/bc16/issues/303) | emulator performance pass (stretch 5–10× natively, browser measured separately), byte-identical goldens | [02](02-emulator.md#1-a-performance-pass-prerequisite) |
 | 1.7 | — | improvements and bug fixes: the PRE `#define` hash (#249, BCC and BASM, gain measured; owner, 2026-12-15), `ren` and the small utilities (#45, #46, help pages), the bcOS version call (#35), BLINK sections and host diagnostics (#236, #28, #230), open bugs and test hygiene (#239, #63, #70, #205), web console polish (#264–#269, #289) | |
-| 1.8 | new | **measurements for BC128**: `BDOS.SYS` size as bc8186 code (shell and bdio separately), bdos's variable-stack and CPU-stack depth, every program's CPU-stack depth (a low-water mark of `sssi` kept by the test harness, not a profiler) | [01](01-machine.md#memory-bc128) |
+| 1.8 | [#304](https://github.com/bcichonski/bc16/issues/304) | **measurements for BC128**: `BDOS.SYS` size as bc8186 code (shell and bdio separately), bdos's variable-stack and CPU-stack depth, every program's CPU-stack depth (a low-water mark of `sssi` kept by the test harness, not a profiler) | [01](01-machine.md#memory-bc128) |
 
 **Exit:** the toolchain, bdos and the apps are rebuilt as bc8186 code and run on the bc64+ profile; the bc64 profile
 keeps running the bc64 release's binaries; the sizes of step 1.8 are recorded; bc64+ is released.
@@ -64,13 +64,13 @@ The design is in [01-machine.md](01-machine.md#memory-bc128); phase 1's numbers 
 
 | Step | Issue | What | Page |
 |---|---|---|---|
-| 2.1 | new | the memory bus chip: 8 banks of 16 KB, four slots, two readable ports (a nibble per slot, `F` = keep), reset to banks 0–3; the `bc128` profile; legacy boot unchanged | [01](01-machine.md#memory-bc128), [02](02-emulator.md) |
-| 2.2 | new | bdos for the 128 layout: its own copies of the bcOS routines it uses; bdos in bank 7, switched into slot 0 per call; the common area at the top of bank 3 (stub, fatal escape, run and eject trampolines, bdos data, command line, CPU stack); the install done from bank 0 at boot | [01](01-machine.md#memory-bc128), [03](03-bcos-bdos.md) |
-| 2.3 | new | programs for the 128 layout: `#code 0x4000`, a BOF/descriptor flag for the layout, the shell refuses a 128 program on the legacy layout and the reverse | [04](04-basm.md), [05](05-bcc.md) |
-| 2.4 | new | data banks for programs (4–6): a B library to map a bank into slot 1 or 2; one data-heavy program proves it | [01](01-machine.md#memory-bc128) |
-| 2.5 | new | RAM disc `M:` on free banks; the toolchain's `.TOK`/`.IR` on it, benchmarked | [03](03-bcos-bdos.md#2-files-and-handles) |
-| 2.6 | new | BLINK overlays (disc and bank) | [05](05-bcc.md#4-blink) |
-| 2.7 | new | name the machine (BC128) and release | [01](01-machine.md#name) |
+| 2.1 | [#305](https://github.com/bcichonski/bc16/issues/305) | the memory bus chip: 8 banks of 16 KB, four slots, two readable ports (a nibble per slot, `F` = keep), reset to banks 0–3; the `bc128` profile; legacy boot unchanged | [01](01-machine.md#memory-bc128), [02](02-emulator.md) |
+| 2.2 | [#306](https://github.com/bcichonski/bc16/issues/306) | bdos for the 128 layout: its own copies of the bcOS routines it uses; bdos in bank 7, switched into slot 0 per call; the common area at the top of bank 3 (stub, fatal escape, run and eject trampolines, bdos data, command line, CPU stack); the install done from bank 0 at boot | [01](01-machine.md#memory-bc128), [03](03-bcos-bdos.md) |
+| 2.3 | [#307](https://github.com/bcichonski/bc16/issues/307) | programs for the 128 layout: `#code 0x4000`, a BOF/descriptor flag for the layout, the shell refuses a 128 program on the legacy layout and the reverse | [04](04-basm.md), [05](05-bcc.md) |
+| 2.4 | [#308](https://github.com/bcichonski/bc16/issues/308) | data banks for programs (4–6): a B library to map a bank into slot 1 or 2; one data-heavy program proves it | [01](01-machine.md#memory-bc128) |
+| 2.5 | [#309](https://github.com/bcichonski/bc16/issues/309) | RAM disc `M:` on free banks; the toolchain's `.TOK`/`.IR` on it, benchmarked | [03](03-bcos-bdos.md#2-files-and-handles) |
+| 2.6 | [#310](https://github.com/bcichonski/bc16/issues/310) | BLINK overlays (disc and bank) | [05](05-bcc.md#4-blink) |
+| 2.7 | [#311](https://github.com/bcichonski/bc16/issues/311) | name the machine (BC128) and release | [01](01-machine.md#name) |
 
 **Exit:** BC128 boots both layouts: the legacy disc runs every bc64 and bc64+ program unchanged, and the 128 system disc
 runs 128 programs with about 45 KB contiguous plus data banks.
@@ -79,7 +79,7 @@ runs 128 programs with about 45 KB contiguous plus data banks.
 
 | Step | Issue | What | Page |
 |---|---|---|---|
-| 3.1 | #39, #40, #42 | bdos 2.0: catalog v2, linear sectors, the boot descriptor; converter to a new image; v1 read path | [03](03-bcos-bdos.md#3-the-format-change-catalog-v2) |
+| 3.1 | [#39](https://github.com/bcichonski/bc16/issues/39), [#40](https://github.com/bcichonski/bc16/issues/40), [#42](https://github.com/bcichonski/bc16/issues/42) | bdos 2.0: catalog v2, linear sectors, the boot descriptor; converter to a new image; v1 read path | [03](03-bcos-bdos.md#3-the-format-change-catalog-v2) |
 
 **Exit:** a release with bdos 2.0.
 

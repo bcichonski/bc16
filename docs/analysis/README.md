@@ -4,7 +4,8 @@ The BC64 reached its central goal with `bc64-v1.0` (2026-12-10): a B compiler, a
 machine itself and build its programs, and the machine runs in a browser (the web console, `bc64-v1.0-emu-v2.x`). This
 analysis asks what comes next. Its working name is **bc64-2**: the next machine generation and the software on it.
 
-It is a proposal for the owner, not a plan of record: nothing in it is filed as an issue or decided yet. The earlier
+It started as a proposal for the owner; the owner's decisions are in the [table below](#decisions-for-the-owner), and
+the steps of phases 1 and 2 of the [route](08-roadmap.md) are filed as issues ([#299](https://github.com/bcichonski/bc16/issues/299)–[#311](https://github.com/bcichonski/bc16/issues/311), 2026-12-15). The earlier
 analysis (2026-11-07 to 2026-12-10: the component reviews, the self-hosting study and roadmap, the web console study and
 roadmap) is retired. What is still true of it moved into the reference pages
 ([01-emulator.md](../01-emulator.md#performance), [07-toolchain-design.md](../07-toolchain-design.md),
