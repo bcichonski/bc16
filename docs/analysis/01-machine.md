@@ -48,39 +48,232 @@ What the software built on it tells us about the hardware:
 
 ## Name
 
-The working name is **bc64-2**. Every earlier generation was named after its memory: BC16 (16 KB), BC32 (32 KB), BC64
-(64 KB). If bc64-2 gets banked memory (below), the natural name is **BC128** (or BC256, by the RAM fitted), with the CPU
-**bc8184**. If it does not, "BC64 v2" (`bc64-v2.0`) is the honest name: same memory, better CPU and devices. The
-choice is the owner's (decision M1 in [README.md](README.md#decisions-for-the-owner)).
+The working name of the next generation is **bc64-2**. Every earlier generation was named after its memory: BC16
+(16 KB), BC32 (32 KB), BC64 (64 KB). The owner's order (2026-12-14, M1) gives it two releases: **bc64+**, the same
+64 KB machine with the **bc8186** CPU, and then **BC128**, the same CPU with 128 KB of banked memory.
 
-## CPU: bc8184
+## CPU: bc8186
 
 ### Free encoding space
 
-The bc8183 uses every high nibble (`0x0`–`0xF`), so new instructions must live inside existing groups:
+The bc8183 uses every high nibble (`0x0`–`0xF`), so new instructions must live inside existing groups. The CPU decodes
+most groups by single bits of the low nibble, so the low nibbles that no form uses are **aliases**, not free space:
+`01`–`0F` run as `nop`, `F1`–`FF` as `kil` (`FF` is written at `0xffff`), `B1`–`BF` as `ret`, and `A_`, `C_`, `D_`
+look only at their mode bits. Two spaces are really free:
 
-| Space | Used today | Free |
-|---|---|---|
-| `EXT` (`0xE_`) sub-opcodes, low nibble | `1` (`jrx t, imm15`), `2` (`jrx t, reg`) | `0`, `3`–`F`: **13 sub-opcodes**, each followed by any number of bytes |
-| `CLC EXT` (`5F kk`) group nibble | `A` (16-bit arithmetic), `B` (16-bit binary) | the other 14 groups of `5F` |
-| register numbers | `1` A, `4` CI, `5` DI, `8` CS, `9` DS, `B` F, `C` SI, `D` SS, `F` PC | `0`, `2`, `3`, `6`, `7`, `A`, `E` |
+| Space | Used today | Free | A free code today |
+|---|---|---|---|
+| `EXT` (`0xE_`) sub-opcodes, low nibble | `1` (`jrx t, imm15`), `2` (`jrx t, reg`) | `0`, `3`–`F`: **13 sub-opcodes**, each followed by any number of bytes | stops the CPU cleanly ("unknown sub-opcode") |
+| `CLC EXT` (`5F kk`) group nibble | `A` (16-bit arithmetic), `B` (16-bit binary) | `0`–`9`, `C`–`F`: **14 groups** of 16 operations | breaks the emulator (no entry in the 16-bit ALU table); the bc8186 should stop cleanly as `EXT` does |
+| register numbers | `1` A, `4` CI, `5` DI, `8` CS, `9` DS, `B` F, `C` SI, `D` SS, `F` PC | `0`, `2`, `3`, `6`, `7`, `A`, `E` | breaks the emulator (no register) |
 
-The pairs follow a pattern: index `n`, segment `n + 4` (`CI` 4 / `CS` 8, `DI` 5 / `DS` 9). The free numbers `6` and `A`
-continue it, so **one new pair fits the pattern: `BS:BI` (`A`/`6`), "base"**. That is the frame pointer.
+### Register numbers (owner, 2026-12-14)
+
+A register is named by one 4-bit number, so there are 16 numbers; the bc8183 has 9 registers and uses 9 of them. The
+distance between a pair's two numbers is **not** fixed: segment = index + 4 for the data pairs (`CI` 4 / `CS` 8, `DI` 5
+/ `DS` 9), but + 1 for the stack pair (`SI` `C` / `SS` `D`), and `A`/`F` are `1`/`B`. The CPU never computes one number
+from the other: `get_addr`, `alu_setval16` and the ISA module's `PAIRS` table list every pair explicitly, so the numbers
+are free to choose. The one rule that is static is that **a pair is encoded as its segment register's number** (`csci`
+→ `8`, ISA `PAIR_REGISTER`).
+
+The owner's choice: `0` is reserved for extension registers, and every new pair follows the data pairs' + 4. With `0`
+taken, the six free numbers form exactly three + 4 couples, `2`/`6`, `3`/`7` and `A`/`E`; the bc8186 uses two of them
+and keeps the third for a later pair:
+
+| No. | bc8183 | bc8186 | Role |
+|---|---|---|---|
+| `0` | — | *reserved* | **extension registers**: never a register itself; kept for a later way to name more registers than 16 numbers allow (for example `0` followed by a second register byte) |
+| `1` | `A` | `A` | accumulator |
+| `2` | — | **`EI`** | general purpose, index |
+| `3` | — | **`XI`** | frame pointer, index |
+| `4` | `CI` | `CI` | |
+| `5` | `DI` | `DI` | |
+| `6` | — | **`ES`** | general purpose, segment |
+| `7` | — | **`XS`** | frame pointer, segment |
+| `8` | `CS` | `CS` | |
+| `9` | `DS` | `DS` | |
+| `A` | — | — | free: index of a later pair |
+| `B` | `F` | `F` | flags |
+| `C` | `SI` | `SI` | stack |
+| `D` | `SS` | `SS` | stack |
+| `E` | — | — | free: segment of a later pair (`E`/`A`, + 4) |
+| `F` | `PC` | `PC` | program counter |
+
+- **`ES:EI` (`esei`, pair number `6`), general purpose**: a third pair like `csci` and `dsdi`. `ES` and `EI` are
+  ordinary 8-bit registers wherever a register number is accepted (`mov`, `psh`/`pop`, the 8-bit ALU's register form
+  `58 ro`), and `esei` is a memory pair for `mov r, #esei` / `mov #esei, r` and `cal`/`jmp`/`jrx`: no new encoding,
+  only the CPU's pair table. It is what library code lacks today: a copy or compare loop needs a source, a destination
+  and a count, and the bc8183 has only two free pairs for them. In BCC it is the natural home for a register variable
+  ([05-bcc.md](05-bcc.md)).
+- **`XS:XI` (`xsxi`, pair number `7`), the frame pointer**: the base of the frame instructions below. `XS` and `XI`
+  are also plain 8-bit registers for `mov` and `psh`/`pop`, so the runtime can set the base byte by byte, or with `mov xsxi, pp` ([Moving `xsxi`](#moving-xsxi)); `xsxi` is a
+  memory pair too.
+- **16-bit ALU on the new pairs needs no new opcodes.** The immediate and one-pair forms (`5F kk p0 …`) already carry
+  the pair's number, and the register-register form `5F k8 pq` already carries the second pair `q`: the bc8183 ignores
+  it and derives the implied pair (`csci` ↔ `dsdi`), but both assemblers write it (`CLC16_R_R` in bc81asmc, the
+  `5FA8cd` forms in BASM2), always equal to the implied pair. So the bc8186 can read `q` for every pair: bc64 programs
+  behave the same, and `add esei, csci` or `sub xsxi, dsdi` work. `af` stays rejected (A8).
+- **`out #r, 0xHH`** has a 3-bit register field, so it could now name `ei`, `xi`, `es` or `xs`; A11 keeps the port
+  register to `a`, `ci` or `di`.
+- **Compatibility**: a bc64 program cannot use `2`, `3`, `6` or `7` today (the bc8183 has no register there), so the new
+  numbers change no existing program. The names `es`, `ei`, `xs`, `xi` and the pairs become register names (they cannot
+  be `#define`d) only in a source assembled for the bc8186 (`--cpu bc8186`, [04-basm.md](04-basm.md)).
 
 ### Proposed instructions, by measured payoff
 
 | # | Instruction | Encoding (sketch) | Replaces | Payoff |
 |---|---|---|---|---|
-| 1 | new pair **`BS:BI`** (`bsbi`): `BS` and `BI` are ordinary 8-bit registers wherever a register number is accepted (`mov`, `psh`/`pop`, which address one register); 16-bit ALU forms on `bsbi` need **new encodings**, because the register-register ALU forms imply the second pair (`csci` ↔ `dsdi`) | register numbers `A`, `6`; new `5F` group for the pair forms | — | the frame pointer for 2–4; a third address pair for library code |
-| 2 | **frame-relative load and store**: `ldb a, [bsbi±d]`, `ldw csci, [bsbi±d]`, `stb [bsbi±d], a`, `stw [bsbi±d], csci` (also `dsdi`) with an 8-bit sign-magnitude displacement (G5) | `E3`–`E6` + register nibble + `d` (3 bytes) | the 3-byte call of a C21 short entry or the 5-byte `mov a, off` + `cal :stackvar8*`, about 30 executed instructions per access | **the big one.** Variable access becomes one instruction. Size: 0–2 bytes saved per access; speed: an estimated 2–4× on compiled code (see [Measure first](#measure-first)) |
-| 3 | **`enter n` / `leave n`** (later, only if the prototype shows prologues matter) | `E7` + `n` | the prologue and epilogue moves of ABI v2 (`mov a, n` + `cal :stackheadrll8`) | after #211 the frame moves once per function, so this is mostly speed. `ENTER`/`LEAVE` in the IR also wrap nested argument lists, and the stack-head cell is per program (see the ABI note below), so this is **not** in the first step |
-| 4 | **16-bit load/store through a pair**: `ldw csci, #dsdi`, `stw #dsdi, csci` (big-endian, G6), optionally with post-increment | `E8`/`E9` | `peek16` / `poke16` calls (4–6 instructions + call) | every `#p`, every word poke, and the runtime itself |
-| 5 | **non-destructive compare**: `cmp csci, dsdi` and `cmp csci, imm16` setting `Z C N O` like `sub` | `5F C_` group | `eq16`/`gt16` helpers or `psh`/`sub`/`pop` sequences | C22 already branches on flags; this removes the save/restore around it |
-| 6 | **signed support**: `sar` (arithmetic shift right) on `A` and on pairs, `sxt csci` (sign-extend `ci` into `cs`), and signed branches `lt`/`ge`/`le`/`gt` (from `N xor O` and `Z`) as a **new branch form**: the condition field of `jmp`/`jmr`/`jrx` is full (eight conditions and the mode bit) | `5F D_`, `EA` + condition + offset | nothing today: B has no signed numbers (#25) | prerequisite for signed `int` in B ([06-language.md](06-language.md)) |
-| 7 | **block copy and fill**: `cpy` (`csci` → `dsdi`), `fil` (`a` into `dsdi`), with the count as an **explicit operand** (an immediate or a pair named in the instruction, never `bsbi` implicitly, so a live frame base survives) | `EB`, `EC` + count | `mfill`, `mem_xcpy` loops in bcOS and `memcpy` in `std` | screen scrolling, buffers, the linker's copy loops |
-| 8 | **`brk`**: a one-byte trap that calls a vector in a fixed cell (like a `cal` through RAM) | `E0` | `KIL` for breakpoints (the machine stops) | an on-machine debugger ([07-tools-and-games.md](07-tools-and-games.md)); the host debugger uses it too |
+| 1 | new pairs **`ES:EI`** (`esei`, general purpose) and **`XS:XI`** (`xsxi`, frame pointer); see [Register numbers](#register-numbers-owner-2026-12-14) | register numbers `6`/`2` and `7`/`3`; the existing 16-bit ALU forms | — | the frame pointer for 2–3; a third general pair for library code and register variables |
+| 2 | **frame instructions**: `mov` (byte or word, from the operands) between a register, a pair or a constant and `#[xsxi+o]` (the offset a constant, a register or a pair; `#` marks memory, as in `mov`), the frame address `mov pp, [xsxi+o]`, and `mov xsxi, pp` / `mov pp, xsxi`; see [Frame instructions](#frame-instructions) and [Moving `xsxi`](#moving-xsxi) | `E3`–`E6` (2–5 bytes) | the 3-byte call of a C21 short entry or the 5-byte `mov a, off` + `cal :stackvar8*`, about 30 executed instructions per access | **the big one.** Variable access becomes one instruction. Size: 0–2 bytes saved per access; speed: an estimated 2–4× on compiled code (see [Measure first](#measure-first)) |
+| 3 | **`ent n` / `lev n`** (enter / leave; later, only if the prototype shows prologues matter) | `EC` / `ED` + `n` | the prologue and epilogue moves of ABI v2 (`mov a, n` + `cal :stackheadrll8`) | after #211 the frame moves once per function, so this is mostly speed. `ENTER`/`LEAVE` in the IR also wrap nested argument lists, and the stack-head cell is per program (see the ABI note below), so this is **not** in the first step |
+| 4 | ~~**16-bit load/store through a pair**~~ (`#dsdi` as the base): **dropped** (owner, 2026-12-14): a new instruction never uses a general-purpose pair as its base, only `xsxi` | — | `peek16` / `poke16` stay | — |
+| 5 | **non-destructive compare**: `cmp csci, dsdi` and `cmp csci, imm16` setting `Z C N O` like `sub` | `5F C_` group, kept free | `eq16`/`gt16` helpers or `psh`/`sub`/`pop` sequences | **not in bc64+** (2026-12-15): since C22 conditions are one `sub` and one `jrx` and the compiler reloads its operands, so compiled code gains little |
+| 6 | **signed support**: `sar` (arithmetic shift right) on `A` and on pairs, `sxt csci` (sign-extend `ci` into `cs`), and signed branches `lt`/`ge`/`le`/`gt` (from `N xor O` and `Z`) as a **new branch form**: the condition field of `jmp`/`jmr`/`jrx` is full (eight conditions and the mode bit) | `5F D_`, `E7` + condition + offset: **reserved** | nothing today: B has no signed numbers (#25) | **not in bc64+** (owner, 2026-12-15): B 2.0's signed `int` uses runtime routines; the encodings stay reserved so a later CPU can add these forms |
+| 7 | **block copy and fill** (owner, 2026-12-15): `cpl` and `cpr` copy from `csci` to `dsdi` (`cpl` moves a block left, first byte first; `cpr` moves it right, last byte first), `fil` writes `a` from `dsdi`; the count is in `esei`, named in the instruction; each byte is one iteration of the instruction; see [Block copy and fill](#block-copy-and-fill) | `E8`, `E9`, `EA` + `p0` | `mfill` (10 instructions per byte), `mem_cpy`/`mem_xcpy` (about 28 per byte) in bcOS and `memcpy` in `std` | one instruction per byte instead of 10–28: bdos's sector-buffer copies, the toolchain's buffers, inserting into a line or a buffer, screen scrolling |
+| 8 | **`brk`**: a one-byte trap that calls a vector in a fixed cell (like a `cal` through RAM) | `E0` | `KIL` for breakpoints (the machine stops) | **not planned** (owner, 2026-12-15): no debugger is built, so `brk` has no user; `E0` stays free for it |
 | 9 | **`bank` helpers** (only with banking): none needed; banking is a port (below) | — | — | — |
+
+### Frame instructions
+
+**Rules (owner, 2026-12-14).**
+
+- **`xsxi` is the only base.** A new instruction never uses a general-purpose pair (`csci`, `dsdi`, `esei`) as the
+  base of a memory access; those may only be the data, or the offset added to `xsxi`. The syntax says it: the address
+  is always written **`[xsxi+o]`** (or `[xsxi-o]`), the base first and the offset inside the brackets (owner,
+  2026-12-15): `#[xsxi+0x05]`, `#[xsxi-0x02]`, `#[xsxi+ci]`, `#[xsxi+dsdi]`.
+- **`#` marks memory, as in `mov`.** The operand order gives the direction (`mov a, #csci` / `mov #csci, a`), so the
+  name holds no load/store distinction.
+- **One mnemonic, `mov`** (owner, 2026-12-15; it replaces the names `mvb`/`mvw` of 2026-12-14). The width comes from
+  the operands: an 8-bit register (`a`, `ci`, …) moves a byte, a pair (`csci`, `dsdi`, `esei`) moves a word, and a
+  constant moves a byte when written `0xHH` and a word when written `0xHHHH` or as a `:label` (the strict hex rule
+  that already makes `mov a, 0x0005` an error). The brackets of `#[…]` tell the frame form from today's `#csci`.
+- **What `mov` still refuses:** a general-purpose pair as a base. `mov csci, #dsdi` now looks like a natural 16-bit
+  load, so both assemblers give it its own error (only `xsxi` is a base); `mov a, #csci` (8-bit, bc8183) is unchanged.
+- **A constant store's width is in its digits only:** `mov #[xsxi-0x02], 0x05` stores one byte and leaves the other
+  byte of a word variable as it was; the compiler always writes the width it means.
+
+| Written | Does |
+|---|---|
+| `mov r, #[xsxi+o]` | load one byte into the 8-bit register `r` |
+| `mov #[xsxi+o], r` | store the 8-bit register `r` |
+| `mov #[xsxi+o], 0xHH` | store a byte constant |
+| `mov pp, #[xsxi+o]` | load a word into the pair `pp`, big-endian (G6): the byte at the address into the segment register, the next into the index register |
+| `mov #[xsxi+o], pp` | store the pair `pp`, big-endian |
+| `mov #[xsxi+o], 0xHHHH` | store a word constant (`x <- 5;` without a register) |
+| `mov pp, [xsxi+o]` | no `#`, so no memory access: `pp = xsxi + o`, the address of a local (`&x`, a local buffer passed to a call) |
+
+Examples: `mov csci, #[xsxi-0x02]` reads a B word variable; `mov #[xsxi+ci], a` writes into a local byte array;
+`mov #[xsxi+dsdi], 0xffdd` stores a constant word at a computed offset.
+
+**The offset `o`** is one of four kinds:
+
+| Kind | Written | Value | Use |
+|---|---|---|---|
+| short constant | `#[xsxi-0x02]`, `#[xsxi+0x05]` | 8-bit sign-magnitude, −127…+127 (G5) | almost every B variable: BCC2's offsets from the stack head |
+| long constant | `#[xsxi+0x0140]` | 16-bit sign-magnitude (G5, like `jrx`) | large frames: no fallback to the runtime call beyond ±127 |
+| register | `#[xsxi+ci]` | an 8-bit register, **zero-extended** (0…255) | an index into a local byte array or buffer |
+| pair | `#[xsxi+dsdi]` | a 16-bit pair, added **modulo 64 K** | a computed offset (array base + index); a negative offset is the pair's two's complement |
+
+The width of a constant offset follows the assembler's strict hex rule (`0xHH` short, `0xHHHH` long). The address always
+wraps at 64 K, as every pair address does. Which registers each form accepts:
+
+- the byte data register `r` and the offset register: `a`, `ci`, `cs`, `di`, `ds`, `ei`, `es` (not `f`, `si`, `ss`,
+  `xi`, `xs` or `pc`);
+- the word data pair `pp` and the offset pair: `csci`, `dsdi`, `esei` (not `sssi`, `xsxi` or `af`).
+
+### Block copy and fill
+
+**Decided (owner, 2026-12-15):** two copies, so that both directions of an overlapping move are right, and a fill.
+
+| Instruction | Each iteration | After the last iteration |
+|---|---|---|
+| `cpl esei` | `#dsdi ← #csci`, `inc csci`, `inc dsdi`, `dec esei` | `csci`, `dsdi` just past the blocks; `esei` = 0 |
+| `cpr esei` | `dec esei`, `#(dsdi + esei) ← #(csci + esei)` | `csci`, `dsdi` unchanged (the block starts); `esei` = 0 |
+| `fil esei` | `#dsdi ← a`, `inc dsdi`, `dec esei` | `dsdi` just past the block; `a` unchanged; `esei` = 0 |
+
+- **Which copy.** Moving a block to a lower address (deleting, scrolling up) is `cpl`; moving it to a higher address
+  (inserting, scrolling down) is `cpr`. When the blocks do not overlap, either is right. Both take the same operands:
+  the source start in `csci`, the target start in `dsdi`. `cpl` = the block goes *left* and is copied from its left
+  end; `cpr` = it goes *right* and is copied from its right end. Getting it wrong smears the block, as `memcpy` does
+  today when it moves a block right.
+- **It iterates like a loop.** Each byte is one execution of the instruction: while `esei` ≠ 0 the CPU does one
+  iteration and leaves `PC` on the instruction, as the Z80's `LDIR`/`LDDR` did. So the instruction counter, the emulated
+  speed (E6), `--max-instructions` and the web console's time slices see one instruction per byte, a long copy never
+  freezes a slice, and a stop in the middle leaves the registers consistent (the rest of the copy is still described by
+  `csci`, `dsdi` and `esei`). A count of 0 is one execution that does nothing.
+- **The count is in a register, not an immediate**, because the iterations count it down: `esei` is named in the
+  instruction (the pair nibble of `p0`), and the assemblers accept only `esei` for now (`csci`, `dsdi` are the
+  pointers, `af` holds the fill byte, `xsxi` the frame, `sssi` the stack).
+- Addresses wrap modulo 64 K, as `inc`/`dec` on a pair do. The flags are not changed.
+- **Gain:** 1 executed instruction per byte instead of 10 (`mfill`) or about 28 (`mem_cpy`'s loop), so in guest
+  instructions a copy is 10–28× faster; `std`'s `memcpy` and bdos's own copies of the bcOS routines (BC128) shrink too. The bcOS ROM keeps its loops: it
+  stays bc8183 code, one ROM for every machine.
+
+### Moving `xsxi`
+
+The frame pointer is set, moved, saved and restored with these:
+
+| Written | Does | Encoding | Use |
+|---|---|---|---|
+| `mov xsxi, pp` | `xsxi = pp` (`csci`, `dsdi`, `esei`, `sssi`) | `E6 0p`, **new**, 2 bytes | set the frame: the prototype's `stackheadrll8` computes the new head in a pair and copies it |
+| `mov pp, xsxi` | `pp = xsxi` | `E6 1p`, **new**, 2 bytes | store the head back, or keep the base while `xsxi` moves |
+| `add xsxi, 0xHHHH`, `sub xsxi, 0xHHHH` | move the frame by a constant | `5F A0 70 hh ll` / `5F A1 70 hh ll`, existing forms, 5 bytes | a prologue or epilogue without a runtime call |
+| `add xsxi, csci`, `sub xsxi, dsdi` | move by a computed amount | `5F A8 7q`, existing form with the explicit second pair | variable-size frames |
+| `inc xsxi`, `dec xsxi` | ± 1 | `5F AD 70` / `5F AE 70`, existing | byte-wise walks |
+| `psh xs` `psh xi` … `pop xi` `pop xs` | save and restore on the CPU stack | `87 83` … `93 97`, existing | the callee-saved rule (2 frames, 4 stack bytes) |
+| `mov xs, cs` … | byte by byte | existing `mov` | rarely needed with `mov xsxi, pp` |
+| `ent n`, `lev n` | push `xsxi` and open an `n`-byte frame; close it and pop | `EC` / `ED` + `n` | ABI v3 only (#3) |
+
+The ALU forms cost no opcode: they name the pair, and the bc8186 reads the second pair `q` of the register form (see
+[Register numbers](#register-numbers-owner-2026-12-14)). `mov xsxi, pp` is the one 16-bit copy between pairs; it exists
+only with `xsxi` on one side, by the frame rule.
+
+### Encoding (sketch)
+
+```
+E3 rm [offset]        mov  register <-> #[xsxi+o]  (byte or word)
+                      r = the data register (a pair: its segment register's number)
+                      m = s w k k: s = 1 store (# first), w = 1 word, kk = offset kind
+                          00 short constant: + d          (3 bytes)
+                          01 long constant:  + hh ll      (4 bytes)
+                          10 register:       + r0         (3 bytes)
+                          11 pair:           + p0         (3 bytes)
+E4 pk [offset]        mov pp, [xsxi+o]   (the address): p = the destination pair, k = the offset kind
+E5 wk [offset] imm    mov  #[xsxi+o], constant: w = 0 byte + ii, 1 word + hh ll
+E6 dp                 mov xsxi, pp (d = 0) / mov pp, xsxi (d = 1)
+E8 p0                 cpl pp   (pp = esei: E8 60)
+E9 p0                 cpr pp   (E9 60)
+EA p0                 fil pp   (EA 60)
+```
+
+Examples: `mov csci, #[xsxi-0x02]` = `E3 84 82`; `mov #[xsxi+0x05], a` = `E3 18 05`; `mov a, #[xsxi+ci]` = `E3 12 40`;
+`mov #[xsxi+dsdi], esei` = `E3 6F 90`; `mov dsdi, [xsxi-0x04]` = `E4 90 84`; `mov #[xsxi+dsdi], 0xffdd` = `E5 13 90 ff
+dd`; `mov xsxi, csci` = `E6 08`. The `r0`/`p0` byte keeps its low nibble for later variants (post-increment, for
+example).
+
+**The whole `EXT` plan** with this:
+
+| Sub-opcode | Instruction | Status |
+|---|---|---|
+| `E0` | `brk` (#8) | kept free: not planned (owner, 2026-12-15) |
+| `E1`, `E2` | `jrx` | bc8183 |
+| `E3` | `mov` (byte or word) between a register and `#[xsxi+o]` (#2) | proposed, experiment A |
+| `E4` | `mov pp, [xsxi+o]`, the frame address (#2) | proposed, experiment A |
+| `E5` | `mov` of a byte or word constant into `#[xsxi+o]` (#2) | proposed, experiment A |
+| `E6` | `mov xsxi, pp` / `mov pp, xsxi` | proposed, experiment A |
+| `E7` | signed branches (#6) | **reserved** for signed support (owner, 2026-12-15) |
+| `E8`, `E9`, `EA` | `cpl`, `cpr`, `fil` (#7) | decided (owner, 2026-12-15) |
+| `EB` | — | free |
+| `EC`, `ED` | `ent`, `lev` (#3) | only with ABI v3 |
+| `EE` | — | free |
+| `EF` | — | **reserved**: an escape to a second sub-opcode byte (`EF xx`), the way out when `EXT` is full, like register `0` |
+
+The `5F` groups: `A` and `B` stay; `C` is kept free for a compare (#5, not in bc64+); `D` is **reserved** for signed
+support (`sar`, `sxt`, later signed `mul`/`div`; owner, 2026-12-15); `0`–`9`, `E` and `F` stay free.
+
+Open points for the ISA story: whether loads set `Z`/`N` as `mov` does (stores leave the flags alone); and whether a pair
+offset should be sign-magnitude like `jrx t, reg` (G5). The recommendation is modulo 64 K, because a pair offset is
+usually an ALU result, and the ALU computes two's complement.
 
 Not proposed:
 
@@ -104,19 +297,20 @@ list is wrapped in `ENTER k` / `LEAVE k`). Three facts limit what a new CPU can 
   into the kernel's, and the fatal escape (D19) restores the kernel's cell and the CPU stack pointer;
 - callers may lose every register across a call (G16).
 
-So the first step is a **prototype under the existing ABI**: `bsbi` **mirrors** the current stack head. The runtime routine
-that moves the stack head (`stackheadrll8` and its entries) also loads `bsbi`; a variable access becomes `ldw csci,
-[bsbi + d]` with the offset BCC2 already emits; nothing in BCC2 or the IR changes. Rules the prototype must state and
-test together (recursion, nested arguments, bdio calls, fatal recovery, long offsets beyond ±127 that fall back to the
-runtime call):
+So the first step is a **prototype under the existing ABI**: `xsxi` **mirrors** the current stack head. The runtime routine
+that moves the stack head (`stackheadrll8` and its entries) also loads `xsxi`; a variable access becomes
+`mov csci, #[xsxi+d]` with the offset BCC2 already emits; nothing in BCC2 or the IR changes. Rules the prototype must state and
+test together (recursion, nested arguments, bdio calls, fatal recovery, long offsets beyond ±127, which use the
+16-bit constant form):
 
-- `bsbi` is **preserved** across calls (a new callee-saved rule): code that moves the stack head restores `bsbi` with it;
-  assembly modules that never touch `BS`/`BI` comply automatically;
-- the bdio stub sets `bsbi` for the kernel's cell on entry and restores the caller's on return; the fatal escape restores
+- `esei` follows G16 like the other pairs: a caller loses it across a call;
+- `xsxi` is **preserved** across calls (a new callee-saved rule): code that moves the stack head restores `xsxi` with it;
+  assembly modules that never touch `XS`/`XI` comply automatically;
+- the bdio stub sets `xsxi` for the kernel's cell on entry and restores the caller's on return; the fatal escape restores
   it with the kernel cell;
 - the return value in `csci` is untouched by any of it.
 
-Only if the profile after the prototype shows that the prologues, epilogues and argument stores still matter does an
+Only if the measurements after the prototype show that the prologues, epilogues and argument stores still matter does an
 **ABI v3** follow (a frame base distinct from the stack head, `enter`/`leave`, separate IR ops for frame entry and for
 temporary adjustment). ABI v3 objects would then be marked (a BOF version or header field, see
 [04-basm.md](04-basm.md)) so that no linker mixes v2 and v3 B code.
@@ -124,37 +318,93 @@ temporary adjustment). ABI v3 objects would then be marked (a BOF version or hea
 ### Measure first
 
 The estimate "2–4× faster compiled code" is a guess from one routine, and it is about **guest instructions**, not about
-host time: the emulator's own speed is a separate number ([02-emulator.md](02-emulator.md#1-a-performance-pass-prerequisite)). Before any instruction is fixed, measure where the
-time goes: run BCC, BCC2 and BCC3 on `texted.b` (362 M instructions) and BLINK on a big link with a profiling emulator
-that counts executed instructions per routine (the `.map` files name them). The answer decides the order of #2–#7 and is
+host time: the emulator's own speed is a separate number ([02-emulator.md](02-emulator.md#1-a-performance-pass-prerequisite)). Before any instruction is fixed, record the
+baseline: run BCC, BCC2 and BCC3 on `texted.b` (362 M instructions) and BLINK on a big link and record the total
+executed instructions the emulator already counts, with the code sizes. No profiler is built (owner, 2026-12-15): the
+before/after totals of each change are the measurement. The totals decide which of #2–#7 are promoted and are
 the baseline every later step is compared against. This is step 1 of the CPU phase in [08-roadmap.md](08-roadmap.md).
 
-## Memory: banking
+## Memory: BC128
 
-The CPU addresses 64 KB and should keep doing so. "More internal memory" means banking, as the 8-bit machines of the
-1980s did it.
+The CPU addresses 64 KB and keeps doing so. "More internal memory" means banking, as the 8-bit machines of the 1980s
+did it. The owner's decisions (2026-12-14):
 
-**Proposal: one bank window.** A memory controller on a free port (say `0x6`) maps one of N 16 KB pages into the window
-`0x8000–0xbfff`. Page 0 is the plain RAM that is there today, so a program that never touches the port sees the bc64
-memory map. With 8 pages the machine has 64 KB + 7 × 16 KB = 176 KB of RAM ("BC128" rounds it; the page count is a
-parameter of the machine profile).
+- **The CPU knows nothing about banking.** A **memory bus chip** between the CPU and the RAM does the mapping; floppy
+  DMA goes through it too, so it writes into whatever bank is mapped.
+- **16 KB banks, four slots**: `0x0000–0x3fff`, `0x4000–0x7fff`, `0x8000–0xbfff`, `0xc000–0xffff`. BC128 has **8 banks**
+  (0–7); at reset banks 0–3 are in slots 0–3, which is exactly the bc64's 64 KB.
+- **Any bank can go into any slot** (as the MSX2 memory mapper did, unlike the ZX Spectrum 128's single switchable slot
+  at the top). A bank may be mapped into two slots at once.
+- **BC128 comes after bc64+** ([08-roadmap.md](08-roadmap.md)): the sizes below are today's, and bc64+'s bc8186 code
+  and its measured stack depths decide the final layout.
 
-| Option | Pros | Cons |
+### The chip: two readable ports
+
+| Port | Bits 7–4 | Bits 3–0 | Reset |
+|---|---|---|---|
+| X | bank in slot 0 | bank in slot 1 | `0x01` |
+| X + 1 | bank in slot 2 | bank in slot 3 | `0x23` |
+
+- A write sets two slots at once; the nibble `F` means **keep**, so one slot changes with one `out`: `0xF5` on port X
+  maps bank 5 into slot 1 and leaves slot 0 alone.
+- Both ports are **readable**, so code can save and restore the mapping (the bdos stub must: the shell itself calls
+  bdos). The Spectrum's write-only `0x7FFD` forced the ROM to keep a copy in a system variable.
+- A bank number beyond the banks fitted wraps modulo their number. With `F` reserved, the design ends at 15 banks
+  (240 KB).
+- A program finds the chip by reading port X + 1 (`0x23` after reset) or through the bcOS version call (#35).
+- The port numbers are open: the port plan below has `0x6` for memory; the second port is `0x4` if the timer stays on
+  `0x3`.
+
+### Two layouts
+
+**Legacy (frozen).** The chip stays at its reset mapping and the machine is a bc64: bcOS, bdos at `0x0f00`, programs at
+`0x6000`, the CPU stack from `0xfffe`. Every bc64 and bc64+ program runs from the legacy system disc unchanged.
+
+**128.** bdos moves out of the low memory into bank 7 and runs in **slot 0** for the time of each call, so it sees all of
+the program's memory (slots 1–3) during every call, including data banks the program has mapped there:
+
+| Slot | Normally | During a bdos call |
 |---|---|---|
-| **A. One 16 KB window at `0x8000`, opt-in** (recommended) | user programs keep `0x6000`; page 0 is today's RAM, so a program that never touches the port is unaffected | the window lies **inside** the user area: a program over 8 KB, its B stack (growing from the image end), BLINK's tables and any buffer passed to bdos can sit in it. A program that banks needs a linker layout with a hole at `0x8000–0xbfff`, bounded stacks, resident trampolines, and a rule that bdos and DMA never see a window address; bdos restores page 0 on a fatal exit |
-| B. Four 16 KB slots, each mappable (MMU) | flexible; bdos could live in a bank | every call across banks needs trampolines; much harder for B code |
-| C. A RAM disc only (memory behind a port, read and written by DMA like the floppy) | no change to the memory map at all; bdos drive `M:` is a few dozen lines | data only; programs cannot run from it directly |
+| 0 | bank 0: bcOS | **bank 7: bdos** |
+| 1, 2 | the program (banks 1, 2), or its data banks 4–6 | unchanged |
+| 3 | bank 3: the program, then the **common area** at the top | unchanged |
 
-Option C is a good first step even if A follows, and it has none of A's layout problems: it reuses the floppy's DMA model, and a RAM disc makes the toolchain
-much faster (the compiler's `.TOK` and `.IR` never touch a floppy). Option A then gives TextEd and the compiler large
-in-memory tables, overlays without disc access and video memory (below).
+The rules that follow:
 
-**ROM.** bcOS has 71 bytes of headroom. A banked ROM page would let bcOS grow without moving bdos, but there is no
-good place to map it: the only window is in the user area, so mapping ROM there during a system call could hide the
-caller's own buffer. Until a clean answer exists (a second, small window below `0x0d80` is too small to be useful),
-bcOS features go to bdos and libraries instead (O1); see [03-bcos-bdos.md](03-bcos-bdos.md#bcos-20).
+- **Code that switches slot 0 lives outside slot 0**, in the common area: the bdos call stub (bcOS slot `0x37` points to
+  it), the fatal escape (D19), a run trampoline (bank 0 into slot 0 before a program starts, bank 7 back when it
+  returns) and an eject trampoline (back to the bcOS monitor). The stub saves the mapping it found and restores it.
+- **bdos has its own copies of the bcOS routines it uses**, so bank 7 needs no copy of bcOS. That is 15 functions, about
+  0.5 KB (print, `readstr`, string, compare and memory routines; `mem_cpy` passes a parameter through bcOS's
+  `var_param16`, which the copy keeps inside bdos). The two others leave bdos: its own fatal calls the fatal escape
+  directly, and eject goes through the eject trampoline. The routines live in the bcOS modules `bcoslib.basm` and
+  `bcosmem.basm` (G18), so bdos can link the same sources.
+- **The install runs from bank 0** at boot, before bdos moves to bank 7, because bdos writes bcOS's table (slots `0x14`
+  and `0x37`), which it cannot see from bank 7.
+- **Nothing a program can point at stays in slot 0**: the command line moves to the common area (legacy programs keep
+  `0x0dd2`).
+- **Programs for the 128 layout load at `0x4000`.** Legacy programs (at `0x6000`, linked against `0x0dd2` and bdos's old
+  addresses) run only on the legacy layout; the shell refuses the wrong kind (a flag in the object and the program file).
 
-**Write protection.** #36 (optional ROM write protection) would become natural with a ROM page, if one ever comes: the page is read-only.
+**Room, today's numbers:**
+
+| Bank | Holds | Bytes |
+|---|---|---|
+| 0 | bcOS `0x0000–0x0d39` and its headroom to `0x0d80` | 3,456 used, **12,928 free** (`0x0d80–0x3fff`): room for bcOS to grow, or for the shell if bank 7 runs out |
+| 7 | bdos: today 15,168 B of code (shell ~3.3 KB, bdio and libraries ~11.9 KB) + ~0.5 KB of bcOS routine copies, then its variable stack | ~15.6 KB, **~0.8 KB left** for the variable stack, whose depth nobody has measured |
+| 3, top | the common area: bdio variables and descriptor tables (76), fatal-escape state (6), command line (45), sector buffers (256), file buffers (512), used-sector map (256), bdos heap and name buffer (48) = **1,199 B** of data, exact; stub, fatal escape and trampolines ~200 B (estimate); the CPU stack ~1 KB (a placeholder until measured) | **~2.4 KB**, e.g. `0xf600–0xffff` |
+
+So a 128 program has `0x4000–0xf5ff`, **46,592 B (45.5 KB) contiguous** (the legacy layout gives 40,958 B), plus banks
+4–6 as 48 KB of data that bdos can read and write directly. bdos's data must be in the common area: in bank 7 it would
+not fit beside the code. The ~0.8 KB margin is the open risk; if bc64+'s code and the measured stack depths do not
+leave enough, **the shell moves out first** (to bank 0's free space or to bank 6), because it talks to bdio only
+through bdos calls.
+
+**Free banks** (4–6, and whatever a 128 program does not map) can also hold a RAM disc `M:` (a bdos driver; the
+toolchain's `.TOK` and `.IR` never touch a floppy) and BLINK overlays.
+
+**ROM.** bcOS stays as it is. In the 128 layout it can grow into bank 0's free space, because bank 0 is in slot 0
+whenever bcOS runs; the legacy layout keeps today's limit.
 
 ## Devices
 
@@ -215,7 +465,7 @@ codes below interpreted:
 - a tile-and-sprite mode (for example 32 × 24 tiles of 8 × 8 pixels, 16–32 sprites) for games;
 - optionally a bitmap mode (for example 256 × 192 monochrome, 6 KB);
 - a "frame done" status bit (the vertical blank, polled) and a defined frame latch (what a write during a frame shows);
-- DMA from main memory with defined behaviour when the source is in the bank window.
+- DMA from main memory, through the memory bus chip (from whatever bank is mapped).
 
 Before sprites, a text or tile demo sets the budget for VRAM, transfer bandwidth and rendering cost in both front ends.
 
@@ -285,9 +535,9 @@ addressing, which the hard disc needs anyway.
 | `0x1` | printer | printer / terminal (control-code set, status bit) |
 | `0x2` | tape | unchanged |
 | `0x3` | clock | clock + tick counter (or the tick on `0x4`) |
-| `0x4` | — | timer (if not on `0x3`) |
+| `0x4` | — | timer (if not on `0x3`), else the memory bus chip's second port (slots 2 and 3) |
 | `0x5` | random | unchanged |
-| `0x6` | — | memory banking / RAM disc |
+| `0x6` | — | memory bus chip, slots 0 and 1 (BC128) |
 | `0x7` | — | serial port |
 | `0x8` | floppy | unchanged |
 | `0x9` | — | keyboard status, non-blocking consume, extended keys |
@@ -299,12 +549,14 @@ addressing, which the hard disc needs anyway.
 
 ## Summary: what to build, in order
 
-1. Keyboard status and extended keys; the explicit screen mode with terminal control codes; the readable tick counter.
-   Small, compatible, and they unlock full-screen tools and real-time games.
-2. The bc8184: profile first, then a prototype of `bsbi` mirroring the stack head with frame-relative and pair-indirect
-   loads and stores under ABI v2; then compare, signed support, block ops, `brk`; ABI v3 and `enter`/`leave` only if the
-   profile after the prototype asks for them.
-3. A RAM disc; the bank window later and opt-in, proven first with one data-heavy program (and then the name BC128).
+1. **bc64+**: measure the bc64 baseline first, then a prototype of `xsxi` mirroring the stack head with the frame instructions
+   (`mov` with `#[xsxi+o]`) under ABI v2; then BASM and BCC for the forms that pay; then the block ops `cpl`/`cpr`/`fil` (signed support has reserved encodings);
+   ABI v3 and `enter`/`leave` only if the measurements after the prototype ask for them. Measure the sizes and stack
+   depths BC128 depends on.
+2. **BC128**: the memory bus chip, the 128 layout (bdos in bank 7, the common area in bank 3, programs at `0x4000`),
+   data banks for programs, the RAM disc.
+3. Alongside, from step 1: keyboard status and extended keys; the explicit screen mode with terminal control codes; the
+   readable tick counter.
 4. The serial port with machine-to-machine links.
 5. The video card and sound, when games ask for them.
 6. A hard disc, together with bdos 2.0's catalog v2.

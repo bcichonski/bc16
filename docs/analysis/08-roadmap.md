@@ -6,93 +6,93 @@ here is filed or started: the owner decides first ([README.md](README.md#decisio
 
 ## The shape of the route
 
+The owner's order (2026-12-14): **first bc64+**, the same 64 KB machine with the bc8186 CPU, BASM and BCC for it, and
+improvements and bug fixes; **then BC128**, the banked memory, designed with bc64+'s measured sizes. The owner's cut
+(2026-12-15): no separate bc64 1.1 release before bc64+, no profiler, no disassembler or debugger; the new compiler and
+assembler versions are for the bc8186 only; the emulator speed-up stays.
+
 ```
- phase 0            phase 1                          phase 2                phase 3              phase 4
- bc64 1.1     ──►   two experiments,          ──►    promote what     ──►   storage, then  ──►   links, pixels,
- (narrow)           side by side (bc64 + host)       met its budget         memory               languages
-     │                   │                                │                      │                     │
- return codes,      A: frame-relative ld/st          bc8184 in BASM,       RAM disc, catalog     serial, BASIC 1.0,
- chaining,             under ABI v2 (prototype)      BCC3, runtime;        v2 (new images),      video card, sound,
- PRE hash              + profiler                    editor and game       opt-in bank window    hard disc,
-                    B: screen mode, keys, tick       on the device         with one program,     self-hosting
-                       + one demo on the bc8183      contracts; B 1.7      BC128
-                    line-mode BASIC prototype
+ phase 1                           phase 2                    phase 3          phase 4
+ bc64+                      ──►    BC128               ──►    storage    ──►   links, pixels,
+ CPU bc8186, 64 KB                 banked memory              bdos 2.0         languages
+     │                                 │                          │                │
+ experiment A (host only),     memory bus chip, 8 banks;   catalog v2,      serial, video,
+ then BASM, BCC3, runtime      bdos in bank 7, common      new images       sound, hard disc,
+ for the bc8186; the other     area in bank 3, programs                     self-hosting
+ groups; emulator speed-up;    at 0x4000; RAM disc
+ bug fixes; sizes for BC128
+
+ parallel tracks from phase 1: screen, keys and tick (experiment B → editor → game) · BASIC prototype · B 1.7 / 2.0
 ```
 
-Why this order (revised after the critique, [09-critique.md](09-critique.md)):
+Why this order:
 
-1. **A narrow usability release first.** Return codes with fatal cleanup, then chaining (#132) and scripts (#44), and the
-   PRE hash: they remove the most annoying part of using the machine today and need no new hardware. Open bugs and
-   polish go on in parallel; they do not gate anything.
-2. **Experiments before commitments.** The two big bets (a new CPU and a screen) are each tried as small prototypes,
-   side by side, with budgets written down first. Neither waits for an emulator speed-up: the emulator work (profiler,
-   profiles, the performance pass) runs alongside and is measured, not used as a gate.
-3. **Promote only what met its budget.** The CPU forms that pay are ported to BASM and BCC; the screen is proven by a
-   small editor and a real-time game before the bigger app list.
-4. **Storage before memory, in separate steps.** A RAM disc and catalog v2 need no memory-map change; the bank window
-   is opt-in and is proven by one data-heavy program before anything depends on it.
-5. **Links, pixels and the easy language last**, as tracks the owner can order freely. The BASIC prototype starts early
-   (phase 1) because its numbers inform the toolchain and memory work.
+1. **The CPU before the memory.** bc64+ changes every program's code, so `BDOS.SYS`, the toolchain passes and the apps
+   get new sizes. BC128's layout (what fits in bdos's bank, how big the common area is) depends on those sizes and on
+   stack depths nobody has measured yet. Doing the CPU first turns those guesses into numbers.
+2. **Experiments before commitments.** The frame instructions are tried on the host first (experiment A) with budgets
+   written down; only what met its budget goes into BASM and BCC. The numbers are the emulator's total guest
+   instructions and the code sizes, which exist today; no profiler is built. The emulator speed-up runs alongside and
+   is measured, not used as a gate.
+3. **One target per toolchain version.** The new BASM, BCC and host `bc` emit bc8186 code only; bc8183 programs are the
+   ones the bc64 releases already built, and they keep running on every later machine (the bc8186 is a superset).
+4. **Memory as one designed step, not an opt-in window.** BC128 is a second memory layout next to the frozen legacy one
+   (see [01-machine.md](01-machine.md#memory-bc128)), so no bc64 program is affected.
+5. **Screen, BASIC and the language** run as parallel tracks: they need neither the new CPU nor banking.
 
-## Phase 0: bc64 1.1 (narrow)
+## Phase 1: bc64+ (the bc8186 CPU and its toolchain)
 
-No machine change. Ships as `bc64-v1.1`.
+Same memory map, new CPU. Every bc64 program runs unchanged (M2).
 
 | Step | Issue | What | Page |
 |---|---|---|---|
-| 0.1 | new | return codes kept through `bdio_run`; success, failure and fatal cleanup defined | [03](03-bcos-bdos.md#1-process-chaining-scripts-redirection) |
-| 0.2 | #132 | `bdio_chain`; `bcc NAME` runs all passes and `blink` | [03](03-bcos-bdos.md), [05](05-bcc.md) |
-| 0.3 | #44 | batch files, `if errorlevel`, `autoexec.bat` | [03](03-bcos-bdos.md) |
-| 0.4 | #249 | PRE `#define` hash (BCC and BASM), with the gain measured | [04](04-basm.md), [05](05-bcc.md) |
-
-**Exit:** one command builds a program on the machine; scripts run and see return codes; `bc64-v1.1` released.
-
-**Off the critical path, any time:** `ren` and the small utilities (#45, #46, help pages), BLINK sections and host
-diagnostics (#236, #28, #230), open bugs and test hygiene (#239, #63, #70, #205), web console polish (#264–#273, #289),
-the text adventure engine, B 1.6 (`break`, `continue`, `for`, escapes; #21, #22).
-
-## Phase 1: two experiments, side by side
-
-| Step | Issue | What | Page |
-|---|---|---|---|
-| 1.1 | new | emulator profiler (instructions per routine by `.map`); profile the toolchain and record where the time goes | [02](02-emulator.md#5-debugging), [01](01-machine.md#measure-first) |
-| 1.2 | new | machine profiles (`--machine bc64`/`bc64-2`) and ISA feature tags; the bc64 e2e set passes on both | [02](02-emulator.md#2-machine-profiles-one-emulator-two-generations) |
-| 1.3 | #215 | **experiment A**: `bsbi` mirroring the stack head, frame-relative and pair-indirect ld/st, in the ISA module, CPU, `bc81asmc` and the host `bc` templates only (no BASM/BCC yet); the budget: guest instructions and size for the `texted.b` compile and `BDOS.SYS`; tests for recursion, nested arguments, bdio calls and fatal recovery | [01](01-machine.md#the-abi-a-prototype-under-abi-v2-first-abi-v3-only-if-it-pays), [05](05-bcc.md#2-code-generation-for-the-bc8184) |
-| 1.4 | new | **experiment B**: display port with explicit screen mode, keyboard port `0x9` (status, consume, extended keys), readable tick counter; both front ends; one demo on the bc8183 (a timed grid game with an assembly inner loop), with a frame budget measured on both hosts | [01](01-machine.md#devices), [02](02-emulator.md#3-host-side-of-the-new-devices) |
-| 1.5 | new | line-mode integer BASIC prototype on the bc64; size, memory and speed measured | [06](06-language.md#recommendation-a-basic-written-in-b-with-an-assembly-core) |
+| 1.1 | new | machine profiles (`--machine bc64` / `bc64+`, later `bc128`) and ISA feature tags, so the bc64 profile stops on a bc8186 instruction; the bc64 e2e set passes on both; the bc64 baseline numbers (total guest instructions for the `texted.b` compile, the `BDOS.SYS` link and a boot; the sizes) recorded | [02](02-emulator.md#2-machine-profiles-one-emulator-two-generations) |
+| 1.2 | #215 | **experiment A**: the pairs `esei` and `xsxi`, `xsxi` mirroring the stack head, the frame instructions, written `mov` (`#[xsxi+o]`, constant, register or pair offset; constant stores; the address form; `mov xsxi, pp`), in the ISA module, CPU, `bc81asmc` and the host `bc` templates only (no BASM/BCC yet); the budget: total guest instructions and size for the `texted.b` compile and `BDOS.SYS`; tests for recursion, nested arguments, bdio calls and fatal recovery | [01](01-machine.md#frame-instructions), [05](05-bcc.md#2-code-generation-for-the-bc8186) |
+| 1.3 | new | BASM for the bc8186: a generated encoder table for one instruction family, both passes measured; then the promoted forms, all written `mov` (width from the operands); `mov pp, :label` / `mov pp, 0xHHHH` replace `.mv` in both assemblers, every source and both compilers' output (same bytes) | [04](04-basm.md) |
+| 1.4 | new | BCC3 and host `bc` emit bc8186 code only: templates and the runtime for the promoted forms; identity and execution tests | [05](05-bcc.md#2-code-generation-for-the-bc8186) |
+| 1.5 | new | block copy and fill `cpl`/`cpr`/`fil` (count in `esei`, one iteration per byte), in the ISA, CPU, both assemblers and `std`'s `memcpy`/`memset` (the bcOS ROM keeps its loops: it stays bc8183 code), with the measured gain; signed support only reserved (`E7`, `5F D_`) | [01](01-machine.md#block-copy-and-fill) |
 | 1.6 | new | emulator performance pass (stretch 5–10× natively, browser measured separately), byte-identical goldens | [02](02-emulator.md#1-a-performance-pass-prerequisite) |
-| 1.7 | #178 | disassembler on the ISA table | [04](04-basm.md) |
+| 1.7 | — | improvements and bug fixes: the PRE `#define` hash (#249, BCC and BASM, gain measured; owner, 2026-12-15), `ren` and the small utilities (#45, #46, help pages), the bcOS version call (#35), BLINK sections and host diagnostics (#236, #28, #230), open bugs and test hygiene (#239, #63, #70, #205), web console polish (#264–#269, #289) | |
+| 1.8 | new | **measurements for BC128**: `BDOS.SYS` size as bc8186 code (shell and bdio separately), bdos's variable-stack and CPU-stack depth, every program's CPU-stack depth (a low-water mark of `sssi` kept by the test harness, not a profiler) | [01](01-machine.md#memory-bc128) |
 
-**Exit:** each experiment has its numbers against its budget, and the owner decides which to promote (M5, M4).
+**Exit:** the toolchain, bdos and the apps are rebuilt as bc8186 code and run on the bc64+ profile; the bc64 profile
+keeps running the bc64 release's binaries; the sizes of step 1.8 are recorded; bc64+ is released.
 
-## Phase 2: promote what met its budget
+## Phase 2: BC128 (banked memory)
 
-| Step | Issue | What | Page |
-|---|---|---|---|
-| 2.1 | new | BOF v1.1: CPU level and ABI version in objects; both linkers refuse a mix | [04](04-basm.md#1-new-instructions-without-a-second-encoder) |
-| 2.2 | new | BASM: a generated encoder table for one instruction family, both passes measured; then the promoted forms | [04](04-basm.md) |
-| 2.3 | new | BCC3 templates and the runtime variant for the promoted forms; identity and execution tests | [05](05-bcc.md#2-code-generation-for-the-bc8184) |
-| 2.4 | new | `term.h`; a small editor viewport, then the full-screen editor (TextEd 2.0) | [03](03-bcos-bdos.md#6-terminal-and-keyboard-for-programs), [07](07-tools-and-games.md) |
-| 2.5 | new | the real-time game with cell goldens; `more` | [07](07-tools-and-games.md#games) |
-| 2.6 | new | `cmp`, signed branches, `sar`/`sxt`, `cpy`/`fil` (explicit count), `brk` (one group per story, each with its measured gain) | [01](01-machine.md) |
-| 2.7 | #23, #27 | B 1.7: pointer types, indexing, type checking | [06](06-language.md) |
-| 2.8 | new | B 2.0 type rules written down; signed `int`/`sbyte` (#25) | [06](06-language.md) |
-| 2.9 | new | `bdb`, the on-machine debugger; bcOS 1.3 version call (#35) | [07](07-tools-and-games.md), [03](03-bcos-bdos.md) |
-
-**Exit:** the toolchain, bdos and the apps run as bc8184 code on the bc64-2 profile and as bc8183 code on the bc64
-profile, from the same sources; a full-screen editor and a real-time game run in both front ends.
-
-## Phase 3: storage, then memory
+The design is in [01-machine.md](01-machine.md#memory-bc128); phase 1's numbers fix its sizes.
 
 | Step | Issue | What | Page |
 |---|---|---|---|
-| 3.1 | new | RAM disc device (DMA) and the drive `M:`; the toolchain's `.TOK`/`.IR` on it, benchmarked | [01](01-machine.md#memory-banking), [03](03-bcos-bdos.md#2-files-and-handles) |
-| 3.2 | #39, #40, #42 | bdos 2.0: catalog v2, linear sectors, the boot descriptor; converter to a new image; v1 read path | [03](03-bcos-bdos.md#3-the-format-change-catalog-v2) |
-| 3.3 | new | opt-in bank window at `0x8000`: linker layout with a hole, bounded stacks, resident trampolines, bdos and DMA rules; proven with one data-heavy program | [01](01-machine.md#memory-banking) |
-| 3.4 | new | BLINK overlays (disc and bank) | [05](05-bcc.md#4-blink) |
-| 3.5 | new | name the machine (BC128) and release | [01](01-machine.md#name) |
+| 2.1 | new | the memory bus chip: 8 banks of 16 KB, four slots, two readable ports (a nibble per slot, `F` = keep), reset to banks 0–3; the `bc128` profile; legacy boot unchanged | [01](01-machine.md#memory-bc128), [02](02-emulator.md) |
+| 2.2 | new | bdos for the 128 layout: its own copies of the bcOS routines it uses; bdos in bank 7, switched into slot 0 per call; the common area at the top of bank 3 (stub, fatal escape, run and eject trampolines, bdos data, command line, CPU stack); the install done from bank 0 at boot | [01](01-machine.md#memory-bc128), [03](03-bcos-bdos.md) |
+| 2.3 | new | programs for the 128 layout: `#code 0x4000`, a BOF/descriptor flag for the layout, the shell refuses a 128 program on the legacy layout and the reverse | [04](04-basm.md), [05](05-bcc.md) |
+| 2.4 | new | data banks for programs (4–6): a B library to map a bank into slot 1 or 2; one data-heavy program proves it | [01](01-machine.md#memory-bc128) |
+| 2.5 | new | RAM disc `M:` on free banks; the toolchain's `.TOK`/`.IR` on it, benchmarked | [03](03-bcos-bdos.md#2-files-and-handles) |
+| 2.6 | new | BLINK overlays (disc and bank) | [05](05-bcc.md#4-blink) |
+| 2.7 | new | name the machine (BC128) and release | [01](01-machine.md#name) |
 
-**Exit:** a release of the new generation with a RAM disc, bdos 2.0 and opt-in banked memory.
+**Exit:** BC128 boots both layouts: the legacy disc runs every bc64 and bc64+ program unchanged, and the 128 system disc
+runs 128 programs with about 45 KB contiguous plus data banks.
+
+## Phase 3: storage
+
+| Step | Issue | What | Page |
+|---|---|---|---|
+| 3.1 | #39, #40, #42 | bdos 2.0: catalog v2, linear sectors, the boot descriptor; converter to a new image; v1 read path | [03](03-bcos-bdos.md#3-the-format-change-catalog-v2) |
+
+**Exit:** a release with bdos 2.0.
+
+## Parallel tracks (from phase 1)
+
+They need neither the bc8186 nor banking; the owner orders them freely.
+
+| Track | Steps | Page |
+|---|---|---|
+| screen, keys, tick | **experiment B**: display port with explicit screen mode, keyboard port `0x9` (status, consume, extended keys), readable tick counter; both front ends; one demo on the bc8183 (a timed grid game with an assembly inner loop), with a frame budget measured on both hosts; then `term.h`, a small editor viewport, the full-screen editor (TextEd 2.0), the real-time game with cell goldens, `more` | [01](01-machine.md#devices), [02](02-emulator.md#3-host-side-of-the-new-devices), [07](07-tools-and-games.md) |
+| BASIC | line-mode integer BASIC prototype on the bc64; size, memory and speed measured | [06](06-language.md#recommendation-a-basic-written-in-b-with-an-assembly-core) |
+| language | B 1.6 (`break`, `continue`, `for`, escapes; #21, #22), B 1.7 (pointer types, indexing, type checking; #23, #27), B 2.0 type rules and signed `int`/`sbyte` (#25, as runtime routines; the CPU keeps encodings reserved for signed support) | [06](06-language.md) |
+| content | the text adventure engine | [07](07-tools-and-games.md) |
 
 ## Phase 4: links, pixels and languages
 
@@ -113,7 +113,11 @@ Independent tracks; the owner picks the order.
 - interrupts (G8), a 16-bit CPU, a different emulator language (G10);
 - internet access from the emulator without an owner-approved allow-list;
 - a second compiled language before BASIC;
-- macros in the assemblers.
+- macros in the assemblers;
+- by the owner's cut (2026-12-15): the bc64 1.1 release of the earlier draft (return codes, chaining #132, batch files
+  #44; the PRE hash #249 moved to step 1.7), the emulator profiler, the disassembler #178, the debuggers (the emulator monitor and `bdb`)
+  and with them the `brk` instruction, and bc8183 output from the new BASM, BCC and host `bc`. The analysis pages keep
+  their descriptions in case they come back.
 
 ## Effort, roughly
 
@@ -121,16 +125,18 @@ Counted in stories of the size the `/grind` workflow has delivered (one issue, o
 
 | Phase | Stories | Character |
 |---|---|---|
-| 0 | 4–6 (plus the off-path items, 8–12) | bdos and B; low risk |
-| 1 | 8–10 | two prototypes, profiling and emulator internals; risk is behaviour drift, held by goldens and budgets |
-| 2 | 12–16 | touches every toolchain component and the first full-screen programs; the most coordination |
-| 3 | 8–10 | format change and memory layout; the most risk to existing discs |
+| 1 (bc64+) | 14–18, with the fixes of step 1.7 | touches every toolchain component; the most coordination; risk is behaviour drift, held by goldens and budgets |
+| 2 (BC128) | 8–10 | a second memory layout and a split bdos; the most risk to the system software, none to legacy discs |
+| 3 | 3–4 | format change; the most risk to existing discs |
+| parallel tracks | 10–14 | screen and games, BASIC prototype, B 1.6–2.0 |
 | 4 | 15+ | open-ended |
 
 ## How progress is measured
 
 - **Speed:** instructions and host seconds for the `texted.b` compile, the `BDOS.SYS` link and a boot, recorded after
-  each phase as guest instructions and native and browser wall time (the profile of step 1.1 is the baseline).
+  each phase as guest instructions and native and browser wall time (the bc64 numbers of step 1.1 are the baseline).
+- **Memory:** `BDOS.SYS` and its stack depths (step 1.8) against bank 7's 16 KB; every program's CPU-stack depth
+  against the common area.
 - **Size:** `scripts/code_size.py` rows; `BDOS.SYS` and the toolchain passes against their budgets.
 - **Compatibility:** the bc64 e2e set passes on both profiles at every step.
 - **Use:** the number of things a newcomer can do in the web console without reading the docs (editor, a game, BASIC).
