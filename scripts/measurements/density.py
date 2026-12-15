@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Code density of the B tools: bytes of linked code per source line, code line and statement.
 
-Usage: python3 docs/analysis/07-measurements/density.py src
+Usage: python3 scripts/measurements/density.py src
 
 Needs a fully built tree (cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc).
 For each program it links with blink.link_program and prints one row per module: the kept and
@@ -9,7 +9,7 @@ total section bytes, the number of kept sections, the source line counts (all li
 statements), the bytes per line / code line / statement, and the .o file size over the total
 section size. Modules with no .b source (assembly) print only the sizes.
 Statements are ';' plus the words if / while / else, outside strings and comments.
-See docs/analysis/07-self-hosted-compiler.md, "Appendix: measurements".
+See docs/07-toolchain-design.md, "Appendix: measurements".
 """
 import os
 import re

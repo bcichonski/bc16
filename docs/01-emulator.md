@@ -635,6 +635,49 @@ for workflow files on `master`). It is independent of the `release` workflow: it
 prove that the release of the same tag passed. The owner sets this up once in the repo settings: Pages source "GitHub
 Actions", and the `github-pages` environment admits the `master` branch and `bc64-v*` tags.
 
+## Performance
+
+The emulator is **intentionally slow** (E6): clear code matters more than throughput, and the BC64 should feel like a
+slow 8-bit machine. This section keeps what is known for the day speed matters; none of it is scheduled.
+
+**Measured speed.**
+
+| Where | Instructions per second | Source |
+|---|---|---|
+| native CPython, 2026-11-07 | about 130k | `dec csci / or / jmr` loop, before #200 |
+| native CPython 3.14, 2026-12-02 | about 0.49 M | headless `basm.bdd` run, 5 M and 20 M instructions in 9.95 s and 40.9 s (after #200) |
+| native CPython 3.14, 2026-12-10 | about 0.51 M | boot and `ls` in the spike #263 slice loop |
+| Pyodide 314 in Chromium, 2026-12-10 | about 0.25–0.27 M (0.5 × native) | spike #263, see [08-web-console.md](08-web-console.md) |
+
+What that means in use: a boot to `A>` is about 53k instructions, `ls` about 240k; compiling `helloworld` on the machine
+has a budget of 30 M instructions (about a minute), compiling `texted.b` takes 362 M (about 15 minutes, see
+[07-toolchain-design.md](07-toolchain-design.md#speed)).
+
+**Where the time goes.** #200 made `F` a value computed from the flag bits and `set_flag` change one bit. What is left is
+general interpretation overhead:
+
+- every register is a `Register` object, and `Register.set` normalises a negative value with a `while val < 0` loop;
+- `run_next_opcode` formats the debug context only when tracing is on, but the call path per instruction is still
+  several Python method calls deep (`nextbyte`, `inc_pc`, the decode table indexed by the high nibble, then the handler);
+- the flags are eight `Register` objects behind `FlagsRegister`.
+
+**A performance pass**, if ever needed, could aim at several million instructions per second without changing the
+public class interface (so the tests keep working):
+
+- hold registers as plain ints in an array, and `F` as one bitfield int;
+- inline the `inc_pc`/`nextbyte` handling into the handlers;
+- index the decode table by the full first byte (256 entries) instead of the high nibble;
+- keep tracing out of the hot loop (a separate traced loop).
+
+**Tracing and debugging ideas** (not scheduled): a ring buffer of the last N instructions dumped on an exception or
+`KIL` instead of the all-or-nothing `cpudebug.log`; trace filters (address range, a `cal` to a label); labels from the
+`.map` files in traces; breakpoints, single-step and memory dumps (the web console tool windows #271–#273 are the planned
+form of this); the disassembler #178.
+
+**When to revisit:** when the e2e tiers or the web console become too slow to be practical, or when a next CPU
+generation adds work per instruction (a display device, timers). The bc64-2 analysis
+([analysis/02-emulator.md](analysis/02-emulator.md)) makes this pass a prerequisite of the next machine.
+
 ## Known quirks
 
 Each quirk has an issue. Where the fix is decided, a test in `src/bc64/` asserts the

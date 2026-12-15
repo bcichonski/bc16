@@ -10,9 +10,14 @@ software stack, all in this repository. The pages below describe the current `ma
 | [03-compiler.md](03-compiler.md) | `bc`: the B language (types, operators, statements, functions), preprocessor, code generation model, libraries |
 | [04-bcos.md](04-bcos.md) | bcOS 1.2 ROM monitor: boot, command line, tape format, `os_metacall` system call table |
 | [05-bdos.md](05-bdos.md) | bdos 1.1: boot loader, memory map, BFS disk format, bdio API, shell, disc utilities, building `os.bdd` |
-| [06-bcc64.md](06-bcc64.md) | the BC64 toolchain written in B (`src/bcc64/`): the shared modules RDR, PRE and BOFW, later BASM, BLINK and BCC |
+| [06-bcc64.md](06-bcc64.md) | the BC64 toolchain written in B (`src/bcc64/`): the shared modules RDR, PRE and BOFW, BASM, BLINK and the compiler passes BCC, BCC2 and BCC3 |
+| [07-toolchain-design.md](07-toolchain-design.md) | why the toolchain on the BC64 is built as it is: discs, memory and speed budgets, `.TOK` and `.IR`, mixing B and assembly, the object format, the linker algorithm, programs bigger than memory |
+| [08-web-console.md](08-web-console.md) | why the web console is built as it is: Pyodide in a Web Worker, the sliced loop and the keyboard rewind, media at a prompt, UX principles |
 
-Analysis of the current state, roadmap, problems and proposals per component: [analysis/](analysis/README.md).
+Pages 01–06 are the reference for each component; 07 and 08 explain the design behind them.
+
+The next development steps, **bc64-2** (a new CPU, memory, devices, OS, toolchain, language, tools and games), are analysed
+in [analysis/](analysis/README.md). It is a proposal for the owner, not a plan of record.
 
 Project process files:
 

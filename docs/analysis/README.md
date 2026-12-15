@@ -1,116 +1,89 @@
-# BC64: state, roadmap and direction (analysis, 2026-11-07)
+# bc64-2: analysis of the next development steps (2026-12-14)
 
-This is an analysis of every component of the `bc64` branch: where each one stands, where
-the roadmap takes it, what is wrong, and what to do next. It is based on reading the code,
-running the test suites, compiling and assembling the programs, and benchmarking the
-emulator. The measurements below were taken on 2026-11-07.
+The BC64 reached its central goal with `bc64-v1.0` (2026-12-10): a B compiler, an assembler and a linker run on the
+machine itself and build its programs, and the machine runs in a browser (the web console, `bc64-v1.0-emu-v2.x`). This
+analysis asks what comes next. Its working name is **bc64-2**: the next machine generation and the software on it.
 
-| Component | Analysis |
+It is a proposal for the owner, not a plan of record: nothing in it is filed as an issue or decided yet. The earlier
+analysis (2026-11-07 to 2026-12-10: the component reviews, the self-hosting study and roadmap, the web console study and
+roadmap) is retired. What is still true of it moved into the reference pages
+([01-emulator.md](../01-emulator.md#performance), [07-toolchain-design.md](../07-toolchain-design.md),
+[08-web-console.md](../08-web-console.md)); the rest is in git history (the last commit with it is `9ce749e`).
+
+## Pages
+
+| Page | Covers |
 |---|---|
-| Emulator: bc8183 CPU + devices | [01-emulator.md](01-emulator.md) |
-| Assembler `bc81asmc` | [02-assembler.md](02-assembler.md) |
-| Compiler `bc` (B language) | [03-compiler.md](03-compiler.md) |
-| bcOS ROM monitor | [04-bcos.md](04-bcos.md) |
-| bdos, utilities, apps | [05-bdos.md](05-bdos.md) |
-| Toolchain, build, tests, repository | [06-toolchain.md](06-toolchain.md) |
-| A B compiler, linker and `#include` running on the BC64 (roadmap item 9) | [07-self-hosted-compiler.md](07-self-hosted-compiler.md) |
-| Self-hosted toolchain: delivery order, step by step with issues (roadmap items 8 and 9) | [08-self-hosted-roadmap.md](08-self-hosted-roadmap.md) |
-| Interactive web console in the browser (#6): design, UX, delivery | [09-web-console.md](09-web-console.md) |
-| Web console: delivery order, step by step with issues (#6) | [10-web-console-roadmap.md](10-web-console-roadmap.md) |
+| [01-machine.md](01-machine.md) | the hardware: the bc8184 CPU, banked memory, keyboard, terminal and video, timer, serial/network, sound, storage, the port plan |
+| [02-emulator.md](02-emulator.md) | the emulator: performance pass, machine profiles, the host side of the new devices, speed control, debugging, web console, tests |
+| [03-bcos-bdos.md](03-bcos-bdos.md) | bcOS 1.3 / 2.0 and bdos 1.2 / 1.3 / 2.0 / 2.1: chaining, scripts, redirection, catalog v2, RAM disc, terminal library |
+| [04-basm.md](04-basm.md) | the assemblers (`bc81asmc` and BASM): new instructions, generated encoder tables, expressions, speed |
+| [05-bcc.md](05-bcc.md) | the compilers and the linker (`bc`, BCC, BLINK): chaining, speed, bc8184 code generation, optimisation, overlays, self-hosting |
+| [06-language.md](06-language.md) | B 1.6 / 1.7 / 2.0, and whether an easier language is worth building (answer: a BASIC) |
+| [07-tools-and-games.md](07-tools-and-games.md) | usability tools on the machine and on the host, and games |
+| [08-roadmap.md](08-roadmap.md) | the recommended development route, phase by phase |
+| [09-critique.md](09-critique.md) | an independent critique of this analysis (Codex) and the replies to it |
 
-Each file has the same sections: current state, development direction, problems,
-proposals, and a modernisation verdict.
+## Where the BC64 stands
 
-## Roadmap status (BC64, from the README)
-
-| # | Roadmap item | Status |
+| Part | Version | Key numbers |
 |---|---|---|
-| 0 | memory increased to 64 KB | **done** |
-| 1 | CPU 16-bit arithmetic/binary ops, long relative jumps | **done** (bc8183). The "improved CPU stack frames" part is not done |
-| 2 | matching changes in the assembler | **done** (v1.3) |
-| 2 | matching changes and optimisations in the compiler | **done** (v1.3.1: native 16-bit ops, `jrx`/`clr`) |
-| 2 | bcOS 1.2 | **done** |
-| 3 | bdos 1.1 (buffered reads/writes) | **done** in code, but the system disc is **stale** (#1) |
-| 4 | texted and game new versions | **in progress**: texted almost done (#1), game not started (#2) |
-| 5 | compiler: drop unused code, manage stacks inside subroutines | not started |
-| 6 | bdos 1.1b: catalog with dates and load addresses | not started |
-| 7 | new discs, 80 tracks × 32 sectors | not started. **Blocked by design**: track/sector packing assumes ≤ 16 sectors (see bdos) |
-| 8 | assembler running on the BC64 | not started; far off |
-| 9 | compiler running on the BC64 | not started; far off |
-| 10 | networking? | idea only |
+| CPU | **bc8183** v1.2 (20240814) | 8-bit `A`, three register pairs, 16-bit ALU on pairs, relative jumps and calls, tagged stack, no interrupts |
+| Memory | 64 KB | bcOS 3.4 KB (71 B headroom), bdos about 21 KB with buffers, user programs 40,958 B |
+| Devices | keyboard (blocking), printer stream, tape, RTC, random, 2 floppies | 6 of 16 ports; discs 256 KB, 1,856 free sectors |
+| bcOS | 1.2 | 56 system-call slots, 3 free |
+| bdos | 1.1 | flat catalog, 248 files, ≤ 32,640 B per file, 1 write + 3 read handles, shell with search path |
+| Language | B 1.5 | unsigned `word`/`byte`, C precedence, blocks; no `for`, `break`, arrays, structs, signed numbers |
+| Toolchain on the host | `bc` 1.5, `bc81asmc`, `blink.py`, `ftool` | the reference for everything on the machine |
+| Toolchain on the BC64 | BASM + BASM2, BLINK, BCC + BCC2 + BCC3 | each pass 20–26 KB; byte-identical to the host; `helloworld` compiles in 15 M instructions, `texted.b` in 362 M (880 s) |
+| Emulator | Python, Pyodide in the browser | about 0.5 M instructions/s natively, 0.25 M in Chrome |
+| Apps | TextEd 1.2 (line editor), calc 1.1, theodore 1.1 | all line-based |
 
-Development stopped on 2025-01-04, in the middle of item 4.
+## Short answers
 
-## Key numbers
+| Question | Answer |
+|---|---|
+| **What is the current CPU?** | The **bc8183**, version 1.2 (20240814): the bc8182 plus 16-bit arithmetic and logic on register pairs, `jrx`/`clr` (15-bit relative jumps and calls). The next one would be the **bc8184**. |
+| **An improved CPU with new instructions?** | **Yes, and the case is measured, not guessed.** A B variable read runs about 30 instructions through the runtime because the CPU has no "base + offset" addressing; variable access and frame moves were 55 % of generated bytes before #211–#214, and the inline alternative (#17) was closed as "needs new CPU instructions". The bc8184 adds a base-pointer pair `BS:BI` (the free register numbers fit the existing pattern), frame-relative and pair-indirect loads and stores, a non-destructive compare, signed support, block copy/fill and a `brk` trap, all in free encodings, so every bc64 program still runs. It starts as a **prototype under today's ABI** (`BS:BI` mirrors the software stack head, so the compiler's middle pass and the IR do not change); a new ABI only if the profile asks. Profile first; the 2–4× fewer guest instructions for compiled code is an estimate from one routine. → [01-machine.md](01-machine.md#cpu-bc8184) |
+| **More internal memory?** | **Through banking**, as the period's machines did; the 16-bit address space stays. First a RAM disc (no memory-map change, a fast drive `M:` for the toolchain), then an **opt-in** 16 KB bank window at `0x8000`: it lies inside the user area, so only programs linked with a hole there may use it. A ROM page for bcOS is on hold for the same reason. With 8 pages that is about 176 KB, and the machine's name becomes **BC128** by the project's own naming rule. → [01-machine.md](01-machine.md#memory-banking) |
+| **Network capabilities?** | **A serial port with a receive FIFO**, polled, connected by the emulator to another emulator (TCP on the host, `BroadcastChannel` between browser tabs). On top: a terminal program, file transfer, a two-player game. Internet access only later, as a separate owner-approved story. → [01-machine.md](01-machine.md#4-serial-port-and-networking) |
+| **New devices: a graphics card, a terminal?** | **The terminal first, and it is cheap:** the printer port already passes every byte to a real terminal (the host's, or xterm.js in the browser). A screen mode switched **explicitly** (a display port, never guessed from the bytes) with a small control-code set (clear, cursor position, inverse), plus a **non-blocking keyboard port** and a **readable tick counter** give a full-screen editor and real-time games. A **video card** with its own memory (text with redefinable characters, tiles and sprites) comes later, when games need pixels. → [01-machine.md](01-machine.md#devices) |
+| **bcOS / bdos?** | bdos 1.2 first: **return codes, then chaining and scripts** (#132, #44) so `bcc hello` is one command, then redirection and more handles; bdos 2.0 changes the disc format once (catalog v2 with dates and exact lengths, linear sectors, load addresses; converted to new images, with a boot descriptor) and adds the RAM disc. bcOS stays minimal: a version call; its new features go to bdos and libraries. → [03-bcos-bdos.md](03-bcos-bdos.md) |
+| **BASM?** | Generate its encoder tables from the ISA module (one family first, both passes measured), a `.cpu` directive and CPU/ABI levels in the objects, constant expressions and `.if`, local labels; make it 3–5× faster with a shared `#define` hash and precompiled headers. Still no macros. → [04-basm.md](04-basm.md) |
+| **BCC?** | Chaining, the PRE hash (#249), more than one error, then bc8184 code generation: only BCC3's templates change, because the IR already says what to do. Peephole rules, overlays in BLINK, and self-hosting as the bc64-2 toolchain milestone. → [05-bcc.md](05-bcc.md) |
+| **The language?** | B 1.6 is sugar that costs little in two compilers (`break`, `continue`, `for`, escapes); B 1.7 adds pointer types, indexing and checking; B 2.0 writes the type rules first, then signed numbers and structs. → [06-language.md](06-language.md) |
+| **Would a new, easier language be useful?** | **Yes: a BASIC.** Interactive, line-numbered (TextEd's file format is already line-numbered), period-authentic and the natural home for games and newcomers. Written in B with an assembly core; a line-mode prototype on today's machine measures size and speed first (estimate 15–25 KB plus the runtime). Forth is a good side project; a second compiled language (Pascal) is not worth it before BASIC. → [06-language.md](06-language.md#part-2-an-easier-language) |
+| **Usability tools?** | `ren`, scripts, `find`, `dump`, `diff`, `defrag`, help pages now; with the screen a **full-screen editor** (the biggest single step), a pager, a two-pane file manager and an on-machine debugger (with `brk`); on the host the disassembler, the web tool windows and snapshots. → [07-tools-and-games.md](07-tools-and-games.md) |
+| **Games?** | A text adventure engine now; turn-based grid games; then real-time character-cell games once keys, terminal and tick exist; a two-player game over the serial link; sprite games after the video card. All original. → [07-tools-and-games.md](07-tools-and-games.md#games) |
+| **What is a good development route?** | **A narrow bc64 1.1 (return codes, chaining, scripts) → two experiments side by side (the CPU prototype under today's ABI; screen, keys and tick with one demo; plus a BASIC prototype) → promote what met its budget → storage, then opt-in memory (BC128) → links, pixels and languages.** Revised after the critique: experiments with budgets instead of gates on unrelated work. → [08-roadmap.md](08-roadmap.md) |
 
-| Metric | Value | Why it matters |
-|---|---|---|
-| Emulator speed | about 130k instructions/s | intentionally slow; performance work is deferred (see [01-emulator.md](01-emulator.md#performance-deferred)) |
-| bcOS headroom | **71 bytes** after #31 (was 21; image ends at `0x0d39`, bdio variables start at `0x0d80`) | almost any bcOS change forces the memory map to move |
-| bdos kernel | 18,466 bytes (`0x0f00–0x5722`); 1.5 KB left before the file buffers | bdos growth soon collides with fixed buffers |
-| User memory | 40,959 bytes (`0x6000–0xfffe`, shared with the CPU stack; `0xffff` is reserved for `KIL`) | fine today; the limit for self-hosting (items 8–9) |
-| "Hello world" | **1,665 bytes** | every program carries the whole runtime and every included library; item 5 is the fix |
-| B source | about 5,100 lines in `src/bdos/` | bdos and its apps are the compiler's biggest test case |
-| Tests | emulator 22/23; assembler 75/75; compiler 15/21 (with a stand-in for the missing `msilib` module; on Linux without it, 0 run) | there are no code-generation or end-to-end tests at all |
-| Committed build outputs | 61 of 207 tracked files | nothing checks they are current; `BDOS.SYS` and `CAT.PRG` were found stale |
+## Principles
 
-## Problems that cut across components
+1. **A superset, not a new machine.** bc64 software, discs and tapes run unchanged on bc64-2; the emulator runs both
+   generations (machine profiles).
+2. **Still an 8-bit machine** with 16-bit addresses, polled devices and no interrupts (G8), slow by design but with the
+   speed as a setting (E6).
+3. **Every hardware change pays for itself in software in the same phase.**
+4. **One source of truth** for the encoding (G14), the ABI (G16) and the formats (G15), and byte-identical output
+   between the host and the machine.
+5. **Measure first**: the profiler and the code-size log decide the order inside each phase.
 
-1. **Nothing checks the build.** Build outputs are committed (design decision G3), but no
-   script or CI verifies that they match the sources. That's how the current disc ended up
-   with stale `BDOS.SYS` and `CAT.PRG`.
-2. **Contracts are kept only by discipline.** The bcOS table, memory map, opcodes and disc
-   layout are now documented (`docs/specs/memory/design-decisions.md`), but none of them is
-   enforced by a tool. The 21-byte bcOS headroom and the duplicated opcode tables are the
-   riskiest.
-3. **The toolchain only works as-is on Windows.** It relies on `winpty` scripts, the
-   Windows-only `msilib` import, a Python 3.7 Pipfile and mixed CRLF/LF line endings. A fresh
-   Linux or macOS checkout can't build or test without workarounds.
-4. **There is no automated run of the real system.** The emulator asks for disk names and
-   keyboard input interactively, so boot → shell → app can only be tested by hand.
-5. **Generated code is large**: no dead-code elimination, and every variable access is a
-   subroutine call. This limits bdos growth, app size and the self-hosting goals.
+## Decisions for the owner
 
-## Does anything need modernisation?
+| # | Decision | Recommendation | Needed before |
+|---|---|---|---|
+| M1 | The name: bc64-2 / BC64 v2, or BC128 once banking exists | BC128 with banking, CPU bc8184 | phase 4 |
+| M2 | Compatibility: bc64-2 as a strict superset run by one emulator with machine profiles | yes | phase 1 |
+| M3 | Interrupts | keep none (G8); polled tick and status ports, no "wait" instruction at first | phase 1 |
+| M4 | Screen: an explicit screen mode with terminal control codes first, video card later (or never); promote after experiment B | terminal first; video card only when games need it | phase 1 exit |
+| M5 | The bc8184: promote experiment A's forms; ABI v3 (`enter`/`leave`, a separate frame base) only if the profile asks | decide on experiment A's numbers | phase 1 exit |
+| M6 | Host and machine compilers stay byte-identical for new features; BCC becomes the reference later | yes; revisit only after a pinned-bootstrap clean rebuild works | phase 2 |
+| M7 | Memory: RAM disc, then an opt-in bank window at `0x8000`; the ROM page on hold | yes | phase 3 |
+| M8 | Disc format change (catalog v2) once, converted to new images, with a boot descriptor and a v1 read path | yes, in bdos 2.0 | phase 3 |
+| M9 | Networking scope: machine-to-machine links only, internet later behind an allow-list | links only | phase 4 |
+| M10 | An easy language: bcBASIC | yes, after the line-mode prototype | phase 1 (prototype) |
+| M11 | Directories or CP/M-style user areas for a hard disc | user areas | phase 4 |
+| M12 | Release line: keep `bc64-v1.x` maintained while bc64-2 is built on `master` | yes, with machine profiles | phase 1 |
 
-**The tooling does; the machine doesn't.** The BC64 is deliberately an 8-bit design: no
-interrupts, fixed memory map, sign-magnitude offsets, tape and floppy. Those constraints are
-the point of the project and should only change through the roadmap.
-
-The host side, on the other hand, is behind current practice and that slows every change:
-
-| Area | Verdict | Main reason |
-|---|---|---|
-| Build scripts (bash + `winpty`) | **modernise** | they aren't cross-platform, have no dependency tracking, and need a manual build order |
-| Python packaging (Pipfile with Python 3.7, no `pyproject.toml`) | **modernise** | Python 3.7 has been end-of-life since 2023; `msilib` breaks on 3.13+ |
-| CI | **add** | none today; needed to keep committed build outputs honest |
-| Tests | **extend** | compiler tests are stale; there are no golden-output or end-to-end tests |
-| Line endings | **normalise** | add a `.gitattributes`, and mark `.btap`/`.bdd`/`.b81` as binary |
-| Emulator code | **modernise lightly** | headless mode, the shared ISA table, full 64 KB memory; the structure is sound (performance is deferred) |
-| Assembler and compiler code | **keep, improve incrementally** | the parsy-based design is fine; add diagnostics and tests |
-| bcOS / bdos code | **no modernisation, evolve via the roadmap** | it is meant to be period-style code |
-
-## Recommended order of work
-
-1. **#1 Complete TextEd v1.2**, including the `msilib` fix: unblocks a clean baseline.
-2. **Toolchain baseline:**
-   - a cross-platform build script (`build.py` or a Makefile);
-   - `pyproject.toml`;
-   - `.gitattributes`;
-   - CI that runs all tests, rebuilds everything, and fails if committed outputs differ.
-3. **Emulator headless mode** (#3; disk/tape names from the command line, scripted keyboard
-   input) and an end-to-end smoke test in CI: boot `os.bdd`, then run `ls`, `cat` and
-   texted. Together with the emulator fixes (#4) and the full 64 KB memory (#7).
-4. **#2 Port the Theodore game.**
-5. **Compiler roadmap item 5**: dead-code elimination, then cheaper variable access. This
-   frees memory for everything that follows.
-6. **Assembler `.assert` and listing/map output**, to enforce the memory-map and ABI
-   contracts at build time.
-7. **bdos 1.1b / 2.0**: catalog v2 (dates, load address, 2-byte length), designed together
-   with the disc geometry of roadmap item 7, and a disc built from a manifest instead of a
-   hand-made catalog.
-8. **Self-hosting (items 8–9)**, only after items 5–7. It needs smaller code and a richer
-   file API.
-
-Each of steps 2, 3, 5, 6 and 7 is a good candidate for its own GitHub issue in the format
-of #1/#2.
+The critique of this analysis (Codex) and the replies are on [09-critique.md](09-critique.md); the pages above already
+include the accepted changes.

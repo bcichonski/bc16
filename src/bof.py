@@ -1,7 +1,7 @@
 """BOF v1, the bc16 object file format: writer, reader and dump formatter.
 
 The layout is frozen by design decision G15 (docs/specs/memory/design-decisions.md) and
-described in docs/analysis/07-self-hosted-compiler.md ("Object file format"). A file is a
+described in docs/07-toolchain-design.md ("Object file format"). A file is a
 stream of records `tag(1) length(1) content[length]`; 16-bit values are big-endian.
 
 `BofWriter` follows the G15 writing rules, so the same calls always give the same bytes:

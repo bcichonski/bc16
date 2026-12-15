@@ -189,7 +189,7 @@ through `#addr` and the `peek8/peek16/poke8/poke16` library functions.
 ### Raw-byte asm
 
 `asm item, item, …;` puts raw bytes in the output, for code the compiler cannot write yet. The design is in
-[07 "Raw `asm` in B"](analysis/07-self-hosted-compiler.md#raw-asm-in-b). The statement is not `asm "…"`: a string
+[07 "Raw `asm` in B"](07-toolchain-design.md#raw-asm-in-b). The statement is not `asm "…"`: a string
 after `asm` is an error unless the host-only `--asm-extensions` is given, see
 [Host-only extension](#host-only-extension---asm-extensions).
 
@@ -260,7 +260,7 @@ byte sum(word count)***         // variadic: extra args become word params P1, P
 
 The convention below is frozen as a contract between B code, assembly modules and the linker.
 The full rules, the reasons and the known quirk are in
-[design decision G16](specs/memory/design-decisions.md#g16-the-b-calling-convention-is-a-frozen-abi-with-fixed-symbol-names);
+[design decision G16](specs/memory/design-decisions.md#g16-the-b-calling-convention-is-a-frozen-abi-with-fixed-symbol-names-abi-version-2-211);
 object files that carry these symbols are described by G15, and [`blink.py`](#linker-blinkpy) (#117) links them on the
 host. `bc --obj` ([Object mode](#object-mode-bc---obj)) writes objects that follow it; without `--obj` the compiler still makes one image (C5).
 
@@ -346,7 +346,7 @@ To link a program: `python3 blink.py NAME [--lib DIR] [--map FILE]`, where `NAME
 `bc --tok file.b` lexes a program and the headers it includes, and writes `file.tok` beside the source. It is the
 `.TOK` stream that BCC must reproduce byte for byte. `BCC.PRG` on the BC64 (`bcc [d:]name`, #106, [C26](specs/memory/design-decisions.md#c26-bcc-pass-1-on-the-bc64-bcc-dname-writes-the-byte-identical-tok-106)) writes the same bytes for the
 corpus. The design rationale is in
-[07-self-hosted-compiler.md](analysis/07-self-hosted-compiler.md#tok-token-stream-bcc--bcc2) and the standing decision
+[07-toolchain-design.md](07-toolchain-design.md#tok-token-stream-bcc--bcc2) and the standing decision
 is [C25](specs/memory/design-decisions.md#c25-the-tok-token-stream-of-bc---tok-130).
 
 ```bash
@@ -441,7 +441,7 @@ byte for byte (44 bytes):
 
 `bc --ir file.b` compiles a program as `--obj` does and writes the `.IR` stack-machine IR `file.ir` beside the source. It is
 the stream BCC2 must write and BCC3 must turn into the same `.o` as `bc --obj` (#131). The design rationale is in
-[07-self-hosted-compiler.md](analysis/07-self-hosted-compiler.md#ir-stack-machine-ir-bcc2--bcc3) and the standing decision
+[07-toolchain-design.md](07-toolchain-design.md#ir-stack-machine-ir-bcc2--bcc3) and the standing decision
 is [C27](specs/memory/design-decisions.md#c27-the-ir-stack-machine-ir-of-bc---ir-131).
 
 `BCC2.PRG` on the BC64 (`bcc2 [d:]name`, #107, [C28](specs/memory/design-decisions.md#c28-bcc2-pass-2-on-the-bc64-bcc2-dname-writes-the-byte-identical-ir-107))
@@ -764,7 +764,7 @@ $ echo $?
   of the shared routine, so it runs the same instructions as the 5-byte form. The set is small because BLINK keeps every runtime
   section in its tables (C21); #220 widens it. The offsets that have an entry are the table `SHORT_VAR_ENTRIES` in
   `src/bc/bc_ast.py`; every other offset keeps the 5-byte form. To retune the table, run
-  `docs/analysis/07-measurements/varaccess.py` after a full build, then change the table and `runtime.basm`
+  `scripts/measurements/varaccess.py` after a full build, then change the table and `runtime.basm`
   together (a unit test checks they agree). The CPU stack (from the top of memory downwards) holds only return addresses
   and temporaries.
 - **Heap:** `sys_heaphead` is set to the `#heap` address at start-up. `stdmem.b`

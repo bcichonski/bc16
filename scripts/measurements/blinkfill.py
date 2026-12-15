@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """BLINK table fill per link: used bytes, capacity and per cent of each table of src/bcc64/blink.h (#207, D9).
 
-Usage: python3 docs/analysis/07-measurements/blinkfill.py [STEM ...]
+Usage: python3 scripts/measurements/blinkfill.py [STEM ...]
        (STEM is a link stem relative to the repo root, with or without .o; the default links
         src/bdos/bdos, src/build/asm/blink, src/build/asm/basm2 and src/build/asm/basm)
 
@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import varaccess as va  # noqa: E402
 
-DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+DEFAULT_ROOT = os.path.dirname(os.path.dirname(HERE))
 DEFAULT_STEMS = ('src/bdos/bdos', 'src/build/asm/blink', 'src/build/asm/basm2', 'src/build/asm/basm')
 TABLES = ('BL_MODS', 'BL_SECS', 'BL_SYMS', 'BL_LABS', 'BL_REFS', 'BL_NAMES')
 

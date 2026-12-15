@@ -2,8 +2,8 @@
 
 Reference: `docs/06-bcc64.md`. Decisions C12, C16, C17 and C19 in `docs/specs/memory/design-decisions.md`.
 
-This folder holds the B sources of the tools that will run on the BC64 itself: the assembler (#119: `basm`, which is BASM.PRG, pass 1, and `basm2`, which is BASM2.PRG, pass 2), the linker (#105: `blink`, BLINK.PRG, C19), and later the
-compiler BCC (`docs/analysis/08-self-hosted-roadmap.md`). They are **not part of bdos**. They are
+This folder holds the B sources of the tools that run on the BC64 itself: the assembler (#119: `basm`, which is BASM.PRG, pass 1, and `basm2`, which is BASM2.PRG, pass 2), the linker (#105: `blink`, BLINK.PRG, C19), and the
+compiler passes BCC, BCC2 and BCC3 (#106–#108; design in `docs/07-toolchain-design.md`). They are **not part of bdos**. They are
 ordinary bdos programs, and they include the bdos libraries (`std.b`, `bdosh.b`, …) from `src/bdos/`. Nothing in
 `src/bdos/` may include a file from here. Since #126 they are linked with blink: `./buildasm` copies the bdos sources and the library
 objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/asm/`, builds `rdr pre bofw basmi` with `bc --obj` and

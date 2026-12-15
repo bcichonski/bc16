@@ -1,0 +1,210 @@
+# bc64-2: bcOS and bdos
+
+Part of the [bc64-2 analysis](README.md). The machine underneath is [01-machine.md](01-machine.md).
+
+## Where they stand
+
+**bcOS 1.2** (ROM, `src/bc81asmc/bcOS/`, reference [04-bcos.md](../04-bcos.md)):
+
+- about 3.4 KB at `0x0000–0x0d39`, linked from `bcos.basm` and five modules (G18); **71 bytes of headroom** before the bdio
+  variables at `0x0d80`;
+- the monitor (`d p w x s l r e`, single letters, fixed-width hex, O5), the tape routines, the print, read and parse
+  routines, and the system-call table `os_metatab` (56 slots; `0x34`–`0x36` free, `0x37` is the bdio hook);
+- six slots point at `os12_comperror` since 1.2 (the removed software 16-bit arithmetic, O3);
+- principle O1: the ROM stays minimal; features go to libraries or bdos.
+
+**bdos 1.1** (`src/bdos/`, reference [05-bdos.md](../05-bdos.md)):
+
+- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (19 KB, `0x0f00–0x5b4c`), all B except the loader and
+  the entry stub (D1, D13);
+- BFS: a flat catalog of 16-byte entries (8 per sector, at most 248 files), contiguous files of at most 255 sectors
+  (32,640 B), attributes `SRWX`, no dates; a new file goes into the largest free gap (D12);
+- 1 write handle and 3 read handles, sector and buffered I/O, 15 bdio calls (`0x00`–`0x03`, `0x10`–`0x1a`);
+- a shell with `help`, `a:`/`b:`, `bcos`, `exit`, and a search over both drives (D14); every command is a `.PRG` loaded
+  at `0x6000`; a runtime fatal returns to the shell (D19);
+- utilities `ls cp rm cat cha format`; apps `texted calc theodore hellowrd`; the toolchain discs (D16).
+
+What users and the toolchain hit:
+
+| Limit | Where it hurts | Issue |
+|---|---|---|
+| a program cannot start another one | `bcc`, `bcc2`, `bcc3`, `blink` are four commands; no scripts | #132, #44 |
+| 32,640 B per file, 248 files, no dates | big sources and objects; no "newer than" for builds | #39 |
+| track/sector packing in the boot loader and bdio | blocks bigger media | #40 |
+| no load address in the catalog | every program runs at `0x6000`; no relocation | #42 |
+| 1 write handle | a tool that writes two files (a linker map, a listing) cannot | |
+| output goes only to the printer | no redirection to a file, no pager | |
+| `BDOS.SYS` fills memory up to its buffers | no room for new kernel features | #45 |
+| no rename | `cp` + `rm` | |
+| debug leftovers and no convention | noise in output | #46 |
+| bcOS has no version call, cryptic `error XX` | programs cannot check the ROM; users need the docs | #35 |
+
+## bcOS 2.0
+
+bcOS should stay a small monitor (O1). bc64-2 gives it two jobs it cannot avoid: driving the new devices for programs
+that run without bdos, and staying the stable system-call ABI (G1) for everything.
+
+### With no room (bcOS 1.3, on the bc64 memory map)
+
+Only what fits in 71 bytes, or what frees bytes first:
+
+- the **version call** in slot `0x34` (#35): `csci` = version; programs and bdos check for bc64-2 features with it;
+- **free bytes** by calling bdos-era code less: with the bc8184's 16-bit load/store and block copy, `poke16`/`peek16`,
+  `mfill` and `mem_xcpy` shrink by a third or more;
+- nothing else. The terminal library and the keyboard-status call live in a B library (`term.h`, below) until bcOS 2.0.
+
+### With a ROM page (bcOS 2.0, needs banking): on hold
+
+*On hold after the critique ([09-critique.md](09-critique.md), C3): the only bank window lies in the user area, so mapping
+ROM there during a system call can hide the caller's own buffer. The section stays as the idea; until a clean mapping
+exists, its features go to bdos and libraries (O1).*
+
+A resident part at `0x0000` keeps the ABI: the start vector, `os_metacall` (`0x0008`), `os_metatab` (`0x000c`), slot `0x37`
+(`0x007a`) and `os_vartab` (`0x007c`), all asserted as today (G18). The table's slots point into a 16 KB ROM page that
+`os_metacall` maps in for the call and out again. Then bcOS can afford:
+
+| Feature | Why |
+|---|---|
+| a **console driver**: `print` handles the terminal control codes (clear, cursor, inverse) and reads the keyboard status and extended keys; new slots `0x34`–`0x36` and an extended table behind one "extended call" slot | programs written for the terminal work with and without bdos; bdos and B libraries call it instead of emitting codes themselves |
+| **error texts** (`error 03: bad address` instead of `error 03`) | the monitor becomes usable without the docs |
+| a **`b` command** to re-run the floppy boot, and an `m` command to show the bank mapping | recovery after a disc swap; banking visible |
+| a **disassembler** in the monitor (`u addr`) | debugging on the machine, with the `brk` vector of the bc8184 |
+| loading a sector from disc in the monitor | recovery when bdos does not boot |
+| the **`brk` handler**: registers and a stack dump, then the monitor prompt | the on-machine debugger's last resort |
+
+The memory map below `0x0d80` does not move, so bdos and every program keep their addresses. Without banking, bcOS 2.0 is
+not possible; the features move to bdos or a library instead (O1 points that way anyway).
+
+## bdos 2.0
+
+### The order matters
+
+Several items change the disc format or the memory map, and doing them one by one would break discs and programs more
+than once. Group them:
+
+1. **Process items** (no format change): chaining and scripts, redirection, rename, more handles, the RAM disc, kernel diet.
+2. **The format change, once** (catalog v2 + linear sectors + load addresses), with a converter and a read path for v1
+   discs.
+3. **Directories or user areas**, only with the hard disc.
+
+### 1. Process: chaining, scripts, redirection
+
+- **Return codes and cleanup first.** Today `bdio_run` zeroes `CS:CI` on a normal return (it clears the fatal record), so
+  `main`'s value is lost. The first chaining step keeps the value as the error level and defines success, failure and
+  fatal cleanup (a fatal drops the rest of a chain and any open redirect). Chaining and scripts build on that.
+- **`bdio_chain(Pcmdline)`** (#132, design in [07-toolchain-design.md](../07-toolchain-design.md#programs-bigger-than-memory)):
+  a program stores the next command line and returns; the shell runs it as if it had been typed. `bcc hello` then runs
+  `bcc2`, `bcc3` and `blink`. The buffer can hold several commands separated by `;`.
+- **Batch files** (#44): a `.BAT` (TextEd text) run line by line by the shell, with `%1`–`%9` arguments, `rem`, `echo`,
+  `pause` and `if errorlevel n` (the last program's return value). Build scripts for the toolchain and `autoexec.bat` at
+  boot come with it.
+- **Output redirection** (`prog > file`, `prog >> file`): bdos already redirects bcOS slot `0x14` while a program runs
+  (D19); it can redirect the print slots the same way and send the bytes to a write handle. This catches only output
+  that goes through the slots: bcOS's own print helpers write to the port directly, so the design states which output is
+  redirected (the slot calls, which B's `printf` and the bdos libraries use) and which is not. Input redirection
+  (`prog < file`) through `READSTR`'s slot the same way, with a defined end of file (an empty line and a flag). **Pipes** (`a | b`) are then the MS-DOS kind: run `a > tmp`, then
+  `b < tmp`, then delete `tmp`. No multitasking needed.
+
+### 2. Files and handles
+
+- **Rename** (`bdio_frename`, a `ren`/`mv` utility): a catalog edit, no data moves.
+- **Two write handles** (one more 128-byte buffer): the linker can write a map, the assembler a listing, `cp` can copy
+  while a redirect is open. The descriptor table grows by 10 bytes.
+- **`bdio_fseek`** for read handles (a sector index into a contiguous file is cheap): random access for a text editor
+  that pages its buffer, for the linker's second pass and for a database-style game.
+- **Device names**: `CON:` (screen/keyboard), `PRN:` (the printer port), `SER:` (the serial port), usable wherever a
+  file name is (`cp file ser:`). Small table in bdio.
+- **The RAM disc `M:`** when the machine has one ([01-machine.md](01-machine.md#memory-banking)): a third drive letter
+  whose sector I/O goes to the bank controller instead of the floppy. The shell, `ls`, `cp` and the search path treat it
+  like A and B. Putting `.TOK` and `.IR` on `M:` makes compiles noticeably faster.
+
+### 3. The format change: catalog v2
+
+Designed once (#39, #40, #42 together), as the old analysis recommended:
+
+| Field | v1 (16 B) | v2 (32 B, 4 per sector) |
+|---|---|---|
+| start | track (1) + sector (1) | linear sector number (2) |
+| length | sectors (1): ≤ 32,640 B | sectors (2) + bytes in the last sector (1): exact byte length, files up to the disc size |
+| catalog size | 31 sectors, 248 entries | 62 sectors to keep 248 entries (31 sectors would hold only 124) |
+| name | 8 + 3 | 8 + 3 |
+| attributes | `SRWX` (1) | `SRWX` + hidden + archive (1) |
+| dates | — | created and modified, from the RTC (2 × 4: date and minutes) |
+| load address | — | 2 (0 = `0x6000`, #42) |
+| owner / directory | — | user area (1), for later |
+
+- The **disc signature** (`BD 05 01 01`) gains a version. bdos 2.0 reads and writes v2; reading v1 (to copy files off)
+  and booting v1 discs are separate, smaller promises. A full v1 disc does not always fit a v2 layout in place, so the
+  converter writes a **new image** (`ftool` on the host first, a utility on the machine later) and never converts in place.
+  `ftool mkdisc` writes either (by manifest), so the release can ship both during the transition.
+- **Boot.** The boot loader is 128 of 128 bytes and loads a fixed sector range (`0x20`–`0xbf`). It cannot also parse a
+  catalog to find an exact length; the design needs a **bounded boot descriptor** (a few bytes at a fixed place: first
+  sector and count of `BDOS.SYS`) or a second-stage loader, and load ranges are validated against the memory map.
+- **Linear sectors** in the boot loader and bdio (#40): only the floppy call converts to track/sector.
+- A **load address** places a linked image; it is not relocation, which stays a separate feature (as in the earlier
+  decision on #42).
+- **Programs bigger than 32 KB on disc** are possible with v2, but user memory is still 40 KB, so overlays are still the
+  answer above that (see BLINK in [05-bcc.md](05-bcc.md)).
+- **Exact byte lengths** remove the "trailing garbage in the last sector" handling every text reader has today.
+
+### 4. Directories or user areas
+
+A flat catalog of (with v2) 124–248 entries is enough for floppies. For a hard disc, the cheapest structure is CP/M-style
+**user areas** (a number 0–15 per file, `user 3` in the shell). Real directories (a catalog file per directory, paths
+`A:\SRC\BCC2.B`) are more work in bdio, the shell, every utility and the toolchain's search rules. Recommendation: user
+areas with the hard disc; directories only if the owner wants them.
+
+### 5. Kernel diet and memory
+
+- #45: the boot loader reads `BDOS.SYS`'s real length instead of 160 sectors; `BDOS.SYS` gets smaller with the bc8184
+  (frame-relative code is 0–2 bytes shorter per variable access, and `peek16`/`poke16` calls vanish).
+- With a bank window, bdos can move its file buffers and the used-sector map (`0x5c00–0x5eff`) into a bank page and
+  give the space to programs, or keep resident only the dispatcher and page in the rest. Measure first: banked kernel
+  code means cross-bank calls in B.
+- #46: remove the debug leftovers and agree a convention (a `DEBUG` define, output only behind it).
+
+### 6. Terminal and keyboard for programs
+
+Before bcOS 2.0 exists, programs need the terminal and the keyboard status somewhere:
+
+- a B library `term.h` / `term.b` (with a `terma.basm` module for the port access): `cls()`, `gotoxy(r, c)`, `clreol()`,
+  `inverse(on)`, `keyready()`, `getkey()` (non-blocking, `0` = none), `waittick()`;
+- the shell uses it for nothing at first; TextEd 2.0, a pager and the first real-time game use it
+  ([07-tools-and-games.md](07-tools-and-games.md));
+- when bcOS 2.0 arrives, the library calls the new slots instead of the ports, with the same B interface.
+
+### 7. Serial and networking
+
+- A `SER:` device and a small library: `seropen(baud)`, `serready()`, `serget()`, `serput(b)`, `serwrite(P, n)`.
+- A file-transfer protocol between two BC64s (block, checksum, acknowledge, retry; XMODEM-like), as a utility and as a
+  library so the toolchain or a game can use it.
+- No networking stack in the kernel. A "network" in the 1980s sense is a serial link and programs that agree on a
+  protocol; anything above that (a message format for a two-player game, a chat) is a program.
+
+### 8. Utilities that belong to the system
+
+`ren`, `type` (text output, like `cat -c` but for TextEd files without line numbers), `more` (pager, needs the terminal),
+`dir`-style `ls -l` with dates (catalog v2), `date`/`time`, `mem` (free memory and banks), `defrag` (moves files to close
+the gaps D12 leaves), `diskcopy`, `chkdsk` (checks the catalog against the used-sector map), `sys` (writes the boot loader
+and `BDOS.SYS` to a disc, as `format` does today). The full list with the apps is in
+[07-tools-and-games.md](07-tools-and-games.md).
+
+## Versions
+
+| Version | Content | Needs |
+|---|---|---|
+| bdos 1.2 | chaining and scripts (#132, #44), `ren`, return codes, `term.h`, `#46`, `#45` | nothing new in hardware: can ship on bc64 |
+| bdos 1.3 | redirection, two write handles, `fseek`, device names, `SER:` | the serial port for `SER:` only |
+| bdos 2.0 | catalog v2 + linear sectors + load addresses (#39, #40, #42), RAM disc `M:`, converter | the RAM disc / banks |
+| bdos 2.1 | hard disc, user areas | the hard disc |
+| bcOS 1.3 | version call (#35) and bytes freed by the bc8184 | bc8184 |
+| bcOS 2.0 (on hold) | ROM page: console driver, error texts, `b`, disassembler, `brk` handler | banking and a clean mapping (critique C3) |
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| a format change strands discs and tests | one change, a read path for v1, a converter, `ftool` writing both; the e2e harness's catalog reader updated in the same story |
+| chaining and redirection interact with D19's fatal-escape state | design them together: the shell owns the next-command buffer and the redirect state, and a fatal clears both |
+| bdos grows past its buffers | the `#codelimit 0x5c00` assert already fails the build; measure after every story (`scripts/code_size.py`) |
+| a terminal-only feature makes the printer case unusable | every program that uses `term.h` checks the terminal bit and falls back to line output, or says it needs a screen |

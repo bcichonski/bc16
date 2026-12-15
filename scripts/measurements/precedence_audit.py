@@ -2,7 +2,7 @@
 """Operator-precedence audit: which B expressions parse differently under two versions of the grammar.
 
 Usage (from the repo root):
-    python3 docs/analysis/07-measurements/precedence_audit.py [--base REF] [--files PATH ...]
+    python3 scripts/measurements/precedence_audit.py [--base REF] [--files PATH ...]
 
 The BASE grammar is read from a git ref (default origin/master: `git show REF:src/bc/<module>`) into a scratch
 directory and imported in isolation from the working-tree grammar (src/bc). Every source is parsed with both;
@@ -35,7 +35,7 @@ import sys
 import tempfile
 
 MODULES = ('bc_log', 'bc_labels', 'bc_stdlib', 'bc_ast', 'bc_grammar')
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC_BC = os.path.join(REPO, 'src', 'bc')
 
 
