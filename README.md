@@ -254,11 +254,12 @@ The BC64 roadmap is complete:
 
 ## what's next: bc64-2
 
-The next generation is analysed in [docs/analysis/](docs/analysis/README.md): a **bc8184** CPU with frame-relative
-addressing, banked memory (and the name **BC128**), a pollable keyboard, a terminal screen and later a video card, a
+The next generation is analysed in [docs/analysis/](docs/analysis/README.md): first **bc64+**, a **bc8186** CPU with
+frame-relative addressing, then **BC128** with banked memory, a pollable keyboard, a terminal screen and later a video card, a
 timer, a serial port for machine-to-machine links, bdos 2.0, faster assemblers and compilers, B 1.6–2.0, a BASIC for
 easy use, full-screen tools and games. The recommended route is in
-[docs/analysis/08-roadmap.md](docs/analysis/08-roadmap.md). It is a proposal: nothing in it is decided yet.
+[docs/analysis/08-roadmap.md](docs/analysis/08-roadmap.md). It is a proposal: the owner's decisions so far are in its
+[decision table](docs/analysis/README.md#decisions-for-the-owner); nothing is filed or started.
 
 # BC32
 ## roadmap

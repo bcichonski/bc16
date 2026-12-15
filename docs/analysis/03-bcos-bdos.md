@@ -49,31 +49,31 @@ that run without bdos, and staying the stable system-call ABI (G1) for everythin
 Only what fits in 71 bytes, or what frees bytes first:
 
 - the **version call** in slot `0x34` (#35): `csci` = version; programs and bdos check for bc64-2 features with it;
-- **free bytes** by calling bdos-era code less: with the bc8184's 16-bit load/store and block copy, `poke16`/`peek16`,
-  `mfill` and `mem_xcpy` shrink by a third or more;
+- **free bytes** only by tidying: the ROM stays bc8183 code (one ROM for every machine), so the bc8186's frame
+  instructions and `cpl`/`cpr`/`fil` shrink the runtime, `std` and bdos (its own copies of `mfill` and `mem_xcpy` on
+  BC128), not bcOS;
 - nothing else. The terminal library and the keyboard-status call live in a B library (`term.h`, below) until bcOS 2.0.
 
-### With a ROM page (bcOS 2.0, needs banking): on hold
+### bcOS 2.0 on BC128: growing into bank 0
 
-*On hold after the critique ([09-critique.md](09-critique.md), C3): the only bank window lies in the user area, so mapping
-ROM there during a system call can hide the caller's own buffer. The section stays as the idea; until a clean mapping
-exists, its features go to bdos and libraries (O1).*
+*The ROM-page idea was on hold after the critique (C3: a window inside the user area could hide the caller's buffer).
+The BC128 layout ([01-machine.md](01-machine.md#memory-bc128)) removes the problem without a ROM page: in the 128
+layout bdos lives in bank 7, so bank 0 has 12,928 B free (`0x0d80–0x3fff`), and bank 0 is in slot 0 whenever bcOS
+runs.*
 
-A resident part at `0x0000` keeps the ABI: the start vector, `os_metacall` (`0x0008`), `os_metatab` (`0x000c`), slot `0x37`
-(`0x007a`) and `os_vartab` (`0x007c`), all asserted as today (G18). The table's slots point into a 16 KB ROM page that
-`os_metacall` maps in for the call and out again. Then bcOS can afford:
+The ABI stays where it is: the start vector, `os_metacall` (`0x0008`), `os_metatab` (`0x000c`), slot `0x37` (`0x007a`)
+and `os_vartab` (`0x007c`), all asserted as today (G18). The new code goes above `0x0d80`, in the 128 layout only; the
+legacy layout keeps bcOS 1.x. Then bcOS can afford:
 
 | Feature | Why |
 |---|---|
 | a **console driver**: `print` handles the terminal control codes (clear, cursor, inverse) and reads the keyboard status and extended keys; new slots `0x34`–`0x36` and an extended table behind one "extended call" slot | programs written for the terminal work with and without bdos; bdos and B libraries call it instead of emitting codes themselves |
 | **error texts** (`error 03: bad address` instead of `error 03`) | the monitor becomes usable without the docs |
 | a **`b` command** to re-run the floppy boot, and an `m` command to show the bank mapping | recovery after a disc swap; banking visible |
-| a **disassembler** in the monitor (`u addr`) | debugging on the machine, with the `brk` vector of the bc8184 |
 | loading a sector from disc in the monitor | recovery when bdos does not boot |
-| the **`brk` handler**: registers and a stack dump, then the monitor prompt | the on-machine debugger's last resort |
 
-The memory map below `0x0d80` does not move, so bdos and every program keep their addresses. Without banking, bcOS 2.0 is
-not possible; the features move to bdos or a library instead (O1 points that way anyway).
+The memory map below `0x0d80` does not move, so legacy programs keep their addresses. On a bc64 or bc64+ (no banking)
+bcOS 2.0 is not possible; there the features go to bdos or a library instead (O1).
 
 ## bdos 2.0
 
@@ -88,6 +88,9 @@ than once. Group them:
 3. **Directories or user areas**, only with the hard disc.
 
 ### 1. Process: chaining, scripts, redirection
+
+*Owner, 2026-12-15: return codes, chaining and batch files are not in the route (the bc64 1.1 release of the earlier
+draft is dropped). The description stays for later.*
 
 - **Return codes and cleanup first.** Today `bdio_run` zeroes `CS:CI` on a normal return (it clears the fatal record), so
   `main`'s value is lost. The first chaining step keeps the value as the error level and defines success, failure and
@@ -114,7 +117,7 @@ than once. Group them:
   that pages its buffer, for the linker's second pass and for a database-style game.
 - **Device names**: `CON:` (screen/keyboard), `PRN:` (the printer port), `SER:` (the serial port), usable wherever a
   file name is (`cp file ser:`). Small table in bdio.
-- **The RAM disc `M:`** when the machine has one ([01-machine.md](01-machine.md#memory-banking)): a third drive letter
+- **The RAM disc `M:`** when the machine has one ([01-machine.md](01-machine.md#memory-bc128)): a third drive letter
   whose sector I/O goes to the bank controller instead of the floppy. The shell, `ls`, `cp` and the search path treat it
   like A and B. Putting `.TOK` and `.IR` on `M:` makes compiles noticeably faster.
 
@@ -156,11 +159,13 @@ areas with the hard disc; directories only if the owner wants them.
 
 ### 5. Kernel diet and memory
 
-- #45: the boot loader reads `BDOS.SYS`'s real length instead of 160 sectors; `BDOS.SYS` gets smaller with the bc8184
-  (frame-relative code is 0–2 bytes shorter per variable access, and `peek16`/`poke16` calls vanish).
-- With a bank window, bdos can move its file buffers and the used-sector map (`0x5c00–0x5eff`) into a bank page and
-  give the space to programs, or keep resident only the dispatcher and page in the rest. Measure first: banked kernel
-  code means cross-bank calls in B.
+- #45: the boot loader reads `BDOS.SYS`'s real length instead of 160 sectors; `BDOS.SYS` gets smaller with the bc8186
+  (frame-relative code is 0–2 bytes shorter per variable access).
+- On BC128, bdos moves into bank 7 and runs in slot 0 for each call; its buffers, descriptor tables and the command
+  line move to a common area at the top of bank 3, and bdos keeps its own copies of the ~0.5 KB of bcOS routines it
+  uses. Programs for that layout get `0x4000` up to the common area, about 45.5 KB. The layout, the room in each bank
+  and the open margin (~0.8 KB for bdos's variable stack) are in [01-machine.md](01-machine.md#memory-bc128); bc64+'s
+  measurements (roadmap step 1.8) decide whether the shell stays in bank 7.
 - #46: remove the debug leftovers and agree a convention (a `DEBUG` define, output only behind it).
 
 ### 6. Terminal and keyboard for programs
@@ -193,12 +198,13 @@ and `BDOS.SYS` to a disc, as `format` does today). The full list with the apps i
 
 | Version | Content | Needs |
 |---|---|---|
-| bdos 1.2 | chaining and scripts (#132, #44), `ren`, return codes, `term.h`, `#46`, `#45` | nothing new in hardware: can ship on bc64 |
+| bdos 1.2 | `ren`, `term.h`, `#46`, `#45`, rebuilt as bc8186 code (chaining, scripts and return codes not in the route) | bc64+ |
 | bdos 1.3 | redirection, two write handles, `fseek`, device names, `SER:` | the serial port for `SER:` only |
-| bdos 2.0 | catalog v2 + linear sectors + load addresses (#39, #40, #42), RAM disc `M:`, converter | the RAM disc / banks |
+| bdos for BC128 | the 128 layout: bdos in bank 7, the common area, own copies of the bcOS routines, data banks, RAM disc `M:` | BC128 |
+| bdos 2.0 | catalog v2 + linear sectors + load addresses (#39, #40, #42), converter | nothing new in hardware |
 | bdos 2.1 | hard disc, user areas | the hard disc |
-| bcOS 1.3 | version call (#35) and bytes freed by the bc8184 | bc8184 |
-| bcOS 2.0 (on hold) | ROM page: console driver, error texts, `b`, disassembler, `brk` handler | banking and a clean mapping (critique C3) |
+| bcOS 1.3 | version call (#35) | nothing new in hardware |
+| bcOS 2.0 | in bank 0's free space (128 layout): console driver, error texts, `b`, `m` | BC128 |
 
 ## Risks
 

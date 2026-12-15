@@ -20,9 +20,11 @@ BASM's output stays byte-identical to `bc81asmc --obj` (the test that holds the 
 
 ## What bc64-2 asks of the assemblers
 
-1. **The bc8184 instructions** ([01-machine.md](01-machine.md#cpu-bc8184)): the new pair `bsbi`, frame-relative and
-   pair-indirect loads and stores, `cmp`, `sar`/`sxt`, signed conditions, `cpy`/`fil`, `brk`, `enter`/`leave`.
-2. **A way to say which CPU** a source is for, so a bc64 build cannot use a bc8184 instruction by accident.
+1. **The bc8186 instructions** ([01-machine.md](01-machine.md#cpu-bc8186)): the new pairs `esei` and `xsxi`, the frame
+   instructions, written `mov` with the width from the operands (`#[xsxi+o]`: constant, register or pair offset;
+   constant stores; `mov xsxi, pp`), `cpl`/`cpr`/`fil`, `enter`/`leave` (only with ABI v3).
+2. **One target per version** (owner, 2026-12-15): the new BASM assembles for the bc8186 only. Only the host
+   `bc81asmc` still needs a guard, for the bcOS ROM, which stays bc8183 code shared by every machine.
 3. **Better ergonomics** for the larger assembly that bc64-2 brings: device drivers, a ROM page for bcOS 2.0, the hot loops
    of games, a BASIC interpreter's inner loop.
 4. **Speed on the machine.** 0.25 s per line is acceptable for a 600-line module, not for an assembler people use
@@ -44,13 +46,20 @@ construction.
   passes measured (size and speed), before the whole encoder moves. A new instruction is then one row in
   the ISA module plus the regenerated table; a unit test checks the generated file is current (like the other generated
   artefacts, it is a build output, or committed and guarded by a test, by G12's rule for each case).
-- **Feature tags** in the ISA table (`bc8183`, `bc8184`): `bc81asmc --cpu bc8184` and a `.cpu bc8184` directive (first line,
-  like `.org`) enable the new forms; the default stays `bc8183`. BASM reads the same directive. An object records its CPU
-  level and ABI version. BOF v1 readers reject unknown tags, so this is a BOF v1.1 change in `bof.py`, BOFW, `blink.py`
-  and BLINK together (G15); both linkers refuse to mix CPU levels or ABI versions and carry the level into the
-  executable, so the loader can refuse a bc8184 program on a bc64 profile.
-- **Disassembler #178** from the same table: it is the third consumer that proves the table, and the round-trip test
-  (assemble → disassemble → assemble) covers every new form.
+- **Feature tags** in the ISA table (`bc8183`, `bc8186`), used by the emulator's machine profiles (the bc64 profile
+  stops on a bc8186 form) and by `bc81asmc --cpu bc8183`, which the ROM build passes so bcOS never uses a new form.
+  The new BASM, BCC and host `bc` produce bc8186 code only (owner, 2026-12-15), so there is no `.cpu` directive and no
+  CPU level in the objects: BOF stays v1. A bc8183 object is still valid bc8186 code; the toolchain and the apps are
+  rebuilt from source for bc64+ anyway.
+- The disassembler #178 is not planned (owner, 2026-12-15); the agreement tests are the CPU, `bc81asmc` and BASM.
+
+### `mov` replaces `.mv` (owner, 2026-12-15)
+
+`mov pp, :label` and `mov pp, 0xHHHH` take the place of `.mv pair, :label`. It is a rename only: both assemblers
+expand it to the same `mov hi, imm8` + `mov lo, imm8` (4 bytes, the BOF `HILO` fixup), so it is valid bc8183 code and
+the ROM can use it too. The constant form is new (`.mv` took only a label). In the same story every hand-written
+`.basm` (about 84 `.mv` lines) and the templates of `bc` and BCC3 move to `mov`, the output is checked byte-identical,
+and `.mv` is then removed from both assemblers and the reference ([02-assembler.md](../02-assembler.md)).
 
 ### 2. Expressions, carefully
 
@@ -90,16 +99,16 @@ Pass 1 at 100,000+ instructions per line is mostly not assembling: it is reading
 (`#define` lookup over 132+ names from `bdioh.h`), and bdos calls. The same pattern costs BCC 38 M of its 98 M
 instructions on `ls.b` (#249). In order:
 
-1. **Profile** BASM on `runtime.basm` with the emulator profiler ([02-emulator.md](02-emulator.md#5-debugging)).
-2. **Hash the `#define` table** in PRE (shared with BCC, #249): a 64-entry hash on the first and last character and the
+1. **Measure** BASM's total instructions on `runtime.basm` before and after each change (no profiler).
+2. **Hash the `#define` table** in PRE (shared with BCC, #249; bc64+ step 1.7): a 64-entry hash on the first and last character and the
    length, instead of a linear scan. One change speeds up BASM and BCC.
 3. **Precompiled headers**: `bdioh.h` parsed once into a binary `BDIOH.HP` that PRE loads with one read; most sources
    include it.
 4. **Bigger reads**: RDR reads one sector at a time through the buffered calls; reading whole files into a bank (when
    banking exists) or several sectors per call cuts bdos overhead.
-5. **The bc8184 itself**: BASM is compiled B, so frame-relative access speeds it up with no source change.
+5. **The bc8186 itself**: BASM is compiled B, so frame-relative access speeds it up with no source change.
 
-A realistic target is 3–5× faster before the bc8184 and another 2× with it.
+A realistic target is 3–5× faster before the bc8186 and another 2× with it.
 
 ### 6. One program again?
 
@@ -112,17 +121,16 @@ the profile; otherwise the two-program design (C16) stays, as it is tested and b
 Everything above lands here first (it is the reference). Host-only extras that cost BASM nothing:
 
 - `--bin` output with padding (ROM pages for bcOS 2.0, the boot sector) instead of `ftool btap2bin`;
-- `--cpu` and profile-aware `.assert`s (the memory map of the bank window, the ROM page);
+- `--cpu bc8183` for the ROM, and profile-aware `.assert`s (the legacy and the 128 memory layouts);
 - a `--strict` mode that rejects what BASM rejects, so a source that builds on the host builds on the machine.
 
 ## Order
 
-1. Feature tags in the ISA module, `--cpu`/`.cpu`, the CPU and ABI metadata in BOF v1.1, the disassembler #178 (before
-   any new instruction).
+1. Feature tags in the ISA module and `bc81asmc --cpu bc8183` for the ROM (before any new instruction).
 2. Generated encoder tables for BASM, one family first with both passes measured (the same story as the first new
    instruction, so the generator is proven on it). This comes before expressions, `.if` and listings.
-3. The bc8184 instructions, group by group, in the order of [01-machine.md](01-machine.md#proposed-instructions-by-measured-payoff).
-4. Speed: profile, PRE hash (#249), precompiled headers.
+3. The bc8186 instructions, group by group, in the order of [01-machine.md](01-machine.md#proposed-instructions-by-measured-payoff).
+4. Speed: measured totals, the PRE hash (#249, bc64+ step 1.7), precompiled headers.
 5. `.if`, local labels, `.ds`/`.dw`/`.incbin`, all errors.
 6. Expressions (constant first, label + n with a BOF addend only if needed).
 
@@ -131,5 +139,5 @@ Everything above lands here first (it is the reference). Host-only extras that c
 | Risk | Mitigation |
 |---|---|
 | BASM pass 1 runs out of its 6 KB of room | measure every change with `scripts/code_size.py`; move code to a shared module or to pass 2; precompiled headers shrink PRE's work, not its code |
-| the generated encoder disagrees with the CPU | the agreement tests run CPU, `bc81asmc`, BASM and the disassembler over every form in the table |
-| BOF changes ripple to BLINK, `blink.py`, `bof.py` and G15 | avoid them where possible (expressions resolved in pass 2 need none); a CPU-level record is the only planned change |
+| the generated encoder disagrees with the CPU | the agreement tests run CPU, `bc81asmc` and BASM over every form in the table |
+| BOF changes ripple to BLINK, `blink.py`, `bof.py` and G15 | avoid them where possible (expressions resolved in pass 2 need none); no BOF change is planned for the bc8186 |

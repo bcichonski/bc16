@@ -31,7 +31,7 @@ keyboard status and extended keys.
 | Tool | What | Notes |
 |---|---|---|
 | `ren` / `mv` | rename a file | a bdio call (catalog edit, [03-bcos-bdos.md](03-bcos-bdos.md#2-files-and-handles)) |
-| batch files | `.BAT` scripts, `autoexec.bat` | #44, with chaining #132 |
+| batch files | `.BAT` scripts, `autoexec.bat` | #44, with chaining #132; not in the route (owner, 2026-12-15) |
 | `type` | print a TextEd file as plain text (no line numbers) | complements `cat -c` |
 | `find` | search a text in files (`find "word" *.b`) | wildcards in `bdosargs.b` are a small addition |
 | `dump` | hex and ASCII dump of a file with offsets (like `cat -b`, paged) | |
@@ -39,7 +39,7 @@ keyboard status and extended keys.
 | `defrag`, `chkdsk`, `diskcopy`, `sys` | disc maintenance | `defrag` closes the gaps D12 leaves; `chkdsk` checks the catalog against the used-sector map |
 | `mem` | free memory (and banks later) | |
 | `help` pages | `help ls` prints `LS.HLP` from the disc | text files instead of code: smaller programs |
-| `bcc` chaining | one command per build | #132 |
+| `bcc` chaining | one command per build | #132; not in the route (owner, 2026-12-15) |
 
 ### Needs the terminal and keys
 
@@ -48,7 +48,6 @@ keyboard status and extended keys.
 | **a full-screen editor** (TextEd 2.0 or a new `edit`) | 80 × 25 view, cursor keys, insert/overwrite, search, block copy/move, go to line, the TextEd file format unchanged | the single biggest usability step: TextEd's line commands are the main pain of working on the machine. With banking, files bigger than one memory buffer |
 | `more` | pager for any text output | with redirection (`ls > tmp`, or `more file`) |
 | a **file manager** | two panes, cursor keys, copy/rename/delete/view with function keys (in the style of the period's two-pane file commanders) | makes two drives and the RAM disc easy to use |
-| `bdb`, a **debugger on the machine** | load a program, breakpoints with the bc8184 `brk`, step, registers, memory, disassembly, the `.MAP` for names | today a crash on the machine shows only a `fatal error` line; with `brk` and the disassembler from [04-basm.md](04-basm.md) this becomes possible |
 | `calc` 2.0 | expression calculator with memory, hex/dec/bin, signed | small, uses the screen for history |
 | a **monitor/hex editor** for discs | view and edit sectors with the cursor | recovery and learning the disc format |
 | `term` | a terminal program for the serial port | the first network program ([01-machine.md](01-machine.md#4-serial-port-and-networking)) |
@@ -56,11 +55,9 @@ keyboard status and extended keys.
 
 ### Host-side tools
 
-They live in the repository, not on the discs:
+They live in the repository, not on the discs. No disassembler or debugger, on the host or on the machine (owner,
+2026-12-15):
 
-- the **web console tool windows** (#271–#273: CPU, memory, FDD) and the crash panel (#270) as the front end of the
-  emulator debugger ([02-emulator.md](02-emulator.md#5-debugging));
-- the **disassembler** #178 (`bc81dasm`);
 - **snapshots** for the web console ("save machine") and for fast tests;
 - `ftool` already moves files between host and discs; a `ftool sync` (copy changed host sources to a disc image) would make
   "edit on the host, build on the machine" smoother.
@@ -80,9 +77,9 @@ They live in the repository, not on the discs:
 
 At about 0.5 M instructions/s, a game running at 20 frames per second has about 25,000 instructions per frame. That is
 plenty for a character-cell game that redraws only what changed, if the inner loop is assembly (on the bc8183) or
-bc8184-compiled B; it is
+bc8186-compiled B; it is
 not enough to redraw 2,000 characters every frame through the printer port byte by byte (each byte is an `OUT` plus
-escape sequences). The first real-time game (phase 2) is therefore written with an assembly inner loop on the bc8183,
+escape sequences). The first real-time game (the screen track) is therefore written with an assembly inner loop on the bc8183,
 and it publishes a measured frame budget on both hosts. Games move only what moves, and the video card (with its own memory and DMA) is the answer
 for anything busier.
 
@@ -112,11 +109,11 @@ CPU, the devices or the compiler shows up as a different screen.
 
 ## Order
 
-1. With bdos 1.2 (no hardware): `ren`, batch files, `type`, `find`, `dump`, `mem`, `help` pages, `defrag`, `chkdsk`; the
+1. With bdos 1.2 (no hardware): `ren`, `type`, `find`, `dump`, `mem`, `help` pages, `defrag`, `chkdsk`; the
    text adventure engine.
 2. With the terminal and keys: the full-screen editor first, then `more`, the file manager, the turn-based game, the
    snake-style game, `calc` 2.0, theodore v2.
-3. With the bc8184: `bdb`, the faster real-time games.
+3. With the bc8186: the faster real-time games.
 4. With the serial port: `term`, `xfer`, the two-player game.
 5. With the video card and sound: the graphics games.
 6. bcBASIC ([06-language.md](06-language.md#part-2-an-easier-language)) gets its device statements at each step.

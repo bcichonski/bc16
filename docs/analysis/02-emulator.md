@@ -42,7 +42,7 @@ Target: **a stretch goal of 5–10× natively** (2.5–5 M instructions/s), with
 use. The browser (Pyodide, about half the native speed) is measured separately, and neither number gates any later phase:
 the screen and the CPU work start without it. Every measurement records, for the same workloads (the `texted.b`
 compile, the `BDOS.SYS` link, a game loop), the **guest instructions**, the native and browser **wall time** and the
-input latency, so that a gain in the emulator is never confused with a gain from the bc8184 (which saves guest
+input latency, so that a gain in the emulator is never confused with a gain from the bc8186 (which saves guest
 instructions). Changes to the fetch path are tested against PC wrap at `0xffff`, faults and the keyboard rewind, not only
 the transcripts.
 
@@ -67,11 +67,11 @@ A faster emulator also pays back immediately: the e2e tiers get shorter, and the
 G9 freezes each generation as a release. bc64-2 is a superset (see [01-machine.md](01-machine.md#principles-for-bc64-2)),
 so one emulator should run both:
 
-- `--machine bc64` (the default until bc64-2 ships) and `--machine bc64-2` (or `bc128`). A profile is a small table:
+- `--machine bc64` (the default), `--machine bc64+` (the bc8186) and later `--machine bc128` (the memory bus chip). A profile is a small table:
   CPU features (which ISA extensions decode; on a bc64 profile the new encodings stop the CPU like an unknown `EXT` does
   today), memory pages, the devices on each port, the ROM to load.
-- The ISA module gains feature tags per instruction form (`bc8183`, `bc8184`), so the CPU's decode table, the assembler
-  (`--cpu bc8184`) and BASM's encoder table all filter by the same tags.
+- The ISA module gains feature tags per instruction form (`bc8183`, `bc8186`), so the CPU's decode table, the assembler
+  (`--cpu bc8186`) and BASM's encoder table all filter by the same tags.
 - The web console gets a machine selector (or one site per generation).
 - The bc64 e2e goldens keep running on `--machine bc64` for as long as the bc64 line is maintained, and a smaller
   bc64-2 set runs on the new profile. That keeps the existing safety net intact.
@@ -109,6 +109,9 @@ This keeps E6's intent ("feels like a slow 8-bit machine") as a setting rather t
 
 ### 5. Debugging
 
+**Owner, 2026-12-15: not planned.** No disassembler, monitor, debugger or profiler is built in bc64+ or BC128;
+the items below are kept as a description only. Snapshots (5) can return on their own if the e2e time asks for them.
+
 The debugging story is scattered today: an all-or-nothing `cpudebug.log`, `bc64.dmp` on exit, the planned web tool
 windows (#270–#273) and the planned disassembler (#178). bc64-2 adds `brk` and banked memory, which make it worse
 without a debugger. Proposal, in order:
@@ -131,8 +134,6 @@ The web console is delivered (#6, #295). bc64-2 adds:
 
 - the device rows of the table above (a canvas for the video card, the keyboard mapping, the serial link between tabs);
 - the machine selector (bc64 / bc64-2);
-- the tool windows (#271–#273) as the front end of the debugger above, and the crash panel (#270) with the ring-buffer
-  trace;
 - snapshots as "save / restore machine" and in IDBFS (#266);
 - the open polish issues (#264–#269, #289) stay as they are; they do not depend on bc64-2.
 
@@ -144,19 +145,18 @@ Web Audio and `BroadcastChannel`, which Chrome has.
 - **Golden screens.** Terminal-mode and video programs need goldens of what the *screen* shows, not only of the byte
   stream: a screen model in the emulator (80 × 25 cells and attributes) that applies the control codes, with a
   text dump. The byte-stream goldens stay for everything else.
-- **Snapshots** (5 above) cut the e2e time: today every e2e module boots the machine.
-- **ISA agreement tests** extend to the new forms with their feature tags: CPU, `bc81asmc`, BASM's encoder and the
-  disassembler all decode the same table.
-- **Profile tests**: a bc64 binary runs identically on both profiles (byte-identical output and memory), and a bc8184
+- **Snapshots** (5 above, if they return) cut the e2e time: today every e2e module boots the machine.
+- **ISA agreement tests** extend to the new forms with their feature tags: CPU, `bc81asmc` and BASM's encoder all use
+  the same table.
+- **Profile tests**: a bc64 binary runs identically on both profiles (byte-identical output and memory), and a bc8186
   instruction stops a bc64 profile cleanly.
 
 ## Order
 
-1. The performance pass and the profiler (they do not change behaviour and every later step benefits).
-2. Machine profiles and ISA feature tags (before the first new instruction or device lands).
+1. Machine profiles and ISA feature tags (before the first new instruction or device lands).
+2. The performance pass (it does not change behaviour and every later step benefits).
 3. The host side of each device, in the order [01-machine.md](01-machine.md#summary-what-to-build-in-order) lists them.
-4. The disassembler, the ring-buffer trace and snapshots; then the monitor and the web tool windows.
-5. Speed control, when the first real-time game exists.
+4. Speed control, when the first real-time game exists.
 
 ## Risks
 

@@ -48,7 +48,7 @@ have paid off:
 | | indexing `p[i]` | byte pointers read a byte, word pointers a word; sugar for `peek`/`poke` with the scale | medium |
 | | type and call checking (#27): argument counts and sizes, returning a value from a `byte` function, assigning a pointer to a byte | catches the bugs the toolchain authors hit | medium; BCC2's room |
 | | `switch` with `case` constants (a jump chain, no table at first) | 2 % size, readable dispatchers | medium |
-| **B 2.0** | first the **type rules**: promotions, mixed signed/unsigned compares, signed `/` and `%`, signed byte returns (G16 zero-extends today), variadics and indirect-call signatures; then signed `int` and `sbyte`, negative literals, signed compare, `>>` as arithmetic shift on signed (#25) | the bc8184's `sar`, `sxt` and signed branches make it cheap; on the bc8183 the same rules run as runtime routines | medium-large |
+| **B 2.0** | first the **type rules**: promotions, mixed signed/unsigned compares, signed `/` and `%`, signed byte returns (G16 zero-extends today), variadics and indirect-call signatures; then signed `int` and `sbyte`, negative literals, signed compare, `>>` as arithmetic shift on signed (#25) | runtime routines on both CPUs; the bc8186 keeps encodings reserved for `sar`, `sxt` and signed branches (owner, 2026-12-15), so a later CPU can make it cheap | medium-large |
 | | `struct` with fields, `sizeof`, `p->field`, `.` on a struct variable (#26) | contexts and records everywhere | large |
 | | globals in object mode (`G_name`, in a data section) | today a library passes contexts around because it has no globals | medium; BOF already reserves `G_name` |
 | | function pointers (`word f; f <- &name; f(x);` as an indirect `cal`) | dispatch tables, callbacks in a UI or game loop | medium |
@@ -96,7 +96,7 @@ home computer of the period answered this with an interactive language in ROM or
   arithmetic loop, line lookup, string operations and `LOAD`/`SAVE`. The numbers decide the assembly split and whether
   overlays or a bank are needed.
 - **Speed check:** within the prototype, the core loop (`FOR I=1 TO 1000: X=X+I: NEXT`) on the emulator decides whether the
-  interpreter is pleasant at 0.5 M instructions/s, and what the bc8184 and the emulator performance pass buy.
+  interpreter is pleasant at 0.5 M instructions/s, and what the bc8186 and the emulator performance pass buy.
 - **Testing:** BASIC programs as e2e scenarios (type the program, `RUN`, compare the screen); the interpreter's parts as
   B unit programs on the host.
 
@@ -115,5 +115,5 @@ to measure the prototype before planning the full one.)
 |---|---|
 | language features fill BCC2 | measure each version; types and structs are the big ones; BCC2 has 10 KB; the C20 remedies (hand-written modules, moving work to BCC/BCC3) apply |
 | byte-identity doubles every feature | sugar-first order keeps BCC3 and the IR stable; see [05-bcc.md](05-bcc.md#the-constraint-that-shapes-everything-two-compilers-one-output) |
-| BASIC is too slow on the machine | spike first; hot paths in assembly; the emulator performance pass and the bc8184 help it like everything else |
+| BASIC is too slow on the machine | spike first; hot paths in assembly; the emulator performance pass and the bc8186 help it like everything else |
 | signed numbers break existing unsigned code | new types (`int`, `sbyte`), existing `word`/`byte` unchanged |

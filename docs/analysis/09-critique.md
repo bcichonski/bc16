@@ -62,12 +62,22 @@ found real holes, mostly where the analysis assumed that a new device or instruc
 friction. Its main point, to run the CPU and the screen as **budgeted experiments** instead of gating them on unrelated
 work, is now the shape of the route ([08-roadmap.md](08-roadmap.md)).
 
+Part 1 keeps the critique's names. Since then (owner, 2026-12-14) the CPU is called the **bc8186**, and the one new
+pair `BS:BI` became two: `ES:EI` (general purpose, numbers `6`/`2`) and the frame pointer `XS:XI` (`7`/`3`), with `0`
+reserved for extension registers ([01-machine.md](01-machine.md#register-numbers-owner-2026-12-14)). The replies use
+the new names. The memory design was also redone the same day: C3's opt-in window is replaced by BC128's layout
+(bdos switched into slot 0 per call, a common area in bank 3; [01-machine.md](01-machine.md#memory-bc128)), and bc64+
+(the CPU) now comes before it. On 2026-12-15 the owner cut the route further: no bc64 1.1 release (so C9's return codes
+and chaining are out of the route), no profiler, no disassembler or debugger (so no `brk`), and the new BASM, BCC and
+host `bc` target the bc8186 only (so C10's CPU levels in the objects are not needed). Replies below that mention those
+items describe the earlier draft.
+
 | # | Reply | Changed |
 |---|---|---|
-| C1 | **Accepted.** `ENTER k`/`LEAVE k` also wrap nested argument lists, and BCC2's offsets are relative to the current head. The prototype keeps both: `bsbi` mirrors the stack head, so the offsets stay valid and the IR does not change. | [01](01-machine.md#the-abi-a-prototype-under-abi-v2-first-abi-v3-only-if-it-pays), [05](05-bcc.md#2-code-generation-for-the-bc8184) |
-| C2 | **Accepted.** The per-program stack-head cell (entry stub, bdio stub, fatal escape) made the "CPU-known cell" idea wrong. `bsbi` is callee-preserved, and the bdio stub and the fatal escape save and restore it. Recursion, nested arguments, bdio calls, fatal recovery and long offsets are tested together. | [01](01-machine.md#the-abi-a-prototype-under-abi-v2-first-abi-v3-only-if-it-pays) |
+| C1 | **Accepted.** `ENTER k`/`LEAVE k` also wrap nested argument lists, and BCC2's offsets are relative to the current head. The prototype keeps both: `xsxi` mirrors the stack head, so the offsets stay valid and the IR does not change. | [01](01-machine.md#the-abi-a-prototype-under-abi-v2-first-abi-v3-only-if-it-pays), [05](05-bcc.md#2-code-generation-for-the-bc8186) |
+| C2 | **Accepted.** The per-program stack-head cell (entry stub, bdio stub, fatal escape) made the "CPU-known cell" idea wrong. `xsxi` is callee-preserved, and the bdio stub and the fatal escape save and restore it. Recursion, nested arguments, bdio calls, fatal recovery and long offsets are tested together. | [01](01-machine.md#the-abi-a-prototype-under-abi-v2-first-abi-v3-only-if-it-pays) |
 | C3 | **Accepted; the most serious miss.** The window is inside the user area. Banking is now opt-in and needs a linker layout with a hole, bounded stacks, trampolines and rules for bdos and DMA, and one program proves it first. The bcOS ROM page is on hold: mapping ROM into the user area during a system call has no clean answer. The RAM disc avoids all of this and comes first. | [01](01-machine.md#memory-banking), [03](03-bcos-bdos.md#bcos-20) |
-| C4 | **Accepted.** `BS` and `BI` are plain registers for `mov`/`psh`/`pop`. Pair ALU forms on `bsbi`, the signed branches (the condition field is full) and the block-op count get their own encodings. The count is an explicit operand. | [01](01-machine.md#cpu-bc8184) |
+| C4 | **Accepted.** `XS`, `XI`, `ES` and `EI` are plain registers for `mov`/`psh`/`pop`. Pair ALU forms on `esei` and `xsxi`, the signed branches (the condition field is full) and the block-op count get their own encodings. The count is an explicit operand. | [01](01-machine.md#cpu-bc8186) |
 | C5 | **Accepted, with a nuance.** The bytes still go through port `0x1`, so ANSI on the host stays cheap. What changes is that the mode is switched explicitly through a display port: one guest screen model, cell goldens next to the byte goldens, and a browser test for the switch. | [01](01-machine.md#devices), [02](02-emulator.md#3-host-side-of-the-new-devices) |
 | C6 | **Accepted.** "Wait for tick" contradicted E19, which the analysis itself quotes. There is a readable counter only. Any later wait would be an explicit yield with a defined virtual-time advance. | [01](01-machine.md#devices), [02](02-emulator.md) |
 | C7 | **Accepted.** Guest instructions and host time are separate numbers. 5–10× is a stretch target and gates nothing. The browser is measured on its own, and the fetch path is also tested against PC wrap, faults and the rewind. The 1.63× PRE bound is a good correction of the tone, though PRE was only cited as one cost among several. | [02](02-emulator.md#1-a-performance-pass-prerequisite), [01](01-machine.md#measure-first) |
