@@ -1,6 +1,6 @@
 import sys
 import bc8183_isa
-# 8183 cpu version 1.2 (20240814)
+# 8183 cpu version 1.3 (20261221): CPU feature sets and the form guard, clean stop on an unknown 5F code (#299)
 def hi(b):
     return (b >> 4) & 0xf
 
@@ -124,11 +124,16 @@ class Bc8183:
     STACKFRAME_TYPE_PUSH = bc8183_isa.STACKFRAME_PUSH
     STACKFRAME_TYPE_CALL = bc8183_isa.STACKFRAME_CALL
 
-    def __init__(self, membus, iobus, debug, stack_top=None):
+    def __init__(self, membus, iobus, debug, stack_top=None, cpu=bc8183_isa.CPU_BC8183,
+                 forms=bc8183_isa.FORMS):
         self.membus = membus
         self.iobus = iobus
+        self.cpu_name = cpu
+        self.forms = tuple(forms)
+        self.lacking_forms = bc8183_isa.forms_unavailable_on(cpu, self.forms)
         self.create_registers(membus.size - 1 if stack_top is None else stack_top)
         self.create_instructions()
+        self.install_feature_guard()
         self.create_arithmetic_and_logical_unit()
         self.kill = False
         self.debug = debug
@@ -225,15 +230,22 @@ class Bc8183:
                 if suboper & Bc8183.CLC_OP_RNO == \
                     Bc8183.CLC_OP_RNO:
                     arg2 = self.alu_getval16(regno2)
-                    suboper = suboper & (Bc8183.CLC_OP_RNO - 1)
-                    opersubcode = (subcode << 4) | suboper
+                    opersubcode = (subcode << 4) | (suboper & (Bc8183.CLC_OP_RNO - 1))
                 else:
                     b1 = self.nextbyte
                     self.inc_pc(1)
                     arg2 = (b1 << 8) | self.nextbyte
                     self.inc_pc(1)
 
-            oper16 = self.alu16[opersubcode]
+            try:
+                oper16 = self.alu16[opersubcode]
+            except KeyError:
+                # Only a code the CPU lacks gets here; the valid path is the plain lookup (D-4).
+                # suboper still has its register-form bit, so the length is known: 3 bytes, or
+                # 5 with the immediate word.
+                immediate = not singlearg and suboper & Bc8183.CLC_OP_RNO != Bc8183.CLC_OP_RNO
+                self.unknown_alu16_stop(5 if immediate else 3)
+                return
             oper16(regno, arg2, regno2)
             return
         else:
@@ -251,6 +263,22 @@ class Bc8183:
             self.inc_pc(1)
         oper = self.alu[subcode]
         oper(self.a.get(), arg2)
+
+    def unknown_alu16_stop(self, length):
+        """A 16-bit ALU code (group and op) the CPU does not have: stop cleanly (#299, D-5).
+
+        Called with PC `length` bytes past the instruction (opcode, code, register byte and,
+        in the immediate form, the 16-bit value). Like the unknown-EXT stop: one line on
+        stderr and in the debug trace, PC back at the instruction, then `kill` (the machine
+        halts as with KIL)."""
+        start = (self.pc.get() - length) & 0xffff
+        mesg = 'CLC at {0:04x}: unknown 16-bit ALU code {1:02x} {2:02x}, CPU stopped'.format(
+            start, self.membus.read_byte(start), self.membus.read_byte((start + 1) & 0xffff))
+        print(mesg, file=sys.stderr)
+        self.print_debug(mesg)
+        self.pc.set(start)
+        self.inc_pc(0)
+        self.kill = True
 
     def get_addr(self, regno):
         if(regno == Bc8183.CI or regno == Bc8183.CS):
@@ -582,6 +610,53 @@ class Bc8183:
             nibble: getattr(self, 'op_' + name)
             for nibble, name in bc8183_isa.OPCODE_NAMES.items()
         }
+
+    def install_feature_guard(self):
+        """Guard the forms of the table that this CPU lacks (#299).
+
+        With no lacking form (every real table today) nothing is installed, so decode costs
+        exactly what it did before (D-4). Otherwise only the opcodes whose first byte can start
+        a lacking form are wrapped: before such an instruction runs, its bytes are matched
+        against the table and a lacking form stops the CPU instead of running."""
+        if not self.lacking_forms:
+            return
+        starts = set()
+        for form in self.lacking_forms:
+            byte0 = [(index, mask, value) for index, mask, value in form.fixed if index < 2]
+            for byte in range(0x100):
+                if all(((byte & 0xf) if index else (byte >> 4)) & mask == value
+                       for index, mask, value in byte0):
+                    starts.add(byte)
+        self.guard_starts = frozenset(starts)
+        self.guard_length = max(form.length for form in self.forms)
+        for nibble in {hi(byte) for byte in starts}:
+            self.instructions[nibble] = self.guarded(self.instructions[nibble])
+
+    def guarded(self, instruction):
+        def run_guarded():
+            if self.nextbyte in self.guard_starts and self.feature_stop():
+                return
+            instruction()
+        return run_guarded
+
+    def feature_stop(self):
+        """Stop when the instruction at PC is a form this CPU lacks. Returns True when stopped."""
+        start = self.pc.get()
+        data = bytearray()
+        for offset in range(self.guard_length):
+            addr = (start + offset) & 0xffff
+            if addr >= self.membus.size:
+                break
+            data.append(self.membus.read_byte(addr))
+        form = bc8183_isa.form_for_bytes(bytes(data), self.forms)
+        if form is None or form not in self.lacking_forms:
+            return False
+        mesg = '{0} at {1:04x} is a {2} instruction; {3} CPU stopped'.format(
+            form.syntax, start, form.cpu, self.cpu_name)
+        print(mesg, file=sys.stderr)
+        self.print_debug(mesg)
+        self.kill = True
+        return True
 
     def create_registers(self, memsize):
         self.pc = Register(0xffff)

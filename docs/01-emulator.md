@@ -33,8 +33,8 @@ python bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 d      # any 2nd argument turns on 
   `./ftool btap2bin <in.btap> <out.b81>`.
 - With trace on, the CPU appends the registers after every instruction to `cpudebug.log` in
   the current directory. This file grows very large very fast.
-- When the CPU halts (`KIL`, a stack access outside memory, see Memory, or an unknown `EXT`
-  sub-opcode, see The bc8183 CPU), the whole memory is
+- When the CPU halts (`KIL`, a stack access outside memory, see Memory, an unknown `EXT`
+  sub-opcode or an unknown 16-bit ALU code, or a form the machine's CPU lacks, see The bc8183 CPU), the whole memory is
   written to `bc64.dmp`, 65,536 bytes.
 - On a terminal, keyboard input reads one character at a time with no echo (`msvcrt.getch` on
   Windows, `termios` raw mode elsewhere). In headless mode the keys come from the input instead
@@ -55,15 +55,33 @@ python bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 d      # any 2nd argument turns on 
 | `--output FILE` | file that receives a copy of every printer byte |
 | `--max-instructions N` | stop with exit code 3 after `N` instructions (at least 1) without a halt |
 | `--random-seed N` | seed the port `0x5` random generator with `N` (decimal or `0x` hex, at least 0; a bad value is exit 2), so a run is reproducible. Without it the generator is seeded from the system |
+| `--machine NAME` | the machine profile, `bc64` (the default) or `bc64+`; see [Machine profiles](#machine-profiles). An unknown name is a usage error (exit 2) |
 | `-h`, `--help` | list the options |
 
 All options are optional and can be combined.
 
+### Machine profiles
+
+`--machine` picks a machine profile: a name and the CPU it runs. The profiles are the `MACHINES` table in
+`src/bc64/bc64_machine.py`, and the choices of the option come from that table.
+
+| Profile | CPU | Memory and devices |
+|---|---|---|
+| `bc64` (default) | bc8183 | 64 KB and the devices described above |
+| `bc64+` | bc8186 | the same as `bc64` |
+
+Today the two profiles differ only in the CPU, and no bc8186 instruction exists yet (#215 adds the first). A
+program that runs on `bc64` runs on `bc64+` with byte-identical output and memory. `--machine` does not change I/O:
+it is not a headless option, so `python3 bc64.py ROM --machine bc64+` on a terminal is the console. What each
+CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [The bc8183 CPU](#feature-sets-and-the-guard).
+
 ### Console and headless mode
 
-- **Console** (the default when stdin is a terminal and no option is given): the keyboard is
-  read with raw `getch`, and the disk and tape names are asked on the console.
-- **Headless** (any option other than `--help`, or stdin is not a terminal): keys come from
+- **Console** (the default when stdin is a terminal and none of the headless options below is given): the keyboard is
+  read with raw `getch`, and the disk and tape names are asked on the console. `--machine`, `--random-seed` and the
+  trace word do not change this.
+- **Headless** (any of `--disk-a`, `--disk-b`, `--no-floppy`, `--tape-dir`, `--input`, `--output` or
+  `--max-instructions` is given, or stdin is not a terminal): keys come from
   `--input FILE`, or from stdin when it is piped or redirected (`< keys.txt`). Printer output
   goes to stdout, and also to `--output` when given.
 
@@ -114,9 +132,9 @@ All options are optional and can be combined.
 
 | Code | Meaning |
 |---|---|
-| 0 | the CPU halted (`KIL`, a stack access outside memory, or an unknown `EXT` sub-opcode; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
+| 0 | the CPU halted (`KIL`, a stack access outside memory, an unknown `EXT` sub-opcode, an unknown 16-bit ALU code, or a form the machine's CPU lacks; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
 | 1 | an exception in the emulator (the CPU prints the address and stack, Python the traceback) |
-| 2 | usage error (argparse message, e.g. `--max-instructions 0`) |
+| 2 | usage error (argparse message, e.g. `--max-instructions 0` or an unknown `--machine` name) |
 | 3 | `--max-instructions` reached without a halt (message on stderr, no dump) |
 
 ### Example session
@@ -177,6 +195,7 @@ printer output with a golden file. They are the `test_e2e_*.py` modules in `src/
 | `test_e2e_theodore.py` | theodore on `utils.bdd`, on the default A/B setup: `b:` then `theodore`. The game and quit paths, and `theodore` not found when only `os.bdd` is booted |
 | `test_e2e_toolchain.py` | a B program compiled, assembled, put on a disc and run |
 | `test_e2e_harness.py` | self-tests of the harness |
+| `test_e2e_machine_profiles.py` | profile identity: the smoke session and the `--no-floppy` monitor session, each on `bc64` and on `bc64+`, with byte-identical printer output and `bc64.dmp` |
 | `test_e2e_layout_shift.py` | the bdos scenarios and the smoke session on a disc with a grown `HELLOWRD.PRG`; proves layout changes need no golden edit |
 | `test_e2e_web.py` | the web machine ([`bc64_web.py`](#web-machine-bc64_webpy)) on the built system: sliced equals scripted runs, prompt states, a disc hot swap without reset, and the rewind guard |
 
@@ -195,6 +214,7 @@ Nothing is written into `src/`, and the built `src/os.bdd` is never changed (eac
 
 ```bash
 python3 run_tests.py < /dev/null              # from the repo root: all suites; builds first, then e2e
+python3 run_tests.py --group e2e --machine bc64+ < /dev/null  # the e2e suite on another machine profile (the default is bc64)
 python3 run_tests.py --group e2e --no-build < /dev/null   # e2e only, no build (outputs must exist)
 python3 run_tests.py --group e2e --tier happy < /dev/null # only the happy-path tests (main flows; what a pull request runs)
 python3 run_tests.py --group e2e --changed origin/master < /dev/null # only the e2e areas affected since origin/master (none: nothing runs)
@@ -205,6 +225,12 @@ cd src && python3 -m unittest tests.test_e2e_bdos   # one module
 
 The area of each module, the happy-path list and the rules that decide which areas CI runs for a change are in
 `src/tests/e2e_areas.py`; the test pyramid and the two tiers are described in `README.md`, "Testing".
+
+`--machine NAME` runs the e2e suite on another profile. Every emulator launch then gets `--machine NAME`, and the
+goldens stay bc64's: an update (`--update-golden`) on any other profile is refused with exit 2. The pull request runs
+the happy-path tier on `bc64`, and the profile-identity module (`test_e2e_machine_profiles.py`) checks both profiles.
+The whole e2e set on `bc64+` is not part of the normal runs; the owner or CI runs it with
+`python3 run_tests.py --group e2e --machine bc64+`.
 
 Long scenarios are marked `@h.slow` and are skipped unless `BC64_E2E_SLOW=1` is set, for example
 `cd src && BC64_E2E_SLOW=1 python3 -m unittest tests.test_e2e_bdos`. No scenario is slow yet.
@@ -323,6 +349,24 @@ disassembler that decodes with the form table is planned in #178.
 An unknown `EXT` sub-opcode (`JRX` uses 0x1 and 0x2) stops the CPU like a stack fault: one line
 on stderr (`EXT at XXXX: unknown sub-opcode 0xN, CPU stopped`), nothing is changed and the PC stays
 on the instruction.
+
+An unknown 16-bit ALU code (a `5F` byte whose group or op is not in the CPU's table) stops the CPU in the same
+way on every profile: one line on stderr and in the trace (`CLC at XXXX: unknown 16-bit ALU code 5F NN, CPU
+stopped`), the PC stays on the instruction, then the machine halts with exit 0 and `bc64.dmp`. It no longer raises.
+
+### Feature sets and the guard
+
+Every form of `FORMS` in `src/bc8183_isa.py` carries the CPU that has it (`cpu`). Every form today is `bc8183`.
+`bc8186` is a superset of `bc8183`: a CPU of a given name runs the forms tagged with its own name and the names
+below it. The bc8186 forms come with #215; until then no form is tagged `bc8186`.
+
+The CPU of a profile is built with the forms it lacks computed once. When it lacks none (every real table today),
+decode is unchanged and costs nothing extra. When it lacks some, an instruction whose first byte can start one of
+them is checked before it runs. On a match the CPU does not execute it: one line on stderr and in the trace,
+`<syntax> at XXXX is a bc8186 instruction; bc8183 CPU stopped`, then the machine halts with exit 0 and `bc64.dmp`,
+as with the unknown `EXT` sub-opcode. The `bc64` profile runs the bc8183 CPU, so this is how a bc8186 form stops there.
+
+The assembler checks the same tags, see [02-assembler.md](02-assembler.md#usage).
 
 ### 8-bit ALU encoding
 
@@ -652,6 +696,50 @@ slow 8-bit machine. This section keeps what is known for the day speed matters; 
 What that means in use: a boot to `A>` is about 53k instructions, `ls` about 240k; compiling `helloworld` on the machine
 has a budget of 30 M instructions (about a minute), compiling `texted.b` takes 362 M (about 15 minutes, see
 [07-toolchain-design.md](07-toolchain-design.md#speed)).
+
+**bc64 baseline (#299).** The reference numbers for the later bc64+ steps. Measured on profile `bc64` (bc8183 CPU) on
+2026-12-21, CPython 3.14.4, on the #299 working tree before the commit (the bc8183 profile code of T1-T4 included; the
+guard costs nothing on a table with no lacking form, so these are the profile-free numbers). The sessions run alone, in
+one process, on temp copies of the discs. The shares of the `texted.b` passes and of the link are the session minus a
+boot-and-`exit` session on the same discs (the #107 D6 difference method); the seconds are those of the whole session.
+Every session finished its work: the boot ended at the end of its input, the `exit` sessions halted, no instruction-limit stop, no `error`, an `ok` per pass, `TEXTED.TOK`, `TEXTED.IR` and
+`TEXTED.O` on B, and a `BDOS.PRG` equal to the built `src/bdos/bdos.prg` with its sector count. The check of the sector
+count and of the `A>` prompt in the link session was added after the recorded run; that run was not repeated.
+
+| Workload | Guest instructions | Native seconds |
+| :--- | ---: | ---: |
+| Boot to `A>` | 52,742 | 0.2 |
+| `texted.b` compile, BCC | 247,721,574 | 876.1 |
+| `texted.b` compile, BCC2 | 43,615,176 | 133.0 |
+| `texted.b` compile, BCC3 | 77,529,000 | 242.9 |
+| `texted.b` compile, total | 368,865,750 | 1,252.0 |
+| `BDOS.SYS` link with BLINK | 42,028,346 | 104.2 |
+
+Reproduce (on a built tree, about 35 minutes; `--machine bc64+` measures the other profile):
+`python3 scripts/measurements/baseline.py --machine bc64`. The seconds depend on the host, the instruction counts do not.
+The method is in [07-toolchain-design.md](07-toolchain-design.md#appendix-measurements).
+
+Code sizes, not measured by the script run above: the first column is the latest row of each program in
+`src/bc/code_size.csv`, with its date (`code_size.py` was not run for this table). The log measures the `prg/` ids as
+linked images (#126) and the `bcc64/` ids as flat builds, so the kind differs by row. The linked column is copied by hand
+from [06-bcc64.md](06-bcc64.md) (the linked `.PRG` of that page, with its date); the compiler programs have no `prg/` row
+in the log. In the first column "not recorded" would mean a program with no row in `code_size.csv` (D-11; all rows below
+have one). In the last column "not recorded" only means that `06-bcc64.md` has no linked figure for the program; its size
+is the `code_size.csv` value of the first column.
+
+| Program | `code_size.csv` latest row (kind, row date) | Linked, `06-bcc64.md` |
+| :--- | ---: | ---: |
+| `BDOS.SYS` (`prg/bdos`) | 15,238 (linked, 2026-12-07) | not recorded |
+| `BCC` (`bcc64/bcc`) | 21,399 (flat, 2026-12-09) | 21,393 (after #260, 2026-12-09) |
+| `BCC2` (`bcc64/bcc2`) | 20,101 (flat, 2026-12-07) | 20,095 |
+| `BCC3` (`bcc64/bcc3`) | 20,396 (flat, 2026-12-08) | 20,390 |
+| `BLINK` (`bcc64/blink`) | 19,990 (flat, 2026-12-05) | 20,026 (`0x6000`-`0xae39`) |
+| `BASM` (`prg/basm`) | 25,606 (linked, 2026-12-05) | 26,452 (since #252) |
+| `BASM2` (`prg/basm2`) | 23,790 (linked, 2026-12-05) | 23,916 (2026-12-08) |
+| `TEXTED` (`prg/texted`) | 10,280 (linked, 2026-12-05) | not recorded |
+| `CAT` / `CHA` / `CP` (`prg/`) | 5,020 / 4,442 / 4,659 (linked, 2026-12-05) | not recorded |
+| `FORMAT` / `LS` / `RM` (`prg/`) | 7,994 / 4,246 / 4,067 (linked, 2026-12-05 / 2026-12-07 for `rm`) | not recorded |
+| `CALC` / `HELLOWORLD` / `THEODORE` (`prg/`) | 3,177 / 524 / 2,003 (linked, 2026-12-05) | not recorded |
 
 **Where the time goes.** #200 made `F` a value computed from the flag bits and `set_flag` change one bit. What is left is
 general interpretation overhead:

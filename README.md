@@ -224,7 +224,7 @@ and the build scripts. Building from source needs `pip install -e .` (it install
 
 | Part | What it is |
 |---|---|
-| CPU | **bc8183** v1.2 (20240814): 8-bit accumulator `A` and flags `F`; register pairs `CS:CI`, `DS:DI` and the stack `SS:SI`; 16-bit add, sub, mul, div, mod, and, or, xor, shifts, not, inc, dec on the pairs; relative jumps `jmr` (7-bit) and `jrx` (15-bit) and the relative call `clr`; a tagged CPU stack; no interrupts. Reference: [docs/01-emulator.md](docs/01-emulator.md#the-bc8183-cpu), instruction set: [docs/02-assembler.md](docs/02-assembler.md#instruction-set) |
+| CPU | **bc8183** v1.3 (20261221): 8-bit accumulator `A` and flags `F`; register pairs `CS:CI`, `DS:DI` and the stack `SS:SI`; 16-bit add, sub, mul, div, mod, and, or, xor, shifts, not, inc, dec on the pairs; relative jumps `jmr` (7-bit) and `jrx` (15-bit) and the relative call `clr`; a tagged CPU stack; no interrupts. Reference: [docs/01-emulator.md](docs/01-emulator.md#the-bc8183-cpu), instruction set: [docs/02-assembler.md](docs/02-assembler.md#instruction-set) |
 | Memory | 64 KB: bcOS `0x0000–0x0d39`, bdos `0x0d80–0x5fff` (with its file buffers), user programs from `0x6000` (40,958 bytes, shared with the stacks) |
 | Devices | terminal keyboard `0x0`, terminal printer `0x1`, tape recorder `0x2`, real-time clock `0x3`, random generator `0x5`, two floppy drives `0x8` (256 KB discs: 128 tracks × 16 sectors × 128 bytes, DMA) |
 | ROM | bcOS 1.2: the monitor, tape routines and the `os_metacall` system-call table ([docs/04-bcos.md](docs/04-bcos.md)) |
@@ -469,7 +469,7 @@ bc8181 instruction set B0H:
 ```
 full and current reference: [docs/02-assembler.md](docs/02-assembler.md)
 ### software
-external assembler bc81asmc up to 1.1 (240317) - currently v1.3 (240914) for bc8183
+external assembler bc81asmc up to 1.1 (240317) - currently v1.4 (261221) for bc8183
 external compiler bc of b language for bc8181-bc8182 cpu v 1.0.0 (240317) - currently v1.3.1 (240927) for bc8183
 calc - basic calculator (v1.1, a bdos app on `utils.bdd`, so run `b:` first)
 texted - basic line editor (on `utils.bdd`)

@@ -2,7 +2,7 @@
 
 `src/bc81asmc/` is a two-pass assembler written with the
 [parsy](https://pypi.org/project/parsy/) parser-combinator library. The current version is
-**v1.3 (240914)**, for the bc8183 CPU described in [01-emulator.md](01-emulator.md).
+**v1.4 (261221)**, for the bc8183 CPU described in [01-emulator.md](01-emulator.md).
 
 | File | Contents |
 |---|---|
@@ -26,6 +26,7 @@ bc81asmc [--verbose] path/to/file.basm           # from any directory
 python bc81asmc/bc81asmc.py [--verbose] path/to/file.basm   # the same, from src/
 bc81asmc --obj path/to/file.basm                  # write path/to/file.o (BOF v1) instead of the .btap
 bc81asmc --dump path/to/file.o                    # print the records of an object file
+bc81asmc --cpu bc8186 path/to/file.basm           # assemble for another CPU (default bc8183)
 ```
 
 - The output is always `path/to/file.btap`, a tape image. The `--btap` flag is accepted but
@@ -44,6 +45,12 @@ bc81asmc --dump path/to/file.o                    # print the records of an obje
 - `--dump FILE.o` reads an object file and prints one line per record on stdout (exit `0`). It takes the `.o` as
   the one input file and cannot be combined with `--obj`, `--lst` or `--map` (usage error, exit status 2). A file
   that is not valid BOF v1 gives one error line on stderr and exit status `1`. See [the dump format](#the-dump-format).
+- `--cpu NAME` (`bc8183`, the default, or `bc8186`) is the CPU to assemble for. Each instruction form of the table
+  in `src/bc8183_isa.py` is tagged with the CPU that has it, and `bc8186` is a superset of `bc8183`. A line that emits
+  a form the chosen CPU does not have is an error, reported at the line's position (see [Errors](#errors)): the line emits
+  no bytes, and no output is written. Every program today is bc8183 code, so the default changes nothing, and every
+  existing source assembles to the same bytes with either `--cpu`. The bcOS ROM build (`src/bcos_rom.py`) passes
+  `--cpu bc8183` explicitly, so a bc8186 form can never get into the ROM.
 - To get a raw binary (ROM image or disk sectors), run `./ftool btap2bin file.btap file.bin`.
 
 ### `.btap` output format

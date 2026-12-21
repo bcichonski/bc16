@@ -261,6 +261,25 @@ LAYOUT_FIXED_BITS = {'t': (0x8, 0x0), 'T': (0x8, 0x8), 'u': (0x8, 0x0)}
 # 'imm16', 'cond', 'label'.
 
 
+# CPU names and feature sets (#299). A CPU executes the forms whose `cpu` tag is in its feature
+# set; the bc8186 is a superset of the bc8183.
+CPU_BC8183 = 'bc8183'
+CPU_BC8186 = 'bc8186'
+CPU_NAMES = (CPU_BC8183, CPU_BC8186)
+CPU_FEATURES = {
+    CPU_BC8183: frozenset((CPU_BC8183,)),
+    CPU_BC8186: frozenset((CPU_BC8183, CPU_BC8186)),
+}
+
+
+def cpu_features(cpu):
+    """The set of form tags the CPU `cpu` executes. An unknown name is a ValueError."""
+    try:
+        return CPU_FEATURES[cpu]
+    except KeyError:
+        raise ValueError('unknown CPU {0!r} (known: {1})'.format(cpu, ', '.join(CPU_NAMES))) from None
+
+
 @dataclass(frozen=True)
 class InstructionForm:
     key: str            # unique, e.g. 'add.imm8', 'add16.reg', 'jmp.label'
@@ -272,6 +291,7 @@ class InstructionForm:
     layout: str         # nibble layout, see above
     encoding: str       # the docs' Encoding column
     emitted: bool = True  # False: the CPU decodes it, the assembler never emits it
+    cpu: str = CPU_BC8183  # the CPU that introduced the form (a CPU runs the forms of its feature set)
 
     @property
     def nibbles(self):
@@ -390,3 +410,32 @@ def _build_forms():
 
 FORMS = _build_forms()
 FORMS_BY_KEY = {form.key: form for form in FORMS}
+
+
+def forms_unavailable_on(cpu, forms=FORMS):
+    """The forms of the table `forms` that the CPU `cpu` does not execute, in table order."""
+    features = cpu_features(cpu)
+    return tuple(form for form in forms if form.cpu not in features)
+
+
+def form_for_bytes(data, forms=FORMS):
+    """The form of the table whose fixed nibbles and bits match the bytes `data`, else None.
+
+    A form needs at least `length` bytes. When several forms match, the one with the most
+    fixed nibbles and bits wins (the most specific).
+    """
+    best = None
+    best_count = -1
+    for form in forms:
+        if len(data) < form.length:
+            continue
+        fixed = form.fixed
+        for index, mask, value in fixed:
+            byte = data[index >> 1]
+            nibble = byte & 0xF if index & 1 else byte >> 4
+            if nibble & mask != value:
+                break
+        else:
+            if len(fixed) > best_count:
+                best, best_count = form, len(fixed)
+    return best

@@ -1121,3 +1121,9 @@ All on the `bc64` branch at `c433c1e`, 2026-11-09, from `src/`:
 - **Emulator speed (2026-12-02):** a headless run of `basm.bdd` with `--max-instructions`
   5,000,000 and 20,000,000, timed on the host: 9.95 s and 40.9 s, so about 0.49 million instructions
   per second. The BLINK link time is the wall time of its e2e test (boot, link, run a HELLO).
+- **bc64 baseline (#299):** `scripts/measurements/baseline.py` (`--machine`, default `bc64`) runs three workloads in one
+  process on temp copies of the discs: a boot to `A>`, the `texted.b` compile as three chained passes (BCC, BCC2, BCC3)
+  and the `BDOS.SYS` link with BLINK. Each share is its session minus a boot-and-`exit` session on the same discs (the
+  D6 difference method); the guest instructions come from the counted run loop, the seconds are the wall time of the
+  session. A session that did not finish its work gives no number. The recorded table is in
+  [01-emulator.md](01-emulator.md#performance).

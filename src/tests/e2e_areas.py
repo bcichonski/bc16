@@ -28,6 +28,7 @@ AREAS = ("emulator", "assembler", "compiler", "bcos", "bdos", "bcc64")
 # Every e2e module (module name without the "tests." prefix) belongs to exactly one area.
 MODULE_AREA = {
     "test_e2e_harness": "emulator",
+    "test_e2e_machine_profiles": "emulator",
     "test_e2e_toolchain": "compiler",
     "test_e2e_return": "compiler",
     "test_e2e_frame": "compiler",
@@ -143,6 +144,7 @@ MODULE_AREA = {
 # Happy-path tier: "module", "module.Class" or "module.Class.test" (module without "tests.").
 HAPPY = (
     "test_bc64_smoke",
+    "test_e2e_machine_profiles",
     "test_e2e_bdos.BdosShellTests.test_boot_prompt_and_exit",
     "test_e2e_bdos.BdosShellTests.test_ls_lists_catalog",
     "test_e2e_bdos.BdosShellTests.test_cat_prints_text_file",

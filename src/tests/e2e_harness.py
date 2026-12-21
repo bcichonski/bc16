@@ -29,6 +29,7 @@ GOLDEN_DIR = os.path.join(TESTDATA, "e2e")
 DEFAULT_MAX_INSTRUCTIONS = 200000000
 UPDATE_ENV = "BC64_UPDATE_GOLDEN"
 SLOW_ENV = "BC64_E2E_SLOW"
+MACHINE_ENV = "BC64_E2E_MACHINE"
 EXIT_INSTRUCTION_LIMIT = 3
 TAIL = 3000
 DIFF_CAP = 4000
@@ -44,6 +45,26 @@ ATTR_X = 0x04
 ATTR_RX = ATTR_R | ATTR_X
 
 CatalogEntry = namedtuple("CatalogEntry", "name ext attributes track sector length")
+
+
+def selected_machine():
+    """The machine profile the e2e run selects (BC64_E2E_MACHINE), or None when it is unset or empty."""
+    return os.environ.get(MACHINE_ENV) or None
+
+
+def machine_args():
+    """['--machine', NAME] when BC64_E2E_MACHINE is set, else [] (the command line is then unchanged)."""
+    name = selected_machine()
+    return ["--machine", name] if name else []
+
+
+def golden_update_refusal():
+    """The failure text when a golden write is asked for on a non-bc64 profile, else None."""
+    name = selected_machine()
+    if os.environ.get(UPDATE_ENV) == "1" and name not in (None, "bc64"):
+        return ("refusing to write a golden on machine %s: the goldens are bc64's (unset %s or use bc64)"
+                % (name, MACHINE_ENV))
+    return None
 
 
 def read_bytes(path):
@@ -98,7 +119,7 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
         paths = {"tmp": tmp}
         output = os.path.join(tmp, "out.txt")
         cmd = [sys.executable, launcher or BC64_PY, rom, "--input", session, "--output", output,
-               "--max-instructions", str(max_instructions)]
+               "--max-instructions", str(max_instructions)] + machine_args()
         if seed is not None:
             cmd += ["--random-seed", str(seed)]
         if no_floppy:
@@ -205,6 +226,9 @@ def check_golden(golden, actual, masks=None, markers=(), scenario=""):
     assert_markers(actual, markers)
     actual = apply_masks(actual, masks)
     if os.environ.get(UPDATE_ENV) == "1":
+        refusal = golden_update_refusal()
+        if refusal:
+            raise AssertionError(refusal)
         os.makedirs(os.path.dirname(golden), exist_ok=True)
         with open(golden, "wb") as handle:
             handle.write(actual)

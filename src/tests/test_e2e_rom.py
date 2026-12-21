@@ -5,6 +5,8 @@ import sys
 import tempfile
 import unittest
 
+import e2e_harness as h
+
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BC64_PY = os.path.join(SRC, "bc64.py")
 ROM = os.path.join(SRC, "bc81asmc", "bcOS", "bcos_v1_2_0.b81")
@@ -41,7 +43,8 @@ class RomBootTests(unittest.TestCase):
         script = os.path.join(self.tmp, "keys.txt")
         with open(script, "wb") as f:
             f.write(b"h\n")
-        result = subprocess.run([sys.executable, BC64_PY, ROM, "--no-floppy", "--input", script],
+        result = subprocess.run([sys.executable, BC64_PY, ROM, "--no-floppy", "--input", script]
+                                + h.machine_args(),
                                 cwd=self.tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -54,7 +57,7 @@ class RomBootTests(unittest.TestCase):
         keys = os.path.join(self.tmp, "keys.txt")
         with open(keys, "wb") as handle:
             handle.write(b"q\n")
-        options = [ROM, "--no-floppy", "--input", keys, "--max-instructions", "100000000"]
+        options = [ROM, "--no-floppy", "--input", keys, "--max-instructions", "100000000"] + h.machine_args()
         direct = run(via_script, BC64_PY, *options, "--output", "out.txt")
         result = launch(via_cmd, "bc64", *options, "--output", "out.txt")
         self.assertEqual(result.returncode, direct.returncode)

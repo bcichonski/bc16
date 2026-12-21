@@ -134,7 +134,7 @@ Counted in stories of the size the `/grind` workflow has delivered (one issue, o
 ## How progress is measured
 
 - **Speed:** instructions and host seconds for the `texted.b` compile, the `BDOS.SYS` link and a boot, recorded after
-  each phase as guest instructions and native and browser wall time (the bc64 numbers of step 1.1 are the baseline).
+  each phase as guest instructions and native and browser wall time (the bc64 numbers of step 1.1 are the baseline; the recorded table is in [01-emulator.md](../01-emulator.md#performance)).
 - **Memory:** `BDOS.SYS` and its stack depths (step 1.8) against bank 7's 16 KB; every program's CPU-stack depth
   against the common area.
 - **Size:** `scripts/code_size.py` rows; `BDOS.SYS` and the toolchain passes against their budgets.

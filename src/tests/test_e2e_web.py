@@ -108,7 +108,7 @@ class WebEquivalenceBase(unittest.TestCase):
         b = self.copy(h.UTILS_DISK, "b.bdd") if disk_b is None else disk_b
         readstr_loop, promptbuf = bc64_web.read_map_addresses(BCOS_MAP)
         m = bc64_web.WebMachine(h.ROM, readstr_loop, promptbuf, a, b,
-                                random_seed=RANDOM_SEED)
+                                random_seed=RANDOM_SEED, machine=h.selected_machine() or "bc64")
         self.addCleanup(self.close_media, m.computer)
         if env is not None:
             env.watch(m)
@@ -158,7 +158,7 @@ class WebEquivalenceTests(WebEquivalenceBase):
         a1 = self.copy(h.OS_DISK, "a1.bdd")
         b1 = self.copy(h.UTILS_DISK, "b1.bdd")
         env = ScriptedRun(a1, b1, SESSION)
-        computer = bc64_machine.Bc64(env, False, False, RANDOM_SEED)
+        computer = bc64_machine.Bc64(env, False, False, RANDOM_SEED, h.selected_machine() or "bc64")
         computer.write_top_kil()
         bc64_machine.import_rom(h.ROM, env, computer.mem)
         self.addCleanup(self.close_media, computer)

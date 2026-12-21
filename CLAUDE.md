@@ -116,6 +116,7 @@ python3 run_tests.py --group e2e --tier quick < /dev/null   # e2e quick tier: no
 python3 run_tests.py --group e2e --changed origin/master < /dev/null  # e2e areas the change affects since origin/master (none: nothing runs)
 python3 run_tests.py --group e2e --area bdos < /dev/null    # e2e of one area: emulator, assembler, compiler, bcos, bdos, bcc64 (repeatable)
 python3 run_tests.py --group e2e --jobs 4 < /dev/null       # e2e modules in parallel (default: CPU count; --jobs 1 = one process)
+python3 run_tests.py --group e2e --machine bc64+ < /dev/null  # e2e on another machine profile (bc64 is the default; goldens stay bc64's)
 
 cd src && python3 -m unittest discover -s bc64/tests -t . -p "test_*.py"    # emulator package tests (the emulator suite also has src/tests/)
 cd src && python3 -m unittest discover -s tests -t . -p "test_*.py"         # src/tests: ftool, toolchain, run_tests, e2e (system tests)

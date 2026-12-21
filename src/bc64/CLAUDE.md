@@ -13,6 +13,7 @@ python3 -m unittest discover -s bc64/tests -t . -p "test_*.py"     # emulator pa
 python3 -m unittest bc64.tests.test_cpu.CpuTests.test_CLC16_opcodes   # a single test
 python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 [d]                # run; "d" (any 2nd arg) = per-instruction trace
 bc64 bc81asmc/bcOS/bcos_v1_2_0.b81 [d]                           # same via the console command (`pip install -e .`), any directory
+python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --machine bc64+    # another machine profile (bc64 is the default; bc8186 CPU); --machine is not headless
 printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --disk-a os.bdd --output out.txt   # headless (keys from stdin); use a copy of os.bdd; ROM and os.bdd come from the build
 ```
 

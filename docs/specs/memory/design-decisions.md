@@ -291,6 +291,33 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Trade-offs:** the page needs the CDN (vendoring is a later option); the first load is about 10 MB; disc changes live only
   in the tab (keeping them is #266); Firefox and Safari are unsupported.
 
+### G20. Machine profiles and ISA feature tags: one table, a superset rule, one bc8183 ROM (#299)
+- **Purpose:** let the emulator, the assembler and later BASM run one instruction table for every CPU generation, so
+  that the bc64+ steps (#215 and later) add forms to one place and the bc64 numbers stay comparable with them.
+- **Rationale:** before #299 the table had no way to say which CPU a form belongs to, so a later CPU's form would have
+  run on the bc8183 without a check, and an unknown `5F` 16-bit ALU code raised an exception where an unknown `EXT`
+  sub-opcode stopped cleanly. The profile names the machine, and the tags name the CPU that has each form.
+- **Usage:**
+  - **tags on the forms:** each `InstructionForm` in `FORMS` (`src/bc8183_isa.py`) has a `cpu` tag, `bc8183` by
+    default. Every form is `bc8183` today. The CPU, the assembler and BASM filter the same table by the same tags;
+  - **superset rule:** `bc8186` is a superset of `bc8183`. A CPU runs the forms tagged with its own name and the names
+    below it (`cpu_features`). So a form the CPU lacks is one whose tag is above its own name;
+  - **profiles:** `MACHINES` in `src/bc64/bc64_machine.py` maps a name to its CPU: `bc64` → bc8183 (the default),
+    `bc64+` → bc8186. `--machine` takes its choices from that table. Memory and devices are the same on both profiles;
+  - **stop semantics:** a form the CPU lacks, and an unknown `5F` 16-bit ALU code, stop the CPU like an unknown `EXT`
+    sub-opcode: one line on stderr and in the trace, `kill`, exit 0, `bc64.dmp`. There is no per-instruction cost
+    while the CPU lacks no form (D-4);
+  - **assembler:** `bc81asmc --cpu` takes `bc8183` (the default) or `bc8186`. A line that emits a form the CPU lacks is
+    a positioned error, and no output is written. The bcOS ROM build (`src/bcos_rom.py`) passes `--cpu bc8183`
+    explicitly, so there is one bc8183 ROM for every machine (owner, 2026-12-15);
+  - **e2e:** `run_tests.py --machine NAME` sets `BC64_E2E_MACHINE` for the e2e suite only. Goldens are bc64's: an update on
+    another profile is refused (exit 2), and the golden writers refuse as well. The profile-identity module checks
+    both profiles in the happy tier;
+  - **measurement:** the bc64 baseline is `scripts/measurements/baseline.py`; its table is in `docs/01-emulator.md`.
+- **Trade-offs:** the guard is tested with an injected table (no real bc8186 form exists until #215); the whole e2e
+  set is not run on bc64+ in the normal runs, only the happy tier and the profile-identity module; a form tagged for a
+  later CPU is a clean stop, not a decode error, which keeps an old machine from running new code silently.
+
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
 ### E1. One device class per peripheral, one fixed port each

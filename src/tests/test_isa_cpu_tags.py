@@ -1,0 +1,63 @@
+"""Unit tests of the ISA feature tags and form helpers (#299)."""
+import dataclasses
+import unittest
+
+import bc8183_isa as isa
+
+
+class CpuTagTests(unittest.TestCase):
+    def test_every_form_has_a_known_cpu_tag(self):
+        for form in isa.FORMS:
+            self.assertIn(form.cpu, isa.CPU_NAMES, form.key)
+
+    def test_every_current_form_is_bc8183(self):
+        for form in isa.FORMS:
+            self.assertEqual(form.cpu, 'bc8183', form.key)
+
+    def test_bc8186_is_a_superset_of_bc8183(self):
+        self.assertLessEqual(isa.cpu_features('bc8183'), isa.cpu_features('bc8186'))
+        self.assertIn('bc8186', isa.cpu_features('bc8186'))
+        self.assertNotIn('bc8186', isa.cpu_features('bc8183'))
+
+    def test_unknown_cpu_is_an_error(self):
+        with self.assertRaises(ValueError):
+            isa.cpu_features('bc9000')
+        with self.assertRaises(ValueError):
+            isa.forms_unavailable_on('bc9000')
+
+    def test_no_form_is_unavailable_on_a_real_table(self):
+        for cpu in isa.CPU_NAMES:
+            self.assertEqual(isa.forms_unavailable_on(cpu), ())
+
+    def test_retagged_form_is_unavailable_only_on_bc8183(self):
+        table = tuple(dataclasses.replace(f, cpu='bc8186') if f.key == 'jrx.label' else f
+                      for f in isa.FORMS)
+        lacking = isa.forms_unavailable_on('bc8183', table)
+        self.assertEqual([f.key for f in lacking], ['jrx.label'])
+        self.assertEqual(isa.forms_unavailable_on('bc8186', table), ())
+
+
+class FormForBytesTests(unittest.TestCase):
+    def test_representative_encodings(self):
+        self.assertEqual(isa.form_for_bytes(bytes([0x00])).key, 'nop')
+        self.assertEqual(isa.form_for_bytes(bytes([0x11, 0x42])).key, 'mov.imm8')
+        self.assertEqual(isa.form_for_bytes(bytes([0xD1, 0x42])).key, 'out.imm8')
+
+    def test_out_of_table_bytes_match_nothing(self):
+        self.assertIsNone(isa.form_for_bytes(bytes([0x00]), forms=()))
+        self.assertIsNone(isa.form_for_bytes(b''))
+
+    def test_complete_unused_encoding_matches_no_shipped_form(self):
+        self.assertIsNone(isa.form_for_bytes(bytes([0x01, 0x00, 0x00, 0x00, 0x00, 0x00])))
+
+    def test_too_short_bytes_do_not_match_a_longer_form(self):
+        self.assertIsNone(isa.form_for_bytes(bytes([0x11])))
+
+    def test_matches_in_given_table_only(self):
+        table = tuple(f for f in isa.FORMS if f.key == 'nop')
+        self.assertIsNone(isa.form_for_bytes(bytes([0x11, 0x42]), table))
+        self.assertEqual(isa.form_for_bytes(bytes([0x00]), table).key, 'nop')
+
+
+if __name__ == '__main__':
+    unittest.main()
