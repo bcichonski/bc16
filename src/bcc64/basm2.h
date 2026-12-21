@@ -49,7 +49,7 @@
 //     unit with their fixes (NEED records are
 //     written where the .BAI has them);
 //   - the bytes of a form come from the table of basm2_form: 10 characters per
-//   form id (bc8183_isa.FORMS order, then
+//   form id (bc818x_isa.FORMS order, then
 //     .mv), one per nibble: 0-9 A-F a fixed nibble; a-h a nibble of an operand
 //     value (operand (c - 'a') & 1, shifted
 //     right by ((c - 'a') >> 1) * 4); t operand 0 with bit 3 set; or one per

@@ -1,9 +1,9 @@
-"""The assembler takes its numbers and name lists from the shared ISA table (src/bc8183_isa.py)."""
+"""The assembler takes its numbers and name lists from the shared ISA table (src/bc818x_isa.py)."""
 import unittest
 
 import parsy
 
-import bc8183_isa as isa
+import bc818x_isa as isa
 import bc81asmc_ast as asm_ast
 import bc81asmc_grammar as grammar
 

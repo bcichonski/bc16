@@ -298,7 +298,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   run on the bc8183 without a check, and an unknown `5F` 16-bit ALU code raised an exception where an unknown `EXT`
   sub-opcode stopped cleanly. The profile names the machine, and the tags name the CPU that has each form.
 - **Usage:**
-  - **tags on the forms:** each `InstructionForm` in `FORMS` (`src/bc8183_isa.py`) has a `cpu` tag, `bc8183` by
+  - **tags on the forms:** each `InstructionForm` in `FORMS` (`src/bc818x_isa.py`) has a `cpu` tag, `bc8183` by
     default. Every form is `bc8183` today. The CPU, the assembler and BASM filter the same table by the same tags;
   - **superset rule:** `bc8186` is a superset of `bc8183`. A CPU runs the forms tagged with its own name and the names
     below it (`cpu_features`). So a form the CPU lacks is one whose tag is above its own name;
@@ -350,7 +350,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - the 16-bit ALU extension sits under `CLC` with low nibble `F`;
   - new instructions go into a free sub-code or `EXT` (`0xE`), never a new top-level
     nibble;
-  - the nibble values themselves come from `src/bc8183_isa.py` (G14).
+  - the nibble values themselves come from `src/bc818x_isa.py` (G14).
 - **Trade-offs:** handlers are easy to get off-by-one; tests per opcode are mandatory.
 
 ### E4. The CPU stack is tagged
@@ -2104,7 +2104,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Purpose:** the CPU and the assembler cannot disagree on an opcode, because there is one copy of every number (#5).
 - **Rationale:** the opcodes were written twice, in `src/bc64/bc8183_cpu.py` and `src/bc81asmc/bc81asmc_ast.py`, and only an agreement test caught a drift. One module of plain data removes the second copy. A table of every instruction form (opcode nibble, length, nibble layout) in the same module is the base a disassembler decodes with (#178).
 - **Usage:**
-  - `src/bc8183_isa.py` holds registers, condition codes, opcode nibbles, mode bits and sub-opcodes, ALU operation numbers, stack tags, the `KIL` byte and the form table `FORMS`. It is plain data: it imports nothing from the tools and has no side effects;
+  - `src/bc818x_isa.py` holds registers, condition codes, opcode nibbles, mode bits and sub-opcodes, ALU operation numbers, stack tags, the `KIL` byte and the form table `FORMS`. It is plain data: it imports nothing from the tools and has no side effects;
   - no other file writes an opcode or encoding literal; the CPU and the assembler import the names (a source-guard test checks this);
   - the emulator has `src/` on `sys.path`; the assembler, which runs with `src/bc81asmc/` first, appends `src/` to `sys.path` before importing the module;
   - to change an encoding, edit the module and `docs/02-assembler.md`, add tests on both sides, and extend the agreement and form-table tests.

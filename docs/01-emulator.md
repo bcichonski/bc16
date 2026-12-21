@@ -9,7 +9,7 @@ The BC64 is a made-up 8-bit computer that exists only as a Python emulator. It h
 | `bc64.py` | console front end: options, `main`, dumps memory on exit (`bc64.dmp`) |
 | `bc64/bc64_machine.py` | the machine: builds it (bus, devices, CPU), loads the ROM image, runs the CPU; importable as `from bc64.bc64_machine import Bc64, import_rom` |
 | `bc64/bc8183_cpu.py` | the CPU: registers, flags, instruction decoder, ALU, call stack, debug trace |
-| `bc8183_isa.py` (in `src/`) | the bc8183 instruction set as plain data: the single source of the encoding, shared with the assembler (G14) |
+| `bc818x_isa.py` (in `src/`) | the bc8183 instruction set as plain data: the single source of the encoding, shared with the assembler (G14) |
 | `bc64/bc64_mem.py` | `MemBus`, a flat `bytearray` memory |
 | `bc64/bc64_io.py` | `IOBus` and the devices: keyboard, printer, tape recorder, clock, random generator, floppy drive |
 | `bc64/bc64_env.py` | host abstraction: console I/O (raw `getch`), files, debug log |
@@ -342,7 +342,7 @@ is the opcode. The full instruction set and its encoding are in
 [02-assembler.md](02-assembler.md).
 
 The numbers of the encoding (registers, condition codes, opcodes, sub-opcodes, ALU operations, stack tags,
-the `KIL` byte) and a table of every instruction form are written once, in `src/bc8183_isa.py`. The CPU
+the `KIL` byte) and a table of every instruction form are written once, in `src/bc818x_isa.py`. The CPU
 imports them and does not write an opcode value itself; the assembler uses the same module (G14). A
 disassembler that decodes with the form table is planned in #178.
 
@@ -356,7 +356,7 @@ stopped`), the PC stays on the instruction, then the machine halts with exit 0 a
 
 ### Feature sets and the guard
 
-Every form of `FORMS` in `src/bc8183_isa.py` carries the CPU that has it (`cpu`). Every form today is `bc8183`.
+Every form of `FORMS` in `src/bc818x_isa.py` carries the CPU that has it (`cpu`). Every form today is `bc8183`.
 `bc8186` is a superset of `bc8183`: a CPU of a given name runs the forms tagged with its own name and the names
 below it. The bc8186 forms come with #215; until then no form is tagged `bc8186`.
 

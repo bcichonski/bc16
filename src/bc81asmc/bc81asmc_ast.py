@@ -9,14 +9,14 @@ _SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SRC not in sys.path:
     sys.path.append(_SRC)
 
-import bc8183_isa as isa
+import bc818x_isa as isa
 import re
 
 from bc81asmc_diag import Diagnostic
 
 
 class Bc8183:
-    """The assembler's view of the ISA: every attribute is a reference to bc8183_isa."""
+    """The assembler's view of the ISA: every attribute is a reference to bc818x_isa."""
     A = isa.REG_A
     CI = isa.REG_CI
     DI = isa.REG_DI

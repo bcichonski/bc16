@@ -6,7 +6,7 @@ object up to END (see test_e2e_basm_obj).
 """
 import unittest
 
-import bc8183_isa as isa
+import bc818x_isa as isa
 from test_e2e_basm_obj import BasmObjMixin
 from test_e2e_basm_parse import form_line
 

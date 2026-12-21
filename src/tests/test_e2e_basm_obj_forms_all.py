@@ -1,4 +1,4 @@
-"""E2E: basm + basm2 assemble every emitted form of bc8183_isa.FORMS like bc81asmc --obj (#119 T4, area bcc64).
+"""E2E: basm + basm2 assemble every emitted form of bc818x_isa.FORMS like bc81asmc --obj (#119 T4, area bcc64).
 
 The source is generated from FORMS, one line per emitted form (a form added on the host without BASM support fails
 here, D3), with the label forms pointing at a label before and after them. basm + basm2 on the BC64 and bc81asmc --obj
@@ -7,7 +7,7 @@ test_e2e_basm_obj_fixkinds.
 """
 import unittest
 
-import bc8183_isa as isa
+import bc818x_isa as isa
 from test_e2e_basm_obj import BasmObjMixin
 from test_e2e_basm_parse import form_line
 

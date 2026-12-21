@@ -148,7 +148,7 @@ class WebSiteCase(unittest.TestCase):
         """A temp source root: the real emulator sources and the real page."""
         root = os.path.join(self.tmp, "source")
         src = os.path.join(ROOT, "src")
-        for name in ("bc8183_isa.py", "bc64.py"):
+        for name in ("bc818x_isa.py", "bc64.py"):
             write(os.path.join(root, "src", name), read_bytes(os.path.join(src, name)))
         for name in os.listdir(os.path.join(src, "bc64")):
             if name.endswith(".py"):

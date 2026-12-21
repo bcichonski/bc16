@@ -14,7 +14,7 @@ import sys
 import tempfile
 import unittest
 
-import bc8183_isa
+import bc818x_isa
 from bc64 import bc8183_cpu
 from bc64 import bc64_env
 from bc64 import bc64_mem
@@ -24,8 +24,8 @@ STEP_LIMIT = 1000
 SRC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BC64_PY = os.path.join(SRC, "bc64.py")
 
-BC8183 = bc8183_isa.CPU_BC8183
-BC8186 = bc8183_isa.CPU_BC8186
+BC8183 = bc818x_isa.CPU_BC8183
+BC8186 = bc818x_isa.CPU_BC8186
 
 # CS:CI = 0x1234, then add cs, 0x0001 (5F A0 80 00 01), then KIL.
 ADD16_PROGRAM = [0x18, 0x12, 0x14, 0x34, 0x5f, 0xa0, 0x80, 0x00, 0x01, 0xf0]
@@ -37,10 +37,10 @@ ADD16_REG_PROGRAM = [0x18, 0x12, 0x14, 0x34, 0x19, 0x00, 0x15, 0x02, 0x5f, 0xa8,
 def retagged(key, cpu=BC8186):
     """A copy of FORMS with the form `key` tagged as a `cpu` form."""
     return tuple(dataclasses.replace(form, cpu=cpu) if form.key == key else form
-                 for form in bc8183_isa.FORMS)
+                 for form in bc818x_isa.FORMS)
 
 
-def make_cpu(code, cpu=BC8183, forms=bc8183_isa.FORMS):
+def make_cpu(code, cpu=BC8183, forms=bc818x_isa.FORMS):
     env = bc64_env.Environment(False)
     mem = bc64_mem.MemBus(env, MEMSIZE)
     for i, b in enumerate(code):
@@ -66,7 +66,7 @@ class RealTableTests(unittest.TestCase):
     def test_default_cpu_is_bc8183_over_the_shipped_table(self):
         cpu = make_cpu([0xf0])
         self.assertEqual(cpu.cpu_name, BC8183)
-        self.assertEqual(cpu.forms, tuple(bc8183_isa.FORMS))
+        self.assertEqual(cpu.forms, tuple(bc818x_isa.FORMS))
 
     def test_no_guard_is_installed_when_no_form_is_lacking(self):
         # D-4: decode is exactly today's, with no wrapper in the dispatch table.
@@ -74,7 +74,7 @@ class RealTableTests(unittest.TestCase):
             with self.subTest(cpu=name):
                 cpu = make_cpu([0xf0], cpu=name)
                 self.assertEqual(cpu.lacking_forms, ())
-                for nibble, opname in bc8183_isa.OPCODE_NAMES.items():
+                for nibble, opname in bc818x_isa.OPCODE_NAMES.items():
                     self.assertEqual(cpu.instructions[nibble], getattr(cpu, 'op_' + opname))
 
     def test_unknown_cpu_name_is_a_value_error(self):
@@ -128,8 +128,8 @@ class FeatureGuardTests(unittest.TestCase):
 
     def test_only_affected_opcodes_are_wrapped(self):
         cpu = make_cpu([0xf0], forms=retagged('add16.imm16'))
-        clc = bc8183_isa.OP_CLC
-        for nibble, opname in bc8183_isa.OPCODE_NAMES.items():
+        clc = bc818x_isa.OP_CLC
+        for nibble, opname in bc818x_isa.OPCODE_NAMES.items():
             if nibble != clc:
                 self.assertEqual(cpu.instructions[nibble], getattr(cpu, 'op_' + opname))
         self.assertNotEqual(cpu.instructions[clc], cpu.op_CLC)

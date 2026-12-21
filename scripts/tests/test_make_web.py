@@ -69,7 +69,7 @@ class MakeWebCase(unittest.TestCase):
         """A temp source root: the real emulator sources, plus a fake src/web/ when asked."""
         root = os.path.join(self.tmp, "source")
         src = os.path.join(ROOT, "src")
-        for name in ("bc8183_isa.py", "bc64.py"):
+        for name in ("bc818x_isa.py", "bc64.py"):
             write(os.path.join(root, "src", name), read(os.path.join(src, name)))
         for name in os.listdir(os.path.join(src, "bc64")):
             if name.endswith(".py"):
@@ -126,7 +126,7 @@ class ZipTests(MakeWebCase):
         self.build()
         with zipfile.ZipFile(os.path.join(self.out, "bc64py.zip")) as archive:
             names = archive.namelist()
-            expected = {"bc8183_isa.py", "bc64.py"}
+            expected = {"bc818x_isa.py", "bc64.py"}
             for name in os.listdir(os.path.join(ROOT, "src", "bc64")):
                 if name.endswith(".py"):
                     expected.add("bc64/" + name)

@@ -43,7 +43,7 @@ What the software built on it tells us about the hardware:
   timer, more memory through banks, and a way to talk to another machine.
 - **Every hardware change pays for itself in software.** A change that no bdos call, tool, compiler template or game
   uses in the same phase is not made.
-- **One encoding source.** New instructions go into `src/bc8183_isa.py` (or its successor) first, and the emulator,
+- **One encoding source.** New instructions go into `src/bc818x_isa.py` (or its successor) first, and the emulator,
   `bc81asmc`, BASM's encoder and the compiler templates take them from there (G14).
 
 ## Name

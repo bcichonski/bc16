@@ -10,7 +10,7 @@ Build first (in src/): ./buildos && ./buildtools && ./buildapps && ./makedisc
 The site is written to DIR (default dist/web/ in the repo root) and holds:
     page files   the contents of src/web/ (copied recursively; when the folder does not exist
                  a note is printed and the rest is still built)
-    bc64py.zip   bc8183_isa.py, bc64.py and the top-level src/bc64/*.py, entries at the zip root
+    bc64py.zip   bc818x_isa.py, bc64.py and the top-level src/bc64/*.py, entries at the zip root
     rom/         the bcOS ROM, bytes unchanged
     discs/       every *.bdd disc image directly in src/ (the release discs first, then the rest)
     manifest.json  generator ("make_web"), commit, build_date, rom{path,version}, discs[{name,path,group}], readstr_loop,
@@ -41,7 +41,7 @@ MAP_NAME = "bcos.map"
 ROM_NAME_RE = re.compile(r"^bcos_v(\d+)_(\d+)_(\d+)\.b81$")
 GENERATOR = "make_web"
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
-REQUIRED_SOURCES = ("src/bc8183_isa.py", "src/bc64.py", "src/bc64/__init__.py",
+REQUIRED_SOURCES = ("src/bc818x_isa.py", "src/bc64.py", "src/bc64/__init__.py",
                     "src/bc64/bc64_web.py")
 
 
@@ -102,7 +102,7 @@ def read_addresses(root, map_file):
     # Import from this source root only: modules cached by an earlier call would hide a
     # missing dependency here, so they are set aside and put back afterwards.
     cached = {name: module for name, module in sys.modules.items()
-              if name == "bc8183_isa" or name == "bc64" or name.startswith("bc64.")}
+              if name == "bc818x_isa" or name == "bc64" or name.startswith("bc64.")}
     for name in cached:
         del sys.modules[name]
     sys.path.insert(0, src)
@@ -118,7 +118,7 @@ def read_addresses(root, map_file):
     finally:
         sys.path.remove(src)
         for name in [n for n in sys.modules
-                     if n == "bc8183_isa" or n == "bc64" or n.startswith("bc64.")]:
+                     if n == "bc818x_isa" or n == "bc64" or n.startswith("bc64.")]:
             del sys.modules[name]
         sys.modules.update(cached)
 
@@ -150,7 +150,7 @@ def check_output(out_dir):
 
 
 def build_zip(root, zip_path):
-    entries = {"bc8183_isa.py": join(root, "src/bc8183_isa.py"),
+    entries = {"bc818x_isa.py": join(root, "src/bc818x_isa.py"),
                "bc64.py": join(root, "src/bc64.py")}
     package = join(root, "src/bc64")
     for name in os.listdir(package):

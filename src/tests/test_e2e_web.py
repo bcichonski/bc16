@@ -10,7 +10,7 @@ import shutil
 import tempfile
 import unittest
 
-import bc8183_isa
+import bc818x_isa
 import e2e_harness as h
 from bc64 import bc64_env
 from bc64 import bc64_machine
@@ -67,7 +67,7 @@ class RecordingEnvironment(bc64_web.WebEnvironment):
         run_next = cpu.run_next_opcode
 
         def run_next_opcode():
-            if cpu.membus.read_byte(cpu.pc.get()) >> 4 == bc8183_isa.OP_IN:
+            if cpu.membus.read_byte(cpu.pc.get()) >> 4 == bc818x_isa.OP_IN:
                 self.before_in = register_state(cpu)
             return run_next()
         cpu.run_next_opcode = run_next_opcode
@@ -276,9 +276,9 @@ class WebRewindGuardTests(WebEquivalenceBase):
                 msg = "wait %d, slice seed %d" % (waits, seed)
                 mem = cpu.membus
                 pc = cpu.pc.get()
-                self.assertEqual(mem.read_byte(pc) >> 4, bc8183_isa.OP_IN, msg)
+                self.assertEqual(mem.read_byte(pc) >> 4, bc818x_isa.OP_IN, msg)
                 port = mem.read_byte((pc + 1) & 0xffff) & 0xf
-                if mem.read_byte(pc) & bc8183_isa.IN_REGISTER == bc8183_isa.IN_REGISTER:
+                if mem.read_byte(pc) & bc818x_isa.IN_REGISTER == bc818x_isa.IN_REGISTER:
                     port = cpu.regs[port].get()
                 self.assertEqual(port, 0, msg)
                 self.assertEqual(register_state(cpu), env.snapshots[-1], msg)

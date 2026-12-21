@@ -9,7 +9,7 @@ debugging, the web console and the tests.
 - `src/bc64.py` (console front end) and the package `src/bc64/`: `bc64_machine.py` (the machine), `bc8183_cpu.py` (the
   CPU), `bc64_mem.py`, `bc64_io.py` (six devices), `bc64_env.py` (host abstraction: console, scripted, files) and
   `bc64_web.py` (the browser machine: slices, the keyboard rewind, media at a prompt). The encoding lives once in
-  `src/bc8183_isa.py` (G14). Reference: [01-emulator.md](../01-emulator.md).
+  `src/bc818x_isa.py` (G14). Reference: [01-emulator.md](../01-emulator.md).
 - It is pure Python with no dependency (G10), and runs unchanged under Pyodide in a module Web Worker (G19,
   [08-web-console.md](../08-web-console.md)).
 - **Speed: about 0.5 M instructions/s natively, 0.25 M in Chrome.** It is slow on purpose (E6), and the hot spots are known
@@ -50,7 +50,7 @@ the transcripts.
 |---|---|---|
 | registers as plain ints in one list; `Register` objects become thin views for the tests | large: removes most method calls | the tests that poke `Register` objects need the view to stay |
 | `F` as one int with bit operations (the flag objects become properties) | medium; #200 did part of it | none beyond the above |
-| decode by the **full first byte**: a 256-entry table of bound handlers, built from `bc8183_isa.py` | medium | table built at start-up; one source of truth stays |
+| decode by the **full first byte**: a 256-entry table of bound handlers, built from `bc818x_isa.py` | medium | table built at start-up; one source of truth stays |
 | `fetch` inlined into the handlers (read `mem[pc]` directly, `pc += n` once) | medium | every handler touched once |
 | tracing out of the hot loop: a separate `run_traced` loop | small natively, large when tracing | two loops to keep in step (share the handlers) |
 | device dispatch by a 16-entry list instead of a lookup | small | none |

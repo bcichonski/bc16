@@ -1,4 +1,4 @@
-"""Single-source guard: the ISA numbers live only in src/bc8183_isa.py (plan 5, AC 1, section 2.4).
+"""Single-source guard: the ISA numbers live only in src/bc818x_isa.py (plan 5, AC 1, section 2.4).
 
 The four consumers (CPU, emulator, assembler AST, assembler grammar) are parsed with Python's
 `ast`, never with a regex on text. The test fails when any of them defines an ISA constant

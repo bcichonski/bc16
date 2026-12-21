@@ -56,7 +56,7 @@ _SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SRC not in sys.path:
     sys.path.append(_SRC)
 
-import bc8183_isa as isa
+import bc818x_isa as isa
 import bof
 
 IDENTIFIER = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')

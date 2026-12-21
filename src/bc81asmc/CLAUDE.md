@@ -87,7 +87,7 @@ and the `--lst`/`--map` flags as subprocesses).
   (`src/tests/test_source_line_rules.py`, `src/tests/test_bcos_rom.py`): every line is at most 80 characters, tab and
   printable ASCII only, each file at most 255 TextEd sectors. Split a long `.db` list into several `.db` lines (the same
   bytes) and rewrap `;` comments. Keep the files' CRLF line endings.
-- Opcodes and encodings live in `src/bc8183_isa.py` (shared with `src/bc64/bc8183_cpu.py`; G14). Change them there only,
+- Opcodes and encodings live in `src/bc818x_isa.py` (shared with `src/bc64/bc8183_cpu.py`; G14). Change them there only,
   never write an opcode value in the assembler, and add tests
   on both sides (`tests/bc81asmc_tests.py`, `tests/bc81asmc_emit_tests.py`, `src/bc64/tests/test_cpu_*.py`).
   `tests/bc81asmc_opcode_agreement_tests.py` checks that the two sides agree; extend it for new forms, together with

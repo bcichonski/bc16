@@ -11,7 +11,7 @@ from bc81asmc_pre import prepass, locate
 from bc81asmc_diag import Diagnostic, AssemblerError, format_diagnostics, parse_error_to_diagnostic
 from bc81asmc_obj import compile_object, module_name
 import bof
-import bc8183_isa as isa
+import bc818x_isa as isa
 
 def read_input_file(fname):
     with open(fname, 'r', encoding='utf8') as file_handle:

@@ -1,4 +1,4 @@
-"""Form-table test: every emitted form of the shared ISA table (src/bc8183_isa.py FORMS) is
+"""Form-table test: every emitted form of the shared ISA table (src/bc818x_isa.py FORMS) is
 assembled from a representative source line, checked against its record, and executed by the CPU.
 
 For every `emitted` form this checks that
@@ -23,7 +23,7 @@ if SRC_DIR not in sys.path:
     sys.path.append(SRC_DIR)
 
 import parsy  # noqa: E402
-import bc8183_isa as isa  # noqa: E402
+import bc818x_isa as isa  # noqa: E402
 import bc81asmc_grammar as asm_grammar  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(

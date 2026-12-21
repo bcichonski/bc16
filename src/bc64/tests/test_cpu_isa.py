@@ -1,5 +1,5 @@
 import unittest
-import bc8183_isa
+import bc818x_isa
 import importlib.util
 import os
 from bc64 import bc8183_cpu
@@ -20,25 +20,25 @@ class CpuIsaTests(unittest.TestCase):
         self.cpu = bc8183_cpu.Bc8183(_Bus(), None, False)
 
     def test_decode_table_is_the_isa_opcode_table(self):
-        self.assertEqual(set(self.cpu.instructions), set(bc8183_isa.OPCODE_NAMES))
+        self.assertEqual(set(self.cpu.instructions), set(bc818x_isa.OPCODE_NAMES))
         self.assertEqual(len(self.cpu.instructions), 16)
-        for nibble, name in bc8183_isa.OPCODE_NAMES.items():
+        for nibble, name in bc818x_isa.OPCODE_NAMES.items():
             self.assertEqual(self.cpu.instructions[nibble].__name__, 'op_' + name)
 
     def test_alu8_dispatch_keys_are_the_isa_ops(self):
-        self.assertEqual(set(self.cpu.alu), set(bc8183_isa.ALU8_OPS.values()))
+        self.assertEqual(set(self.cpu.alu), set(bc818x_isa.ALU8_OPS.values()))
 
     def test_alu16_dispatch_keys_are_the_isa_codes(self):
-        self.assertEqual(set(self.cpu.alu16), set(bc8183_isa.ALU16_CODES.values()))
+        self.assertEqual(set(self.cpu.alu16), set(bc818x_isa.ALU16_CODES.values()))
 
     def test_alu16_handlers_match_names(self):
-        for name, code in bc8183_isa.ALU16_CODES.items():
+        for name, code in bc818x_isa.ALU16_CODES.items():
             self.assertEqual(self.cpu.alu16[code].__name__, 'alu_' + name + '16')
 
     def test_compat_attributes_hold_isa_values(self):
-        self.assertEqual(bc8183_cpu.Bc8183.STACKFRAME_TYPE_PUSH, bc8183_isa.STACKFRAME_PUSH)
-        self.assertEqual(bc8183_cpu.Bc8183.STACKFRAME_TYPE_CALL, bc8183_isa.STACKFRAME_CALL)
-        self.assertEqual(bc8183_cpu.FlagsRegister.OVERFLOW, bc8183_isa.FLAG_OVERFLOW)
+        self.assertEqual(bc8183_cpu.Bc8183.STACKFRAME_TYPE_PUSH, bc818x_isa.STACKFRAME_PUSH)
+        self.assertEqual(bc8183_cpu.Bc8183.STACKFRAME_TYPE_CALL, bc818x_isa.STACKFRAME_CALL)
+        self.assertEqual(bc8183_cpu.FlagsRegister.OVERFLOW, bc818x_isa.FLAG_OVERFLOW)
 
     def test_write_top_kil_writes_the_isa_byte(self):
         class Mem:
@@ -55,7 +55,7 @@ class CpuIsaTests(unittest.TestCase):
         computer = entry.Bc64.__new__(entry.Bc64)
         computer.mem = Mem()
         computer.write_top_kil()
-        self.assertEqual(computer.mem.writes, [(0xffff, bc8183_isa.TOP_OF_MEMORY_KIL)])
+        self.assertEqual(computer.mem.writes, [(0xffff, bc818x_isa.TOP_OF_MEMORY_KIL)])
 
 
 if __name__ == '__main__':

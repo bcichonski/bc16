@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-import bc8183_isa
+import bc818x_isa
 from bc64 import bc64_env
 from bc64 import bc64_machine
 
@@ -44,12 +44,12 @@ class ProfileTests(unittest.TestCase):
     def test_default_profile_is_bc64_with_bc8183_cpu(self):
         machine = make_machine(KIL)
         self.assertEqual(machine.profile.name, "bc64")
-        self.assertEqual(machine.cpu.cpu_name, bc8183_isa.CPU_BC8183)
+        self.assertEqual(machine.cpu.cpu_name, bc818x_isa.CPU_BC8183)
 
     def test_bc64_plus_has_bc8186_cpu(self):
         machine = make_machine(KIL, machine="bc64+")
         self.assertEqual(machine.profile.name, "bc64+")
-        self.assertEqual(machine.cpu.cpu_name, bc8183_isa.CPU_BC8186)
+        self.assertEqual(machine.cpu.cpu_name, bc818x_isa.CPU_BC8186)
 
     def test_unknown_profile_is_rejected(self):
         with self.assertRaises(ValueError):

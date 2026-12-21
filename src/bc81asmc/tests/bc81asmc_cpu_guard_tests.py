@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 import bc81asmc
-import bc8183_isa as isa
+import bc818x_isa as isa
 from bc81asmc_diag import AssemblerError
 
 SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bc81asmc.py')

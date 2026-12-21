@@ -33,7 +33,7 @@
 //   BAI_K_STMT   one statement: line number (word), label (name, length 0 = no
 //   label), kind (byte), operand count
 //                (byte), then the operands. kind below 0x80 is a form id (the
-//                index into bc8183_isa.FORMS, the
+//                index into bc818x_isa.FORMS, the
 //                BAI_F_* defines); 0x80 and up is a directive (BAI_D_*);
 //                BAI_D_NONE is a line with a label only.
 //                An operand is a type byte (BAI_O_*) and then a word
@@ -120,7 +120,7 @@
 #define BAI_C_PAY 20
 #define BAI_CTX_LEN 276
 
-// form ids: the index of the form in bc8183_isa.FORMS (checked by
+// form ids: the index of the form in bc818x_isa.FORMS (checked by
 // src/tests/test_basmi_forms.py)
 #define BAI_F_NOP 0
 #define BAI_F_MOV_IMM8 1

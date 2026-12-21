@@ -197,7 +197,7 @@
 #define BCC3_RT_GT16 23
 #define BCC3_RT_COUNT 29
 
-// machine code of the template lines (bc8183_isa)
+// machine code of the template lines (bc818x_isa)
 #define BCC3_X_MOVA 0x11
 #define BCC3_X_MOVCS 0x18
 #define BCC3_X_MOVDS 0x19

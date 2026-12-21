@@ -2,7 +2,7 @@
 import dataclasses
 import unittest
 
-import bc8183_isa as isa
+import bc818x_isa as isa
 
 
 class CpuTagTests(unittest.TestCase):

@@ -82,7 +82,7 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
     Raises AssemblerError (warnings included) on any error."""
     from bc81asmc import first_pass, patch_reference, evaluate_asserts
     from bc81asmc_ast import CodeContext
-    from bc8183_isa import FORMS
+    from bc818x_isa import FORMS
 
     context = CodeContext()
     context.line_map = line_map

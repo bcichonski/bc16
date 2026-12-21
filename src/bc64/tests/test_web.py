@@ -135,7 +135,7 @@ class StepTests(unittest.TestCase):
         self.assertEqual(m.step(5), ("halted", b""))
 
     def test_halted_on_empty_stack_ret(self):
-        from bc8183_isa import OP_RET
+        from bc818x_isa import OP_RET
         m = make([OP_RET << 4])
         self.assertEqual(m.step(5)[0], "halted")
         self.assertEqual(m.step(5)[0], "halted")

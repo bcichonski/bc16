@@ -1,4 +1,4 @@
-"""Unit tests of src/bc8183_isa.py, the single definition of the bc8183 encoding.
+"""Unit tests of src/bc818x_isa.py, the single definition of the bc8183 encoding.
 
 The expected numbers are written out here on purpose, so a changed value in the module fails
 a test.
@@ -9,7 +9,7 @@ import subprocess
 import sys
 import unittest
 
-import bc8183_isa as isa
+import bc818x_isa as isa
 
 SRC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -298,7 +298,7 @@ class ImportTests(unittest.TestCase):
 
     def test_imports_with_only_src_on_the_path(self):
         code = ('import sys; sys.path[:] = [p for p in sys.path if "site-packages" not in p]; '
-                'sys.path.insert(0, {0!r}); import bc8183_isa; '
+                'sys.path.insert(0, {0!r}); import bc818x_isa; '
                 'print(sorted(m for m in sys.modules if m.startswith(("bc64", "bc81asmc", "parsy"))))'
                 ).format(SRC_DIR)
         result = self.run_python(SRC_DIR, code)
@@ -309,13 +309,13 @@ class ImportTests(unittest.TestCase):
     def test_imports_from_the_assembler_folder_with_src_appended(self):
         asm_dir = os.path.join(SRC_DIR, 'bc81asmc')
         code = ('import sys; sys.path.insert(0, {0!r}); sys.path.append({1!r}); '
-                'import bc8183_isa; print(len(bc8183_isa.FORMS))').format(asm_dir, SRC_DIR)
+                'import bc818x_isa; print(len(bc818x_isa.FORMS))').format(asm_dir, SRC_DIR)
         result = self.run_python(asm_dir, code)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), str(len(isa.FORMS)))
 
     def test_module_imports_only_the_standard_library(self):
-        with open(os.path.join(SRC_DIR, 'bc8183_isa.py'), encoding='utf-8') as f:
+        with open(os.path.join(SRC_DIR, 'bc818x_isa.py'), encoding='utf-8') as f:
             source = f.read()
         import ast
         imported = set()
