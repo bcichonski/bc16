@@ -291,6 +291,33 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Trade-offs:** the page needs the CDN (vendoring is a later option); the first load is about 10 MB; disc changes live only
   in the tab (keeping them is #266); Firefox and Safari are unsupported.
 
+### G20. Machine profiles and ISA feature tags: one table, a superset rule, one bc8183 ROM (#299)
+- **Purpose:** let the emulator, the assembler and later BASM run one instruction table for every CPU generation, so
+  that the bc64+ steps (#215 and later) add forms to one place and the bc64 numbers stay comparable with them.
+- **Rationale:** before #299 the table had no way to say which CPU a form belongs to, so a later CPU's form would have
+  run on the bc8183 without a check, and an unknown `5F` 16-bit ALU code raised an exception where an unknown `EXT`
+  sub-opcode stopped cleanly. The profile names the machine, and the tags name the CPU that has each form.
+- **Usage:**
+  - **tags on the forms:** each `InstructionForm` in `FORMS` (`src/bc818x_isa.py`) has a `cpu` tag, `bc8183` by
+    default. Every form is `bc8183` today. The CPU, the assembler and BASM filter the same table by the same tags;
+  - **superset rule:** `bc8186` is a superset of `bc8183`. A CPU runs the forms tagged with its own name and the names
+    below it (`cpu_features`). So a form the CPU lacks is one whose tag is above its own name;
+  - **profiles:** `MACHINES` in `src/bc64/bc64_machine.py` maps a name to its CPU: `bc64` → bc8183 (the default),
+    `bc64+` → bc8186. `--machine` takes its choices from that table. Memory and devices are the same on both profiles;
+  - **stop semantics:** a form the CPU lacks, and an unknown `5F` 16-bit ALU code, stop the CPU like an unknown `EXT`
+    sub-opcode: one line on stderr and in the trace, `kill`, exit 0, `bc64.dmp`. There is no per-instruction cost
+    while the CPU lacks no form (D-4);
+  - **assembler:** `bc81asmc --cpu` takes `bc8183` (the default) or `bc8186`. A line that emits a form the CPU lacks is
+    a positioned error, and no output is written. The bcOS ROM build (`src/bcos_rom.py`) passes `--cpu bc8183`
+    explicitly, so there is one bc8183 ROM for every machine (owner, 2026-12-15);
+  - **e2e:** `run_tests.py --machine NAME` sets `BC64_E2E_MACHINE` for the e2e suite only. Goldens are bc64's: an update on
+    another profile is refused (exit 2), and the golden writers refuse as well. The profile-identity module checks
+    both profiles in the happy tier;
+  - **measurement:** the bc64 baseline is `scripts/measurements/baseline.py`; its table is in `docs/01-emulator.md`.
+- **Trade-offs:** the guard is tested with an injected table (no real bc8186 form exists until #215); the whole e2e
+  set is not run on bc64+ in the normal runs, only the happy tier and the profile-identity module; a form tagged for a
+  later CPU is a clean stop, not a decode error, which keeps an old machine from running new code silently.
+
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
 ### E1. One device class per peripheral, one fixed port each
@@ -323,7 +350,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - the 16-bit ALU extension sits under `CLC` with low nibble `F`;
   - new instructions go into a free sub-code or `EXT` (`0xE`), never a new top-level
     nibble;
-  - the nibble values themselves come from `src/bc8183_isa.py` (G14).
+  - the nibble values themselves come from `src/bc818x_isa.py` (G14).
 - **Trade-offs:** handlers are easy to get off-by-one; tests per opcode are mandatory.
 
 ### E4. The CPU stack is tagged
@@ -2077,7 +2104,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Purpose:** the CPU and the assembler cannot disagree on an opcode, because there is one copy of every number (#5).
 - **Rationale:** the opcodes were written twice, in `src/bc64/bc8183_cpu.py` and `src/bc81asmc/bc81asmc_ast.py`, and only an agreement test caught a drift. One module of plain data removes the second copy. A table of every instruction form (opcode nibble, length, nibble layout) in the same module is the base a disassembler decodes with (#178).
 - **Usage:**
-  - `src/bc8183_isa.py` holds registers, condition codes, opcode nibbles, mode bits and sub-opcodes, ALU operation numbers, stack tags, the `KIL` byte and the form table `FORMS`. It is plain data: it imports nothing from the tools and has no side effects;
+  - `src/bc818x_isa.py` holds registers, condition codes, opcode nibbles, mode bits and sub-opcodes, ALU operation numbers, stack tags, the `KIL` byte and the form table `FORMS`. It is plain data: it imports nothing from the tools and has no side effects;
   - no other file writes an opcode or encoding literal; the CPU and the assembler import the names (a source-guard test checks this);
   - the emulator has `src/` on `sys.path`; the assembler, which runs with `src/bc81asmc/` first, appends `src/` to `sys.path` before importing the module;
   - to change an encoding, edit the module and `docs/02-assembler.md`, add tests on both sides, and extend the agreement and form-table tests.

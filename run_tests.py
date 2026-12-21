@@ -5,6 +5,7 @@ Suites: emulator, ftool, assembler, compiler, release (group "unit") and e2e (gr
 
 Usage (from any directory):
     python3 run_tests.py [--group unit|e2e|all] [--no-build] [--update-golden]
+                         [--machine NAME]
                          [--tier full|quick|happy] [--area NAME ...] [--jobs N] [--changed REF]
 
 Each suite runs as a subprocess with the interpreter that started this script and
@@ -20,6 +21,10 @@ If the build fails, e2e is reported FAIL (not run) and the other suites still ru
 --update-golden sets BC64_UPDATE_GOLDEN=1 in the environment of the e2e suite only (never the unit
 suites, and never this process's own environment), so the e2e tests rewrite their goldens instead of
 comparing against them. It still builds first unless --no-build is given.
+--machine NAME (bc64, bc64+) sets BC64_E2E_MACHINE=NAME in the environment of the e2e suite only: every
+e2e emulator launch then adds --machine NAME (the unit suites are never affected). The goldens are bc64's,
+so a golden update (--update-golden, or an inherited BC64_UPDATE_GOLDEN=1) on a profile other than bc64
+(--machine, or an inherited BC64_E2E_MACHINE) exits with 2.
 The e2e suite can be narrowed and parallelised (unit suites are never affected):
 --tier happy runs only the happy-path tests listed in src/tests/e2e_areas.py (HAPPY);
 --tier quick runs every e2e module except the slow ones (SLOW in the same file), of which it runs
@@ -407,6 +412,15 @@ def write_summary(results, path):
         handle.write("### Test results\n\n" + render_table(results) + "\n")
 
 
+def machine_names():
+    """The machine profile names of the emulator (its profile table is the single source)."""
+    src = os.path.join(ROOT, "src")
+    if src not in sys.path:
+        sys.path.insert(0, src)
+    from bc64 import bc64_machine
+    return list(bc64_machine.MACHINES)
+
+
 def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFEST, build=run_build,
          changed_paths=git_changed_paths):
     parser = argparse.ArgumentParser(description="Run the component test suites.")
@@ -417,6 +431,9 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
     parser.add_argument("--update-golden", action="store_true",
                         help="rewrite the e2e goldens: sets BC64_UPDATE_GOLDEN=1 for the e2e suite only "
                              "(still builds first unless --no-build); implies --jobs 1")
+    parser.add_argument("--machine", metavar="NAME", default=None,
+                        help="run the e2e suite on this machine profile (%s): sets BC64_E2E_MACHINE for the "
+                             "e2e suite only; golden updates stay bc64-only" % ", ".join(machine_names()))
     parser.add_argument("--tier", choices=TIERS, default="full",
                         help="e2e tier: full = every e2e test (default), quick = full without the slow "
                              "modules (their happy-path tests only), happy = only the happy-path "
@@ -444,6 +461,8 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
             parser.error("--changed %s: not a usable revision (%s)" % (options.changed, error))
     jobs = 1 if options.update_golden else options.jobs
     environ = os.environ if environ is None else environ
+    if options.machine is not None and options.machine not in machine_names():
+        parser.error("--machine %s: unknown machine (known: %s)" % (options.machine, ", ".join(machine_names())))
 
     if not check_parsy():
         sys.stderr.write(
@@ -454,6 +473,12 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
     if suites is None:
         suites = build_suites()
     selected = filter_suites(suites, options.group)
+    # The golden-protection refusal only matters when the e2e suite is selected (the option is e2e-only).
+    if any(entry[0] == "e2e" for entry in selected):
+        effective_machine = options.machine if options.machine is not None else environ.get("BC64_E2E_MACHINE")
+        effective_update = options.update_golden or environ.get("BC64_UPDATE_GOLDEN") == "1"
+        if effective_update and effective_machine not in (None, "", "bc64"):
+            parser.error("a golden update on machine %s is refused: the goldens are bc64's" % effective_machine)
     # The e2e suite's run units after the tier and area filters; its args become their ids.
     e2e_units = {}
     unaffected = set()  # e2e suite index when --changed selects no area
@@ -515,9 +540,12 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
             summary = "not run, %s is missing; build it first with: %s" % (missing, PIPELINE)
         elif index in e2e_units:
             golden_env = None
-            if options.update_golden:
+            if options.update_golden or options.machine is not None:
                 golden_env = dict(os.environ)
-                golden_env["BC64_UPDATE_GOLDEN"] = "1"
+                if options.update_golden:
+                    golden_env["BC64_UPDATE_GOLDEN"] = "1"
+                if options.machine is not None:
+                    golden_env["BC64_E2E_MACHINE"] = options.machine
             passed, summary, output, returncode = run_e2e(
                 name, rel_cwd, e2e_units[index], runner, env=golden_env, jobs=jobs)
         else:

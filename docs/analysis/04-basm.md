@@ -34,7 +34,7 @@ BASM's output stays byte-identical to `bc81asmc --obj` (the test that holds the 
 
 ### 1. New instructions without a second encoder
 
-Today the encoding is written once in `src/bc8183_isa.py` (G14) and imported by the CPU and `bc81asmc`. BASM's encoder
+Today the encoding is written once in `src/bc818x_isa.py` (G14) and imported by the CPU and `bc81asmc`. BASM's encoder
 (`ENC`, in B) is the one copy that is written by hand: the agreement is held by the byte-identical e2e tests, not by
 construction.
 

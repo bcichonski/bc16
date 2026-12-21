@@ -96,7 +96,7 @@ Same session in every engine: 52,742 instructions to `A>` (boot), 238,377 for `l
 | **A. Pyodide in a Worker, sliced loop with input rewind** | yes | yes, any static host | small | **chosen** (owner, 2026-12-09) |
 | B. Pyodide in a Worker, blocking `get_char` via `SharedArrayBuffer` + `Atomics.wait` | yes | needs COOP/COEP headers. GitHub Pages can't set them, so a `coi-serviceworker` hack is needed | small | not chosen; only a fallback if the spike finds a Pyodide problem with A |
 | C. Pyodide + JSPI (`run_sync`) | yes | yes | small | not yet in every browser; revisit later |
-| D. Port the CPU and devices to TypeScript | **no**, a second emulator to keep in sync with `bc8183_isa.py` | yes | large | rejected: two sources of truth, and the opcode agreement tests cover only Python |
+| D. Port the CPU and devices to TypeScript | **no**, a second emulator to keep in sync with `bc818x_isa.py` | yes | large | rejected: two sources of truth, and the opcode agreement tests cover only Python |
 | E. Rust/C emulator compiled to WASM | no | yes | large | rejected for the same reason |
 | F. Emulator on a server, terminal over WebSocket | yes | **no**, needs a running server | medium | rejected: hosting and abuse handling for a hobby project |
 
@@ -340,7 +340,7 @@ scripts/tests/test_make_web.py
 .github/workflows/pages.yml     build pipeline → make_web.py → deploy to GitHub Pages
 ```
 
-`scripts/make_web.py` copies `src/web/*` and writes `bc64py.zip`, which holds `bc8183_isa.py`,
+`scripts/make_web.py` copies `src/web/*` and writes `bc64py.zip`, which holds `bc818x_isa.py`,
 `bc64.py` and `bc64/*.py` (no tests). It also copies the ROM and the five discs and writes
 `manifest.json` (commit, ROM version string, disc list, the `readstr_loop` and `var_promptbuf`
 addresses from `bcos.map`, build date). The page shows the
@@ -457,7 +457,7 @@ inserted") confirms it.
 The MVP is the terminal plus the drive panel. Debug views come later as **extensions**, each its
 own small issue, and none of them is needed for the AC:
 
-- **CPU window:** registers, flags, PC with the disassembled instruction (from `bc8183_isa`),
+- **CPU window:** registers, flags, PC with the disassembled instruction (from `bc818x_isa`),
   step / run to address;
 - **memory view:** a hex dump of the 64 KB with the memory map regions (bcOS, bdos, file buffers,
   user program, stack) marked, refreshed when the machine pauses or waits;
@@ -485,7 +485,7 @@ needs a browser.
     `wait`. Both printer outputs and both final disc images must be identical. This one test
     covers the rewind, slicing and type-ahead together;
   - the boot with no keys stops in `wait`/`key`, and PC points at an `IN` opcode
-    (`bc8183_isa`);
+    (`bc818x_isa`);
   - **hot swap at the prompt:** boot, run `ls b:`, at `A>` insert `work.bdd` into B without a
     reset, run `ls b:` again: the second listing shows `work.bdd`'s files. The same for A
     (`bcc.bdd`, then `ls`);

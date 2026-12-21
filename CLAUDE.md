@@ -116,6 +116,7 @@ python3 run_tests.py --group e2e --tier quick < /dev/null   # e2e quick tier: no
 python3 run_tests.py --group e2e --changed origin/master < /dev/null  # e2e areas the change affects since origin/master (none: nothing runs)
 python3 run_tests.py --group e2e --area bdos < /dev/null    # e2e of one area: emulator, assembler, compiler, bcos, bdos, bcc64 (repeatable)
 python3 run_tests.py --group e2e --jobs 4 < /dev/null       # e2e modules in parallel (default: CPU count; --jobs 1 = one process)
+python3 run_tests.py --group e2e --machine bc64+ < /dev/null  # e2e on another machine profile (bc64 is the default; goldens stay bc64's)
 
 cd src && python3 -m unittest discover -s bc64/tests -t . -p "test_*.py"    # emulator package tests (the emulator suite also has src/tests/)
 cd src && python3 -m unittest discover -s tests -t . -p "test_*.py"         # src/tests: ftool, toolchain, run_tests, e2e (system tests)
@@ -193,7 +194,7 @@ build. Making `tests` a required status check on
 The components are separate programs, but they share hard-coded numbers. Change one side
 without the other and the system breaks silently.
 
-- **Opcodes:** written once, in `src/bc8183_isa.py`; the CPU (`src/bc64/bc8183_cpu.py`) and the assembler
+- **Opcodes:** written once, in `src/bc818x_isa.py`; the CPU (`src/bc64/bc8183_cpu.py`) and the assembler
   (`src/bc81asmc/bc81asmc_ast.py`) import them (G14). Change an opcode or encoding there only, add tests on
   both sides, and extend `src/bc81asmc/tests/bc81asmc_opcode_agreement_tests.py` and the ISA form-table and
   source-guard tests.

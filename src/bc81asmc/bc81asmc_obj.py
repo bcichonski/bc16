@@ -74,7 +74,7 @@ def _line_refs(context, span, refpos):
 
 
 def compile_object(ast, verbose, module, defines=None, link_occurrences=None, addr_directives=None,
-                   line_map=None):
+                   line_map=None, cpu='bc8183', forms=None):
     """Assemble a parsed program into a BOF v1 module named `module`. Returns the CodeContext with the
     object bytes in `context.object_bytes` and the object-mode warnings in `context.warnings`.
     `link_occurrences` and `addr_directives` (the pre-pass lists) give the NEED and ADDR records; `line_map`
@@ -82,6 +82,7 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
     Raises AssemblerError (warnings included) on any error."""
     from bc81asmc import first_pass, patch_reference, evaluate_asserts
     from bc81asmc_ast import CodeContext
+    from bc818x_isa import FORMS
 
     context = CodeContext()
     context.line_map = line_map
@@ -91,7 +92,7 @@ def compile_object(ast, verbose, module, defines=None, link_occurrences=None, ad
     for occurrence in context.link_occurrences:
         if occurrence.name not in context.link_names:
             context.link_names.append(occurrence.name)
-    first = first_pass(ast, verbose, context)
+    first = first_pass(ast, verbose, context, cpu, forms if forms is not None else FORMS)
     diagnostics = first.diagnostics
     warnings = []
     labeladdresses = first.labeladdresses

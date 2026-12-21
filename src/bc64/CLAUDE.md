@@ -13,6 +13,7 @@ python3 -m unittest discover -s bc64/tests -t . -p "test_*.py"     # emulator pa
 python3 -m unittest bc64.tests.test_cpu.CpuTests.test_CLC16_opcodes   # a single test
 python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 [d]                # run; "d" (any 2nd arg) = per-instruction trace
 bc64 bc81asmc/bcOS/bcos_v1_2_0.b81 [d]                           # same via the console command (`pip install -e .`), any directory
+python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --machine bc64+    # another machine profile (bc64 is the default; bc8186 CPU); --machine is not headless
 printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --disk-a os.bdd --output out.txt   # headless (keys from stdin); use a copy of os.bdd; ROM and os.bdd come from the build
 ```
 
@@ -91,7 +92,7 @@ see `docs/01-emulator.md`.
 - **Only the keyboard may defer host input.** `bc64_web.py` stops the run when `WebEnvironment.get_char`
   raises `NeedInput`; any other device that needs host input must complete synchronously, and the guard
   raises if another port defers (E19). Media come from the host (E18).
-- **Opcode or encoding changes are made in `src/bc8183_isa.py` only** (the assembler imports it too; G14), and
+- **Opcode or encoding changes are made in `src/bc818x_isa.py` only** (the assembler imports it too; G14), and
   documented in `README.md` / `docs/02-assembler.md`. Add a test for any new opcode to `tests/test_cpu_alu.py` or `tests/test_cpu_control.py`, and
   extend `src/bc81asmc/tests/bc81asmc_opcode_agreement_tests.py` so the assembler and the CPU agree on it, and the
   ISA form-table and source-guard tests.

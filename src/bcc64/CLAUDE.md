@@ -29,11 +29,11 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
 - `basm2.b` and `basm2.h`: BASM2.PRG (pass 2). Include `std.b`, `bdosh.b`, `bofw.b` and `basmi.b`. Reads `NAME.BAI` twice
   (read 1 lays out and classifies, read 2 writes; #188), writes the object `NAME.O`, then deletes `NAME.BAI`.
 - `basmi.b` and `basmi.h`: the `.BAI` format, the only code the two passes share. Its `BAI_*` defines are the record kinds and
-  the form ids of `bc8183_isa.FORMS`.
+  the form ids of `bc818x_isa.FORMS`.
 - Each program's memory map is in its header as `#define`s. Keep the header comment and the addresses together, and the code
   must end below `#heap 0xe000`.
 - The form table of pass 1 (`basm_match`) and the encoding table of pass 2 (`basm2_form`) are both checked against
-  `bc8183_isa.FORMS` by `src/tests/test_basmi_forms.py` and `src/tests/test_basm2_forms.py`. A change to the ISA forms needs both.
+  `bc818x_isa.FORMS` by `src/tests/test_basmi_forms.py` and `src/tests/test_basm2_forms.py`. A change to the ISA forms needs both.
 - `basma.basm` (`basm_scan`, `basm_strip`) and `basm2a.basm` (`basm2_look`) are the assembly modules of the hot loops (#125, C14). The
   `.h` keeps the prototypes, `basm.b` has `#link basma` and `basm2.b` has `#link basm2a`; flat `bc` finds the module next to the `.b`.
   `src/buildasm` copies both into `build/asm/` and assembles them with `bc81asmc --obj`. There is no text `asm "…"` in this folder (`src/tests/test_no_text_asm.py`).

@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 
-from bc64.bc64_machine import Bc64, import_rom, MEMORY_SIZE, TOP_ADDRESS, STACK_TOP
+from bc64.bc64_machine import Bc64, MACHINES, DEFAULT_MACHINE, import_rom, MEMORY_SIZE, TOP_ADDRESS, STACK_TOP
 from bc64 import bc64_env
 import argparse
 import sys
@@ -30,7 +30,8 @@ def build_parser():
     parser = argparse.ArgumentParser(
         prog='bc64.py',
         description='bc64 emulator. With a terminal on stdin and no option the console is used; '
-                    'with any option, or with piped stdin, the scripted (headless) environment is used '
+                    'with --disk-a/--disk-b/--no-floppy/--tape-dir/--input/--output/--max-instructions, or with piped stdin, '
+                    'the scripted (headless) environment is used '
                     'and keys are read from stdin unless --input FILE is given.')
     parser.add_argument('rom', nargs='?', help='ROM image loaded at 0x0000')
     parser.add_argument('trace', nargs='?', help='any word here turns the per-instruction trace on')
@@ -46,6 +47,8 @@ def build_parser():
                         help='stop with exit code 3 after N instructions without a halt')
     parser.add_argument('--random-seed', metavar='N', type=seed_int,
                         help='seed the port 0x05 random generator (decimal or 0x-hex, at least 0) for a reproducible run')
+    parser.add_argument('--machine', choices=list(MACHINES), default=DEFAULT_MACHINE,
+                        help='machine profile: bc64 (bc8183 CPU, the default) or bc64+ (bc8186 CPU)')
     return parser
 
 def parse_args(argv):
@@ -83,7 +86,7 @@ def main(argv):
     trace = args.trace is not None
     env = make_env(args, trace)
     try:
-        computer = Bc64(env, trace, args.no_floppy, args.random_seed)
+        computer = Bc64(env, trace, args.no_floppy, args.random_seed, args.machine)
         if args.rom is not None:
             import_rom(args.rom, env, computer.mem)
         computer.write_top_kil()

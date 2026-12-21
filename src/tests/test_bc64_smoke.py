@@ -59,7 +59,7 @@ class SmokeSessionTests(unittest.TestCase):
             result = subprocess.run(
                 [sys.executable, BC64_PY, ROM, "--disk-a", disk, "--disk-b", disk_b, "--input", session,
                  "--output", output,
-                 "--max-instructions", MAX_INSTRUCTIONS],
+                 "--max-instructions", MAX_INSTRUCTIONS] + h.machine_args(),
                 cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
             self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
             self.assertNotIn(b"Disk A name", result.stdout)
@@ -73,6 +73,9 @@ class SmokeSessionTests(unittest.TestCase):
             self.assertIn(marker, actual)
         actual = h.apply_masks(actual, h.DISC_MASKS)
         if os.environ.get(h.UPDATE_ENV) == "1":
+            refusal = h.golden_update_refusal()
+            if refusal:
+                self.fail(refusal)
             with open(TRANSCRIPT, "wb") as handle:
                 handle.write(actual)
             sys.stderr.write("[smoke] transcript written: %s (review the git diff)\n" % TRANSCRIPT)

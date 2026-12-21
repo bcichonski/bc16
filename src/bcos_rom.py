@@ -36,6 +36,8 @@ MAIN = 'bcos'
 ROM_NAME = 'bcos_v1_2_0.b81'
 MAP_NAME = 'bcos.map'
 LST_NAME = 'bcos.lst'
+# The ROM runs on the base CPU: the build assembles for it, so a later CPU's form cannot enter the ROM (#299).
+ROM_CPU = 'bc8183'
 LINK_RE = re.compile(r'^\s*#link\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:;.*)?$')
 
 
@@ -125,7 +127,7 @@ def assemble_flat(text, path):
         sys.path.insert(0, ASM_DIR)
     import bc81asmc
     with contextlib.redirect_stdout(io.StringIO()):
-        return bc81asmc.assemble_text(text, path)
+        return bc81asmc.assemble_text(text, path, cpu=ROM_CPU)
 
 
 def build(folder=BCOS_DIR, asserts=(), python=None):
@@ -134,7 +136,7 @@ def build(folder=BCOS_DIR, asserts=(), python=None):
     python = python or sys.executable
     result = Build()
     for path in source_paths(folder):
-        if not _run(result, [python, ASM, '--obj', path]):
+        if not _run(result, [python, ASM, '--cpu', ROM_CPU, '--obj', path]):
             return result
     rom = os.path.join(folder, ROM_NAME)
     map_path = os.path.join(folder, MAP_NAME)

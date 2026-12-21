@@ -132,7 +132,7 @@ byte basm2_ref(byte kind, word Pname)
 
 byte basm2_form(byte index, word Pname)
 {
-    //the bytes of form index (an id of bc8183_isa.FORMS, or BAI_FORMS for .mv)
+    //the bytes of form index (an id of bc818x_isa.FORMS, or BAI_FORMS for .mv)
     //from the operands in BASM2_OPV
     word P;
     byte code;
@@ -143,7 +143,7 @@ byte basm2_form(byte index, word Pname)
     byte high;
 
     //10 characters per form, see basm2.h (src/tests/test_basm2_forms.py checks
-    //the table against bc8183_isa.FORMS) the table is split into literals of at
+    //the table against bc818x_isa.FORMS) the table is split into literals of at
     //most 254 characters: forms 0-24, 25-49 and 50-67 (and .mv)
     if(index < 25)
     {

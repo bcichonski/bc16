@@ -1,6 +1,6 @@
 import sys
-import bc8183_isa
-# 8183 cpu version 1.2 (20240814)
+import bc818x_isa
+# 8183 cpu version 1.3 (20261221): CPU feature sets and the form guard, clean stop on an unknown 5F code (#299)
 def hi(b):
     return (b >> 4) & 0xf
 
@@ -27,10 +27,10 @@ class Register:
 
 
 class FlagsRegister(Register):
-    ZERO = bc8183_isa.FLAG_ZERO
-    CARRY = bc8183_isa.FLAG_CARRY
-    NEGATIVE = bc8183_isa.FLAG_NEGATIVE
-    OVERFLOW = bc8183_isa.FLAG_OVERFLOW
+    ZERO = bc818x_isa.FLAG_ZERO
+    CARRY = bc818x_isa.FLAG_CARRY
+    NEGATIVE = bc818x_isa.FLAG_NEGATIVE
+    OVERFLOW = bc818x_isa.FLAG_OVERFLOW
     B0 = 0x0
     B1 = 0x1
     B2 = 0x2
@@ -77,58 +77,63 @@ class FlagsRegister(Register):
 
 
 class Bc8183:
-    A = bc8183_isa.REG_A
-    CI = bc8183_isa.REG_CI
-    DI = bc8183_isa.REG_DI
-    CS = bc8183_isa.REG_CS
-    DS = bc8183_isa.REG_DS
-    F = bc8183_isa.REG_F
-    SI = bc8183_isa.REG_SI
-    SS = bc8183_isa.REG_SS
-    PC = bc8183_isa.REG_PC
+    A = bc818x_isa.REG_A
+    CI = bc818x_isa.REG_CI
+    DI = bc818x_isa.REG_DI
+    CS = bc818x_isa.REG_CS
+    DS = bc818x_isa.REG_DS
+    F = bc818x_isa.REG_F
+    SI = bc818x_isa.REG_SI
+    SS = bc818x_isa.REG_SS
+    PC = bc818x_isa.REG_PC
 
-    CLC_ADD = bc8183_isa.ALU_ADD
-    CLC_SUB = bc8183_isa.ALU_SUB
-    CLC_AND = bc8183_isa.ALU_AND
-    CLC_OR = bc8183_isa.ALU_OR
-    CLC_XOR = bc8183_isa.ALU_XOR
-    CLC_SHL = bc8183_isa.ALU_SHL
-    CLC_SHR = bc8183_isa.ALU_SHR
-    CLC_NOT = bc8183_isa.ALU_NOT
-    CLC_OP_RNO = bc8183_isa.CLC_REGISTER_FORM
-    CLC_INC = bc8183_isa.ALU_INC
-    CLC_DEC = bc8183_isa.ALU_DEC
+    CLC_ADD = bc818x_isa.ALU_ADD
+    CLC_SUB = bc818x_isa.ALU_SUB
+    CLC_AND = bc818x_isa.ALU_AND
+    CLC_OR = bc818x_isa.ALU_OR
+    CLC_XOR = bc818x_isa.ALU_XOR
+    CLC_SHL = bc818x_isa.ALU_SHL
+    CLC_SHR = bc818x_isa.ALU_SHR
+    CLC_NOT = bc818x_isa.ALU_NOT
+    CLC_OP_RNO = bc818x_isa.CLC_REGISTER_FORM
+    CLC_INC = bc818x_isa.ALU_INC
+    CLC_DEC = bc818x_isa.ALU_DEC
 
-    CLC_EXT = bc8183_isa.CLC_EXT
-    CLC_EXT_AR = bc8183_isa.ALU16_GROUP_ARITH
-    CLC_EXT_BIN = bc8183_isa.ALU16_GROUP_BINARY
+    CLC_EXT = bc818x_isa.CLC_EXT
+    CLC_EXT_AR = bc818x_isa.ALU16_GROUP_ARITH
+    CLC_EXT_BIN = bc818x_isa.ALU16_GROUP_BINARY
 
-    CLC_MUL = bc8183_isa.ALU16_MUL
-    CLC_DIV = bc8183_isa.ALU16_DIV
-    CLC_MOD = bc8183_isa.ALU16_MOD
-    CLC_ADD16 = bc8183_isa.ALU16_CODES['add']
-    CLC_SUB16 = bc8183_isa.ALU16_CODES['sub']
-    CLC_MUL16 = bc8183_isa.ALU16_CODES['mul']
-    CLC_DIV16 = bc8183_isa.ALU16_CODES['div']
-    CLC_MOD16 = bc8183_isa.ALU16_CODES['mod']
-    CLC_INC16 = bc8183_isa.ALU16_CODES['inc']
-    CLC_DEC16 = bc8183_isa.ALU16_CODES['dec']
+    CLC_MUL = bc818x_isa.ALU16_MUL
+    CLC_DIV = bc818x_isa.ALU16_DIV
+    CLC_MOD = bc818x_isa.ALU16_MOD
+    CLC_ADD16 = bc818x_isa.ALU16_CODES['add']
+    CLC_SUB16 = bc818x_isa.ALU16_CODES['sub']
+    CLC_MUL16 = bc818x_isa.ALU16_CODES['mul']
+    CLC_DIV16 = bc818x_isa.ALU16_CODES['div']
+    CLC_MOD16 = bc818x_isa.ALU16_CODES['mod']
+    CLC_INC16 = bc818x_isa.ALU16_CODES['inc']
+    CLC_DEC16 = bc818x_isa.ALU16_CODES['dec']
 
-    CLC_AND16 = bc8183_isa.ALU16_CODES['and']
-    CLC_OR16 = bc8183_isa.ALU16_CODES['or']
-    CLC_XOR16 = bc8183_isa.ALU16_CODES['xor']
-    CLC_SHL16 = bc8183_isa.ALU16_CODES['shl']
-    CLC_SHR16 = bc8183_isa.ALU16_CODES['shr']
-    CLC_NOT16 = bc8183_isa.ALU16_CODES['not']
+    CLC_AND16 = bc818x_isa.ALU16_CODES['and']
+    CLC_OR16 = bc818x_isa.ALU16_CODES['or']
+    CLC_XOR16 = bc818x_isa.ALU16_CODES['xor']
+    CLC_SHL16 = bc818x_isa.ALU16_CODES['shl']
+    CLC_SHR16 = bc818x_isa.ALU16_CODES['shr']
+    CLC_NOT16 = bc818x_isa.ALU16_CODES['not']
 
-    STACKFRAME_TYPE_PUSH = bc8183_isa.STACKFRAME_PUSH
-    STACKFRAME_TYPE_CALL = bc8183_isa.STACKFRAME_CALL
+    STACKFRAME_TYPE_PUSH = bc818x_isa.STACKFRAME_PUSH
+    STACKFRAME_TYPE_CALL = bc818x_isa.STACKFRAME_CALL
 
-    def __init__(self, membus, iobus, debug, stack_top=None):
+    def __init__(self, membus, iobus, debug, stack_top=None, cpu=bc818x_isa.CPU_BC8183,
+                 forms=bc818x_isa.FORMS):
         self.membus = membus
         self.iobus = iobus
+        self.cpu_name = cpu
+        self.forms = tuple(forms)
+        self.lacking_forms = bc818x_isa.forms_unavailable_on(cpu, self.forms)
         self.create_registers(membus.size - 1 if stack_top is None else stack_top)
         self.create_instructions()
+        self.install_feature_guard()
         self.create_arithmetic_and_logical_unit()
         self.kill = False
         self.debug = debug
@@ -225,15 +230,22 @@ class Bc8183:
                 if suboper & Bc8183.CLC_OP_RNO == \
                     Bc8183.CLC_OP_RNO:
                     arg2 = self.alu_getval16(regno2)
-                    suboper = suboper & (Bc8183.CLC_OP_RNO - 1)
-                    opersubcode = (subcode << 4) | suboper
+                    opersubcode = (subcode << 4) | (suboper & (Bc8183.CLC_OP_RNO - 1))
                 else:
                     b1 = self.nextbyte
                     self.inc_pc(1)
                     arg2 = (b1 << 8) | self.nextbyte
                     self.inc_pc(1)
 
-            oper16 = self.alu16[opersubcode]
+            try:
+                oper16 = self.alu16[opersubcode]
+            except KeyError:
+                # Only a code the CPU lacks gets here; the valid path is the plain lookup (D-4).
+                # suboper still has its register-form bit, so the length is known: 3 bytes, or
+                # 5 with the immediate word.
+                immediate = not singlearg and suboper & Bc8183.CLC_OP_RNO != Bc8183.CLC_OP_RNO
+                self.unknown_alu16_stop(5 if immediate else 3)
+                return
             oper16(regno, arg2, regno2)
             return
         else:
@@ -251,6 +263,22 @@ class Bc8183:
             self.inc_pc(1)
         oper = self.alu[subcode]
         oper(self.a.get(), arg2)
+
+    def unknown_alu16_stop(self, length):
+        """A 16-bit ALU code (group and op) the CPU does not have: stop cleanly (#299, D-5).
+
+        Called with PC `length` bytes past the instruction (opcode, code, register byte and,
+        in the immediate form, the 16-bit value). Like the unknown-EXT stop: one line on
+        stderr and in the debug trace, PC back at the instruction, then `kill` (the machine
+        halts as with KIL)."""
+        start = (self.pc.get() - length) & 0xffff
+        mesg = 'CLC at {0:04x}: unknown 16-bit ALU code {1:02x} {2:02x}, CPU stopped'.format(
+            start, self.membus.read_byte(start), self.membus.read_byte((start + 1) & 0xffff))
+        print(mesg, file=sys.stderr)
+        self.print_debug(mesg)
+        self.pc.set(start)
+        self.inc_pc(0)
+        self.kill = True
 
     def get_addr(self, regno):
         if(regno == Bc8183.CI or regno == Bc8183.CS):
@@ -322,12 +350,12 @@ class Bc8183:
 
     def op_JMP(self):
         opcode = lo(self.nextbyte)
-        regno = opcode & bc8183_isa.COND_FLAG_MASK
-        neg = opcode & bc8183_isa.COND_NEGATE == bc8183_isa.COND_NEGATE
+        regno = opcode & bc818x_isa.COND_FLAG_MASK
+        neg = opcode & bc818x_isa.COND_NEGATE == bc818x_isa.COND_NEGATE
         test = self.f.get_flag(regno)
         if neg:
             test = not test
-        shortmode = opcode & bc8183_isa.JMP_SHORT == bc8183_isa.JMP_SHORT
+        shortmode = opcode & bc818x_isa.JMP_SHORT == bc818x_isa.JMP_SHORT
         self.inc_pc(1)
         if shortmode:
             addr = self.cs.get() << 8 | self.nextbyte
@@ -341,12 +369,12 @@ class Bc8183:
 
     def op_JMR(self):
         opcode = lo(self.nextbyte)
-        regno = opcode & bc8183_isa.COND_FLAG_MASK
-        neg = opcode & bc8183_isa.COND_NEGATE == bc8183_isa.COND_NEGATE
+        regno = opcode & bc818x_isa.COND_FLAG_MASK
+        neg = opcode & bc818x_isa.COND_NEGATE == bc818x_isa.COND_NEGATE
         test = self.f.get_flag(regno)
         if neg:
             test = not test
-        regmode = opcode & bc8183_isa.JMR_REGISTER == bc8183_isa.JMR_REGISTER
+        regmode = opcode & bc818x_isa.JMR_REGISTER == bc818x_isa.JMR_REGISTER
         self.inc_pc(1)
         if not regmode:
             addr = self.nextbyte
@@ -435,7 +463,7 @@ class Bc8183:
         curraddr = self.pc.get()
         
         opcode = lo(self.nextbyte)
-        directmode = opcode & bc8183_isa.CAL_DIRECT == bc8183_isa.CAL_DIRECT
+        directmode = opcode & bc818x_isa.CAL_DIRECT == bc818x_isa.CAL_DIRECT
         self.inc_pc(1)
         if(directmode):
             addrhi = self.nextbyte
@@ -456,7 +484,7 @@ class Bc8183:
         self.si.set(stacktop & 0xff)
         self.ss.set((stacktop & 0xff00) >> 8)
 
-        relmode = opcode & bc8183_isa.CAL_RELATIVE == bc8183_isa.CAL_RELATIVE
+        relmode = opcode & bc818x_isa.CAL_RELATIVE == bc818x_isa.CAL_RELATIVE
         if(relmode):
             if(addr & 0x8000 == 0x8000):
                 addr = curraddr - (addr & 0x7fff)
@@ -512,7 +540,7 @@ class Bc8183:
     def op_IN(self):
         opcode = lo(self.nextbyte)
         self.inc_pc(1)
-        if opcode & bc8183_isa.IN_REGISTER == bc8183_isa.IN_REGISTER:
+        if opcode & bc818x_isa.IN_REGISTER == bc818x_isa.IN_REGISTER:
             regno1 = hi(self.nextbyte)
             regno2 = lo(self.nextbyte)
             port = self.regs[regno2].get()
@@ -526,14 +554,14 @@ class Bc8183:
     def op_OUT(self):
         opcode = lo(self.nextbyte)
         self.inc_pc(1)
-        if opcode & bc8183_isa.OUT_REGISTER == bc8183_isa.OUT_REGISTER:
+        if opcode & bc818x_isa.OUT_REGISTER == bc818x_isa.OUT_REGISTER:
             regno1 = hi(self.nextbyte)
             regno2 = lo(self.nextbyte)
             port = self.regs[regno1].get()
             val = self.regs[regno2].get()
             self.set_flags(regno2, val)
         else:
-            regno1 = opcode & bc8183_isa.OUT_PORT_MASK
+            regno1 = opcode & bc818x_isa.OUT_PORT_MASK
             port = self.regs[regno1].get()
             val = self.nextbyte
         self.iobus.write_byte(port, val)
@@ -541,28 +569,28 @@ class Bc8183:
 
     def op_EXT(self):
         opcode = lo(self.nextbyte)
-        if opcode not in bc8183_isa.EXT_SUBOPS:
+        if opcode not in bc818x_isa.EXT_SUBOPS:
             mesg = 'EXT at {0:04x}: unknown sub-opcode 0x{1:x}, CPU stopped'.format(self.pc.get(), opcode)
             print(mesg, file=sys.stderr)
             self.print_debug(mesg)
             self.kill = True
             return
         self.inc_pc(1)
-        if(opcode == bc8183_isa.EXT_JRX_ADDR):
+        if(opcode == bc818x_isa.EXT_JRX_ADDR):
             testcode = hi(self.nextbyte)
             self.inc_pc(1)
             addr = self.nextbyte
             self.inc_pc(1)
             addr = (addr << 8) | self.nextbyte
             self.inc_pc(1)
-        if(opcode == bc8183_isa.EXT_JRX_REG):
+        if(opcode == bc818x_isa.EXT_JRX_REG):
             testcode = hi(self.nextbyte)
             regno = lo(self.nextbyte)
             addr = self.get_addr(regno)
             self.inc_pc(1)
 
-        regno = testcode & bc8183_isa.COND_FLAG_MASK
-        neg = testcode & bc8183_isa.COND_NEGATE == bc8183_isa.COND_NEGATE
+        regno = testcode & bc818x_isa.COND_FLAG_MASK
+        neg = testcode & bc818x_isa.COND_NEGATE == bc818x_isa.COND_NEGATE
         test = self.f.get_flag(regno)
         if neg:
             test = not test
@@ -580,8 +608,55 @@ class Bc8183:
     def create_instructions(self):
         self.instructions = {
             nibble: getattr(self, 'op_' + name)
-            for nibble, name in bc8183_isa.OPCODE_NAMES.items()
+            for nibble, name in bc818x_isa.OPCODE_NAMES.items()
         }
+
+    def install_feature_guard(self):
+        """Guard the forms of the table that this CPU lacks (#299).
+
+        With no lacking form (every real table today) nothing is installed, so decode costs
+        exactly what it did before (D-4). Otherwise only the opcodes whose first byte can start
+        a lacking form are wrapped: before such an instruction runs, its bytes are matched
+        against the table and a lacking form stops the CPU instead of running."""
+        if not self.lacking_forms:
+            return
+        starts = set()
+        for form in self.lacking_forms:
+            byte0 = [(index, mask, value) for index, mask, value in form.fixed if index < 2]
+            for byte in range(0x100):
+                if all(((byte & 0xf) if index else (byte >> 4)) & mask == value
+                       for index, mask, value in byte0):
+                    starts.add(byte)
+        self.guard_starts = frozenset(starts)
+        self.guard_length = max(form.length for form in self.forms)
+        for nibble in {hi(byte) for byte in starts}:
+            self.instructions[nibble] = self.guarded(self.instructions[nibble])
+
+    def guarded(self, instruction):
+        def run_guarded():
+            if self.nextbyte in self.guard_starts and self.feature_stop():
+                return
+            instruction()
+        return run_guarded
+
+    def feature_stop(self):
+        """Stop when the instruction at PC is a form this CPU lacks. Returns True when stopped."""
+        start = self.pc.get()
+        data = bytearray()
+        for offset in range(self.guard_length):
+            addr = (start + offset) & 0xffff
+            if addr >= self.membus.size:
+                break
+            data.append(self.membus.read_byte(addr))
+        form = bc818x_isa.form_for_bytes(bytes(data), self.forms)
+        if form is None or form not in self.lacking_forms:
+            return False
+        mesg = '{0} at {1:04x} is a {2} instruction; {3} CPU stopped'.format(
+            form.syntax, start, form.cpu, self.cpu_name)
+        print(mesg, file=sys.stderr)
+        self.print_debug(mesg)
+        self.kill = True
+        return True
 
     def create_registers(self, memsize):
         self.pc = Register(0xffff)

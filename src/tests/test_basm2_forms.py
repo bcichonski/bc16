@@ -1,4 +1,4 @@
-"""The encoding table of BASM2 (basm2_form in src/bcc64/basm2.b, #119 T3) is bc8183_isa.FORMS in its own notation.
+"""The encoding table of BASM2 (basm2_form in src/bcc64/basm2.b, #119 T3) is bc818x_isa.FORMS in its own notation.
 
 The table has 10 characters per form id (FORMS order, then .mv): 0-9 A-F a fixed nibble, a-h a nibble of an operand
 value (operand (c - 'a') & 1, shifted right by ((c - 'a') >> 1) * 4), t operand 0 with bit 3 set, and one character per
@@ -10,7 +10,7 @@ import os
 import re
 import unittest
 
-import bc8183_isa as isa
+import bc818x_isa as isa
 
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bcc64", "basm2.b")
 WIDTH = 10

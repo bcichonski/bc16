@@ -11,6 +11,7 @@ from bc81asmc_pre import prepass, locate
 from bc81asmc_diag import Diagnostic, AssemblerError, format_diagnostics, parse_error_to_diagnostic
 from bc81asmc_obj import compile_object, module_name
 import bof
+import bc818x_isa as isa
 
 def read_input_file(fname):
     with open(fname, 'r', encoding='utf8') as file_handle:
@@ -41,9 +42,27 @@ class LineSpan:
         self.ref_end = ref_end
 
 
-def first_pass(ast, verbose, context):
+def unavailable_forms_in(data, unavailable, forms):
+    """The forms of `unavailable` among the instructions encoded in the bytes `data` (the emitted bytes of
+    one line), in order. The bytes are walked instruction by instruction, each matched against the table
+    `forms` (most specific form first, as the CPU decodes)."""
+    found = []
+    pos = 0
+    while pos < len(data):
+        form = isa.form_for_bytes(data[pos:], forms)
+        if form is None:
+            break
+        if form in unavailable:
+            found.append(form)
+        pos += form.length
+    return found
+
+
+def first_pass(ast, verbose, context, cpu=isa.CPU_BC8183, forms=isa.FORMS):
     """Pass 1: emit every line with `0xfa` placeholders for label references. Shared by the flat and
-    the object mode (--obj)."""
+    the object mode (--obj). A line that emits an instruction not available on the CPU `cpu` (by the
+    `cpu` tag of its form in the table `forms`) is a diagnostic at the line's position and emits no bytes."""
+    unavailable = frozenset(isa.forms_unavailable_on(cpu, forms))
     result = FirstPass()
     labeladdresses = result.labeladdresses
     labellines = result.labellines
@@ -114,6 +133,18 @@ def first_pass(ast, verbose, context):
                 "cannot encode '{0}': {1}".format(text, reason)))
             if verbose:
                 traceback.print_exc()
+        if (unavailable and isinstance(line, (Instruction, MV)) and len(context.bytes) > saved[0]
+                and len(context.operand_errors) == noperrors):
+            lacking = unavailable_forms_in(bytes(context.bytes[saved[0]:]), unavailable, forms)
+            if lacking:
+                del context.bytes[saved[0]:]
+                (_, context.curraddr, context.currbyte, context.currhalf, nlabels, _) = saved
+                del context.labels[nlabels:]
+                context.startaddr = saved[5]
+                form = lacking[0]
+                diagnostics.append(Diagnostic(lineno, col,
+                    "'{0}' is not available on the {1} (it needs the {2}); assembling with --cpu {1}".format(
+                    form.syntax, cpu, form.cpu)))
         if len(context.operand_errors) > noperrors:
             # a defined name failed to resolve: the line emits nothing, the errors are reported at the end
             del context.bytes[saved[0]:]
@@ -200,7 +231,8 @@ def evaluate_asserts(asserts, context, labeladdresses, diagnostics):
                     node.left, node.op, node.right, values[0], values[1])))
 
 
-def compile(ast, verbose, defines=None, link_names=None, link_occurrences=None, line_map=None):
+def compile(ast, verbose, defines=None, link_names=None, link_occurrences=None, line_map=None,
+            cpu=isa.CPU_BC8183, forms=isa.FORMS):
     """Two-pass compile of a parsed program. `defines` (a DefineTable), `link_names` and `line_map` (parser line
     -> file and line, None without a part) come from the pre-pass."""
     context = CodeContext()
@@ -208,7 +240,7 @@ def compile(ast, verbose, defines=None, link_names=None, link_occurrences=None, 
     context.define_table = defines
     context.link_names = list(link_names or [])
     context.link_occurrences = list(link_occurrences or [])
-    first = first_pass(ast, verbose, context)
+    first = first_pass(ast, verbose, context, cpu, forms)
     labeladdresses = first.labeladdresses
     refpos = first.refpos
     diagnostics = first.diagnostics
@@ -247,7 +279,7 @@ def compile(ast, verbose, defines=None, link_names=None, link_occurrences=None, 
     
     return context
 
-def assemble_text(text, path, verbose=False, obj=False):
+def assemble_text(text, path, verbose=False, obj=False, cpu=isa.CPU_BC8183, forms=isa.FORMS):
     """Pre-pass, parse and compile `text` (read from `path`). Returns the CodeContext, with the non-fatal
     warnings in `context.warnings` and the listing source (the main file with its parts pasted in, A17) in
     `context.source_text`. Raises AssemblerError (warnings included, in reading order) on any error; every
@@ -267,9 +299,9 @@ def assemble_text(text, path, verbose=False, obj=False):
     try:
         if obj:
             context = compile_object(ast, verbose, module_name(path), pre.defines, pre.link_occurrences,
-                                     pre.addr_directives, pre.line_map)
+                                     pre.addr_directives, pre.line_map, cpu, forms)
         else:
-            context = compile(ast, verbose, pre.defines, pre.link_names, pre.link_occurrences, pre.line_map)
+            context = compile(ast, verbose, pre.defines, pre.link_names, pre.link_occurrences, pre.line_map, cpu, forms)
     except AssemblerError as error:
         raise AssemblerError(warnings + locate(error.diagnostics, pre.line_map))
     if obj:
@@ -347,7 +379,7 @@ def dump_object(fname):
     return 0
 
 def main():
-    parser = argparse.ArgumentParser(description='bc81asmc - an assembler for bc8183 cpu v1.3 (240914)')
+    parser = argparse.ArgumentParser(description='bc81asmc - an assembler for bc8183 cpu v1.4 (261221)')
     parser.add_argument('infile', type=str,
         help='input file name')
     parser.add_argument('--verbose', action='store_true',
@@ -362,6 +394,8 @@ def main():
         help='Write a BOF v1 object file FILE.o instead of the .btap')
     parser.add_argument('--dump', action='store_true',
         help='Print the records of the BOF v1 object file given as infile')
+    parser.add_argument('--cpu', choices=isa.CPU_NAMES, default=isa.CPU_BC8183,
+        help='The CPU to assemble for (default bc8183): a form it does not execute is an error')
     args = parser.parse_args()
     if args.obj and (args.lst or args.map):
         parser.error('--obj cannot be combined with --lst or --map')
@@ -372,7 +406,7 @@ def main():
     print('Reading input file {}'.format(args.infile))
     input = read_input_file(args.infile)
     try:
-        output = assemble_text(input, args.infile, args.verbose, obj=args.obj)
+        output = assemble_text(input, args.infile, args.verbose, obj=args.obj, cpu=args.cpu)
     except AssemblerError as error:
         report_errors(error.diagnostics, input, args)
     if output.warnings:

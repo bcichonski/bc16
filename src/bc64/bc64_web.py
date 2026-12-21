@@ -6,7 +6,7 @@ queued the environment raises NeedInput, the machine rewinds PC to the IN and
 returns ("wait", output); once keys are typed the IN simply re-executes.
 Only the keyboard may defer host input (design decision E19).
 """
-import bc8183_isa
+import bc818x_isa
 from bc64 import bc64_env
 from bc64 import bc64_machine
 
@@ -89,11 +89,12 @@ def read_map_addresses(path):
 
 class WebMachine:
     def __init__(self, rom=None, readstr_loop=None, promptbuf=None,
-                 disk_a=None, disk_b=None, tape=None, random_seed=None):
+                 disk_a=None, disk_b=None, tape=None, random_seed=None,
+                 machine=bc64_machine.DEFAULT_MACHINE):
         if readstr_loop is None or promptbuf is None:
             raise ValueError("readstr_loop and promptbuf addresses are required")
         self.env = WebEnvironment()
-        self.computer = bc64_machine.Bc64(self.env, False, False, random_seed)
+        self.computer = bc64_machine.Bc64(self.env, False, False, random_seed, machine)
         if rom is not None:
             bc64_machine.import_rom(rom, self.env, self.computer.mem)
         self.computer.write_top_kil()
@@ -142,9 +143,9 @@ class WebMachine:
         pc = cpu.pc.get()
         opcode = mem.read_byte((pc - 1) & 0xffff)
         port = None
-        if (opcode >> 4) == bc8183_isa.OP_IN:
+        if (opcode >> 4) == bc818x_isa.OP_IN:
             operand = mem.read_byte(pc)
-            if opcode & bc8183_isa.IN_REGISTER == bc8183_isa.IN_REGISTER:
+            if opcode & bc818x_isa.IN_REGISTER == bc818x_isa.IN_REGISTER:
                 port = cpu.regs[operand & 0xf].get()
             else:
                 port = operand & 0xf

@@ -2,7 +2,7 @@
 
 basm.bdd is drive A and a copy of utils.bdd the work disc B. The .BAI is read back from the disc image and decoded here
 with a small reader of the format of src/bcc64/basmi.h: records (kind, length, payload); a STMT is line number,
-label, kind (a form id of bc8183_isa.FORMS below 0x80, a directive 0x80..0x87, 0xff label only), operand count and
+label, kind (a form id of bc818x_isa.FORMS below 0x80, a directive 0x80..0x87, 0xff label only), operand count and
 the operands (VALUE word, or REF / HI / LO / NAME / STR text). The all-forms source is generated from FORMS, so a
 form added on the host without BASM support fails here (D3).
 """
@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 import e2e_harness as h
-import bc8183_isa as isa
+import bc818x_isa as isa
 
 ASM_DISK = os.path.join(h.SRC, "basm.bdd")
 MAX_INSTRUCTIONS = 900000000

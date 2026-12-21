@@ -113,11 +113,11 @@ class GoldenTests(TempCase):
 
     def test_update_mode_writes_golden_silently_on_stdout(self):
         golden = os.path.join(self.tmp, "sub", "new.golden.txt")
-        with mock.patch.dict(os.environ, {h.UPDATE_ENV: "1"}), mock.patch("sys.stderr"):
+        with mock.patch.dict(os.environ, {h.UPDATE_ENV: "1", h.MACHINE_ENV: "bc64"}), mock.patch("sys.stderr"):
             h.check_golden(golden, b"fresh\n", markers=[b"fresh"])
             write(golden + ".old", b"")
         self.assertEqual(b"fresh\n", h.read_bytes(golden))
-        with mock.patch.dict(os.environ, {h.UPDATE_ENV: "1"}), mock.patch("sys.stderr"):
+        with mock.patch.dict(os.environ, {h.UPDATE_ENV: "1", h.MACHINE_ENV: "bc64"}), mock.patch("sys.stderr"):
             h.check_golden(golden, b"changed\n")
         self.assertEqual(b"changed\n", h.read_bytes(golden))
 
