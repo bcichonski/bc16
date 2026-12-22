@@ -33,7 +33,7 @@ python bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 d      # any 2nd argument turns on 
   `./ftool btap2bin <in.btap> <out.b81>`.
 - With trace on, the CPU appends the registers after every instruction to `cpudebug.log` in
   the current directory. This file grows very large very fast.
-- When the CPU halts (`KIL`, a stack access outside memory, see Memory, an unknown `EXT`
+- When the CPU halts (`KIL`, a stack access outside memory, a memory access refused by the bus (see Memory), an unknown `EXT`
   sub-opcode or an unknown 16-bit ALU code, or a form the machine's CPU lacks, see The bc8183 CPU), the whole memory is
   written to `bc64.dmp`, 65,536 bytes.
 - On a terminal, keyboard input reads one character at a time with no echo (`msvcrt.getch` on
@@ -133,7 +133,7 @@ CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [The b
 
 | Code | Meaning |
 |---|---|
-| 0 | the CPU halted (`KIL`, a stack access outside memory, an unknown `EXT` sub-opcode, an unknown 16-bit ALU code, a form the machine's CPU lacks, a bc8186 register or pair on a bc8183, or a bc8186 frame instruction with a bad operand byte; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
+| 0 | the CPU halted (`KIL`, a stack access outside memory, a memory access refused by the bus (an address outside memory or a non-byte value), an unknown `EXT` sub-opcode, an unknown 16-bit ALU code, a form the machine's CPU lacks, a bc8186 register or pair on a bc8183, or a bc8186 frame instruction with a bad operand byte; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
 | 1 | an exception in the emulator (the CPU prints the address and stack, Python the traceback) |
 | 2 | usage error (argparse message, e.g. `--max-instructions 0` or an unknown `--machine` name) |
 | 3 | `--max-instructions` reached without a halt (message on stderr, no dump) |
@@ -335,6 +335,15 @@ When a fix lands, the test reports an unexpected success: remove its decorator t
   single push frame or an unknown tag stops the same way (see Stack frames).
 - One device (the floppy drive) writes to and reads from memory directly (DMA). Its addresses wrap
   at `0xffff`, so a transfer past the top continues at `0x0000`.
+- The bus (`MemBus`, `src/bc64/bc64_mem.py`) never wraps or masks. A read or write at an address outside
+  `0 … size-1` (a negative address included), or a write of a value outside `0x00–0xff`, raises `MemoryAccessError`
+  (attributes `kind`, `addr`, `value`), and the address is reported when both are bad. The CPU's own wraps (PC,
+  register pairs, frame forms, the DMA above) are unchanged.
+- A refused access inside an instruction is a memory stop (#63, [E20](specs/memory/design-decisions.md)): one line on
+  stderr, `MEM at XXXX: <message>, CPU stopped`, where `XXXX` is the PC at the fault (not rewound). The exit code is 0
+  and `bc64.dmp` is written. Partial effects of that instruction are not undone: on the 64 KB machine `psh pc` with
+  PC above `0xff` writes its push tag and stops with PC on the `PSH`; `mov #pair, pc` with PC above `0xff` stops with
+  PC on the next instruction and memory unchanged.
 
 ## The bc8183 CPU
 
@@ -827,6 +836,11 @@ until the fix lands. Where the behaviour is still undecided, a test pins today's
 and names the issue.
 
 No emulator quirk is open. The assembler's are in [02-assembler.md](02-assembler.md).
+
+Stated limit of the memory stop (#63, [E20](specs/memory/design-decisions.md)): the bus fault is found inside the access, so the stop cannot
+rewind the instruction. Earlier effects of the same instruction stay: `psh pc` leaves its push tag at `SS:SI - 1`
+(`SS:SI` and PC are not moved), and `mov #pair, pc` stops with PC on the next instruction. The two cases are the
+only ones reachable on the 64 KB machine; the stack and EXT stops above keep their "nothing changed" guarantee.
 
 Stated limit of the bc8183 stop (#215, D-10): it knows the pair numbers `2`, `3`, `6` and `7` and the register
 numbers that are read as a register. A `jmp t, r` that is not taken with `2` or `3` in its field does not stop (a

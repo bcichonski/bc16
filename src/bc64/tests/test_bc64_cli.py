@@ -289,6 +289,14 @@ class RunTests(unittest.TestCase):
         self.assertIn(b"empty stack", result.stderr)
         self.assertEqual(result.stdout, b"")
 
+    def test_rom_pushing_pc_above_0xff_stops_cleanly_with_exit_zero(self):
+        # 256 NOPs, then psh pc at 0x0100 (a 16-bit value the bus refuses), then a KIL never reached
+        result = self.run_bc64(self.rom(bytes(0x100) + bytes([0x8f, 0xf0])))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.dump_exists())
+        self.assertNotIn(b"Traceback", result.stderr)
+        self.assertIn(b"MEM at 0100: write of 0x100 at 0xfffe is not a byte, CPU stopped", result.stderr)
+
 class _Bytes:
     """Minimal binary file-like object."""
     def __init__(self, data):

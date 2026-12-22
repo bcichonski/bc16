@@ -1,5 +1,7 @@
 import sys
 import bc818x_isa
+from bc64 import bc64_mem
+# 8183 cpu version 1.5 (20261222): a bus refusal (MemoryAccessError) stops the CPU cleanly (#63)
 # 8183 cpu version 1.4 (20261221): bc8186 registers, pairs and frame instructions; a bc8183 stops cleanly on a
 # bc8186 register or pair (#215)
 # 8183 cpu version 1.3 (20261221): CPU feature sets and the form guard, clean stop on an unknown 5F code (#299)
@@ -1223,7 +1225,9 @@ class Bc8183:
             instruction()
         except Exception as error:
             # The miss path only: a valid instruction never gets here (D-10, no per-instruction work).
-            if not self.foreign_register_stop(opcode, error):
+            if isinstance(error, bc64_mem.MemoryAccessError):
+                self.memory_stop(error)
+            elif not self.foreign_register_miss(opcode, error):
                 mesg = 'exception at {0:04x}'.format(self.pc.get())
                 print(mesg)
                 self.print_debug(mesg)
@@ -1231,6 +1235,24 @@ class Bc8183:
                 raise
         if self.debug:
             self.print_context()
+
+    def foreign_register_miss(self, nibble, error):
+        """`foreign_register_stop`, with a bus refusal raised inside it ending in the memory stop."""
+        try:
+            return self.foreign_register_stop(nibble, error)
+        except bc64_mem.MemoryAccessError as bus_error:
+            self.memory_stop(bus_error)
+            return True
+
+    def memory_stop(self, error):
+        """The bus refused an access (address outside memory or a non-byte value, #63): stop cleanly.
+
+        One line on stderr and in the debug trace, then `kill` (the machine halts as with KIL). PC is
+        left as at the fault and partial effects of the instruction are not undone."""
+        mesg = 'MEM at {0:04x}: {1}, CPU stopped'.format(self.pc.get(), error)
+        print(mesg, file=sys.stderr)
+        self.print_debug(mesg)
+        self.kill = True
 
     def foreign_register_stop(self, nibble, error):
         """Stop cleanly when the instruction (opcode nibble `nibble`) names a register or pair that

@@ -49,29 +49,27 @@ class MemBusTests(unittest.TestCase):
             mem.write_byte(0x20, value)
             self.assertEqual(mem.read_byte(0x20), value)
 
-    def test_read_past_end_raises_index_error(self):
-        # pinned: no bounds handling, the host exception reaches the caller
+    def test_read_past_end_raises_memory_access_error(self):
         mem = self.create_mem()
-        with self.assertRaises(IndexError):
+        with self.assertRaises(bc64_mem.MemoryAccessError):
             mem.read_byte(MemBusTests.SIZE)
 
-    def test_write_past_end_raises_index_error(self):
-        # pinned
+    def test_write_past_end_raises_memory_access_error(self):
         mem = self.create_mem()
-        with self.assertRaises(IndexError):
+        with self.assertRaises(bc64_mem.MemoryAccessError):
             mem.write_byte(MemBusTests.SIZE, 0x01)
 
-    def test_write_value_over_a_byte_raises_value_error(self):
-        # pinned: MemBus does not mask values, the bytearray rejects them
+    def test_write_value_over_a_byte_raises_memory_access_error(self):
         mem = self.create_mem()
-        with self.assertRaises(ValueError):
+        with self.assertRaises(bc64_mem.MemoryAccessError):
             mem.write_byte(0x00, 0x100)
 
-    def test_negative_address_wraps_from_the_end(self):
-        # pinned (D7 finding): a negative address is not rejected, it indexes from the end
+    def test_negative_address_is_refused(self):
+        # the bus refuses a negative address instead of indexing from the end
         mem = self.create_mem()
-        mem.write_byte(-1, 0x77)
-        self.assertEqual(mem.read_byte(MemBusTests.SIZE - 1), 0x77)
+        with self.assertRaises(bc64_mem.MemoryAccessError):
+            mem.write_byte(-1, 0x77)
+        self.assertEqual(mem.read_byte(MemBusTests.SIZE - 1), 0)
 
     def test_16_bit_big_endian_value_at_the_top(self):
         mem = self.create_mem()
@@ -96,6 +94,62 @@ class MemBusTests(unittest.TestCase):
         cpu = bc8183_cpu.Bc8183(mem, None, False)
         cpu.run()
         self.assertEqual(cpu.a.get(), 0x42)
+
+    def test_bus_refusal_carries_kind_addr_value_and_message(self):
+        mem = self.create_mem()
+        with self.assertRaises(bc64_mem.MemoryAccessError) as ctx:
+            mem.read_byte(-1)
+        self.assertEqual((ctx.exception.kind, ctx.exception.addr, ctx.exception.value), ("read", -1, None))
+        self.assertEqual(str(ctx.exception), "read outside memory at -0x1")
+        with self.assertRaises(bc64_mem.MemoryAccessError) as ctx:
+            mem.write_byte(MemBusTests.SIZE, 0x12)
+        self.assertEqual((ctx.exception.kind, ctx.exception.addr, ctx.exception.value), ("write", 0x100, 0x12))
+        self.assertEqual(str(ctx.exception), "write outside memory at 0x100")
+
+    def test_value_fault_names_value_and_address(self):
+        mem = self.create_mem()
+        with self.assertRaises(bc64_mem.MemoryAccessError) as ctx:
+            mem.write_byte(0x20, 0x100)
+        self.assertEqual((ctx.exception.kind, ctx.exception.addr, ctx.exception.value), ("write", 0x20, 0x100))
+        self.assertEqual(str(ctx.exception), "write of 0x100 at 0x20 is not a byte")
+        with self.assertRaises(bc64_mem.MemoryAccessError) as ctx:
+            mem.write_byte(0x20, -1)
+        self.assertEqual(str(ctx.exception), "write of -0x1 at 0x20 is not a byte")
+        self.assertEqual(mem.read_byte(0x20), 0)
+        self.assertEqual(sum(mem.mem), 0)
+
+    def test_both_bad_reports_the_address(self):
+        mem = self.create_mem()
+        with self.assertRaises(bc64_mem.MemoryAccessError) as ctx:
+            mem.write_byte(MemBusTests.SIZE + 3, 0x100)
+        self.assertEqual(str(ctx.exception), "write outside memory at 0x103")
+
+    def test_refusal_leaves_memory_unchanged(self):
+        mem = self.create_mem()
+        mem.write_byte(0x20, 0x33)
+        with self.assertRaises(bc64_mem.MemoryAccessError):
+            mem.write_byte(0x20, 0x100)
+        with self.assertRaises(bc64_mem.MemoryAccessError):
+            mem.write_byte(-1, 0x44)
+        with self.assertRaises(bc64_mem.MemoryAccessError):
+            mem.write_byte(MemBusTests.SIZE, 0x55)
+        with self.assertRaises(bc64_mem.MemoryAccessError):
+            mem.write_byte(0x20, -1)
+        self.assertEqual(mem.read_byte(0x20), 0x33)
+        self.assertEqual(sum(mem.mem), 0x33)
+
+    def test_memory_access_error_is_not_index_or_value_error(self):
+        self.assertFalse(issubclass(bc64_mem.MemoryAccessError, IndexError))
+        self.assertFalse(issubclass(bc64_mem.MemoryAccessError, ValueError))
+        self.assertTrue(issubclass(bc64_mem.MemoryAccessError, Exception))
+
+    def test_boundary_values_and_addresses_still_work(self):
+        mem = self.create_mem()
+        for value in (0x00, 0xff):
+            mem.write_byte(0x00, value)
+            self.assertEqual(mem.read_byte(0x00), value)
+            mem.write_byte(MemBusTests.SIZE - 1, value)
+            self.assertEqual(mem.read_byte(MemBusTests.SIZE - 1), value)
 
 
 class EmulatorMemorySizeTests(unittest.TestCase):
@@ -122,7 +176,7 @@ class EmulatorMemorySizeTests(unittest.TestCase):
         for addr, val in ((0x0000, 0x34), (0xfffe, 0x56), (0xffff, 0x78)):
             computer.mem.write_byte(addr, val)
             self.assertEqual(computer.mem.read_byte(addr), val)
-        with self.assertRaises(IndexError):
+        with self.assertRaises(bc64_mem.MemoryAccessError):
             computer.mem.read_byte(0x10000)
 
     def test_stack_starts_at_0xfffe_and_first_push_leaves_0xffff_alone(self):
@@ -173,7 +227,6 @@ class EmulatorMemorySizeTests(unittest.TestCase):
         cpu.inc_pc(0)
         cpu.run_next_opcode()
         self.assertEqual(cpu.pc.get(), 0x0000)
-
 
 if __name__ == "__main__":
     unittest.main()
