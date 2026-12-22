@@ -299,14 +299,15 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   sub-opcode stopped cleanly. The profile names the machine, and the tags name the CPU that has each form.
 - **Usage:**
   - **tags on the forms:** each `InstructionForm` in `FORMS` (`src/bc818x_isa.py`) has a `cpu` tag, `bc8183` by
-    default. Every form is `bc8183` today. The CPU, the assembler and BASM filter the same table by the same tags;
+    default. The bc8183 forms keep their indexes; the frame forms of G21 are `bc8186`. The CPU, the assembler and BASM filter the same table by the same tags;
   - **superset rule:** `bc8186` is a superset of `bc8183`. A CPU runs the forms tagged with its own name and the names
     below it (`cpu_features`). So a form the CPU lacks is one whose tag is above its own name;
   - **profiles:** `MACHINES` in `src/bc64/bc64_machine.py` maps a name to its CPU: `bc64` → bc8183 (the default),
     `bc64+` → bc8186. `--machine` takes its choices from that table. Memory and devices are the same on both profiles;
   - **stop semantics:** a form the CPU lacks, and an unknown `5F` 16-bit ALU code, stop the CPU like an unknown `EXT`
-    sub-opcode: one line on stderr and in the trace, `kill`, exit 0, `bc64.dmp`. There is no per-instruction cost
-    while the CPU lacks no form (D-4);
+    sub-opcode: one line on stderr and in the trace, `kill`, exit 0, `bc64.dmp`. A bc8183 lacks the forms `E3`-`E6`
+    (G21); the guard does not wrap `EXT` for them (#215, D-4), so the `jrx` path of a bc8183 stays as fast as before and
+    only the unknown-sub-opcode stop meets them. A real table without a lacking form has no per-instruction cost;
   - **assembler:** `bc81asmc --cpu` takes `bc8183` (the default) or `bc8186`. A line that emits a form the CPU lacks is
     a positioned error, and no output is written. The bcOS ROM build (`src/bcos_rom.py`) passes `--cpu bc8183`
     explicitly, so there is one bc8183 ROM for every machine (owner, 2026-12-15);
@@ -314,9 +315,50 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     another profile is refused (exit 2), and the golden writers refuse as well. The profile-identity module checks
     both profiles in the happy tier;
   - **measurement:** the bc64 baseline is `scripts/measurements/baseline.py`; its table is in `docs/01-emulator.md`.
-- **Trade-offs:** the guard is tested with an injected table (no real bc8186 form exists until #215); the whole e2e
+- **Trade-offs:** the guard is tested with an injected table (the real bc8186 forms came with #215, G21); the whole e2e
   set is not run on bc64+ in the normal runs, only the happy tier and the profile-identity module; a form tagged for a
   later CPU is a clean stop, not a decode error, which keeps an old machine from running new code silently.
+
+### G21. Experiment A: the bc8186 frame instructions, `xsxi` mirrors the stack head, a host-only prototype (#215)
+- **Purpose:** measure whether a CPU with a frame pointer and frame-relative `mov` pays, before BASM, BCC3 or any
+  shipped program uses it (roadmap step 1.2). **M5, decided (owner, 2026-12-22, PR #314):** the promoted forms are the
+  short-offset frame load and store (`E3`) and `mov xsxi, pp` (`E6`), the ones the templates use; BASM and BCC3
+  (#300, #301) take those. The other frame forms stay in the ISA and the CPU as built, not promoted, until measured.
+- **Rationale:** a B variable access costs about 30 executed instructions through the runtime (G16); the owner's
+  bc64-2 analysis proposes the bc8186. The experiment adds the instructions to the ISA, the CPU, `bc81asmc` and the
+  host `bc` only, under the existing ABI v2, so no shipped binary, ROM, disc or golden changes (AC-0).
+- **Usage:**
+  - **registers (M13):** `ei` = `2`, `xi` = `3`, `es` = `6`, `xs` = `7`; pairs `esei` = `6` and `xsxi` = `7` (the
+    segment register's number). Number `0` stays reserved. The six names are reserved on both CPUs. The bc8186 tables
+    sit beside the frozen bc8183 tables in `src/bc818x_isa.py` (`registers_of`, `pairs_of`);
+  - **frame instructions:** `EXT` sub-opcodes `E3` (`mov` byte or word, register or pair, between a register and
+    `#[xsxi+o]`), `E4` (`mov pp, [xsxi+o]`, the address), `E5` (constant store, byte or word) and `E6` (`mov xsxi, pp` /
+    `mov pp, xsxi`). `xsxi` is the only base. The offset is a short constant (-127..+127), a long constant (16-bit
+    sign-magnitude), an 8-bit register (zero-extended) or a pair (modulo 64 K). A byte load into `a` sets `Z`/`N`;
+    nothing else changes a flag. Frame constants are literal hex only (D-18);
+  - **the bc8183 stops cleanly** on a bc8186 register pair (numbers `6`, `7`) or form, with a message, exit 0 and
+    `bc64.dmp`. The alias numbers `2` and `3` in a pair field stop it too, as they select `esei`/`xsxi` on a bc8186;
+    the one exception is a `jmp t, r` that is not taken, which falls through (a bc8183 program may hold any nibble
+    there);
+  - **the `xsxi` rules (ABI v2 prototype):** `xsxi` mirrors `sys_stackhead`, which stays the authoritative cell.
+    `xsxi` is **callee-saved** (code that moves the head restores it); `esei` is **caller-saved** like the other pairs
+    (G16). The program entry sets `xsxi` with `sys_stackhead` and pushes nothing; the bdio stub saves the caller's
+    `xsxi`, sets it from the kernel's head and restores it; `bdio_run` and the fatal escape set it from the kernel's
+    head. The routines `fhrll8` / `fhroll` of `RT8186` are `stackheadrll8` / `stackheadroll` that also set `xsxi`;
+  - **the host compiler:** `bc --obj --cpu bc8186` (the IR is recorded the same for both CPUs; only the templates of
+    `LDVW`, `LDVB`, `STVW`, `STVB`, `ENTER`, `LEAVE` and the entry stub differ). `--cpu bc8186` works only with `--obj`. **No mixed
+    link:** all B objects of a bc8186 program are built with `--cpu bc8186`; it is not enforced (#301 adds the CPU
+    record). Constant stores, the address form and register and pair offsets are in the ISA, CPU and assembler with
+    tests, but no template emits them (D-12);
+  - **the experiment build:** `src/tests/bc8186_build_lib.py` builds `BDOS.SYS`, the libraries and the toolchain as
+    bc8186 code out of tree, with `src/bc/bc8186/bdioa.basm` (a variant of `src/bdos/bdioa.basm`, which stays
+    bc8183 and is also assembled on the machine). The result is measured by `scripts/measurements/experiment_a.py`
+    and recorded in `docs/analysis/01-machine.md`;
+  - **the register-register 16-bit form** `5F k8 pq` stays bc8183's on both CPUs (D-9).
+- **Trade-offs:** a prototype under ABI v2 keeps the IR and BCC2 unchanged but needs `fhrll8` / `fhroll` calls on
+  every frame move and a per-program `xsxi`; the bdio variant must be kept in step with `src/bdos/bdioa.basm` (a test
+  compares them section by section). The bc8186 `BDOS.SYS` cannot boot on a `bc64` profile. The numbers are the
+  aggregate of the template set; the unmeasured forms and the prologue/epilogue share are named in the results.
 
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
@@ -2183,7 +2225,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   (`EXPRESSION_CALL`, `FUNCTION_DECLARATION.add_func_params`, `STATEMENT_RETURN`, `Context.push_scope`/`emit_stackhead_down`).
 - **ABI version 2 (#211).** G16 was amended in place; the callee now moves the frame. History: version 1 (#113) had the caller move
   `sys_stackhead` forward past its own locals before `cal` and back after it, and the callee never moved it. Version 2 keeps the
-  argument layout, the result, the registers and the symbol names, and changes who moves `sys_stackhead` (the rules below).
+  argument layout, the result, the registers and the symbol names, and changes who moves `sys_stackhead` (the rules below). Experiment A (#215) adds a host-only bc8186 prototype that also keeps `xsxi` = `sys_stackhead`; its rules are in G21.
 - **Short access (#214, C21).** An access in the set of C21 may be `cal :<entry>` (3 B, for example `cal :vg16_m3`) instead of the
   5-byte `mov a, k` + `cal :stackvar8*`. The entry loads the same encoded offset and behaves the same; the ABI and the
   `stackvar8*` routines are unchanged.

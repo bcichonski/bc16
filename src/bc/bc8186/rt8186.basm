@@ -1,0 +1,47 @@
+; rt8186.basm - the bc8186 runtime of the B compiler (bc --cpu bc8186, #215),
+;   module RT8186 (bc81asmc --obj --cpu bc8186), one `.sect` per routine.
+; Experiment A (host only): every bc8186 B object links it (a #link rt8186
+;   line) next to the unchanged RUNTIME. Its routines are RUNTIME's stack
+;   head moves that also set xsxi to the new head: xsxi mirrors
+;   sys_stackhead (ABI v2 prototype), and sys_stackhead stays the
+;   authoritative cell. Written with bc8186 forms: --cpu bc8183 rejects it.
+; No blank lines: the assembler rejects them.
+.extern sys_stackhead
+.extern stackoffscalc
+.extern stackoffsclc8
+.extern poke16
+.global fhrll8
+.global fhroll
+.sect fhrll8
+;=============
+; FHRLL8(a) - STACKHEADRLL8 that also sets xsxi to the new head
+; IN:    a - the 8-bit move: bits 0-6 the value
+;            bit 7 - 0 add, 1 sub
+; OUT:csci - preserved
+;     dsdi - address of SYS_STACKHEAD
+;     xsxi - the new value of SYS_STACKHEAD
+;        a - rubbish
+fhrll8:        psh cs
+               psh ci
+               clr :stackoffsclc8
+               clr :poke16
+               mov xsxi, csci
+               .mv dsdi, :sys_stackhead
+               pop ci
+               pop cs
+               ret
+.sect fhroll
+;=============
+; FHROLL(csci, a) - STACKHEADROLL that also sets xsxi to the new head
+; IN: csci - the 16-bit move
+;        a - 0x00 - add
+;            0x01 - sub
+; OUT:csci - the new value of SYS_STACKHEAD
+;     dsdi - address of SYS_STACKHEAD
+;     xsxi - the new value of SYS_STACKHEAD
+;        a - rubbish
+fhroll:        clr :stackoffscalc
+               clr :poke16
+               mov xsxi, csci
+               .mv dsdi, :sys_stackhead
+               ret

@@ -62,6 +62,10 @@ see `docs/01-emulator.md`.
 - `bc8183_cpu.py` decodes on the **high nibble** of the first byte (`create_instructions`).
   Sub-operations are in the low nibble and the following bytes. `CLC` with low nibble `F` is
   the bc8183 16-bit ALU (group `A` arithmetic, group `B` binary).
+- The bc8186 (experiment A, #215, G21) adds the registers `ei xi es xs` (`2 3 6 7`), the pairs `esei xsxi` and the frame
+  instructions `E3`-`E6` (`run_frame`, `frame_*` in `bc8183_cpu.py`, off the `jrx` path; the tables of the miss paths are
+  built in `create_register_tables`). A bc8183 stops cleanly on them (`foreign_register_stop`). Keep a bc8183 program's
+  hot path free of any new check; the frame tests are `tests/test_cpu_frame.py` and `tests/test_cpu_bc8186_registers.py`.
 - The registers are 8-bit and addressed by number (`A=1, CI=4, DI=5, CS=8, DS=9, F=B,
   SI=C, SS=D, PC=F`). Memory is reached only through pairs (`get_addr`). 16-bit ALU results
   are written back via `alu_setval16`.

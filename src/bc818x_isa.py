@@ -1,4 +1,4 @@
-"""The bc8183 instruction set: the single source of its encoding.
+"""The bc8183 and bc8186 instruction sets: the single source of their encoding.
 
 Every number that encodes a bc8183 instruction is written here and nowhere else: register
 numbers, condition codes and the flag bits they test, the 16 opcode nibbles, the mode bits and
@@ -9,6 +9,12 @@ byte. The CPU (src/bc64/bc8183_cpu.py), the emulator (src/bc64.py) and the assem
 `FORMS` describes every instruction form (one record per mnemonic and operand form) with its
 opcode nibble, length and nibble layout, so a disassembler can decode with it (#178).
 
+The bc8186 (#215, G21) is a superset of the bc8183 (G20): the bc8183 tables below are frozen, and
+the bc8186 additions are separate tables tagged with their CPU (the registers `ei`, `xi`, `es`,
+`xs`, the pairs `esei` and `xsxi`, and the frame forms `E3`-`E6`, appended after the bc8183 forms
+in `FORMS` so that every bc8183 form keeps its index). `registers_of` and `pairs_of` give the
+registers and pairs of a CPU.
+
 The module is plain data: it imports nothing from the tools and has no side effects.
 """
 from dataclasses import dataclass
@@ -17,8 +23,12 @@ from dataclasses import dataclass
 # Registers
 # ---------------------------------------------------------------------------------------
 REG_A = 0x1
+REG_EI = 0x2    # bc8186
+REG_XI = 0x3    # bc8186
 REG_CI = 0x4
 REG_DI = 0x5
+REG_ES = 0x6    # bc8186
+REG_XS = 0x7    # bc8186
 REG_CS = 0x8
 REG_DS = 0x9
 REG_F = 0xB
@@ -26,7 +36,7 @@ REG_SI = 0xC
 REG_SS = 0xD
 REG_PC = 0xF
 
-# Register name -> number, in the order the assembler grammar tries the names.
+# The bc8183's register name -> number, in the order the assembler grammar tries the names.
 REGISTERS = {
     'pc': REG_PC,
     'ss': REG_SS,
@@ -41,6 +51,15 @@ REGISTERS = {
 REGISTER_NAMES = tuple(REGISTERS)
 REGISTER_NAMES_BY_NUMBER = {number: name for name, number in REGISTERS.items()}
 
+# The registers the bc8186 adds (#215): `ES:EI` general purpose, `XS:XI` the frame pointer.
+# Number 0 stays reserved for extension registers; A and E are free (a later pair).
+BC8186_REGISTERS = {
+    'es': REG_ES,
+    'ei': REG_EI,
+    'xs': REG_XS,
+    'xi': REG_XI,
+}
+
 # Register pairs: name -> (high register, low register). A pair is encoded as the number of
 # its high register (`csci` -> CS); the CPU forms the address `hi << 8 | lo`.
 PAIRS = {
@@ -54,6 +73,12 @@ PAIR_REGISTER = {name: regs[0] for name, regs in PAIRS.items()}
 PAIR_LOW_REGISTER = {regs[0]: regs[1] for regs in PAIRS.values()}
 # Either register of a pair selects that pair for a memory address (CPU `get_addr`).
 ADDRESS_PAIR = {reg: regs for regs in PAIRS.values() for reg in regs}
+
+# The pairs the bc8186 adds, encoded as their segment register's number like every pair.
+BC8186_PAIRS = {
+    'esei': (REG_ES, REG_EI),
+    'xsxi': (REG_XS, REG_XI),
+}
 
 # Pairs the assembler accepts for memory access (`mov r, #pair`) and for `clr pair`.
 MEMORY_PAIR_NAMES = ('csci', 'dsdi', 'sssi')
@@ -155,6 +180,39 @@ EXT_JRX_ADDR = 0x1          # E1 t0 hh ll
 EXT_JRX_REG = 0x2           # E2 (t+8)p
 EXT_SUBOPS = (EXT_JRX_ADDR, EXT_JRX_REG)
 
+# bc8186 frame instructions (#215): sub-opcodes of EXT. E0 and E7-EF are no instruction.
+EXT_FRAME_MOV = 0x3         # E3 rm [offset]: mov r|pp <-> #[xsxi+o] (byte or word)
+EXT_FRAME_ADDR = 0x4        # E4 pk [offset]: mov pp, [xsxi+o] (the address)
+EXT_FRAME_CONST = 0x5       # E5 wk [offset] imm: mov #[xsxi+o], 0xHH|0xHHHH
+EXT_FRAME_XSXI = 0x6        # E6 dp: mov xsxi, pp (d = 0) / mov pp, xsxi (d = 1)
+EXT_FRAME_SUBOPS = (EXT_FRAME_MOV, EXT_FRAME_ADDR, EXT_FRAME_CONST, EXT_FRAME_XSXI)
+FRAME_STORE = 0x8           # E3: the s bit of m (# first: register -> memory)
+FRAME_WORD = 0x4            # E3: the w bit of m (a pair, two bytes big-endian)
+FRAME_CONST_WORD = 0x1      # E5: the w nibble (a word constant hh ll; 0 = a byte ii)
+FRAME_XSXI_SET = 0x0        # E6 0p: xsxi = pp
+FRAME_XSXI_GET = 0x1        # E6 1p: pp = xsxi
+# Offset kinds (the kk bits of m in E3, the k nibble of E4 and E5).
+FRAME_OFFSET_SHORT = 0x0    # one byte, 8-bit sign-magnitude, -127..+127 (G5)
+FRAME_OFFSET_LONG = 0x1     # two bytes, 16-bit sign-magnitude, -32767..+32767 (G5)
+FRAME_OFFSET_REG = 0x2      # byte r0: an 8-bit register, zero-extended 0..255
+FRAME_OFFSET_PAIR = 0x3     # byte p0: a pair, added modulo 64 K
+FRAME_OFFSET_SHORT_MAX = 0x7f        # the magnitude of a short constant offset
+FRAME_OFFSET_SHORT_SIGN = 0x80       # its sign bit (set: negative)
+FRAME_OFFSET_LONG_MAX = 0x7fff       # the magnitude of a long constant offset
+FRAME_OFFSET_LONG_SIGN = 0x8000      # its sign bit
+FRAME_OFFSET_KINDS = {
+    'short': FRAME_OFFSET_SHORT,
+    'long': FRAME_OFFSET_LONG,
+    'reg': FRAME_OFFSET_REG,
+    'pair': FRAME_OFFSET_PAIR,
+}
+FRAME_OFFSET_KIND_MASK = 0x3
+# The only base of a frame form, and the registers and pairs a frame form accepts.
+FRAME_BASE_PAIR_NAME = 'xsxi'
+FRAME_REGISTER_NAMES = ('a', 'ci', 'cs', 'di', 'ds', 'ei', 'es')     # byte data, register offset
+FRAME_PAIR_NAMES = ('csci', 'dsdi', 'esei')                          # word data, pair offset
+FRAME_XSXI_PAIR_NAMES = ('csci', 'dsdi', 'esei', 'sssi')             # mov xsxi, pp / mov pp, xsxi
+
 # ---------------------------------------------------------------------------------------
 # 8-bit ALU: operation numbers (CLC low nibble, or the low nibble of byte 2 in 58 ro)
 # ---------------------------------------------------------------------------------------
@@ -252,8 +310,13 @@ TOP_OF_MEMORY_KIL = OP_KIL << 4 | 0xF   # FF: KIL with every low bit set, writte
 #   x        a 4-bit port number            i  an 8-bit immediate
 #   h l      high and low byte of a 16-bit immediate, address or 15-bit offset
 #   d        a 7-bit sign-magnitude displacement (jmr t, :label)
+#   o        the short constant offset of a frame form: 8-bit sign-magnitude (bc8186)
+#   m n      high and low byte of the long constant offset of a frame form: 16-bit
+#            sign-magnitude (bc8186)
+# In the frame forms `r` is the byte data register, `p` the data or destination pair, `s` the
+# offset register and `q` the offset pair.
 # `encoding` is the same form in the notation of the docs' Encoding column.
-LAYOUT_FIELDS = 'rspqwtTuxihld'
+LAYOUT_FIELDS = 'rspqwtTuxihldomn'
 # Fields that fix bit 3 of their nibble: field -> (mask, value).
 LAYOUT_FIXED_BITS = {'t': (0x8, 0x0), 'T': (0x8, 0x8), 'u': (0x8, 0x0)}
 
@@ -315,9 +378,104 @@ def _hex(n):
     return '{0:X}'.format(n)
 
 
-def _form(key, mnemonic, operands, syntax, opcode, layout, encoding, emitted=True):
+def registers_of(cpu):
+    """Register name -> number of the CPU `cpu` (bc8186 is a superset of bc8183, G20).
+
+    An unknown name is a ValueError."""
+    features = cpu_features(cpu)
+    result = {}
+    for name in CPU_NAMES:
+        if name in features:
+            result.update(CPU_REGISTERS[name])
+    return result
+
+
+def pairs_of(cpu):
+    """Pair name -> (high register, low register) of the CPU `cpu` (superset rule, G20).
+
+    An unknown name is a ValueError."""
+    features = cpu_features(cpu)
+    result = {}
+    for name in CPU_NAMES:
+        if name in features:
+            result.update(CPU_PAIRS[name])
+    return result
+
+
+# The registers and pairs each CPU introduced.
+CPU_REGISTERS = {CPU_BC8183: REGISTERS, CPU_BC8186: BC8186_REGISTERS}
+CPU_PAIRS = {CPU_BC8183: PAIRS, CPU_BC8186: BC8186_PAIRS}
+
+
+def _form(key, mnemonic, operands, syntax, opcode, layout, encoding, emitted=True,
+          cpu=CPU_BC8183):
     return InstructionForm(key, mnemonic, tuple(operands), syntax, opcode,
-                           len(layout.split(' ')), layout, encoding, emitted)
+                           len(layout.split(' ')), layout, encoding, emitted, cpu)
+
+
+# Frame offset kinds in table order: kind name -> (operand suffix, syntax text, layout,
+# encoding of the offset bytes).
+_FRAME_OFFSETS = (
+    ('short', 'imm8', '0xHH', 'oo', 'd'),
+    ('long', 'imm16', '0xHHHH', 'mm nn', 'hh ll'),
+    ('reg', 'reg', 'r2', 's0', 'r0'),
+    ('pair', 'pair', 'pair2', 'q0', 'p0'),
+)
+
+
+def _build_frame_forms():
+    """The bc8186 frame forms E3-E6 (#215), in a fixed order after the bc8183 forms."""
+    ext = _hex(OP_EXT)
+    forms = []
+    mov = ext + _hex(EXT_FRAME_MOV)
+    for store in (False, True):
+        for word in (False, True):
+            data_field = 'p' if word else 'r'
+            data_operand = 'pair' if word else 'reg'
+            data_syntax = 'pair' if word else 'r'
+            action = ('store' if store else 'load') + ('16' if word else '8')
+            for kind, operand, text, offset, encoding in _FRAME_OFFSETS:
+                m = (FRAME_STORE if store else 0) | (FRAME_WORD if word else 0) \
+                    | FRAME_OFFSET_KINDS[kind]
+                memory = '#[xsxi+' + operand + ']'
+                memory_syntax = '#[xsxi+' + text + ']'
+                if store:
+                    operands = (memory, data_operand)
+                    syntax = 'mov {0}, {1}'.format(memory_syntax, data_syntax)
+                else:
+                    operands = (data_operand, memory)
+                    syntax = 'mov {0}, {1}'.format(data_syntax, memory_syntax)
+                forms.append(_form('mov.frame_{0}.{1}'.format(action, kind), 'mov', operands,
+                                   syntax, OP_EXT, mov + ' ' + data_field + _hex(m) + ' ' + offset,
+                                   mov + ' r' + _hex(m) + ' ' + encoding, cpu=CPU_BC8186))
+    addr = ext + _hex(EXT_FRAME_ADDR)
+    for kind, operand, text, offset, encoding in _FRAME_OFFSETS:
+        k = _hex(FRAME_OFFSET_KINDS[kind])
+        forms.append(_form('mov.frame_addr.' + kind, 'mov', ('pair', '[xsxi+' + operand + ']'),
+                           'mov pair, [xsxi+' + text + ']', OP_EXT,
+                           addr + ' p' + k + ' ' + offset, addr + ' p' + k + ' ' + encoding,
+                           cpu=CPU_BC8186))
+    const = ext + _hex(EXT_FRAME_CONST)
+    for word in (False, True):
+        w = _hex(FRAME_CONST_WORD if word else 0)
+        value_operand, value_syntax, value_layout = (('imm16', '0xHHHH', 'hh ll') if word
+                                                     else ('imm8', '0xHH', 'ii'))
+        for kind, operand, text, offset, encoding in _FRAME_OFFSETS:
+            k = _hex(FRAME_OFFSET_KINDS[kind])
+            forms.append(_form('mov.frame_const{0}.{1}'.format('16' if word else '8', kind),
+                               'mov', ('#[xsxi+' + operand + ']', value_operand),
+                               'mov #[xsxi+{0}], {1}'.format(text, value_syntax), OP_EXT,
+                               const + ' ' + w + k + ' ' + offset + ' ' + value_layout,
+                               const + ' ' + w + k + ' ' + encoding + ' ' + value_layout,
+                               cpu=CPU_BC8186))
+    move = ext + _hex(EXT_FRAME_XSXI)
+    forms += [
+        _form('mov.xsxi_set', 'mov', ('xsxi', 'pair'), 'mov xsxi, pair', OP_EXT,
+              move + ' ' + _hex(FRAME_XSXI_SET) + 'p', move + ' 0p', cpu=CPU_BC8186),
+        _form('mov.xsxi_get', 'mov', ('pair', 'xsxi'), 'mov pair, xsxi', OP_EXT,
+              move + ' ' + _hex(FRAME_XSXI_GET) + 'p', move + ' 1p', cpu=CPU_BC8186),
+    ]
+    return forms
 
 
 def _build_forms():
@@ -405,6 +563,8 @@ def _build_forms():
         _form('out.imm8', 'out', ('#reg', 'imm8'), 'out #r, 0xHH', OP_OUT,
               _hex(OP_OUT) + 'u ii', 'Dr HH'),
     ]
+    # bc8186: after every bc8183 form, so the bc8183 forms keep their indexes (BASM ids).
+    forms += _build_frame_forms()
     return tuple(forms)
 
 

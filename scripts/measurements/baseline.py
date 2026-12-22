@@ -158,7 +158,9 @@ def git_commit():
 class Measure:
     """Runs sessions in this process on temp copies and reads B back."""
 
-    def __init__(self, machine, work):
+    def __init__(self, machine, work, os_disk=None, bcc_disk=None, oracle=None):
+        """os_disk / bcc_disk: the boot and compiler discs (default: the built src/os.bdd and src/bcc.bdd); oracle: the
+        BDOS.PRG the link must reproduce (default: the built src/bdos/bdos.prg). Experiment A (#215) passes its own."""
         sys.path.insert(0, SRC)
         sys.path.insert(0, os.path.join(SRC, 'tests'))
         import e2e_harness
@@ -170,6 +172,9 @@ class Measure:
         self.machine = machine
         self.work = work
         self.count = 0
+        self.os_disk = os_disk or self.h.OS_DISK
+        self.bcc_disk = bcc_disk or self.lib.BCC_DISK
+        self.oracle = oracle or os.path.join(SRC, 'bdos', 'bdos.prg')
 
     def fresh(self, name):
         self.count += 1
@@ -226,27 +231,30 @@ class Measure:
 
 
 def boot_workload(m):
-    result = m.run(m.h.OS_DISK, m.blank(), b'', BOOT_LIMIT)
+    result = m.run(m.os_disk, m.blank(), b'', BOOT_LIMIT)
     check_session('boot', result, markers=(b'A>',), end=END_INPUT)
     return result
 
 
-def texted_workload(m):
+def texted_workload(m, outputs=None):
+    """The `texted.b` compile rows; with `outputs` (a dict) the three pass outputs (name -> bytes) are put in it."""
     lib = m.lib
     sources = {'texted.b': lib.read_source('texted.b')}
     for header in lib.HEADERS:
         sources[header] = lib.read_source(header)
     files = {name.upper(): m.ftool_text.encode_text(data)[0] for name, data in sources.items()}
     b_path = m.with_files(files, lib.ATTR_RW)
-    boot = m.run(lib.BCC_DISK, b_path, b'exit\n', BOOT_LIMIT)
+    boot = m.run(m.bcc_disk, b_path, b'exit\n', BOOT_LIMIT)
     check_session('texted boot-and-exit', boot, markers=(b'A>',), end=END_HALT)
     rows = []
     total = 0
     total_seconds = 0.0
     for command, output in PASSES:
-        result = m.run(lib.BCC_DISK, b_path, ('%s b:texted\nexit\n' % command).encode('ascii'), TEXTED_LIMIT)
+        result = m.run(m.bcc_disk, b_path, ('%s b:texted\nexit\n' % command).encode('ascii'), TEXTED_LIMIT)
         check_session('texted ' + command, result, markers=(b'A>',), files=(output,), ok_count=1, end=END_HALT)
         b_path = result.b_path
+        if outputs is not None:
+            outputs[output] = m.read_b(result, output)
         rows.append(('`texted.b` compile, %s' % command.upper(), share(result, boot), result.seconds))
         total += share(result, boot)
         total_seconds += result.seconds
@@ -257,12 +265,12 @@ def texted_workload(m):
 def link_workload(m):
     lib = m.lib
     bdos = os.path.join(SRC, 'bdos')
-    oracle = m.h.read_bytes(os.path.join(bdos, 'bdos.prg'))
+    oracle = m.h.read_bytes(m.oracle)
     objects = {name.upper() + '.O': m.h.read_bytes(os.path.join(bdos, name + '.o')) for name in BDOS_MODULES}
     b_path = m.with_files(objects, m.h.ATTR_R)
-    boot = m.run(lib.BCC_DISK, b_path, b'b:\nexit\n', BOOT_LIMIT)
+    boot = m.run(m.bcc_disk, b_path, b'b:\nexit\n', BOOT_LIMIT)
     check_session('link boot-and-exit', boot, markers=(b'A>',), end=END_HALT)
-    result = m.run(lib.BCC_DISK, b_path, b'b:\nblink bdos\nexit\n', LINK_LIMIT)
+    result = m.run(m.bcc_disk, b_path, b'b:\nblink bdos\nexit\n', LINK_LIMIT)
     check_session('link', result, markers=(b'A>', b'blink: BDOS'), files=('BDOS.PRG',), end=END_HALT)
     entry, data = m.h.read_file(result.b_path, 'BDOS.PRG')
     check_link_image(entry.length, data, oracle, m.h.SECTOR_SIZE)

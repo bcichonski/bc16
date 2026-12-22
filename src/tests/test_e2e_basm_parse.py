@@ -15,6 +15,9 @@ import e2e_harness as h
 import bc818x_isa as isa
 
 ASM_DISK = os.path.join(h.SRC, "basm.bdd")
+# BASM parses the bc8183 forms (BASM is a bc8183 tool, #300); they are the first part of FORMS, so a form id is the
+# index in FORMS.
+BC8183_FORMS = tuple(form for form in isa.FORMS if form.cpu == isa.CPU_BC8183)
 MAX_INSTRUCTIONS = 900000000
 
 K_FILE, K_NEED, K_STMT, K_END = 1, 2, 3, 4
@@ -136,7 +139,7 @@ class BasmParseTests(unittest.TestCase):
 
     def test_every_emitted_form_gives_its_form_id_and_operands(self):
         lines, expected = [], [("FILE", "FORMS   BAS")]
-        for index, form in enumerate(isa.FORMS):
+        for index, form in enumerate(BC8183_FORMS):
             if not form.emitted:
                 continue
             text, values = form_line(form)

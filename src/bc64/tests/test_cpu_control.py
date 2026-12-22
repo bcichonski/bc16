@@ -401,7 +401,8 @@ class JrxTests(ControlTestBase):
         self.assertEqual(cpu.pc.get(), 0x0d)
 
     def test_JRX_unknown_ext_opcode_stops_cpu_cleanly(self):
-        for sub in (0x0, 0x3, 0x4, 0x5, 0xf):
+        # 3-6 are the bc8186 frame sub-opcodes (test_cpu_frame_stop); these exist on no CPU.
+        for sub in (0x0, 0x7, 0xb, 0xf):
             with self.subTest(sub=sub):
                 cpu = self.build([0xe0 | sub, 0x00, KIL])
                 cpu.inc_pc(0)

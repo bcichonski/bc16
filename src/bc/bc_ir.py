@@ -18,6 +18,22 @@ spelling (`LABEL0003`, `DATA0004`, `F_main`); the expander may pass any.
 """
 
 from dataclasses import dataclass
+import os as _os
+import sys as _sys
+
+# bc runs with src/bc/ first on sys.path: append the parent src/ folder (never insert it at the front) so that
+# the shared ISA table (the CPU names and the frame offset range, #215) is found.
+_SRC = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _SRC not in _sys.path:
+    _sys.path.append(_SRC)
+
+import bc818x_isa as isa
+
+CPU_BC8183 = isa.CPU_BC8183
+CPU_BC8186 = isa.CPU_BC8186
+CPU_NAMES = isa.CPU_NAMES
+# the bc8186 runtime module (#215, D-8): fhrll8 / fhroll, linked into every bc8186 object (a #link line)
+RT8186 = 'rt8186'
 
 # Short variable access (#214, C21): the one table of the runtime entries in runtime.basm. Per shared
 # routine: (entry prefix, lowest offset, highest offset). An access whose offset is in the range is
@@ -105,6 +121,49 @@ def _move_text(n, down):
     if n < SHORT_MOVE_LIMIT:
         return _lines(load_a(n | 0x80 if down else n & 0x7f), 'cal :stackheadrll8', indent=20)
     return _lines('psh cs', 'psh ci', load_csci(n), 'mov a, 0x01' if down else 'xor a', 'cal :stackheadroll',
+                  'pop ci', 'pop cs', indent=20)
+
+
+# bc8186 (#215, D-5): |offset| up to this is the short frame form `#[xsxi+0xHH]`, beyond it the long `#[xsxi+0xHHHH]`
+FRAME_SHORT_LIMIT = isa.FRAME_OFFSET_SHORT_MAX
+
+
+def frame_operand(offset):
+    '''The bc8186 frame operand of a variable at `offset` from the stack head, which `xsxi` mirrors (#215):
+    `#[xsxi+0x05]`, `#[xsxi-0x02]` (short, |offset| <= 127) or `#[xsxi+0x0140]` (long). The hex digits give the width.'''
+    magnitude = abs(offset)
+    if magnitude > isa.FRAME_OFFSET_LONG_MAX:
+        raise ValueError('variable offset {0} does not fit a frame instruction'.format(offset))
+    text = '0x{0:02x}' if magnitude <= FRAME_SHORT_LIMIT else '0x{0:04x}'
+    return '#[xsxi{0}{1}]'.format('-' if offset < 0 else '+', text.format(magnitude))
+
+
+def _frame_load_byte(offset):
+    # the byte result as on the bc8183: ci = the value, cs = 0
+    return _lines('mov ci, ' + frame_operand(offset), 'mov cs, 0x00')
+
+
+def _frame_load_word(offset):
+    return _lines('mov csci, ' + frame_operand(offset))
+
+
+def _frame_store_byte(offset):
+    return _lines('mov {0}, ci'.format(frame_operand(offset)))
+
+
+def _frame_store_word(offset):
+    return _lines('mov {0}, csci'.format(frame_operand(offset)))
+
+
+def _frame_move_text(n, down):
+    '''bc8186 STACKHEAD += n (ENTER) or -= n (LEAVE): the bc8183 shape of `_move_text`, but through RT8186, whose
+    routines also leave xsxi = the new head (#215, rule 1). fhrll8 keeps csci; fhroll returns the head in csci,
+    so the long form keeps its caller-side save and restore of csci.'''
+    if n <= 0:
+        return ''
+    if n < SHORT_MOVE_LIMIT:
+        return _lines(load_a(n | 0x80 if down else n & 0x7f), 'cal :fhrll8', indent=20)
+    return _lines('psh cs', 'psh ci', load_csci(n), 'mov a, 0x01' if down else 'xor a', 'cal :fhroll',
                   'pop ci', 'pop cs', indent=20)
 
 
@@ -220,6 +279,17 @@ _OPS = [
     Op(0x90, 'ASMB', ('items',), lambda p, ref, indent: _lines('.db ' + ', '.join(_asm_item(i) for i in p[0]))),
 ]
 
+# bc8186 (#215, D-12): the ops whose code text differs on the bc8186; every other op keeps its template, and
+# the recorded ops and payloads are the same for both CPUs
+BC8186_TEMPLATES = {
+    'LDVB': lambda p, ref, indent: _frame_load_byte(p[0]),
+    'LDVW': lambda p, ref, indent: _frame_load_word(p[0]),
+    'STVB': lambda p, ref, indent: _frame_store_byte(p[0]),
+    'STVW': lambda p, ref, indent: _frame_store_word(p[0]),
+    'ENTER': lambda p, ref, indent: _frame_move_text(p[0], False),
+    'LEAVE': lambda p, ref, indent: _frame_move_text(p[0], True),
+}
+
 # ADDR kinds, as in .TOK
 ADDR_KINDS = ('code', 'heap', 'codelimit')
 
@@ -238,9 +308,17 @@ def string_text(label, value):
 {0}:      .db '{1}', 0x00""".format(label, value)
 
 
-def render(name, payload = (), ref = None, indent = None):
-    '''The code text of op `name` (KeyError for an unknown op).'''
-    return OPS[name].render(payload, ref, indent)
+def render(name, payload = (), ref = None, indent = None, cpu = CPU_BC8183):
+    '''The code text of op `name` for the CPU `cpu` (KeyError for an unknown op, ValueError for an unknown CPU).'''
+    op = OPS[name]
+    if cpu == CPU_BC8183:
+        return op.render(payload, ref, indent)
+    if cpu != CPU_BC8186:
+        raise ValueError('unknown CPU {0!r}'.format(cpu))
+    template = BC8186_TEMPLATES.get(name)
+    if template is None:
+        return op.render(payload, ref, indent)
+    return template(tuple(payload), ref, indent)
 
 
 def is_code_text(text):

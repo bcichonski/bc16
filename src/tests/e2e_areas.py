@@ -32,6 +32,7 @@ MODULE_AREA = {
     "test_e2e_toolchain": "compiler",
     "test_e2e_return": "compiler",
     "test_e2e_frame": "compiler",
+    "test_e2e_bc8186_frame": "compiler",
     "test_e2e_div_zero": "compiler",
     "test_e2e_blocks": "compiler",
     "test_e2e_conditions": "compiler",

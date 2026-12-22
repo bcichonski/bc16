@@ -21,7 +21,7 @@ holds its whole stack, and each component has its own `CLAUDE.md` with its speci
 component, and update it in the same change when behaviour changes. `docs/07-toolchain-design.md` and
 `docs/08-web-console.md` explain the design behind the toolchain and the web console. `docs/analysis/` holds the
 bc64-2 analysis (the next machine generation): a proposal, not a plan of record. The measurement scripts that the
-docs cite are in `scripts/measurements/` (run after a build; not part of any test suite).
+docs cite are in `scripts/measurements/` (run after a build; not part of any test suite): `baseline.py` (the bc64 numbers, #299) and `experiment_a.py` (the bc8186 frame-instruction experiment, #215).
 
 **Standing design decisions** (the ABI, memory map, register convention, error codes, and
 per-component conventions) are recorded in `docs/specs/memory/design-decisions.md`. Follow

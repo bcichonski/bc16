@@ -47,7 +47,10 @@ FLAG_BITS = {'z': bc8183_cpu.FlagsRegister.ZERO,
              'c': bc8183_cpu.FlagsRegister.CARRY,
              'n': bc8183_cpu.FlagsRegister.NEGATIVE,
              'o': bc8183_cpu.FlagsRegister.OVERFLOW}
-PAIRS = {'csci': ('cs', 'ci'), 'dsdi': ('ds', 'di'), 'sssi': ('ss', 'si'), 'af': ('a', 'f')}
+PAIRS = {'csci': ('cs', 'ci'), 'dsdi': ('ds', 'di'), 'sssi': ('ss', 'si'), 'af': ('a', 'f'),
+         'esei': ('es', 'ei'), 'xsxi': ('xs', 'xi')}     # the last two: bc8186 (#215)
+BC8183 = 'bc8183'
+BC8186 = 'bc8186'
 STACK_TOP = 0xffff          # memory is 0x10000 bytes, so SS:SI starts at 0xffff
 CALL_FRAME = 0xc0
 
@@ -55,12 +58,12 @@ CALL_FRAME = 0xc0
 # ----------------------------------------------------------------------------------------
 # harness
 # ----------------------------------------------------------------------------------------
-def assemble(lines):
-    """Assemble source lines in-process. Returns (ast, bytes, labels)."""
+def assemble(lines, cpu=BC8183):
+    """Assemble source lines in-process for the CPU `cpu`. Returns (ast, bytes, labels)."""
     text = "\n".join(lines) + "\n"
     with contextlib.redirect_stdout(io.StringIO()):
         ast = asm_grammar.program.parse(text)
-        context = asm_driver.compile(ast, False)
+        context = asm_driver.compile(ast, False, cpu=cpu)
     labels = {t.label: t.addr for t in ast if hasattr(t, 'label')}
     return ast, bytes(context.bytes), labels
 
@@ -97,8 +100,8 @@ def _set_reg(cpu, name, val):
         getattr(cpu, name).set(val)
 
 
-def execute(code, start, labels, n, regs, flags, mem, inputs):
-    """Run exactly one instruction at `start`; returns (cpu, membus, io)."""
+def execute(code, start, labels, n, regs, flags, mem, inputs, cpu_name=BC8183):
+    """Run exactly one instruction at `start` on the CPU `cpu_name`; returns (cpu, membus, io)."""
     env = bc64_env.Environment(debug=False)
     membus = bc64_mem.MemBus(env, 0x10000)
     for i, b in enumerate(code):
@@ -106,7 +109,7 @@ def execute(code, start, labels, n, regs, flags, mem, inputs):
     for addr, val in mem.items():
         membus.write_byte(_value(addr, labels, start, n), _value(val, labels, start, n))
     fake_io = FakeIo(inputs)
-    cpu = bc8183_cpu.Bc8183(membus, fake_io, False)
+    cpu = bc8183_cpu.Bc8183(membus, fake_io, False, cpu=cpu_name)
     for name, val in regs.items():
         _set_reg(cpu, name, _value(val, labels, start, n))
     for flag, bit in FLAG_BITS.items():
@@ -134,16 +137,17 @@ class Case:
     out_mem: dict = field(default_factory=dict)
     out_writes: list = field(default_factory=list)
     kill: bool = False
+    cpu: str = BC8183           # assembled with --cpu and run on this CPU
 
 
 def run_case(testcase, case):
-    ast, code, labels = assemble(case.prog)
+    ast, code, labels = assemble(case.prog, case.cpu)
     start = ast[case.idx].addr
     # instruction length as the assembler laid it out
     nxt = ast[case.idx + 1].addr if case.idx + 1 < len(ast) else len(code)
     testcase.assertEqual(nxt - start, case.n, 'assembled instruction length')
     cpu, membus, fake_io = execute(code, start, labels, case.n, case.regs, case.flags,
-                                   case.mem, case.inputs)
+                                   case.mem, case.inputs, case.cpu)
     if case.pc is None:
         want_pc = start + case.n
     elif isinstance(case.pc, str):
@@ -329,7 +333,84 @@ def call_cases():
     return cases
 
 
-ALL_CASES = simple_cases() + jump_cases() + call_cases()
+FRAME_BASE = 0x2000         # xsxi in the frame cases
+# offset kind -> (written offset, regs it needs, the address it gives with xsxi = FRAME_BASE)
+FRAME_OFFSETS = {
+    'short': ('-0x02', {}, FRAME_BASE - 2),
+    'long': ('+0x0140', {}, FRAME_BASE + 0x140),
+    'reg': ('+ci', {'ci': 0x90}, FRAME_BASE + 0x90),
+    'pair': ('+dsdi', {'dsdi': 0xe010}, (FRAME_BASE + 0xe010) & 0xffff),
+}
+FRAME_OFFSET_LENGTH = {'short': 1, 'long': 2, 'reg': 1, 'pair': 1}
+
+
+def bc8186_cases():
+    """The bc8186 (#215): the frame forms E3-E6 for every offset kind, and the new registers and pairs in the
+    bc8183 forms that take them; each assembled with --cpu bc8186 and run on a bc8186 CPU."""
+    cases = []
+
+    def add(*args, **kw):
+        cases.append(Case(*args, cpu=BC8186, **kw))
+
+    for kind, (offset, regs, addr) in FRAME_OFFSETS.items():
+        n = 2 + FRAME_OFFSET_LENGTH[kind]
+        base = dict(regs, xsxi=FRAME_BASE)
+        add(f'frame load8 {kind}', 'mMOVrf', [f'mov ei, #[xsxi{offset}]'], n,
+            regs=base, mem={addr: 0x77}, out_regs={'ei': 0x77})
+        add(f'frame load16 {kind}', 'mMOVrf', [f'mov esei, #[xsxi{offset}]'], n,
+            regs=base, mem={addr: 0x12, (addr + 1) & 0xffff: 0x34}, out_regs={'esei': 0x1234})
+        add(f'frame store8 {kind}', 'mMOVfr', [f'mov #[xsxi{offset}], a'], n,
+            regs=dict(base, a=0x5c), out_mem={addr: 0x5c})
+        add(f'frame store16 {kind}', 'mMOVfr', [f'mov #[xsxi{offset}], esei'], n,
+            regs=dict(base, esei=0xbeef), out_mem={addr: 0xbe, (addr + 1) & 0xffff: 0xef})
+        add(f'frame addr {kind}', 'mMOVra', [f'mov esei, [xsxi{offset}]'], n,
+            regs=base, out_regs={'esei': addr})
+        add(f'frame const8 {kind}', 'mMOVfi', [f'mov #[xsxi{offset}], 0x5a'], n + 1,
+            regs=base, mem={(addr + 1) & 0xffff: 0x11}, out_mem={addr: 0x5a, (addr + 1) & 0xffff: 0x11})
+        add(f'frame const16 {kind}', 'mMOVfi', [f'mov #[xsxi{offset}], 0xffdd'], n + 2,
+            regs=base, out_mem={addr: 0xff, (addr + 1) & 0xffff: 0xdd})
+    for pair in ('csci', 'dsdi', 'esei', 'sssi'):
+        add(f'mov xsxi,{pair}', 'mMOVxp', [f'mov xsxi, {pair}'], 2,
+            regs={pair: 0x1234}, out_regs={'xsxi': 0x1234, pair: 0x1234})
+        add(f'mov {pair},xsxi', 'mMOVpx', [f'mov {pair}, xsxi'], 2,
+            regs={'xsxi': 0x4321}, out_regs={pair: 0x4321, 'xsxi': 0x4321})
+
+    # the new registers and pairs in the bc8183 forms
+    add('mov ei,imm8', 'mMOVri8', ['mov ei, 0x01'], 2, out_regs={'ei': 0x01})
+    add('mov es,a', 'mMOVrr', ['mov es, a'], 2, regs={'a': 0x69}, out_regs={'es': 0x69})
+    add('mov a,xi', 'mMOVrr', ['mov a, xi'], 2, regs={'xi': 0x42}, out_regs={'a': 0x42})
+    for pair in ('esei', 'xsxi'):
+        add(f'mov a,#{pair}', 'mMOVrm', [f'mov a, #{pair}'], 2,
+            regs={pair: 0x2010}, mem={0x2010: 0x77}, out_regs={'a': 0x77})
+        add(f'mov #{pair},ci', 'mMOVmr', [f'mov #{pair}, ci'], 2,
+            regs={pair: 0x2010, 'ci': 0x5c}, out_mem={0x2010: 0x5c})
+        add(f'add16 {pair},imm', 'mADD16i16', [f'add {pair}, 0x0001'], 5,
+            regs={pair: 0x01ff}, out_regs={pair: 0x0200})
+        add(f'inc16 {pair}', 'mINC16', [f'inc {pair}'], 3, regs={pair: 0x01ff}, out_regs={pair: 0x0200})
+        add(f'dec16 {pair}', 'mDEC16', [f'dec {pair}'], 3, regs={pair: 0x0200}, out_regs={pair: 0x01ff})
+        add(f'not16 {pair}', 'mNOT16', [f'not {pair}'], 3, regs={pair: 0x0ff0}, out_regs={pair: 0xf00f})
+        prog, idx = FWD_TEMPLATE(f'jmp z, {pair}')
+        add(f'jmp {pair} z taken', 'mJMP', prog, 2, idx=idx, flags={'z': 1}, regs={pair: TARGET}, pc=TARGET)
+        prog, idx = FWD_TEMPLATE(f'cal {pair}')
+        add(f'cal {pair}', 'mCAL', prog, 2, idx=idx, regs={pair: TARGET}, pc=TARGET,
+            out_regs={'sssi': STACK_TOP - 3},
+            out_mem={STACK_TOP: lambda lb, s, n_: (s + n_) & 0xff, STACK_TOP - 1: lambda lb, s, n_: (s + n_) >> 8,
+                     STACK_TOP - 2: CALL_FRAME})
+        prog, idx = FWD_TEMPLATE(f'jrx z, {pair[:2]}')
+        add(f'jrx {pair[:2]} z taken', 'mJRX', prog, 2, idx=idx, flags={'z': 1},
+            regs={pair: lambda lb, s, n: lb['tgt'] - s - 1}, pc=TARGET)
+        prog, idx = FWD_TEMPLATE(f'jrx z, {pair}')
+        add(f'jrx {pair} z taken', 'mJRX', prog, 2, idx=idx, flags={'z': 1},
+            regs={pair: lambda lb, s, n: lb['tgt'] - s - 1}, pc=TARGET)
+    add('psh es', 'mPSH', ['psh es'], 1, regs={'es': 0x6e},
+        out_mem={STACK_TOP: 0x6e}, out_regs={'sssi': STACK_TOP - 2})
+    add('pop xi', 'mPOP', ['pop xi'], 1, regs={'sssi': STACK_TOP - 2},
+        mem={STACK_TOP: 0x6e}, out_regs={'xi': 0x6e, 'sssi': STACK_TOP})
+    add('add ei', 'mADDr', ['add ei'], 2, regs={'a': 0x35, 'ei': 3}, out_regs={'a': 0x38, 'ei': 3})
+    return cases
+
+
+ALL_CASES = simple_cases() + jump_cases() + call_cases() + bc8186_cases()
 PARSERS_NOT_FORMS = {'mCLC'}     # alternation of the CLC forms, not a form itself
 
 
@@ -340,7 +421,7 @@ class AssembledCases:
     @classmethod
     def get(cls, case):
         if case.name not in cls.cache:
-            cls.cache[case.name] = assemble(case.prog)
+            cls.cache[case.name] = assemble(case.prog, case.cpu)
         return cls.cache[case.name]
 
 

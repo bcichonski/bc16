@@ -66,7 +66,9 @@ heximm16 = lexeme(
 )
 
 _NAME_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
-_RESERVED = frozenset(isa.REGISTER_NAMES) | frozenset(isa.PAIR_NAMES)
+# the bc8186 names are reserved on every --cpu (#215, D-7)
+_RESERVED = frozenset(isa.REGISTER_NAMES) | frozenset(isa.PAIR_NAMES) \
+    | frozenset(isa.BC8186_REGISTERS) | frozenset(isa.BC8186_PAIRS)
 
 @Parser
 def _defname(stream, index):
@@ -89,9 +91,53 @@ def one_of(names):
   # alternatives in the order given: the first name that matches wins
   return reduce(lambda left, right: left | right, (string(name) for name in names))
 
-paramreg = one_of(isa.REGISTER_NAMES).desc('register name')
+# the bc8183 names, then the bc8186 ones (#215; pass 1 rejects them with --cpu bc8183)
+_REGISTER_NAMES = isa.REGISTER_NAMES + tuple(isa.BC8186_REGISTERS)
 
-paramreg2 = (paramreg * 2).concat().desc('two registers')
+def split_registers(text):
+  # the two registers that a whole identifier names as an operand, or None: any two bc8183 registers (`csci`, `af`)
+  # or a bc8186 pair (`esei`, `xsxi`). A bc8186 register in any other spelling (`esci`, `esa`) is no pair but a
+  # name, as before #215: defined names keep working (D-18) and `.mv esa` is no bc8186 instruction (D-7).
+  if text in isa.BC8186_PAIRS:
+    return (text[:2], text[2:])
+  for first in isa.REGISTER_NAMES:
+    if text.startswith(first) and text[len(first):] in isa.REGISTER_NAMES:
+      return (first, text[len(first):])
+  return None
+
+def _whole_name(accept, what):
+  # a whole identifier that `accept` maps to an operand (None: no match): a register is never the prefix of a
+  # longer name (`eic` is a name, not `ei` + `c`; #215, D-18)
+  @Parser
+  def parser(stream, index):
+    match = _NAME_RE.match(stream, index)
+    value = accept(match.group()) if match else None
+    if value is None:
+      return Result.failure(index, what)
+    return Result.success(match.end(), value)
+  return parser.desc(what)
+
+paramreg = _whole_name(lambda name: name if name in _REGISTER_NAMES else None, 'register name')
+
+def _register_pair(name):
+  regs = split_registers(name)
+  return RegisterPair(name, regs) if regs else None
+
+# two registers written as one name; the result keeps the registers it names (for the --cpu check, D-7)
+paramreg2 = _whole_name(_register_pair, 'two registers')
+
+# bc8186 frame operands (#215): `[pair+o]` / `[pair-o]`, written `#[...]` for memory. A literal keeps its written
+# width (0xHH or 0xHHHH, D-18); the longer literal and the pair come first.
+framelit16 = (hexprefix >> regex(r'[0-9a-fA-F]{4}')).map(lambda t: FrameLiteral(int(t, 16), True))
+framelit8 = (hexprefix >> regex(r'[0-9a-fA-F]{2}')).map(lambda t: FrameLiteral(int(t, 16), False))
+framelit = framelit16 | framelit8
+# a defined name (D-18 error) before the registers
+frameoffset = framelit | _defname | paramreg2 | paramreg
+framebracket = seq(string('[') >> paramreg2, string('+') | string('-'), frameoffset << string(']'))\
+    .combine(FrameRef).desc('frame operand [xsxi+o]')
+# a bare `#pair` as a word's memory operand parses too, so that `mov csci, #dsdi` gets its own error
+framemem = hash >> (framebracket | paramreg2.map(lambda pair: FrameRef(pair, '', None)))
+framevalue = lexeme(framelit | _defname).desc('frame constant 0xHH or 0xHHHH')
 
 class HiLoRef(SourceName):
   # a `hi(:name)` / `lo(:name)` .db operand: text is the operand as written normalised, `part` is
@@ -158,18 +204,59 @@ mMOVrm = \
     lexeme(string('mov') >> sep >>
         seq(
             lexeme(paramreg << comma),
-            hash >> (paramreg * 2).concat()
+            hash >> paramreg2
         ).combine(MOVRM)
     )\
     .desc('mov r,#r instruction')
 mMOVmr = \
     lexeme(string('mov') >> sep >>
         seq(
-            lexeme(hash >> (paramreg * 2).concat() << comma),
+            lexeme(hash >> paramreg2 << comma),
             paramreg
         ).combine(MOVMR)
     )\
     .desc('mov #r,r instruction')
+
+mMOVrf = \
+    lexeme(string('mov') >> sep >>
+        seq(
+            lexeme((paramreg2 | paramreg) << comma),
+            lexeme(framemem)
+        ).combine(lambda data, ref: FRAMEMOV(data, ref, False))
+    )\
+    .desc('mov r,#[xsxi+o] instruction')
+mMOVfi = \
+    lexeme(string('mov') >> sep >>
+        seq(
+            lexeme(hash >> framebracket << comma),
+            framevalue
+        ).combine(FRAMECONST)
+    )\
+    .desc('mov #[xsxi+o],i instruction')
+mMOVfr = \
+    lexeme(string('mov') >> sep >>
+        seq(
+            lexeme(hash >> framebracket << comma),
+            lexeme(paramreg2 | paramreg)
+        ).combine(lambda ref, data: FRAMEMOV(data, ref, True))
+    )\
+    .desc('mov #[xsxi+o],r instruction')
+mMOVra = \
+    lexeme(string('mov') >> sep >>
+        seq(
+            lexeme(paramreg2 << comma),
+            lexeme(framebracket)
+        ).combine(FRAMEADDR)
+    )\
+    .desc('mov pp,[xsxi+o] instruction')
+mMOVxp = \
+    lexeme(string('mov') >> sep >> lexeme(string(isa.FRAME_BASE_PAIR_NAME)) >> comma >> lexeme(paramreg2))\
+    .map(lambda pair: FRAMEXSXI(pair, False))\
+    .desc('mov xsxi,pp instruction')
+mMOVpx = \
+    lexeme(string('mov') >> sep >> lexeme(paramreg2) << comma << lexeme(string(isa.FRAME_BASE_PAIR_NAME)))\
+    .map(lambda pair: FRAMEXSXI(pair, True))\
+    .desc('mov pp,xsxi instruction')
 
 mADDi8 = \
     lexeme(string('add') >> sep >> imm8)\
@@ -348,6 +435,10 @@ jmpregargs = paramreg2
 
 jmpaddrarg = lexeme(jmpregargs | labelarg)
 jmraddrarg = lexeme(paramreg | labelarg)
+# `jrx t, r` names a pair by one register; the bc8186 pairs may also be written whole (#215: `jrx z, esei`, encoded
+# as the pair's segment register like every pair).
+jrxaddrarg = lexeme(_whole_name(lambda name: name if name in isa.BC8186_PAIRS else None, 'pair name')
+                    | paramreg | labelarg)
 
 mJMP = \
     lexeme(seq(
@@ -364,7 +455,7 @@ mJMR = \
 mJRX = \
     lexeme(seq(
         string('jrx') >> sep >> logictest << comma,
-        jmraddrarg).combine(JRX))\
+        jrxaddrarg).combine(JRX))\
     .desc('jrx instruction')
 
 mPSH = lexeme(string('psh') >> sep >> paramreg)\
@@ -451,7 +542,10 @@ dEXTERN = (lexeme(string('.extern')) >> dnamed).map(EXTERN).desc('.extern direct
 dSECT = (lexeme(string('.sect')) >> dnamed).map(SECT).desc('.sect directive')
 
 # mINC16/mDEC16 before mINC/mDEC: `inc a` would otherwise match the prefix of `inc af`
-mnemonic = mNOP | mINC16 | mDEC16 | mINC | mDEC | mNOT16 | mNOT | mMOVri8 | mMOVrr | mMOVrm | mMOVmr | \
+# the bc8186 frame forms (#215) after mMOVrm (`mov a, #dsdi`) and before mMOVmr (`mov #dsdi, a`); the constant
+# store before the register store; `mov xsxi, pp` before `mov pp, xsxi`
+mnemonic = mNOP | mINC16 | mDEC16 | mINC | mDEC | mNOT16 | mNOT | mMOVri8 | mMOVrr | mMOVrm | \
+           mMOVrf | mMOVfi | mMOVfr | mMOVra | mMOVxp | mMOVpx | mMOVmr | \
            mCLC | mJMP | mJMR | mKIL | mCAL | mCLR | mRET | mIN | mOUT | mPSH | mPOP | mJRX
 directive = dORG | dDB | dMV | dDEF | dASSERT | dGLOBAL | dEXTERN | dSECT
 label = lexeme(seq(pos, ident << colon).combine(sourcename))

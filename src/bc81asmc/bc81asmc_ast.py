@@ -88,6 +88,11 @@ class Bc8183:
         for name in isa.ALU16_PAIR_NAMES:
             self.registers_bin[name] = isa.PAIR_REGISTER[name]
         self.registers_bin['af'] = isa.PAIR_REGISTER['af']
+        # bc8186 (#215): its registers and pairs encode on every --cpu; pass 1 rejects them on a
+        # bc8183 (`foreign_names_in`, D-7)
+        self.registers_bin.update(isa.BC8186_REGISTERS)
+        for name, (high, _) in isa.BC8186_PAIRS.items():
+            self.registers_bin[name] = high
 
         self.registers_str = dict(isa.REGISTER_NAMES_BY_NUMBER)
 
@@ -118,6 +123,11 @@ class Bc8183:
 
 ASMCODES = Bc8183()
 
+# The bc8186 register and pair names (#215): accepted only by the forms of 2.4 in the plan, and only with
+# --cpu bc8186 (pass 1 rejects any use on a bc8183).
+BC8186_REGISTER_NAMES = tuple(isa.BC8186_REGISTERS)
+BC8186_PAIR_NAMES = tuple(isa.BC8186_PAIRS)
+
 class LabelName(str):
     """A label name without its colon; `line`/`col` of the reference are kept when known; `pair` is
     PAIR_ABS16/PAIR_HILO for the two halves of one address use (see paired_label_name)."""
@@ -145,6 +155,13 @@ def paired_label_name(ref, pair):
 
 class NameRef(str):
     """A defined name used where an operand takes a number (#114); `line`/`col` (set by the grammar) are where it was written."""
+
+class RegisterPair(str):
+    """Two registers written as one operand (`csci`, `esa`); `regs` holds the two register names the grammar parsed."""
+    def __new__(cls, text, regs):
+        pair = super().__new__(cls, text)
+        pair.regs = tuple(regs)
+        return pair
 
 _DECIMAL = re.compile(r'0|[1-9][0-9]*')
 _HEX = re.compile(r'0x[0-9a-fA-F]+')
@@ -344,7 +361,11 @@ class INC(Instruction):
 PAIR16_IMPLIED = dict(isa.ALU16_IMPLIED_PAIR_NAME)
 
 def check_pair16(reg, reg2=None):
-    """Validate the pair operand(s) of a 16-bit instruction before anything is emitted."""
+    """Validate the pair operand(s) of a 16-bit instruction before anything is emitted. The immediate and
+    one-pair forms (no `reg2`) also take the bc8186 pairs esei and xsxi; the register form keeps the
+    bc8183 rule on every CPU (D-9)."""
+    if reg2 is None and reg.lower() in BC8186_PAIR_NAMES:
+        return
     if reg.lower() not in PAIR16_IMPLIED:
         raise ValueError("'{0}' is not a 16-bit pair (use csci or dsdi)".format(reg))
     if reg2 is not None:
@@ -373,21 +394,27 @@ def check_pair_target(arg, mnemonic, what):
     if arg.lower() == 'af':
         raise ValueError("{0} af is not allowed: the {1} would be read from a:f, "
                          "and f holds the flags (use a pair csci, dsdi or sssi)".format(mnemonic, what))
-    if arg.lower() not in CLR_PAIRS:
+    if arg.lower() not in CLR_PAIRS and (mnemonic == 'clr' or arg.lower() not in BC8186_PAIR_NAMES):
         raise ValueError("'{0}' is not a pair for {1} (use csci, dsdi or sssi)".format(arg, mnemonic))
 
 def check_clr_pair(arg):
+    # `clr pair` takes no bc8186 pair (A9 unchanged, #215)
     check_pair_target(arg, 'clr', 'call offset')
+
+def reject_bc8186_register(reg, what):
+    """The register operands that keep the bc8183 rule on the bc8186 too (#215: in/out A11, jmr t, r)."""
+    if isinstance(reg, str) and not isinstance(reg, NameRef) and reg.lower() in BC8186_REGISTER_NAMES:
+        raise ValueError("{0} does not take the bc8186 register {1}".format(what, reg.lower()))
 
 def check_jrx_reg(arg):
     """Validate the register operand of `jrx t, r` before anything is emitted (#160): it names a pair by one register."""
     if arg.lower() in ('a', 'f'):
         raise ValueError("jrx {0} is not allowed: the relative offset would be read from a:f, "
                          "and f holds the flags (use a register of a pair: cs, ds or ss, or ci, di or si)".format(arg))
-    if arg.lower() not in JRX_REGS:
+    if arg.lower() not in JRX_REGS and arg.lower() not in BC8186_PAIR_NAMES:
         raise ValueError("'{0}' is not a register of a pair for jrx (use cs, ds or ss, or ci, di or si)".format(arg))
 
-JRX_REGS = tuple(r for pair in CLR_PAIRS for r in (pair[:2], pair[2:]))
+JRX_REGS = tuple(r for pair in CLR_PAIRS + BC8186_PAIR_NAMES for r in (pair[:2], pair[2:]))
 
 @dataclass
 class INC16(Instruction):
@@ -457,6 +484,9 @@ class MOVRR(Instruction):
         context.emit_4bit(0);
 
 def check_regs(regs, context):
+    if regs in BC8186_PAIR_NAMES:
+        # bc8186 (#215): mov r, #esei|#xsxi and mov #esei|#xsxi, r
+        return ASMCODES.REG2BIN(regs)
     if regs != 'csci' and regs != 'dsdi' \
        and regs != 'sssi':
        context.add_error("{0} unsupported, only #csci, #dsdi or #sssi is allowed")
@@ -600,6 +630,8 @@ class JMR(Instruction):
     def __str__(self):
         return "JMR {0}, {1}".format(self.test.upper(), self.arg.upper())
     def emit(self, context):
+        if not self.arg.startswith(':'):
+            reject_bc8186_register(self.arg, 'jmr t, r')
         super().emit(context)
         context.emit_4bit(ASMCODES.JMR)
 
@@ -734,6 +766,8 @@ class IN(Instruction):
     def __str__(self):
         return "IN {0}, #{1}".format(self.reg.upper(), self.arg)
     def emit(self, context):
+        reject_bc8186_register(self.reg, 'in')
+        reject_bc8186_register(self.arg, 'in')
         super().emit(context)
         context.emit_4bit(ASMCODES.IN)
 
@@ -757,6 +791,8 @@ class OUT(Instruction):
     def __str__(self):
         return "OUT #{0}, {1}".format(self.reg.upper(), self.arg.upper())
     def emit(self, context):
+        reject_bc8186_register(self.reg, 'out')
+        reject_bc8186_register(self.arg, 'out')
         super().emit(context)
         context.emit_4bit(ASMCODES.OUT)
 
@@ -772,6 +808,186 @@ class OUT(Instruction):
                                  "load the value into a register and use out #{0}, <reg>".format(self.reg.lower()))
             context.emit_4bit(port)
             context.emit_byte(context.operand(self.arg, 8))
+
+# ----------------------------------------------------------------------------------------------------------
+# bc8186 frame instructions (#215): `mov` with `#[xsxi+o]` (E3 load/store, E5 constant store), `[xsxi+o]` (E4,
+# the address) and `mov xsxi, pp` / `mov pp, xsxi` (E6). The width of a constant is its written digits: an
+# offset 0xHH is short, 0xHHHH long; a source 0xHH is a byte, 0xHHHH a word (D-18: no defined names).
+# ----------------------------------------------------------------------------------------------------------
+# pair name -> its number (the segment register's) for the frame forms, which also take sssi (E6)
+FRAME_PAIR_NUMBER = {name: regs[0] for name, regs in isa.pairs_of(isa.CPU_BC8186).items()}
+FRAME_NAME_ERROR = "a defined name is not allowed in a frame constant '{0}': write the constant as 0xHH or 0xHHHH"
+
+@dataclass
+class FrameLiteral:
+    """A frame constant as written: `word` is True for 0xHHHH, False for 0xHH."""
+    value : int
+    word : bool
+    def __str__(self):
+        return '0x{0:0{1}x}'.format(self.value, 4 if self.word else 2)
+
+@dataclass
+class FrameRef:
+    """The frame operand `[base+o]` / `[base-o]` (written with `#` for memory). `offset` is a FrameLiteral, a
+    register or pair name (str) or a NameRef (rejected, D-18). `sign` is '' and `offset` None for a bare `#pair`
+    (rejected: only xsxi is a base)."""
+    base : str
+    sign : str
+    offset : object
+    def __str__(self):
+        if self.offset is None:
+            return self.base
+        return '[{0}{1}{2}]'.format(self.base, self.sign, self.offset)
+
+def frame_offset_kind(ref):
+    """Validate the frame operand `ref`; returns its offset kind (isa.FRAME_OFFSET_*)."""
+    if ref.offset is None or ref.base != isa.FRAME_BASE_PAIR_NAME:
+        raise ValueError("'#{0}' is not a frame operand: only {1} is a base, written #[{1}+o]".format(
+            ref.base, isa.FRAME_BASE_PAIR_NAME))
+    offset = ref.offset
+    if isinstance(offset, NameRef):
+        raise ValueError(FRAME_NAME_ERROR.format(offset))
+    if isinstance(offset, FrameLiteral):
+        limit = isa.FRAME_OFFSET_LONG_MAX if offset.word else isa.FRAME_OFFSET_SHORT_MAX
+        if offset.value > limit:
+            raise ValueError("frame offset {0}{1} is out of range (-0x{2:0{3}x}..+0x{2:0{3}x})".format(
+                ref.sign, offset, limit, 4 if offset.word else 2))
+        return isa.FRAME_OFFSET_LONG if offset.word else isa.FRAME_OFFSET_SHORT
+    if ref.sign != '+':
+        raise ValueError("only + is allowed before the register or pair offset '{0}'".format(offset))
+    if offset in isa.FRAME_REGISTER_NAMES:
+        return isa.FRAME_OFFSET_REG
+    if offset in isa.FRAME_PAIR_NAMES:
+        return isa.FRAME_OFFSET_PAIR
+    raise ValueError("'{0}' is not a frame offset register (use {1}) or pair (use {2})".format(
+        offset, ', '.join(isa.FRAME_REGISTER_NAMES), ', '.join(isa.FRAME_PAIR_NAMES)))
+
+def emit_frame_offset(context, ref, kind):
+    """The offset bytes of a validated frame operand: sign-magnitude constants, `r0` / `p0`."""
+    offset = ref.offset
+    if kind == isa.FRAME_OFFSET_SHORT:
+        sign = isa.FRAME_OFFSET_SHORT_SIGN if ref.sign == '-' and offset.value else 0
+        context.emit_byte(sign | offset.value)
+    elif kind == isa.FRAME_OFFSET_LONG:
+        sign = isa.FRAME_OFFSET_LONG_SIGN if ref.sign == '-' and offset.value else 0
+        context.emit_16bit(sign | offset.value)
+    elif kind == isa.FRAME_OFFSET_REG:
+        context.emit_4bit(ASMCODES.REG2BIN(offset))
+        context.emit_4bit(0)
+    else:
+        context.emit_4bit(FRAME_PAIR_NUMBER[offset])
+        context.emit_4bit(0)
+
+def frame_data(data):
+    """(number, word) of the data register or pair of a frame load or store."""
+    if data in isa.FRAME_REGISTER_NAMES:
+        return ASMCODES.REG2BIN(data), False
+    if data in isa.FRAME_PAIR_NAMES:
+        return FRAME_PAIR_NUMBER[data], True
+    raise ValueError("'{0}' is not a frame data register (use {1}) or pair (use {2})".format(
+        data, ', '.join(isa.FRAME_REGISTER_NAMES), ', '.join(isa.FRAME_PAIR_NAMES)))
+
+@dataclass
+class FRAMEMOV(Instruction):
+    """E3 rm [offset]: `mov r|pp, #[xsxi+o]` (load) and `mov #[xsxi+o], r|pp` (store)."""
+    data : str
+    ref : FrameRef
+    store : bool
+    def __str__(self):
+        if self.store:
+            return 'MOV #{0}, {1}'.format(self.ref, self.data)
+        return 'MOV {0}, #{1}'.format(self.data, self.ref)
+    def emit(self, context):
+        number, word = frame_data(self.data)
+        kind = frame_offset_kind(self.ref)
+        super().emit(context)
+        context.emit_4bit(ASMCODES.EXT)
+        context.emit_4bit(isa.EXT_FRAME_MOV)
+        context.emit_4bit(number)
+        context.emit_4bit((isa.FRAME_STORE if self.store else 0) | (isa.FRAME_WORD if word else 0) | kind)
+        emit_frame_offset(context, self.ref, kind)
+
+@dataclass
+class FRAMEADDR(Instruction):
+    """E4 pk [offset]: `mov pp, [xsxi+o]`, the address (no memory access)."""
+    pair : str
+    ref : FrameRef
+    def __str__(self):
+        return 'MOV {0}, {1}'.format(self.pair, self.ref)
+    def emit(self, context):
+        if self.pair not in isa.FRAME_PAIR_NAMES:
+            raise ValueError("'{0}' is not a pair for the frame address (use {1})".format(
+                self.pair, ', '.join(isa.FRAME_PAIR_NAMES)))
+        kind = frame_offset_kind(self.ref)
+        super().emit(context)
+        context.emit_4bit(ASMCODES.EXT)
+        context.emit_4bit(isa.EXT_FRAME_ADDR)
+        context.emit_4bit(FRAME_PAIR_NUMBER[self.pair])
+        context.emit_4bit(kind)
+        emit_frame_offset(context, self.ref, kind)
+
+@dataclass
+class FRAMECONST(Instruction):
+    """E5 wk [offset] ii|hh ll: `mov #[xsxi+o], 0xHH|0xHHHH`."""
+    ref : FrameRef
+    value : object
+    def __str__(self):
+        return 'MOV #{0}, {1}'.format(self.ref, self.value)
+    def emit(self, context):
+        if isinstance(self.value, NameRef):
+            raise ValueError(FRAME_NAME_ERROR.format(self.value))
+        kind = frame_offset_kind(self.ref)
+        super().emit(context)
+        context.emit_4bit(ASMCODES.EXT)
+        context.emit_4bit(isa.EXT_FRAME_CONST)
+        context.emit_4bit(isa.FRAME_CONST_WORD if self.value.word else 0)
+        context.emit_4bit(kind)
+        emit_frame_offset(context, self.ref, kind)
+        if self.value.word:
+            context.emit_16bit(self.value.value)
+        else:
+            context.emit_byte(self.value.value)
+
+@dataclass
+class FRAMEXSXI(Instruction):
+    """E6 dp: `mov xsxi, pp` (get False) and `mov pp, xsxi` (get True)."""
+    pair : str
+    get : bool
+    def __str__(self):
+        if self.get:
+            return 'MOV {0}, XSXI'.format(self.pair)
+        return 'MOV XSXI, {0}'.format(self.pair)
+    def emit(self, context):
+        if self.pair not in isa.FRAME_XSXI_PAIR_NAMES:
+            raise ValueError("'{0}' is not a pair for mov with xsxi (use {1})".format(
+                self.pair, ', '.join(isa.FRAME_XSXI_PAIR_NAMES)))
+        super().emit(context)
+        context.emit_4bit(ASMCODES.EXT)
+        context.emit_4bit(isa.EXT_FRAME_XSXI)
+        context.emit_4bit(isa.FRAME_XSXI_GET if self.get else isa.FRAME_XSXI_SET)
+        context.emit_4bit(FRAME_PAIR_NUMBER[self.pair])
+
+def foreign_names_in(node, cpu):
+    """The bc8186 register and pair names that the instruction `node` names and the CPU `cpu` lacks (#215, D-7),
+    in field order. A label reference and a defined name are no register."""
+    own = set(isa.registers_of(cpu)) | set(isa.pairs_of(cpu))
+    found = []
+    def visit(value):
+        if isinstance(value, (FrameRef, FrameLiteral)):
+            for name in value.__dataclass_fields__:
+                visit(getattr(value, name))
+        elif isinstance(value, str) and not isinstance(value, NameRef) and not value.startswith(':'):
+            # the operand as parsed: a pair name, else each register it names (`esa` is es + a)
+            names = [value] + list(getattr(value, 'regs', ()))
+            for name in names:
+                if name in BC8186_NAMES and name not in own and name not in found:
+                    found.append(name)
+                    break
+    for name in getattr(node, '__dataclass_fields__', ()):
+        visit(getattr(node, name))
+    return found
+
+BC8186_NAMES = frozenset(BC8186_REGISTER_NAMES) | frozenset(BC8186_PAIR_NAMES)
 
 class Directive(Token):
     def __str__(self):

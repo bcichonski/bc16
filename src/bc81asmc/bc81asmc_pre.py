@@ -67,7 +67,9 @@ ADDR_DIRECTIVE = re.compile(r'([ \t]*)#(code|heap|codelimit)(?=[ \t]|$)')
 ADDR_VALUE = re.compile(r'(?:0[xX])?[0-9A-Fa-f]+')
 ADDR_KINDS = {'code': bof.ADDR_CODE, 'heap': bof.ADDR_HEAP, 'codelimit': bof.ADDR_CODELIMIT}
 PROTOTYPE = re.compile(r'(?:byte|word)[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\([^()]*\)[ \t]*(?:\*\*\*)?[ \t]*;?[ \t]*(?://.*)?')
-RESERVED = frozenset(isa.REGISTER_NAMES) | frozenset(isa.PAIR_NAMES)
+# the bc8186 names are register names on every --cpu (#215, D-7)
+RESERVED = frozenset(isa.REGISTER_NAMES) | frozenset(isa.PAIR_NAMES) \
+    | frozenset(isa.BC8186_REGISTERS) | frozenset(isa.BC8186_PAIRS)
 
 
 # one `#link` line in reading order; `line` is the parser line it belongs to (a header's #link: the #include line)
