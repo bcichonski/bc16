@@ -7,13 +7,13 @@ test_e2e_basm_obj_fixkinds.
 """
 import unittest
 
-import bc818x_isa as isa
 from test_e2e_basm_obj import BasmObjMixin
-from test_e2e_basm_parse import form_line
+from test_e2e_basm_parse import BC8183_FORMS, form_line
 
 
 def all_forms_source():
-    lines = ["back:"] + [form_line(form)[0] for form in isa.FORMS if form.emitted] + ["lbl:"]
+    # BASM assembles the bc8183 forms (#300).
+    lines = ["back:"] + [form_line(form)[0] for form in BC8183_FORMS if form.emitted] + ["lbl:"]
     return ("\n".join(lines) + "\n").encode()
 
 

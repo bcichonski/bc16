@@ -39,7 +39,9 @@ JUMP_PROGRAM = ['{0}', 'nop', 'nop', 'nop', 'tgt: nop', 'nop']
 
 
 class Spec:
-    def __init__(self, parser, lines, regs=None, flags=None, mem=None, pc=None, kill=False):
+    def __init__(self, parser, lines, regs=None, flags=None, mem=None, pc=None, kill=False,
+                 cpu=isa.CPU_BC8183):
+        self.cpu = cpu        # assembled with --cpu and run on this CPU (the form's CPU)
         self.parser = parser
         self.lines = lines
         self.regs = regs or {}
@@ -56,6 +58,30 @@ def jump(parser, instr, regs=None):
 
 def upper(name):
     return name.upper()
+
+
+# The bc8186 frame forms (#215): one line per offset kind, with xsxi and the offset registers set.
+FRAME_OFFSET_TEXT = {'short': '+0x05', 'long': '-0x0140', 'reg': '+ci', 'pair': '+dsdi'}
+FRAME_REGS = {'xsxi': 0x2000, 'ci': 0x10, 'dsdi': 0x0020, 'csci': 0x1234, 'a': 0x35}
+
+
+def frame_specs():
+    """Form key -> Spec for the bc8186 frame forms."""
+    s = {}
+
+    def add(key, parser, line):
+        s[key] = Spec(parser, [line], dict(FRAME_REGS), cpu=isa.CPU_BC8186)
+    for kind, o in FRAME_OFFSET_TEXT.items():
+        add('mov.frame_load8.' + kind, 'mMOVrf', 'mov a, #[xsxi%s]' % o)
+        add('mov.frame_load16.' + kind, 'mMOVrf', 'mov csci, #[xsxi%s]' % o)
+        add('mov.frame_store8.' + kind, 'mMOVfr', 'mov #[xsxi%s], a' % o)
+        add('mov.frame_store16.' + kind, 'mMOVfr', 'mov #[xsxi%s], csci' % o)
+        add('mov.frame_addr.' + kind, 'mMOVra', 'mov csci, [xsxi%s]' % o)
+        add('mov.frame_const8.' + kind, 'mMOVfi', 'mov #[xsxi%s], 0x5a' % o)
+        add('mov.frame_const16.' + kind, 'mMOVfi', 'mov #[xsxi%s], 0xffdd' % o)
+    add('mov.xsxi_set', 'mMOVxp', 'mov xsxi, csci')
+    add('mov.xsxi_get', 'mMOVpx', 'mov csci, xsxi')
+    return s
 
 
 def specs():
@@ -87,6 +113,7 @@ def specs():
         'clr.label': jump('mCLR', 'clr :tgt'),
         'clr.pair': jump('mCLR', 'clr csci', {'csci': lambda lb, st, n: lb[TGT] - st - 2}),
     }
+    s.update(frame_specs())
     for form in isa.FORMS:
         if not form.emitted or form.key in s:
             continue
@@ -129,7 +156,7 @@ class IsaFormTableTests(unittest.TestCase):
         for form in EMITTED:
             with self.subTest(form.key):
                 spec = SPECS[form.key]
-                ast, code, labels = harness.assemble(spec.lines)
+                ast, code, labels = harness.assemble(spec.lines, spec.cpu)
                 start = ast[0].addr
                 self.assertEqual(start, 0)
                 single = getattr(asm_grammar, spec.parser).parse(spec.lines[0])
@@ -146,11 +173,11 @@ class IsaFormTableTests(unittest.TestCase):
         for form in EMITTED:
             with self.subTest(form.key):
                 spec = SPECS[form.key]
-                ast, code, labels = harness.assemble(spec.lines)
+                ast, code, labels = harness.assemble(spec.lines, spec.cpu)
                 regs = {k: harness._value(v, labels, 0, form.length) for k, v in spec.regs.items()}
                 mem = {k: v for k, v in spec.mem.items()}
                 cpu, _, _ = harness.execute(code, 0, labels, form.length, regs, spec.flags,
-                                            mem, {5: 0x42, 7: 0x42})
+                                            mem, {5: 0x42, 7: 0x42}, spec.cpu)
                 if spec.pc is None:
                     want = form.length
                 elif spec.pc == TGT:

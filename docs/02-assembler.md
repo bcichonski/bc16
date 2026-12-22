@@ -2,7 +2,8 @@
 
 `src/bc81asmc/` is a two-pass assembler written with the
 [parsy](https://pypi.org/project/parsy/) parser-combinator library. The current version is
-**v1.4 (261221)**, for the bc8183 CPU described in [01-emulator.md](01-emulator.md).
+**v1.5 (261221)**, for the bc8183 CPU and, with `--cpu bc8186`, the bc8186 of experiment A (#215), both described in
+[01-emulator.md](01-emulator.md).
 
 | File | Contents |
 |---|---|
@@ -50,7 +51,9 @@ bc81asmc --cpu bc8186 path/to/file.basm           # assemble for another CPU (de
   a form the chosen CPU does not have is an error, reported at the line's position (see [Errors](#errors)): the line emits
   no bytes, and no output is written. Every program today is bc8183 code, so the default changes nothing, and every
   existing source assembles to the same bytes with either `--cpu`. The bcOS ROM build (`src/bcos_rom.py`) passes
-  `--cpu bc8183` explicitly, so a bc8186 form can never get into the ROM.
+  `--cpu bc8183` explicitly, so a bc8186 form can never get into the ROM. The bc8186 adds the registers `ei xi es xs`,
+  the pairs `esei xsxi` and the frame forms ([below](#the-bc8186-frame-forms)). On `--cpu bc8183` a line that names
+  one of those registers or pairs is an error too, one diagnostic per line.
 - To get a raw binary (ROM image or disk sectors), run `./ftool btap2bin file.btap file.bin`.
 
 ### `.btap` output format
@@ -176,7 +179,14 @@ label:   mnemonic operands   ; comment
 - `;` starts a comment, which can sit on its own line or after an instruction.
 - Every line, including the last, must end with a newline.
 - Registers: `a f ci cs di ds si ss pc`. Pairs: `csci dsdi sssi` (memory addressing) and
-  `csci dsdi` (16-bit ALU).
+  `csci dsdi` (16-bit ALU). The bc8186 adds the registers `ei xi es xs` and the pairs `esei xsxi`; these six names
+  are reserved on both CPUs, so `#define xsxi 1` is an error with either `--cpu`.
+  `jrx t, r` names a bc8186 pair by one of its registers or by the whole pair (`jrx z, esei`, `jrx z, xsxi`):
+  the whole pair encodes its segment register, the same bytes as `jrx t, es` / `jrx t, xs`: `jrx z, esei` is `E2 86`,
+  `jrx nz, xsxi` is `E2 c7` (`E2 (t+8)p` with `p` = 6 or 7; the high bit of `(t+8)` is the register-mode bit).
+- A register operand is a whole name. A bc8186 register written together with another register (`esci`, `esa`) is a
+  name, not a pair: `esci` is a constant (`#define esci 0x1234`) and `.mv esa, :label` is a syntax error. The
+  two-register operand (also of `.mv`) is two bc8183 registers or `esei`/`xsxi`.
 
 ### Directives
 
@@ -359,6 +369,11 @@ cal :nowhere
 
 | pre-pass: malformed directive | `malformed #define (expected: #define NAME value)`, `malformed #include (expected: #include NAME)`, `malformed #link (expected: #link NAME)` | the `#` of the directive line | pre-pass errors are all reported, then the run stops before parsing, like a syntax error |
 | pre-pass: register name | `'ci' is a register name and cannot be #defined` | the name in the `#define` line | see the register rule above |
+| bc8186 name on a bc8183 | `'esei' is a bc8186 register pair, not available on the bc8183; assembling with --cpu bc8183` (`register` for `ei xi es xs`) | the first non-blank character of the line | one diagnostic per line; the line emits no bytes |
+| frame form on a bc8183 | `'mov r, #[xsxi+0xHH]' is not available on the bc8183 (it needs the bc8186); assembling with --cpu bc8183` | the first non-blank character of the line | the form guard, as for every tagged form |
+| frame base | `'#dsdi' is not a frame operand: only xsxi is a base, written #[xsxi+o]` | the line | `mov csci, #dsdi` and the other pairs |
+| frame constant name | `a defined name is not allowed in a frame constant 'NAME': write the constant as 0xHH or 0xHHHH` | the line | D-18 |
+| frame offset range | `frame offset +0x80 is out of range (-0x7f..+0x7f)` | the line | the short form takes `0xHH` up to `0x7f`, the long `0xHHHH` up to `0x7fff` (the limits are written with 2 or 4 digits) |
 | pre-pass: include cycle | `include cycle: 'device.h' includes itself` | the file name in the `#include` line | a file already open in the include chain is not read again |
 | pre-pass: unreadable include | `cannot read include file 'device.h': No such file or directory` | the file name in the `#include` line | the reason is the OS error text |
 | pre-pass: header line | `unexpected line in a header (only #define, #include, #link and prototypes are allowed)` | the first non-blank character of the line, in the header | the block names the header file and prints the header's line |
@@ -417,6 +432,37 @@ The encoding column uses nibbles: `r`/`p` is a register number, `t` a condition 
 | `mov #pair, r` | `4p r0` | 2 | mem[pair] = r |
 | `psh r` | `8r` | 1 | push r (2-byte tagged frame) |
 | `pop r` | `9r` | 1 | pop into r |
+
+### The bc8186 frame forms
+
+Only with `--cpu bc8186` (#215). `xsxi` is the only base, written `#[xsxi+o]` or `#[xsxi-o]` with the offset inside
+the brackets. `#` marks memory, as in the forms above. The width comes from the operands: an 8-bit register or `0xHH`
+moves a byte, a pair or `0xHHHH` moves a word (big-endian). `r` is a byte register of `a ci cs di ds ei es`, `pp` a
+pair of `csci dsdi esei` (and `sssi` for `mov xsxi, pp`).
+
+| Syntax | Encoding | Bytes | Effect |
+|---|---|---|---|
+| `mov r, #[xsxi+0xHH]` | `E3 r0 oo` | 3 | load a byte, short offset (`oo` sign-magnitude, -127..+127) |
+| `mov r, #[xsxi+0xHHHH]` | `E3 r1 mm nn` | 4 | long offset (16-bit sign-magnitude) |
+| `mov r, #[xsxi+r2]` | `E3 r2 s0` | 3 | offset in an 8-bit register, zero-extended |
+| `mov r, #[xsxi+pair2]` | `E3 r3 q0` | 3 | offset in a pair, modulo 64 K |
+| `mov pp, #[xsxi+o]` | `E3 p4`..`p7` + offset | 3-4 | load a word; the same four offset kinds |
+| `mov #[xsxi+o], r` | `E3 r8`..`rB` + offset | 3-4 | store a byte |
+| `mov #[xsxi+o], pp` | `E3 pC`..`pF` + offset | 3-4 | store a word |
+| `mov pp, [xsxi+o]` | `E4 pk` + offset | 3-4 | no `#`: `pp` = `xsxi` + `o` (the address) |
+| `mov #[xsxi+o], 0xHH` | `E5 0k` + offset + `ii` | 4-5 | store a byte constant |
+| `mov #[xsxi+o], 0xHHHH` | `E5 1k` + offset + `hh ll` | 5-6 | store a word constant |
+| `mov xsxi, pp` | `E6 0p` | 2 | `xsxi` = `pp` (`csci dsdi esei sssi`) |
+| `mov pp, xsxi` | `E6 1p` | 2 | `pp` = `xsxi` |
+
+The offset kind `k` (the low two bits of the low nibble of the second byte of `E3`) is 0 short, 1 long, 2 register, 3 pair. The
+width of a constant offset follows the hex rule: `0xHH` is short, `0xHHHH` long. Frame constants are literal hex
+only (D-18): a `#define`d name is an error there, because its width would hide the form. `mov #[xsxi-0x02], 0x05`
+stores one byte and leaves the other byte of a word variable as it was.
+
+`mov csci, #dsdi` has its own error (only `xsxi` is a base). The store direction `mov #dsdi, csci` is a plain syntax
+error, because only the load direction looked like a natural 16-bit load. `mov a, #csci` (8-bit) is unchanged. The
+bc8183 register and pair stop of the CPU is in [01-emulator.md](01-emulator.md#feature-sets-and-the-guard).
 
 ### 8-bit ALU (always on `A`)
 
@@ -481,16 +527,16 @@ the assembler refuses to produce it.
 
 | Syntax | Encoding | Bytes | Effect |
 |---|---|---|---|
-| `jmp t, pair` | `6t 0p` | 2 | if t: PC = pair; the pair is csci, dsdi or sssi (see Errors) |
+| `jmp t, pair` | `6t 0p` | 2 | if t: PC = pair; the pair is csci, dsdi or sssi, or on the bc8186 esei or xsxi (see Errors) |
 | `jmp t, :label` | `6(t+8) ll` | 2 | if t: PC = `CS:ll`. Only the low byte is encoded, so `CS` must already hold the target's high byte |
 | `jmr t, :label` | `7t dd` | 2 | if t: relative jump, 7-bit sign-magnitude |
 | `jmr t, r` | `7(t+8) r0` | 2 | if t: relative jump by the value in r |
 | `jrx t, :label` | `E1 t0 hh ll` | 4 | if t: relative jump, 15-bit sign-magnitude (bc8183) |
-| `jrx t, pair` | `E2 (t+8)p` | 2 | if t: relative jump by the pair value; the register is one of cs, ci, ds, di, ss, si (see Errors) |
+| `jrx t, pair` | `E2 (t+8)p` | 2 | if t: relative jump by the pair value; the register is one of cs, ci, ds, di, ss, si, or on the bc8186 es, ei, xs, xi or the whole pair esei / xsxi (see Errors) |
 | `cal :label` | `A8 hh ll` | 3 | call an absolute address |
-| `cal pair` | `A0 p0` | 2 | call the address in the pair: csci, dsdi or sssi (see Errors) |
+| `cal pair` | `A0 p0` | 2 | call the address in the pair: csci, dsdi or sssi, or on the bc8186 esei or xsxi (see Errors) |
 | `clr :label` | `A9 hh ll` | 3 | relative call, 15-bit sign-magnitude (bc8183) |
-| `clr pair` | `A1 pq` | 2 | relative call by the pair value: the pair is csci, dsdi or sssi (see Errors) |
+| `clr pair` | `A1 pq` | 2 | relative call by the pair value: the pair is csci, dsdi or sssi; `clr esei` and `clr xsxi` are errors (see Errors) |
 | `ret` | `B0` | 1 | return (see the stack frames section in [01-emulator.md](01-emulator.md)) |
 | `kil` | `F0` | 1 | halt the CPU (the emulator then dumps memory) |
 

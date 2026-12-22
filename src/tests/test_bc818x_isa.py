@@ -266,7 +266,7 @@ class FormTableTests(unittest.TestCase):
         self.assertEqual(count(lambda f: f.encoding == '5F kk p0 00 ii'), 2)
         self.assertEqual(count(lambda f: f.encoding == '5F k8 pq'), 10)
         self.assertEqual(count(lambda f: f.encoding == '5F kk p0'), 3)
-        self.assertEqual(len(isa.FORMS), 67)
+        self.assertEqual(count(lambda f: f.cpu == isa.CPU_BC8183), 67)
 
     def test_fixed_nibbles_and_bits(self):
         self.assertEqual(isa.FORMS_BY_KEY['add16.reg'].fixed,

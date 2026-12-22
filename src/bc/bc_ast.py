@@ -39,13 +39,15 @@ def _runtime_defs():
                 defs.setdefault(match.group(1), match.group(2))
     return defs
 
-def object_entry_text(main_label):
+def object_entry_text(main_label, cpu = bc_ir.CPU_BC8183):
     '''Object mode (C13, D4/D5): the text of the entry stub and the program cells at the head of F_main's
-    section (shared by Context.object_entry and the .IR expander, #131).'''
+    section (shared by Context.object_entry and the .IR expander, #131). On the bc8186 (#215, rule 2) the stub
+    also sets xsxi to the new stack head; it pushes nothing.'''
     heap, heap_text = '.mv csci, :{0}'.format(HEAP_SYMBOL), HEAP_SYMBOL
+    xsxi = '\n                mov xsxi, csci' if cpu == bc_ir.CPU_BC8186 else ''
     return """;MAIN ENTRYPOINT (falls through from runtime_entry)
 ;&STACKHEAD <- {0}
-                .mv csci, :{0}
+                .mv csci, :{0}{6}
                 .mv dsdi, :{1}
                 cal :poke16
 ;&HEAPHEAD <- {3}
@@ -56,7 +58,7 @@ def object_entry_text(main_label):
                 ret
 {1}: .db 0x00, 0x00
 {2}: .db 0x00, 0x00
-""".format(END_SYMBOL, STACKHEAD, HEAPHEAD, heap_text, heap, main_label)
+""".format(END_SYMBOL, STACKHEAD, HEAPHEAD, heap_text, heap, main_label, xsxi)
 
 def object_section(label, head, code, data):
     '''Object mode: one function's section: the entry head (main only), its code, then its strings.'''
@@ -227,7 +229,11 @@ class Scope:
         return sum
 
 class Context:
-    def __init__(self, codeaddr = 0x0000, heapaddr = 0x3000, hardkill = True, codelimit = None, obj = False, asm_extensions = False):
+    def __init__(self, codeaddr = 0x0000, heapaddr = 0x3000, hardkill = True, codelimit = None, obj = False, asm_extensions = False,
+                 cpu = bc_ir.CPU_BC8183):
+        # cpu: the target CPU (`bc --cpu`, #215); bc8186 only in object mode: frame templates (bc_ir.BC8186_TEMPLATES),
+        # the entry stub sets xsxi, the object links RT8186. The recorded ops are the same for both CPUs
+        self.cpu = cpu
         # obj: object mode (`bc --obj`, C13): F_name labels, one section per function, no link step,
         # no runtime paste; see object_basm()
         self.obj = obj
@@ -274,7 +280,7 @@ class Context:
         '''Emits one IR op (#131): records (name, payload) in the current function and appends its
         template text. ref is the text name the op refers to (label, called function, string label);
         indent is host layout only (the same instructions are indented differently at some sites).'''
-        text = bc_ir.render(name, payload, ref, indent)
+        text = bc_ir.render(name, payload, ref, indent, self.cpu)
         if name == 'FUNC':
             self._ir_function = {'name': payload[0], 'label': ref, 'global': bool(payload[1] & 1), 'ops': []}
             self.ir_functions.append(self._ir_function)
@@ -588,7 +594,7 @@ class Context:
         #heap (A3): without it the default heap would lie inside bdos, so it is an error and no object is written.'''
         if not any(kind == 'heap' for kind, _ in self.addr_directives):
             self.add_error('object mode: a module with main needs #heap (the default heap would lie inside bdos)')
-        return object_entry_text(main_label)
+        return object_entry_text(main_label, self.cpu)
 
     def object_basm(self):
         '''Object mode (C13): the whole object-mode .basm (without the generated header) after every
@@ -613,7 +619,10 @@ class Context:
             sections.append(object_section(label, head, code, data))
         text = ''.join(sections)
         externs = [data['label'] for data in self.function_dict.values() if not data['code']]
-        return object_declarations(text, self.addr_directives, self.link_names, globals_, externs) + text
+        link_names = list(self.link_names)
+        if self.cpu == bc_ir.CPU_BC8186 and bc_ir.RT8186 not in link_names:
+            link_names.append(bc_ir.RT8186)  # the frame moves fhrll8 / fhroll (#215, D-8)
+        return object_declarations(text, self.addr_directives, link_names, globals_, externs) + text
 
 class Instruction:
     def __str__(self):
@@ -1000,7 +1009,7 @@ class VARIABLE_ASSIGNEMENT(Instruction):
         finally:
             if funcCall: context.get_variable_all()
 
-        if abs(offset) >= bc_ir.SHORT_OFFSET_LIMIT:
+        if abs(offset) >= bc_ir.SHORT_OFFSET_LIMIT and context.cpu == bc_ir.CPU_BC8183:
             # the long form's comment line (not an op); the template picks the form from the offset (C21)
             context.emit("""
 ;{0} offset {1} OPER {2}""".format(variable_def['name'], abs(offset), 'mov a, 0x01' if offset < 0 else 'xor a'))

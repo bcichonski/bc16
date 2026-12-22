@@ -5,14 +5,22 @@ import unittest
 import bc818x_isa as isa
 
 
+def is_frame_form(form):
+    """True for a form on an EXT frame sub-opcode (E3-E6)."""
+    return (form.opcode == isa.OP_EXT
+            and int(form.nibbles[1], 16) in isa.EXT_FRAME_SUBOPS)
+
+
 class CpuTagTests(unittest.TestCase):
     def test_every_form_has_a_known_cpu_tag(self):
         for form in isa.FORMS:
             self.assertIn(form.cpu, isa.CPU_NAMES, form.key)
 
     def test_every_current_form_is_bc8183(self):
+        # Every form outside the bc8186 frame sub-opcodes (E3-E6) is a bc8183 form.
         for form in isa.FORMS:
-            self.assertEqual(form.cpu, 'bc8183', form.key)
+            if not is_frame_form(form):
+                self.assertEqual(form.cpu, 'bc8183', form.key)
 
     def test_bc8186_is_a_superset_of_bc8183(self):
         self.assertLessEqual(isa.cpu_features('bc8183'), isa.cpu_features('bc8186'))
@@ -26,14 +34,17 @@ class CpuTagTests(unittest.TestCase):
             isa.forms_unavailable_on('bc9000')
 
     def test_no_form_is_unavailable_on_a_real_table(self):
-        for cpu in isa.CPU_NAMES:
-            self.assertEqual(isa.forms_unavailable_on(cpu), ())
+        # The bc8183 lacks exactly the bc8186 forms; the bc8186 lacks none.
+        bc8186_forms = tuple(form for form in isa.FORMS if form.cpu == 'bc8186')
+        self.assertEqual(isa.forms_unavailable_on('bc8183'), bc8186_forms)
+        self.assertEqual(isa.forms_unavailable_on('bc8186'), ())
 
     def test_retagged_form_is_unavailable_only_on_bc8183(self):
         table = tuple(dataclasses.replace(f, cpu='bc8186') if f.key == 'jrx.label' else f
                       for f in isa.FORMS)
         lacking = isa.forms_unavailable_on('bc8183', table)
-        self.assertEqual([f.key for f in lacking], ['jrx.label'])
+        self.assertEqual([f.key for f in lacking],
+                         ['jrx.label'] + [f.key for f in isa.FORMS if f.cpu == 'bc8186'])
         self.assertEqual(isa.forms_unavailable_on('bc8186', table), ())
 
 

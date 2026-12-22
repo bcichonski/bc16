@@ -1,7 +1,7 @@
 # bc: compiler for the B language
 
 `src/bc/` compiles **B**, a small C-like language, into bc81asmc assembly (`.basm`) for the
-bc8183 CPU. The current version is **v1.5 (B 1.5)**. It is written in Python with
+bc8183 CPU (with `--cpu bc8186`, [for the bc8186](#experiment-a-bc---obj---cpu-bc8186-215) of experiment A). The current version is **v 1.6 (261221)** (language **B 1.5**). It is written in Python with
 [parsy](https://pypi.org/project/parsy/). bdos, all of its utilities and the user apps are
 written in B.
 
@@ -340,6 +340,39 @@ cd src && ./bcl bdos/helloworld                       # the two commands above i
 To link a program: `python3 blink.py NAME [--lib DIR] [--map FILE]`, where `NAME.o` is the main object and the objects it needs
 (its libraries) are searched in its folder, then in `DIR` (default `src/bc/`, where `runtime.o` is; see
 [Command line](#command-line)). `./bcl path/name` runs the compile and the link, with `--map path/name.map`.
+
+### Experiment A: `bc --obj --cpu bc8186` (#215)
+
+`--cpu bc8183` (the default) or `--cpu bc8186` picks the CPU of the generated code. `bc8186` works **only with
+`--obj`**: with `--tok`, `--ir`, `--btap` or a flat build it is a usage error (exit 2). It is a host-only experiment
+([analysis/01-machine.md](analysis/01-machine.md#experiment-a-results-215)): nothing shipped is built this way, the
+ROM, `BDOS.SYS` and the discs are as before, and the default output is byte-identical to the compiler without the
+option.
+
+- **Same IR.** A bc8186 compile records exactly the same IR ops and payloads as a bc8183 compile; only the code text
+  of some ops differs. BCC3 and the IR expander are untouched.
+- **Templates.** A variable access is one frame instruction with the offset BCC2 and the host already emit (from the
+  current stack head, which `xsxi` mirrors): `LDVW o` is `mov csci, #[xsxi±o]`, `LDVB o` is `mov ci, #[xsxi±o]` and
+  `cs` = 0, `STVW o` is `mov #[xsxi±o], csci`, `STVB o` is `mov #[xsxi±o], ci`. A short offset (|o| up to 127) uses the
+  short form, a larger one the long form. `ENTER n` / `LEAVE n` keep their bc8183 shape but call `fhrll8` / `fhroll` of
+  `RT8186` (below) instead of `stackheadrll8` / `stackheadroll`, so that `xsxi` follows the head. Every other op keeps
+  its bc8183 template. Constant stores, the address
+  form, register and pair offsets and `esei` are not used (D-12).
+- **`RT8186`** (`src/bc/bc8186/rt8186.basm`, module `RT8186`; the object declares `#link rt8186`): `fhrll8` is
+  `stackheadrll8` and `fhroll` is `stackheadroll` plus `xsxi` = the new head. `fhrll8` keeps `csci`; `fhroll` returns
+  the new head in `csci`, so the long template keeps its caller-side save and restore.
+- **Entry stub.** It sets `sys_stackhead` to `__end` as before and `xsxi` to the same value, then calls `F_main`. It
+  pushes nothing, so the CPU stack use and the shell's `bytes free` figure are the same as in the bc8183 build.
+- **The `xsxi` rules** (ABI v2, G16 and G21): `xsxi` mirrors `sys_stackhead` and is preserved across calls (code that
+  moves the head restores it); `esei` is caller-saved like the other pairs. The bc8186 variant of the bdio module
+  (`src/bc/bc8186/bdioa.basm`) sets `xsxi` from the kernel's stack head on entry and restores the caller's on return,
+  and sets it again in `bdio_run` and in the fatal escape.
+- **No mixed link (D-11).** All B objects of a bc8186 program must be built with `--cpu bc8186`: a bc8183 B function
+  between two bc8186 frames leaves `xsxi` stale. `runtime.o` and the bc8183 assembly modules are fine, they never
+  touch `xsxi`. No tool checks this yet; the CPU record of #301 will.
+- **Building it.** `src/tests/bc8186_build_lib.py` builds `BDOS.SYS`, the libraries and the toolchain programs as bc8186
+  code in a temp folder and makes the discs, never in the tree. `scripts/measurements/experiment_a.py` uses it for the
+  measurement.
 
 ## Token stream: `bc --tok`
 

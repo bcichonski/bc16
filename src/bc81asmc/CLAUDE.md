@@ -10,7 +10,7 @@ cd src && python3 bc81asmc/bc81asmc.py --verbose path/file.basm   # -> path/file
 cd src && python3 bc81asmc/bc81asmc.py --lst path/file.lst --map path/file.map path/file.basm   # also the listing and the symbol map (both optional)
 cd src && python3 bc81asmc/bc81asmc.py --obj path/file.basm       # -> path/file.o (BOF v1) instead of the .btap; not with --lst/--map
 cd src && python3 bc81asmc/bc81asmc.py --dump path/file.o         # print the records of an object file, one per line
-cd src && python3 bc81asmc/bc81asmc.py --cpu bc8183 path/file.basm   # the CPU to assemble for (default bc8183); a bc8186 form is an error on it
+cd src && python3 bc81asmc/bc81asmc.py --cpu bc8183 path/file.basm   # the CPU to assemble for (default bc8183); a bc8186 form, register or pair is an error on it
 bc81asmc --verbose path/file.basm                                 # same via the console command (`pip install -e .`), any directory
 cd src/bc81asmc && python3 -m unittest discover -s tests -t . -p "*_tests.py"   # grammar and emit tests (silent)
 cd src/bc81asmc && python3 -m unittest tests.bc81asmc_tests.TestGrammar.test_hex_imm8
@@ -83,6 +83,10 @@ and the `--lst`/`--map` flags as subprocesses).
 
 ## Rules
 
+- The bc8186 frame forms (`mov r, #[xsxi+o]` and friends, #215, G21) are `FRAME*` nodes in `bc81asmc_ast.py` with the grammar
+  in `bc81asmc_grammar.py` (placed after `mMOVrm` and before `mMOVmr`). Frame constants are literal hex only (D-18); a
+  `#dsdi` base has its own error. The names `ei xi es xs esei xsxi` are reserved on both CPUs (grammar and pre-pass), and
+  `first_pass` rejects them with `--cpu bc8183`.
 - `src/bc81asmc/bcOS/bcos.basm` and its modules `bcos*.basm` (G18) follow the 80-character source rule
   (`src/tests/test_source_line_rules.py`, `src/tests/test_bcos_rom.py`): every line is at most 80 characters, tab and
   printable ASCII only, each file at most 255 TextEd sectors. Split a long `.db` list into several `.db` lines (the same

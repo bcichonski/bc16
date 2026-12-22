@@ -70,7 +70,8 @@ All options are optional and can be combined.
 | `bc64` (default) | bc8183 | 64 KB and the devices described above |
 | `bc64+` | bc8186 | the same as `bc64` |
 
-Today the two profiles differ only in the CPU, and no bc8186 instruction exists yet (#215 adds the first). A
+Today the two profiles differ only in the CPU. The bc8186 has the registers and frame instructions of experiment A
+(#215, [The bc8186 additions](#the-bc8186-additions-215)). A
 program that runs on `bc64` runs on `bc64+` with byte-identical output and memory. `--machine` does not change I/O:
 it is not a headless option, so `python3 bc64.py ROM --machine bc64+` on a terminal is the console. What each
 CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [The bc8183 CPU](#feature-sets-and-the-guard).
@@ -132,7 +133,7 @@ CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [The b
 
 | Code | Meaning |
 |---|---|
-| 0 | the CPU halted (`KIL`, a stack access outside memory, an unknown `EXT` sub-opcode, an unknown 16-bit ALU code, or a form the machine's CPU lacks; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
+| 0 | the CPU halted (`KIL`, a stack access outside memory, an unknown `EXT` sub-opcode, an unknown 16-bit ALU code, a form the machine's CPU lacks, a bc8186 register or pair on a bc8183, or a bc8186 frame instruction with a bad operand byte; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
 | 1 | an exception in the emulator (the CPU prints the address and stack, Python the traceback) |
 | 2 | usage error (argparse message, e.g. `--max-instructions 0` or an unknown `--machine` name) |
 | 3 | `--max-instructions` reached without a halt (message on stderr, no dump) |
@@ -356,17 +357,65 @@ stopped`), the PC stays on the instruction, then the machine halts with exit 0 a
 
 ### Feature sets and the guard
 
-Every form of `FORMS` in `src/bc818x_isa.py` carries the CPU that has it (`cpu`). Every form today is `bc8183`.
+Every form of `FORMS` in `src/bc818x_isa.py` carries the CPU that has it (`cpu`). The 67 bc8183 forms keep their
+indexes; the frame forms of #215 come after them, tagged `bc8186`.
 `bc8186` is a superset of `bc8183`: a CPU of a given name runs the forms tagged with its own name and the names
-below it. The bc8186 forms come with #215; until then no form is tagged `bc8186`.
+below it.
 
-The CPU of a profile is built with the forms it lacks computed once. When it lacks none (every real table today),
-decode is unchanged and costs nothing extra. When it lacks some, an instruction whose first byte can start one of
+The CPU of a profile is built with the forms it lacks computed once. When it lacks none (the bc8186 CPU, which has every form),
+decode is unchanged and costs nothing extra. When it lacks some (the bc8183 CPU lacks the frame forms), an instruction whose first byte can start one of
 them is checked before it runs. On a match the CPU does not execute it: one line on stderr and in the trace,
 `<syntax> at XXXX is a bc8186 instruction; bc8183 CPU stopped`, then the machine halts with exit 0 and `bc64.dmp`,
 as with the unknown `EXT` sub-opcode. The `bc64` profile runs the bc8183 CPU, so this is how a bc8186 form stops there.
 
+A bc8183 also stops on a bc8186 register or pair: `<MNEMONIC> at XXXX names the bc8186 pair esei; bc8183 CPU
+stopped`, with the PC on the instruction and nothing else changed. A pair field stops it on either number of the
+pair, as either one selects the pair on a bc8186: `6` or `2` (`esei`), `7` or `3` (`xsxi`). This holds for every
+instruction that reads a pair field: `mov` to or from memory, `cal r` (`A0 20` stops before it pushes its frame),
+`jmp t, r`, `jrx t, r` (taken or not) and the 16-bit ALU forms. A zero divisor does not hide the pair
+(`div esei, 0x0000` stops). One exception: a `jmp t, r` that is not taken and holds `2` or `3` falls through, as
+before #215, because a bc8183 program may hold any nibble in the field of a jump it never takes.
+
+On a bc8186 the alias numbers `2` and `3` are aliases of `esei` and `xsxi` in the pair fields of the forms that
+existed before the frame instructions: memory `mov`, `cal r`, `jmp t, r`, `jrx t, r`, and the 16-bit ALU forms with
+one pair or an immediate. There they work like `6` and `7`. The frame sub-opcodes `E3` to `E6` take only `6` and `7`
+(their pair tables hold segment numbers only): `E6 06` selects `esei`, but `E6 02` stops with the frame operand
+message (`EXT at XXXX: frame sub-opcode 0x6 does not accept the operand byte 02, CPU stopped`).
+
 The assembler checks the same tags, see [02-assembler.md](02-assembler.md#usage).
+
+### The bc8186 additions (#215)
+
+CPU version 1.4 (20261221). This is experiment A of the bc64-2 analysis ([analysis/01-machine.md](analysis/01-machine.md#frame-instructions)):
+the frame pointer and the frame instructions. Nothing of it is in the ROM, `BDOS.SYS` or any shipped program.
+
+- **Registers** (M13): `ei` = `2`, `xi` = `3`, `es` = `6`, `xs` = `7`. Pairs, encoded by the segment register's
+  number: `esei` = `6` (general purpose) and `xsxi` = `7` (the frame pointer). Number `0` stays reserved, `A` and
+  `E` are free. The registers work wherever the same bc8183 field takes a register (`mov`, `psh`, `pop`, the 8-bit
+  ALU, memory pairs, `cal`, `jmp`, `jrx`, the immediate and one-pair 16-bit forms). The assembler rejects the new
+  registers where it rejects the bc8183 ones: `in` and `out` registers, `jmr t, r`, `clr pair` and the
+  register-register 16-bit form. For `in`, `out`, `jmr` and `clr` that is a rule of the assembler only: the bc8186 CPU
+  does not check the operand and executes hand-encoded bytes of these forms (`D8 12`, `out #a, ei`) with the
+  register number as given. The register-register 16-bit form is not one of them, see below.
+**Frame instructions**, sub-opcodes of `EXT` (`E`):
+
+| Sub-opcode | Does |
+|---|---|
+| `E3 rm [o]` | `mov` a byte register or a word pair between a register and `#[xsxi+o]` (load or store) |
+| `E4 pk [o]` | `mov pp, [xsxi+o]`: `pp` = the address `xsxi + o`, no memory access |
+| `E5 wk [o] imm` | `mov #[xsxi+o], 0xHH` or `0xHHHH`: a constant store |
+| `E6 dp` | `mov xsxi, pp` (`d` = 0) and `mov pp, xsxi` (`d` = 1) |
+
+The offset `o` has four kinds: a short constant (one byte, sign-magnitude, -127..+127), a long constant (two bytes,
+sign-magnitude, -32767..+32767), an 8-bit register (zero-extended) and a pair (added modulo 64 K). The address wraps
+at 64 K. A word moves big-endian (G6). The encodings are in [02-assembler.md](02-assembler.md#the-bc8186-frame-forms).
+
+- **Bad operand.** A frame instruction whose register, pair or kind nibble the CPU does not accept stops it cleanly:
+  `EXT at XXXX: frame sub-opcode 0xN does not accept the operand byte NN, CPU stopped`, the PC on the instruction,
+  exit 0 and `bc64.dmp`.
+- **A bc8183** stops on `E3`-`E6` with the message above (`<syntax> at XXXX is a bc8186 instruction; bc8183 CPU
+  stopped`) and on a bc8186 register or pair. The frame instructions run off the `jrx` path, so a bc8183 program is
+  not slower.
 
 ### 8-bit ALU encoding
 
@@ -399,6 +448,10 @@ on the pairs `csci`, `dsdi` and `af`. The assembler rejects every 16-bit ALU op 
 The register-register form has an implied second pair. The CPU reads only the first pair and
 uses `csci` → `dsdi`, `dsdi` → `csci` and `af` → `csci` as the second one. The assembler
 accepts only the implied pair as the second operand (`add csci, dsdi`, `add dsdi, csci`).
+This stays so on the bc8186 (D-9): the form ignores the second nibble, so the hand-encoded `5F A8 86` reads
+`dsdi`, not `esei`. With `esei` or `xsxi` as the first pair the form is not supported on the bc8186: it has no
+implied second pair and ends the run with an `exception at XXXX` error instead of a clean stop. This is a known
+limitation, a follow-up and not part of #215.
 
 A 16-bit ALU op with destination `af` (`add`/`sub`/`mul`/`div`/`mod`/`and`/`or`/`xor af, 0xHHHH`, `shl`/`shr af, 0xHH`, and `op af, csci`) reads `A:F` as one 16-bit value, `F` being the low byte. It stores bits 15–8 of the result in `A` and drops the low byte: `F` gets the `Z/N/C/O` flags of that op. `af` is allowed, but it is not meant for 16-bit arithmetic; use `csci` or `dsdi` ([E14](specs/memory/design-decisions.md)).
 
@@ -774,3 +827,8 @@ until the fix lands. Where the behaviour is still undecided, a test pins today's
 and names the issue.
 
 No emulator quirk is open. The assembler's are in [02-assembler.md](02-assembler.md).
+
+Stated limit of the bc8183 stop (#215, D-10): it knows the pair numbers `2`, `3`, `6` and `7` and the register
+numbers that are read as a register. A `jmp t, r` that is not taken with `2` or `3` in its field does not stop (a
+protected test relies on it). A stop never changes memory or registers, only
+the PC and the halt; `POP` puts `ss:si` back first.

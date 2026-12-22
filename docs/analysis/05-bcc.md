@@ -87,6 +87,14 @@ head, so BCC2's offsets and the IR stay as they are; ABI v3 follows only if the 
   them for bc64 code.
 - **Measure:** `scripts/code_size.py` rows per program, and the instructions of the `texted.b` compile, before and after.
   The size gain may be small (variable access is 3 B either way for short offsets); the speed gain is the point.
+- **What the prototype measured (experiment A, #215, 2026-12-21):** the host `bc --obj --cpu bc8186` templates for the
+  four variable ops, with `xsxi` mirroring the stack head, cut the guest instructions of the `texted.b` compile by
+  61.36 %, the `BDOS.SYS` link by 60.70 % and a boot by 53.83 %, and made the linked images 6-9 % smaller (`BDOS.SYS`
+  -9.05 %). The speed gain is the point, as expected; the size gain turned out not to be negligible. All 8,851
+  generated frame accesses use the short offset; 1,024 `fhrll8` call sites remain. Constant stores, the address form,
+  register offsets and the prologue/epilogue share were not measured. The numbers and the M5 recommendation are in
+  [01-machine.md](01-machine.md#experiment-a-results-215). The IR and BCC2 did not change, and the recorded IR is
+  identical for both CPUs.
 
 ### 3. Optimisation on top of the templates
 

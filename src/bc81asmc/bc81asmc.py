@@ -61,8 +61,10 @@ def unavailable_forms_in(data, unavailable, forms):
 def first_pass(ast, verbose, context, cpu=isa.CPU_BC8183, forms=isa.FORMS):
     """Pass 1: emit every line with `0xfa` placeholders for label references. Shared by the flat and
     the object mode (--obj). A line that emits an instruction not available on the CPU `cpu` (by the
-    `cpu` tag of its form in the table `forms`) is a diagnostic at the line's position and emits no bytes."""
+    `cpu` tag of its form in the table `forms`) is a diagnostic at the line's position and emits no bytes, and
+    so is a line that names a register or pair the CPU lacks (#215, D-7); one diagnostic per line."""
     unavailable = frozenset(isa.forms_unavailable_on(cpu, forms))
+    checks_names = bool(set(BC8186_NAMES) - set(isa.registers_of(cpu)) - set(isa.pairs_of(cpu)))
     result = FirstPass()
     labeladdresses = result.labeladdresses
     labellines = result.labellines
@@ -133,18 +135,26 @@ def first_pass(ast, verbose, context, cpu=isa.CPU_BC8183, forms=isa.FORMS):
                 "cannot encode '{0}': {1}".format(text, reason)))
             if verbose:
                 traceback.print_exc()
-        if (unavailable and isinstance(line, (Instruction, MV)) and len(context.bytes) > saved[0]
-                and len(context.operand_errors) == noperrors):
-            lacking = unavailable_forms_in(bytes(context.bytes[saved[0]:]), unavailable, forms)
+        if ((unavailable or checks_names) and isinstance(line, (Instruction, MV))
+                and len(context.bytes) > saved[0] and len(context.operand_errors) == noperrors):
+            message = None
+            lacking = unavailable_forms_in(bytes(context.bytes[saved[0]:]), unavailable, forms) if unavailable else []
             if lacking:
+                form = lacking[0]
+                message = "'{0}' is not available on the {1} (it needs the {2}); assembling with --cpu {1}".format(
+                    form.syntax, cpu, form.cpu)
+            elif checks_names:
+                names = foreign_names_in(line, cpu)
+                if names:
+                    what = 'register pair' if names[0] in BC8186_PAIR_NAMES else 'register'
+                    message = "'{0}' is a {1} {2}, not available on the {3}; assembling with --cpu {3}".format(
+                        names[0], isa.CPU_BC8186, what, cpu)
+            if message is not None:
                 del context.bytes[saved[0]:]
                 (_, context.curraddr, context.currbyte, context.currhalf, nlabels, _) = saved
                 del context.labels[nlabels:]
                 context.startaddr = saved[5]
-                form = lacking[0]
-                diagnostics.append(Diagnostic(lineno, col,
-                    "'{0}' is not available on the {1} (it needs the {2}); assembling with --cpu {1}".format(
-                    form.syntax, cpu, form.cpu)))
+                diagnostics.append(Diagnostic(lineno, col, message))
         if len(context.operand_errors) > noperrors:
             # a defined name failed to resolve: the line emits nothing, the errors are reported at the end
             del context.bytes[saved[0]:]
@@ -379,7 +389,7 @@ def dump_object(fname):
     return 0
 
 def main():
-    parser = argparse.ArgumentParser(description='bc81asmc - an assembler for bc8183 cpu v1.4 (261221)')
+    parser = argparse.ArgumentParser(description='bc81asmc - an assembler for bc8183 and bc8186 cpus v1.5 (261221)')
     parser.add_argument('infile', type=str,
         help='input file name')
     parser.add_argument('--verbose', action='store_true',

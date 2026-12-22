@@ -112,7 +112,9 @@ and keeps the third for a later pair:
   the pair's number, and the register-register form `5F k8 pq` already carries the second pair `q`: the bc8183 ignores
   it and derives the implied pair (`csci` ↔ `dsdi`), but both assemblers write it (`CLC16_R_R` in bc81asmc, the
   `5FA8cd` forms in BASM2), always equal to the implied pair. So the bc8186 can read `q` for every pair: bc64 programs
-  behave the same, and `add esei, csci` or `sub xsxi, dsdi` work. `af` stays rejected (A8).
+  behave the same, and `add esei, csci` or `sub xsxi, dsdi` work. `af` stays rejected (A8). **Experiment A did not do
+  this** (#215, D-9): the register-register form stays bc8183's on both CPUs, and the immediate and one-pair forms are the
+  ones the bc8186 accepts on the new pairs.
 - **`out #r, 0xHH`** has a 3-bit register field, so it could now name `ei`, `xi`, `es` or `xs`; A11 keeps the port
   register to `a`, `ci` or `di`.
 - **Compatibility**: a bc64 program cannot use `2`, `3`, `6` or `7` today (the bc8183 has no register there), so the new
@@ -257,10 +259,10 @@ example).
 |---|---|---|
 | `E0` | `brk` (#8) | kept free: not planned (owner, 2026-12-15) |
 | `E1`, `E2` | `jrx` | bc8183 |
-| `E3` | `mov` (byte or word) between a register and `#[xsxi+o]` (#2) | proposed, experiment A |
-| `E4` | `mov pp, [xsxi+o]`, the frame address (#2) | proposed, experiment A |
-| `E5` | `mov` of a byte or word constant into `#[xsxi+o]` (#2) | proposed, experiment A |
-| `E6` | `mov xsxi, pp` / `mov pp, xsxi` | proposed, experiment A |
+| `E3` | `mov` (byte or word) between a register and `#[xsxi+o]` (#2) | implemented in experiment A (#215), host only |
+| `E4` | `mov pp, [xsxi+o]`, the frame address (#2) | implemented in experiment A (#215), host only |
+| `E5` | `mov` of a byte or word constant into `#[xsxi+o]` (#2) | implemented in experiment A (#215), host only |
+| `E6` | `mov xsxi, pp` / `mov pp, xsxi` | implemented in experiment A (#215), host only |
 | `E7` | signed branches (#6) | **reserved** for signed support (owner, 2026-12-15) |
 | `E8`, `E9`, `EA` | `cpl`, `cpr`, `fil` (#7) | decided (owner, 2026-12-15) |
 | `EB` | — | free |
@@ -271,9 +273,12 @@ example).
 The `5F` groups: `A` and `B` stay; `C` is kept free for a compare (#5, not in bc64+); `D` is **reserved** for signed
 support (`sar`, `sxt`, later signed `mul`/`div`; owner, 2026-12-15); `0`–`9`, `E` and `F` stay free.
 
-Open points for the ISA story: whether loads set `Z`/`N` as `mov` does (stores leave the flags alone); and whether a pair
-offset should be sign-magnitude like `jrx t, reg` (G5). The recommendation is modulo 64 K, because a pair offset is
-usually an ALU result, and the ALU computes two's complement.
+The open points of the ISA story were closed in experiment A (#215, G21): a byte load into `a` sets `Z`/`N` as
+`mov a, #pair` does, and no other load or store, the address form or `E6` changes a flag; a pair offset is modulo 64 K
+(not sign-magnitude like `jrx t, reg`), because a pair offset is usually an ALU result, and the ALU computes two's
+complement; a register offset is zero-extended; constant offsets are sign-magnitude (G5), the short form -127..+127;
+`mov pp, xsxi` takes the same four pairs as `mov xsxi, pp`. The register-register 16-bit form `5F k8 pq` stays
+bc8183's on both CPUs (D-9): reading `q` is left to a later step.
 
 Not proposed:
 
@@ -323,6 +328,87 @@ baseline: run BCC, BCC2 and BCC3 on `texted.b` (362 M instructions) and BLINK on
 executed instructions the emulator already counts, with the code sizes. No profiler is built (owner, 2026-12-15): the
 before/after totals of each change are the measurement. The totals decide which of #2–#7 are promoted and are
 the baseline every later step is compared against. This is step 1 of the CPU phase in [08-roadmap.md](08-roadmap.md).
+The baseline is recorded (#299, [01-emulator.md](../01-emulator.md#performance)) and experiment A (#215) is measured
+against it, below.
+
+### Experiment A results (#215)
+
+Experiment A built the frame instructions as a **host-only prototype** under ABI v2: the ISA, the CPU on `bc64+`,
+`bc81asmc --cpu bc8186` and `bc --obj --cpu bc8186` with templates for the variable loads and stores (`LDVW`, `LDVB`,
+`STVW`, `STVB`); `xsxi` mirrors the stack head ([03-compiler.md](../03-compiler.md#experiment-a-bc---obj---cpu-bc8186-215)).
+`BDOS.SYS`, the libraries and the toolchain programs were built as bc8186 code in a temp folder, and the same three
+workloads as the baseline ran on the normal bc64 discs and on the bc8186 discs. Nothing shipped changed: the ROM,
+`BDOS.SYS` and the discs are as before.
+
+**Conditions.** Measured 2026-12-21 on commit `dda7729` plus the #215 changes (not yet committed), Python 3.14.4, with
+`python3 scripts/measurements/experiment_a.py` (4 jobs, about 23 minutes; `--jobs 1` about 60 minutes), run from a
+tree built with `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`. Guest instructions are the counted
+run loop of the emulator; seconds are the wall time of the session (jobs ran in parallel), so only the instruction counts are
+a result. Configuration bc64 is profile `bc64` with the normal discs; experiment A is profile `bc64+` with the bc8186
+discs.
+
+Guest instructions (the bc64 column reproduces the #299 table):
+
+| Workload | bc64 instructions | Experiment A instructions | Delta | bc64 seconds | Experiment A seconds |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Boot to `A>` | 52,742 | 24,349 | -28,393 (-53.83 %) | 0.2 | 0.1 |
+| `texted.b` compile, BCC | 247,721,574 | 92,619,086 | -155,102,488 (-62.61 %) | 897.3 | 387.5 |
+| `texted.b` compile, BCC2 | 43,615,176 | 19,803,013 | -23,812,163 (-54.60 %) | 158.3 | 75.6 |
+| `texted.b` compile, BCC3 | 77,529,000 | 30,122,984 | -47,406,016 (-61.15 %) | 284.9 | 115.4 |
+| `texted.b` compile, total | 368,865,750 | 142,545,083 | -226,320,667 (-61.36 %) | 1340.5 | 578.5 |
+| `BDOS.SYS` link with BLINK | 42,028,346 | 16,515,619 | -25,512,727 (-60.70 %) | 179.6 | 71.1 |
+
+Linked image sizes:
+
+| Program (linked image) | bc64 bytes | Experiment A bytes | Delta |
+| :--- | ---: | ---: | ---: |
+| `BDOS.SYS` | 15,168 | 13,796 | -1,372 (-9.05 %) |
+| `BCC` | 21,569 | 19,786 | -1,783 (-8.27 %) |
+| `BCC2` | 20,116 | 18,855 | -1,261 (-6.27 %) |
+| `BCC3` | 20,390 | 18,981 | -1,409 (-6.91 %) |
+| `BLINK` | 20,026 | 18,479 | -1,547 (-7.72 %) |
+
+Static counts of the bc8186 generated code (sites, not executed instructions):
+
+| Static count (bc8186 generated code) | Sites |
+| :--- | ---: |
+| frame loads, short form | 3,804 |
+| frame loads, long form | 0 |
+| frame stores, short form | 5,047 |
+| frame stores, long form | 0 |
+| `cal :fhrll8` call sites | 1,024 |
+| `cal :fhroll` call sites | 0 |
+| `LDC` then frame store (constant-store candidates) | 1,552 |
+| `LDCD` then frame store (candidates) | 0 |
+
+Checks the run makes: `TEXTED.TOK`, `TEXTED.IR` and `TEXTED.O` are byte-identical between the two configurations (the
+compiled program is the same; only the instructions differ), the bc8186 `BDOS.PRG` equals the built
+`src/bdos/bdos.prg`, and every session finished its work. All programs linked within their limits and the bc8186
+`BDOS.SYS` fits the loader. The experiment's own e2e tests (recursion, nested arguments, bdio calls, fatal recovery,
+long offsets on `bc64+`) are in `src/tests/test_e2e_bc8186_frame.py`; the bc8186 `BDOS.SYS` cannot boot on `bc64`.
+
+**What the numbers show.** The two template families together (variable loads and stores with the `RT8186` moves)
+cut the guest instructions of the `texted.b` compile by 61.36 % (2.6 times fewer; the page's earlier estimate was
+2-4 times), the `BDOS.SYS` link by 60.70 % and a boot by 53.83 %. Each of the three passes gains 54-63 %. The images
+shrink by 6-9 %. All 8,851 frame accesses of the generated code use the short form, so the long form is not needed
+by these programs (their offsets fit +-127; a larger frame would still need it). 1,024 call sites still move the
+stack head through `fhrll8` and none through `fhroll`.
+
+**Recommendation for M5 (a recommendation, not a decision; M5 stays open).** On the aggregate numbers, **promote the
+frame load and store forms with a short constant offset (`E3`) and `mov xsxi, pp` (`E6`)**, the forms the templates
+use: they give a 61 % cut of guest instructions on the largest workload and a 6-9 % smaller image with no change in
+the IR or the output of the compilers. Two limits of that claim:
+
+- The measurement is the aggregate of the whole template set and the `RT8186` moves. It does not split the gain between
+  loads, stores and the moves, and it is a prototype under ABI v2 built on the host.
+- **Not measured**, so no recommendation either way from this experiment: the constant stores (`E5`; 1,552
+  `LDC`-then-store sites are only an upper bound of where a template could use them), the address form (`E4`), the
+  register and pair offsets, the long offset in compiled code (0 sites), `esei` in compiled code, and the share of
+  the prologues and epilogues. For ABI v3 (`ent`/`lev`) the only proxy is the 1,024 `fhrll8` sites; the cost of
+  those moves was not measured separately. Whether ABI v3 pays has to be measured on the promoted forms first.
+
+The numbers do not decide the encodings of the unmeasured forms: they stay in the ISA and the CPU as built (with
+tests) and BASM and BCC3 (#300, #301) can take the forms that the templates use first.
 
 ## Memory: BC128
 

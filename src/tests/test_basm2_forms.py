@@ -15,6 +15,8 @@ import bc818x_isa as isa
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bcc64", "basm2.b")
 WIDTH = 10
 MV_LAYOUT = "1cq1a00"
+# BASM2 is a bc8183 tool (BASM is #300): its table covers the bc8183 forms, the first part of FORMS.
+BC8183_FORMS = tuple(form for form in isa.FORMS if form.cpu == isa.CPU_BC8183)
 
 
 def code(operand, shift):
@@ -83,15 +85,15 @@ def table():
 class Basm2FormsTests(unittest.TestCase):
     def test_every_form_has_its_layout_at_its_id(self):
         found = table()
-        for index, form in enumerate(isa.FORMS):
+        for index, form in enumerate(BC8183_FORMS):
             with self.subTest(form=form.key):
                 self.assertEqual(expected_layout(form), found[index * WIDTH:(index + 1) * WIDTH].rstrip())
 
     def test_mv_follows_the_forms_and_every_entry_fits(self):
         found = table()
-        self.assertEqual((len(isa.FORMS) + 1) * WIDTH, len(found))
-        self.assertEqual(MV_LAYOUT, found[len(isa.FORMS) * WIDTH:].rstrip())
-        for form in isa.FORMS:
+        self.assertEqual((len(BC8183_FORMS) + 1) * WIDTH, len(found))
+        self.assertEqual(MV_LAYOUT, found[len(BC8183_FORMS) * WIDTH:].rstrip())
+        for form in BC8183_FORMS:
             self.assertLessEqual(len(expected_layout(form)), WIDTH, form.key)
 
 

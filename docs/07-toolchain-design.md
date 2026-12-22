@@ -1081,7 +1081,7 @@ phase 3.1 (steps 48g-48j) and are listed with their estimates on BLINK's own cod
 | 48j | #214 | short variable access through runtime entries with the offset built in (3 B instead of 5) | -12 % |
 | | | **together** | **-30 to -35 % of the generated code** |
 
-#215 (a 2-byte frame-relative load and store) is an idea for a next-generation CPU and is only recorded. #17 (48b)
+#215 (a frame-relative load and store, 3 or 4 bytes for a byte or word `mov` with a constant, register or pair offset) was tried as experiment A on the host (2026-12-21, bc8186 `bc --obj --cpu bc8186`; the results are in [analysis/01-machine.md](analysis/01-machine.md#experiment-a-results-215)): it is not part of the shipped toolchain. #17 (48b)
 stays the decision on an inline register code model; #214 is the runtime-call answer to its size question. Byte
 constants for byte stores are not done (owner decision).
 
@@ -1127,3 +1127,10 @@ All on the `bc64` branch at `c433c1e`, 2026-11-09, from `src/`:
   D6 difference method); the guest instructions come from the counted run loop, the seconds are the wall time of the
   session. A session that did not finish its work gives no number. The recorded table is in
   [01-emulator.md](01-emulator.md#performance).
+- **Experiment A (#215):** `scripts/measurements/experiment_a.py` (run from a built tree, `--jobs N`, default 4) builds
+  `BDOS.SYS`, the libraries and the toolchain programs as bc8186 code in a temp folder (`src/tests/bc8186_build_lib.py`),
+  runs the three `baseline.py` workloads on the normal bc64 discs and on the bc8186 discs under `--machine bc64+`, and
+  prints the workload table, the linked sizes and the static counts of the frame forms. It takes about 23 minutes with
+  4 jobs and about 60 minutes with 1. It checks that `TEXTED.TOK`, `TEXTED.IR` and `TEXTED.O` are byte-identical
+  between the two configurations and that the bc8186 `BDOS.PRG` equals `src/bdos/bdos.prg`. The recorded tables are in
+  [analysis/01-machine.md](analysis/01-machine.md#experiment-a-results-215).

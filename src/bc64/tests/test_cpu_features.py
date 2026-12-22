@@ -70,10 +70,12 @@ class RealTableTests(unittest.TestCase):
 
     def test_no_guard_is_installed_when_no_form_is_lacking(self):
         # D-4: decode is exactly today's, with no wrapper in the dispatch table.
+        # The bc8183 lacks the bc8186 frame forms, which stop in op_EXT without a wrapper.
         for name in (BC8183, BC8186):
             with self.subTest(cpu=name):
                 cpu = make_cpu([0xf0], cpu=name)
-                self.assertEqual(cpu.lacking_forms, ())
+                if name == BC8186:
+                    self.assertEqual(cpu.lacking_forms, ())
                 for nibble, opname in bc818x_isa.OPCODE_NAMES.items():
                     self.assertEqual(cpu.instructions[nibble], getattr(cpu, 'op_' + opname))
 

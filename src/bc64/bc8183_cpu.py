@@ -1,5 +1,7 @@
 import sys
 import bc818x_isa
+# 8183 cpu version 1.4 (20261221): bc8186 registers, pairs and frame instructions; a bc8183 stops cleanly on a
+# bc8186 register or pair (#215)
 # 8183 cpu version 1.3 (20261221): CPU feature sets and the form guard, clean stop on an unknown 5F code (#299)
 def hi(b):
     return (b >> 4) & 0xf
@@ -24,6 +26,25 @@ class Register:
 
     def inc(self, val):
         self.set(self.val + val)
+
+
+class ForeignRegisterError(Exception):
+    """A pair number that this CPU does not have (raised on the miss path of `get_addr`, #215)."""
+
+    def __init__(self, kind, name, cpu, index=False):
+        super().__init__(kind, name, cpu, index)
+        self.kind = kind
+        self.name = name
+        self.cpu = cpu
+        self.index = index      # named by its index register's number (a pair field 2 or 3 for bc8186)
+
+
+class FrameOperandError(Exception):
+    """A bc8186 frame instruction names a register, pair or nibble it does not accept (#215)."""
+
+    def __init__(self, byte):
+        super().__init__(byte)
+        self.byte = byte
 
 
 class FlagsRegister(Register):
@@ -86,6 +107,10 @@ class Bc8183:
     SI = bc818x_isa.REG_SI
     SS = bc818x_isa.REG_SS
     PC = bc818x_isa.REG_PC
+    EI = bc818x_isa.REG_EI
+    XI = bc818x_isa.REG_XI
+    ES = bc818x_isa.REG_ES
+    XS = bc818x_isa.REG_XS
 
     CLC_ADD = bc818x_isa.ALU_ADD
     CLC_SUB = bc818x_isa.ALU_SUB
@@ -132,6 +157,7 @@ class Bc8183:
         self.forms = tuple(forms)
         self.lacking_forms = bc818x_isa.forms_unavailable_on(cpu, self.forms)
         self.create_registers(membus.size - 1 if stack_top is None else stack_top)
+        self.create_register_tables()
         self.create_instructions()
         self.install_feature_guard()
         self.create_arithmetic_and_logical_unit()
@@ -294,9 +320,23 @@ class Bc8183:
             hi = self.a.get()
             lo = self.f.get()
         else:
-            return None
+            return self.get_addr_miss(regno)
         addr = (hi << 8) | lo
         return addr
+
+    def get_addr_miss(self, regno):
+        """`get_addr` for a number that is not a bc8183 pair (the miss path, #215).
+
+        A pair of this CPU beyond the bc8183's (bc8186: `esei`, `xsxi`) gives its address; a pair
+        of a later CPU raises ForeignRegisterError (the clean stop of `run_next_opcode`); any other
+        number gives None, as before."""
+        pair = self.extra_address_pairs.get(regno)
+        if pair is not None:
+            return (pair[0].get() << 8) | pair[1].get()
+        foreign = self.foreign_pairs.get(regno)
+        if foreign is not None:
+            raise ForeignRegisterError('pair', *foreign)
+        return None
 
     def set_flags(self, regno, val=None):
         # Z/N describe the stored (8-bit) value; C/O use the raw val (#54).
@@ -547,8 +587,8 @@ class Bc8183:
         else:
             regno1 = hi(self.nextbyte)
             port = lo(self.nextbyte)
-        inbyte = self.iobus.read_byte(port)
-        self.regs[regno1].set(inbyte)
+        reg = self.regs[regno1]     # before the port read: a bc8183 stops on a bc8186 register (#215)
+        reg.set(self.iobus.read_byte(port))
         self.inc_pc(1)
 
     def op_OUT(self):
@@ -570,6 +610,15 @@ class Bc8183:
     def op_EXT(self):
         opcode = lo(self.nextbyte)
         if opcode not in bc818x_isa.EXT_SUBOPS:
+            # The bc8186 frame instructions run here, off the jrx path (D-4); a bc8183 has none.
+            frame = self.frame_ops.get(opcode)
+            if frame is not None:
+                self.run_frame(frame, opcode)
+                return
+            # A bc8186 sub-opcode on a CPU that lacks it gets the #299 message (D-4: no wrapper
+            # on EXT, the check runs only on this miss path).
+            if self.lacking_forms and self.feature_stop():
+                return
             mesg = 'EXT at {0:04x}: unknown sub-opcode 0x{1:x}, CPU stopped'.format(self.pc.get(), opcode)
             print(mesg, file=sys.stderr)
             self.print_debug(mesg)
@@ -605,6 +654,133 @@ class Bc8183:
             self.pc.set(addr)
             self.inc_pc(0)
 
+    def run_frame(self, frame, subop):
+        """Run the frame instruction at PC; a rejected operand stops the CPU cleanly (PC kept)."""
+        start = self.pc.get()
+        try:
+            frame(start)
+        except FrameOperandError as error:
+            mesg = 'EXT at {0:04x}: frame sub-opcode 0x{1:x} does not accept the operand byte {2:02x}, ' \
+                   'CPU stopped'.format(start, subop, error.byte)
+            print(mesg, file=sys.stderr)
+            self.print_debug(mesg)
+            self.kill = True
+
+    def frame_address(self, kind, at):
+        """The address xsxi + offset (mod 64 K) of a frame form whose offset of kind `kind` starts at
+        `at`, and the address after the offset bytes."""
+        read = self.membus.read_byte
+        if kind == bc818x_isa.FRAME_OFFSET_SHORT:
+            byte = read(at & 0xffff)
+            offset = -(byte & 0x7f) if byte & 0x80 else byte
+            after = at + 1
+        elif kind == bc818x_isa.FRAME_OFFSET_LONG:
+            word = (read(at & 0xffff) << 8) | read((at + 1) & 0xffff)
+            offset = -(word & 0x7fff) if word & 0x8000 else word
+            after = at + 2
+        else:
+            byte = read(at & 0xffff)
+            if lo(byte):
+                raise FrameOperandError(byte)
+            if kind == bc818x_isa.FRAME_OFFSET_REG:
+                reg = self.frame_registers.get(hi(byte))
+                if reg is None:
+                    raise FrameOperandError(byte)
+                offset = reg.get()
+            else:
+                pair = self.frame_pairs.get(hi(byte))
+                if pair is None:
+                    raise FrameOperandError(byte)
+                offset = (pair[0].get() << 8) | pair[1].get()
+            after = at + 1
+        base = (self.xs.get() << 8) | self.xi.get()
+        return (base + offset) & 0xffff, after
+
+    def frame_end(self, after):
+        self.pc.set(after & 0xffff)
+        self.inc_pc(0)
+
+    def frame_mov(self, start):
+        """E3 rm [offset]: mov r|pp, #[xsxi+o] and mov #[xsxi+o], r|pp (big-endian words, G6)."""
+        byte = self.membus.read_byte((start + 1) & 0xffff)
+        number = hi(byte)
+        mode = lo(byte)
+        if mode & bc818x_isa.FRAME_WORD:
+            pair = self.frame_pairs.get(number)
+            if pair is None:
+                raise FrameOperandError(byte)
+        else:
+            reg = self.frame_registers.get(number)
+            if reg is None:
+                raise FrameOperandError(byte)
+        addr, after = self.frame_address(mode & bc818x_isa.FRAME_OFFSET_KIND_MASK, start + 2)
+        mem = self.membus
+        if mode & bc818x_isa.FRAME_WORD:
+            if mode & bc818x_isa.FRAME_STORE:
+                mem.write_byte(addr, pair[0].get())
+                mem.write_byte((addr + 1) & 0xffff, pair[1].get())
+            else:
+                pair[0].set(mem.read_byte(addr))
+                pair[1].set(mem.read_byte((addr + 1) & 0xffff))
+        elif mode & bc818x_isa.FRAME_STORE:
+            mem.write_byte(addr, reg.get())
+        else:
+            reg.set(mem.read_byte(addr))
+            self.set_flags(number)      # Z/N only for a load into A, like mov a, #pair (D-5)
+        self.frame_end(after)
+
+    def frame_addr(self, start):
+        """E4 pk [offset]: mov pp, [xsxi+o], the address itself (no memory access, no flags)."""
+        byte = self.membus.read_byte((start + 1) & 0xffff)
+        pair = self.frame_pairs.get(hi(byte))
+        kind = lo(byte)
+        if pair is None or kind > bc818x_isa.FRAME_OFFSET_KIND_MASK:
+            raise FrameOperandError(byte)
+        addr, after = self.frame_address(kind, start + 2)
+        pair[0].set(addr >> 8)
+        pair[1].set(addr & 0xff)
+        self.frame_end(after)
+
+    def frame_const(self, start):
+        """E5 wk [offset] ii|hh ll: mov #[xsxi+o], 0xHH|0xHHHH (no flags)."""
+        byte = self.membus.read_byte((start + 1) & 0xffff)
+        width = hi(byte)
+        kind = lo(byte)
+        if width not in (0, bc818x_isa.FRAME_CONST_WORD) or kind > bc818x_isa.FRAME_OFFSET_KIND_MASK:
+            raise FrameOperandError(byte)
+        addr, after = self.frame_address(kind, start + 2)
+        mem = self.membus
+        if width == bc818x_isa.FRAME_CONST_WORD:
+            # Both constant bytes are read before the first write, which may hit the operand itself.
+            high = mem.read_byte(after & 0xffff)
+            low = mem.read_byte((after + 1) & 0xffff)
+            mem.write_byte(addr, high)
+            mem.write_byte((addr + 1) & 0xffff, low)
+            after += 2
+        else:
+            mem.write_byte(addr, mem.read_byte(after & 0xffff))
+            after += 1
+        self.frame_end(after)
+
+    def frame_xsxi(self, start):
+        """E6 dp: mov xsxi, pp (d = 0) and mov pp, xsxi (d = 1); no flags."""
+        byte = self.membus.read_byte((start + 1) & 0xffff)
+        pair = self.xsxi_pairs.get(lo(byte))
+        direction = hi(byte)
+        if pair is None:
+            raise FrameOperandError(byte)
+        if direction == bc818x_isa.FRAME_XSXI_SET:
+            high, low = pair[0].get(), pair[1].get()
+            self.xs.set(high)
+            self.xi.set(low)
+        elif direction == bc818x_isa.FRAME_XSXI_GET:
+            high, low = self.xs.get(), self.xi.get()
+            pair[0].set(high)
+            pair[1].set(low)
+        else:
+            raise FrameOperandError(byte)
+        self.frame_end(start + 2)
+
     def create_instructions(self):
         self.instructions = {
             nibble: getattr(self, 'op_' + name)
@@ -617,20 +793,36 @@ class Bc8183:
         With no lacking form (every real table today) nothing is installed, so decode costs
         exactly what it did before (D-4). Otherwise only the opcodes whose first byte can start
         a lacking form are wrapped: before such an instruction runs, its bytes are matched
-        against the table and a lacking form stops the CPU instead of running."""
-        if not self.lacking_forms:
+        against the table and a lacking form stops the CPU instead of running.
+
+        A lacking form on an EXT sub-opcode that `op_EXT` does not execute (the bc8186 frame
+        forms on a bc8183, #215) needs no wrapper: it reaches the unknown-sub-opcode branch,
+        which stops it with the same message. So the shipped table installs no wrapper and the
+        bc8183's valid path costs nothing (D-4)."""
+        self.guard_length = max((form.length for form in self.forms), default=0)
+        guarded = [form for form in self.lacking_forms if not self.stops_in_ext(form)]
+        if not guarded:
             return
         starts = set()
-        for form in self.lacking_forms:
+        for form in guarded:
             byte0 = [(index, mask, value) for index, mask, value in form.fixed if index < 2]
             for byte in range(0x100):
                 if all(((byte & 0xf) if index else (byte >> 4)) & mask == value
                        for index, mask, value in byte0):
                     starts.add(byte)
         self.guard_starts = frozenset(starts)
-        self.guard_length = max(form.length for form in self.forms)
         for nibble in {hi(byte) for byte in starts}:
             self.instructions[nibble] = self.guarded(self.instructions[nibble])
+
+    @staticmethod
+    def stops_in_ext(form):
+        """True when `form` is an EXT form whose fixed sub-opcode `op_EXT` does not execute."""
+        if form.opcode != bc818x_isa.OP_EXT:
+            return False
+        for index, mask, value in form.fixed:
+            if index == 1 and mask == 0xf:
+                return value not in bc818x_isa.EXT_SUBOPS
+        return False
 
     def guarded(self, instruction):
         def run_guarded():
@@ -679,6 +871,66 @@ class Bc8183:
             Bc8183.SS: self.ss,
             Bc8183.PC: self.pc
         }
+        if bc818x_isa.CPU_BC8186 in bc818x_isa.cpu_features(self.cpu_name):
+            # bc8186 (#215): ES:EI general purpose, XS:XI the frame pointer; reset 0.
+            self.ei = Register(0xff)
+            self.xi = Register(0xff)
+            self.es = Register(0xff)
+            self.xs = Register(0xff)
+            self.regs[Bc8183.EI] = self.ei
+            self.regs[Bc8183.XI] = self.xi
+            self.regs[Bc8183.ES] = self.es
+            self.regs[Bc8183.XS] = self.xs
+
+    def create_register_tables(self):
+        """The tables of the miss paths (#215): never consulted by a bc8183 instruction that runs.
+
+        `extra_address_pairs`: register number -> (high, low) Register of a pair this CPU has beyond
+        the bc8183's (either register selects the pair, like `get_addr`). `foreign_registers` and
+        `foreign_pairs`: number -> (name, CPU[, index]) of a register or pair only a later CPU
+        has; meeting one stops the CPU cleanly. A pair is listed by either of its numbers, as either
+        selects it on the CPU that has it; `index` is True for the index register's number. `frame_ops`, `frame_registers`, `frame_pairs`, `xsxi_pairs`: the
+        bc8186 frame instructions and the operands they accept (empty on a bc8183)."""
+        own_registers = bc818x_isa.registers_of(self.cpu_name)
+        own_pairs = bc818x_isa.pairs_of(self.cpu_name)
+        self.foreign_registers = {}
+        self.foreign_pairs = {}
+        for cpu in bc818x_isa.CPU_NAMES:
+            for name, number in bc818x_isa.CPU_REGISTERS[cpu].items():
+                if name not in own_registers:
+                    self.foreign_registers[number] = (name, cpu)
+            for name, numbers in bc818x_isa.CPU_PAIRS[cpu].items():
+                if name not in own_pairs:
+                    # Either register's number selects the pair on the CPU that has it (`cal esei`
+                    # may be A0 20 or A0 60), so both stop. A not-taken JMP with the index number
+                    # still falls through (`foreign_register_stop`; test_cpu_control pins it).
+                    self.foreign_pairs[numbers[0]] = (name, cpu)
+                    self.foreign_pairs[numbers[1]] = (name, cpu, True)
+        self.extra_address_pairs = {}
+        for name, numbers in own_pairs.items():
+            if name not in bc818x_isa.PAIRS:
+                pair = (self.regs[numbers[0]], self.regs[numbers[1]])
+                for number in numbers:
+                    self.extra_address_pairs[number] = pair
+        self.frame_ops = {}
+        self.frame_registers = {}
+        self.frame_pairs = {}
+        self.xsxi_pairs = {}
+        if bc818x_isa.CPU_BC8186 in bc818x_isa.cpu_features(self.cpu_name):
+            self.frame_ops = {
+                bc818x_isa.EXT_FRAME_MOV: self.frame_mov,
+                bc818x_isa.EXT_FRAME_ADDR: self.frame_addr,
+                bc818x_isa.EXT_FRAME_CONST: self.frame_const,
+                bc818x_isa.EXT_FRAME_XSXI: self.frame_xsxi,
+            }
+            self.frame_registers = {own_registers[name]: self.regs[own_registers[name]]
+                                    for name in bc818x_isa.FRAME_REGISTER_NAMES}
+            self.frame_pairs = self.pair_table(own_pairs, bc818x_isa.FRAME_PAIR_NAMES)
+            self.xsxi_pairs = self.pair_table(own_pairs, bc818x_isa.FRAME_XSXI_PAIR_NAMES)
+
+    def pair_table(self, pairs, names):
+        """Pair number (its segment register) -> (high, low) Register, for the pairs `names`."""
+        return {pairs[name][0]: (self.regs[pairs[name][0]], self.regs[pairs[name][1]]) for name in names}
 
     def alu_add(self, arg1, arg2):
         val = arg1 + arg2
@@ -773,7 +1025,19 @@ class Bc8183:
             r2 = Bc8183.DI
         elif reg == Bc8183.A:
             r2 = Bc8183.F
-        
+        elif reg == Bc8183.ES:
+            r2 = Bc8183.EI
+        elif reg == Bc8183.XS:
+            r2 = Bc8183.XI
+        else:
+            # The miss path (#215): a bc8186 pair named by its index number (2 = esei, 3 = xsxi), which
+            # `get_addr_miss` already read. A bc8183 never gets here: its read stopped on the number.
+            hi_reg, lo_reg = self.extra_address_pairs[reg]
+            hi_reg.set((val & 0xff00) >> 8)
+            lo_reg.set(val & 0xff)
+            self.set_flags16(val, carry, overflow)
+            return
+
         self.regs[reg].set((val & 0xff00) >> 8)
         self.regs[r2].set(val & 0xff)
         self.set_flags16(val, carry, overflow)
@@ -801,18 +1065,19 @@ class Bc8183:
         self.f.set_flag(FlagsRegister.OVERFLOW, 1)
 
     def alu_div16(self, reg, arg, reg2):
+        # The destination is read first, so a pair the CPU lacks stops it even for a zero divisor.
+        val = self.alu_getval16(reg)
         if arg == 0:
             self.alu_zero_divisor16()
             return
-        val = self.alu_getval16(reg)
         val //= arg
         self.alu_setval16(reg, val, 0, 0)
 
     def alu_mod16(self, reg, arg, reg2):
+        val = self.alu_getval16(reg)
         if arg == 0:
             self.alu_zero_divisor16()
             return
-        val = self.alu_getval16(reg)
         val %= arg
         self.alu_setval16(reg, val, 0, 0)
 
@@ -956,14 +1221,80 @@ class Bc8183:
         instruction = self.instructions[opcode]
         try:
             instruction()
-        except Exception:
-            mesg = 'exception at {0:04x}'.format(self.pc.get())
-            print(mesg)
-            self.print_debug(mesg)
-            self.print_cpu_stack()
-            raise
+        except Exception as error:
+            # The miss path only: a valid instruction never gets here (D-10, no per-instruction work).
+            if not self.foreign_register_stop(opcode, error):
+                mesg = 'exception at {0:04x}'.format(self.pc.get())
+                print(mesg)
+                self.print_debug(mesg)
+                self.print_cpu_stack()
+                raise
         if self.debug:
             self.print_context()
+
+    def foreign_register_stop(self, nibble, error):
+        """Stop cleanly when the instruction (opcode nibble `nibble`) names a register or pair that
+        only a later CPU has (#215, D-10). Returns False for any other exception.
+
+        A register is a miss of `self.regs` (KeyError raised in this module), a pair (by either of its
+        numbers) a miss of `get_addr` (ForeignRegisterError). A JMP that is not taken and names a pair
+        by its index register's number is no stop: a bc8183 program may hold 2 or 3 in the field of a
+        jump it never takes (test_cpu_control), so the JMP falls through as before #215. PC goes back on the instruction: each handler meets the
+        register at a fixed number of bytes past its start, before it changes any state, except POP,
+        which has moved SS:SI by then: the stop puts it back. So the stop changes nothing but PC
+        (back on the instruction) and `kill`."""
+        pc = self.pc.get()
+        if isinstance(error, ForeignRegisterError):
+            if error.index and nibble == bc818x_isa.OP_JMP and not self.jmp_taken(pc - 1):
+                self.inc_pc(1)          # PC is on the pair byte (6t pp): finish the not-taken jump
+                return True
+            kind, name, cpu = error.kind, error.name, error.cpu
+        elif isinstance(error, KeyError) and len(error.args) == 1 \
+                and error.args[0] in self.foreign_registers and self.raised_here(error):
+            kind = 'register'
+            name, cpu = self.foreign_registers[error.args[0]]
+        else:
+            return False
+        if nibble == bc818x_isa.OP_PSH or nibble == bc818x_isa.OP_POP:
+            back = 0
+        elif nibble == bc818x_isa.OP_MOV_REG_MEM or nibble == bc818x_isa.OP_MOV_MEM_REG:
+            back = 2
+        elif nibble == bc818x_isa.OP_CLC and kind == 'pair':
+            # 5F kk p0 (3 bytes) meets the pair at its end, 5F kk p0 hh ll (5) after the word.
+            # In the 5-byte form the byte 3 back is the pair byte (high nibble 2, 3, 6 or 7), never 5F.
+            back = 3 if self.membus.read_byte((pc - 3) & 0xffff) == bc818x_isa.OP_CLC << 4 | bc818x_isa.CLC_EXT \
+                else 5
+        else:
+            back = 1
+        start = (pc - back) & 0xffff
+        if nibble == bc818x_isa.OP_POP:
+            addr = self.get_addr(Bc8183.SI) - 2
+            self.si.set(addr & 0xff)
+            self.ss.set((addr & 0xff00) >> 8)
+        mesg = '{0} at {1:04x} names the {2} {3} {4}; {5} CPU stopped'.format(
+            bc818x_isa.OPCODE_NAMES[nibble].split('_')[0], start, cpu, kind, name, self.cpu_name)
+        print(mesg, file=sys.stderr)
+        self.print_debug(mesg)
+        self.pc.set(start)
+        self.inc_pc(0)
+        self.kill = True
+        return True
+
+    def jmp_taken(self, at):
+        """True when the JMP at `at` jumps on the current flags (the test of `op_JMP`)."""
+        opcode = lo(self.membus.read_byte(at & 0xffff))
+        test = self.f.get_flag(opcode & bc818x_isa.COND_FLAG_MASK)
+        if opcode & bc818x_isa.COND_NEGATE == bc818x_isa.COND_NEGATE:
+            test = not test
+        return test
+
+    @staticmethod
+    def raised_here(error):
+        """True when the innermost frame of `error` is code of this module."""
+        tb = error.__traceback__
+        while tb.tb_next is not None:
+            tb = tb.tb_next
+        return tb.tb_frame.f_code.co_filename == __file__
 
     def filelog(self, messages):
         with open('cpudebug.log', 'a') as fhandle:
