@@ -150,13 +150,20 @@
       "reason": "verification cap: round 4 (owner-authorised over the 3-round cap) reported 3 minor CODE findings; fixed and gated (unit + story modules green, guard PASS) but not re-reviewed"
     },
     "finalize": {
-      "status": "in_progress",
-      "pr_urls": [],
+      "status": "done",
+      "pr_urls": [
+        {
+          "repo": "bc16",
+          "pr_url": "https://github.com/bcichonski/bc16/pull/314",
+          "pr_pending": false
+        }
+      ],
       "mode": "bail-out"
     },
     "pr_monitor": {
-      "status": "pending",
-      "repos": {}
+      "status": "skipped",
+      "repos": {},
+      "reason": "bail-out draft PR (not monitored per finalize step 8)"
     }
   },
   "github": {
