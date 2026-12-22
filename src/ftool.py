@@ -1,4 +1,3 @@
-from sys import argv
 from bc64 import bc64_env
 from bc64 import bc64_io
 import sys
@@ -32,7 +31,7 @@ def btap2bin(finname,foutname):
     env.close_file(finHandle)
     env.close_file(foutHandle)
 
-def checkargs(no):
+def checkargs(no, argv):
     lenargv=len(argv)-1
     if lenargv < no:
         env.log("not enough arguments, {} found where it should be at least {}".format(lenargv, no))
@@ -135,39 +134,43 @@ def exporttext(fdisc, name, ftext, options):
         print('exporttext: error: {}'.format(e), file=sys.stderr)
         sys.exit(1)
 
-def main():
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv
+
     env.log("ftool v1.0")
 
-    checkargs(1)
+    checkargs(1, argv)
     command=argv[1]
 
     if command=="btap2bin":
-        checkargs(3)
+        checkargs(3, argv)
         btap2bin(argv[2],argv[3])
     elif command=='createbdd':
-        checkargs(2)
+        checkargs(2, argv)
         createbdd(argv[2])
     elif command=='dumpsector':
-        checkargs(4)
+        checkargs(4, argv)
         dumpsector(argv[2], int(argv[3]), int(argv[4]), int(argv[5]))
     elif command=='exportsector':
-        checkargs(4)
+        checkargs(4, argv)
         exportsector(argv[2], argv[3], int(argv[4]), int(argv[5]))
     elif command=='importsector':
-        checkargs(5)
+        checkargs(5, argv)
         importsector(argv[2], argv[3], int(argv[4]), int(argv[5]))
     elif command=='mkdisc':
-        checkargs(3)
+        checkargs(3, argv)
         mkdisc(argv[2], argv[3])
     elif command=='importtext':
-        checkargs(4)
+        checkargs(4, argv)
         importtext(argv[2], argv[3], argv[4])
     elif command=='exporttext':
-        checkargs(4)
+        checkargs(4, argv)
         exporttext(argv[2], argv[3], argv[4], argv[5:])
     else:
         env.log('Unknown command: {}'.format(command))
 
     env.log('Done')
 
-main()
+if __name__ == '__main__':
+    main()

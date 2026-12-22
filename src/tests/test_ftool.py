@@ -1,5 +1,6 @@
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,23 +11,7 @@ from bc64 import bc64_env
 from bc64 import bc64_io
 
 
-def _import_ftool():
-    # ftool.py is a script: it has no __main__ guard, so importing it runs main()
-    # with whatever argv it sees, and main() logs through a debug Environment.
-    # Import it with a harmless unknown command and with Environment.log muted,
-    # then restore sys.argv. ftool binds `argv` at import time (`from sys import argv`),
-    # so tests that call main() replace ftool.argv explicitly.
-    saved_argv = sys.argv
-    sys.argv = ['ftool.py', 'noop']
-    try:
-        with mock.patch.object(bc64_env.Environment, 'log'):
-            import ftool
-    finally:
-        sys.argv = saved_argv
-    return ftool
-
-
-ftool = _import_ftool()
+import ftool
 
 SECTOR_SIZE = bc64_io.FloppyDriveV1.SECTOR_SIZE  # 128
 SECTORS = bc64_io.FloppyDriveV1.SECTORS          # 16 per track
@@ -59,9 +44,6 @@ class FtoolTestCase(unittest.TestCase):
         original_env = ftool.env
         self.addCleanup(setattr, ftool, 'env', original_env)
         ftool.env = bc64_env.Environment(debug=False)
-
-        original_argv = ftool.argv
-        self.addCleanup(setattr, ftool, 'argv', original_argv)
 
     def path(self, name):
         return os.path.join(self.dir, name)
@@ -188,27 +170,24 @@ class SectorTests(FtoolTestCase):
 class MainTests(FtoolTestCase):
     def test_createbdd_command_dispatches_to_createbdd(self):
         path = self.path('via_main.bdd')
-        ftool.argv = ['ftool.py', 'createbdd', path]
 
-        ftool.main()
+        ftool.main(['ftool.py', 'createbdd', path])
 
         self.assertEqual(len(self.read_file('via_main.bdd')), IMAGE_SIZE)
 
     def test_missing_arguments_exit_with_status_1(self):
-        ftool.argv = ['ftool.py', 'btap2bin']
 
         with self.assertRaises(SystemExit) as cm:
-            ftool.main()
+            ftool.main(['ftool.py', 'btap2bin'])
 
         self.assertEqual(cm.exception.code, 1)
 
     def test_unknown_command_is_reported(self):
         ftool.env = bc64_env.Environment(debug=True)
-        ftool.argv = ['ftool.py', 'frobnicate']
 
         out = io.StringIO()
         with redirect_stdout(out):
-            ftool.main()
+            ftool.main(['ftool.py', 'frobnicate'])
 
         self.assertIn('Unknown command: frobnicate', out.getvalue())
 
@@ -744,9 +723,8 @@ class MkdiscRoleTests(MkdiscTestCase):
 class MkdiscMainTests(MkdiscTestCase):
     def test_mkdisc_command_writes_image(self):
         self.write_manifest()
-        ftool.argv = ['ftool.py', 'mkdisc', self.path('disc.manifest'), self.path('via_main.bdd')]
 
-        ftool.main()
+        ftool.main(['ftool.py', 'mkdisc', self.path('disc.manifest'), self.path('via_main.bdd')])
 
         image = self.read_file('via_main.bdd')
         self.assertEqual(len(image), IMAGE_SIZE)
@@ -756,11 +734,10 @@ class MkdiscMainTests(MkdiscTestCase):
         self.write_file('sys.sector', bytes(161 * SECTOR_SIZE))
         self.write_manifest()
         out = self.path('via_main.bdd')
-        ftool.argv = ['ftool.py', 'mkdisc', self.path('disc.manifest'), out]
 
         err = io.StringIO()
         with redirect_stderr(err), self.assertRaises(SystemExit) as cm:
-            ftool.main()
+            ftool.main(['ftool.py', 'mkdisc', self.path('disc.manifest'), out])
 
         self.assertEqual(cm.exception.code, 1)
         self.assertIn('disc.manifest:3', err.getvalue())
@@ -770,10 +747,48 @@ class MkdiscMainTests(MkdiscTestCase):
     def test_mkdisc_missing_arguments_exit_with_status_1(self):
         for args in ([], [self.path('disc.manifest')]):
             with self.subTest(args=args):
-                ftool.argv = ['ftool.py', 'mkdisc'] + args
                 with self.assertRaises(SystemExit) as cm:
-                    ftool.main()
+                    ftool.main(['ftool.py', 'mkdisc'] + args)
                 self.assertEqual(cm.exception.code, 1)
+
+
+class ImportAndEntryPointTests(FtoolTestCase):
+    def run_python(self, *args):
+        return subprocess.run([sys.executable] + list(args), cwd=os.path.dirname(os.path.abspath(ftool.__file__)),
+                              capture_output=True, text=True)
+
+    def test_import_has_no_side_effects_whatever_argv_names(self):
+        path = self.path('imported.bdd')
+        code = 'import sys; sys.argv = ["ftool.py", "createbdd", sys.argv[1]]; import ftool'
+
+        result = self.run_python('-c', code, path)
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, '')
+        self.assertEqual(result.stderr, '')
+        self.assertFalse(os.path.exists(path))
+
+    def test_main_without_argument_reads_sys_argv_at_call_time(self):
+        path = self.path('from_sys_argv.bdd')
+
+        with mock.patch.object(sys, 'argv', ['ftool.py', 'createbdd', path]):
+            ftool.main()
+
+        self.assertEqual(len(self.read_file('from_sys_argv.bdd')), IMAGE_SIZE)
+
+    def test_script_execution_dispatches_the_command(self):
+        path = self.path('script.bdd')
+
+        result = self.run_python(ftool.__file__, 'createbdd', path)
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(os.path.getsize(path), IMAGE_SIZE)
+
+    def test_script_execution_with_missing_arguments_exits_1(self):
+        result = self.run_python(ftool.__file__, 'btap2bin')
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('not enough arguments', result.stdout)
 
 
 if __name__ == '__main__':

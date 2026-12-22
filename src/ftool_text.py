@@ -16,7 +16,7 @@ ASCII only, at most 80 bytes; at most 6553 lines; an existing name is never over
 Everything is validated before anything is written: on any error `TextError` is raised and
 the disc (import) or host file (export) is neither created nor modified.
 
-This module has no side effects on import (ftool.py does, it runs main()).
+This module has no side effects on import.
 """
 
 import os
