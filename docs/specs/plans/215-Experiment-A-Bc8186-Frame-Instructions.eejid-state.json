@@ -195,6 +195,8 @@
     "Round 1 Codex finding CODE T4 (byte identity not proven by the gate log) answered by a gate: 102 build outputs identical to a git-archive dda7729 build; not sent to rework.",
     "Round 3 (max): Codex 3 CODE findings, all CONFIRMED by Claude cross-check. Plan: rework them, rerun deterministic gates, no 4th review; finalize as bail-out draft PR flagged for owner review.",
     "Known open defect after r3 rework (found by T2 agent, not reviewed): on bc8186 the 16-bit register-register ALU form with esei/xsxi (6/7 or 2/3) crashes with exception at (reads None); D-9 keeps that form bc8183-only. Listed in the PR for the owner.",
-    "Owner 2026-12-22: authorised a 4th verification round (Codex) over the 3-round cap, to review the round-3 fixes (option 2)."
+    "Owner 2026-12-22: authorised a 4th verification round (Codex) over the 3-round cap, to review the round-3 fixes (option 2).",
+    "Follow-up issue #315 filed for the D-9 register-register gap (owner request 2026-12-22); PR #314 body links it.",
+    "Owner 2026-12-22 on PR #314: \"decision is to do as recommended\" = M5 decided (promote E3 and mov xsxi,pp E6). Resumed /grind recorded it in docs/analysis README (M5 row), 01-machine, 05-bcc, 08-roadmap row 1.2 and G21; docs only, no code or tests touched. PR stays draft: the round-4 fixes are still unreviewed (owner step). Owner also: from now on the new CPU is the bc8186."
   ]
 }

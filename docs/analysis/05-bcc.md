@@ -92,7 +92,7 @@ head, so BCC2's offsets and the IR stay as they are; ABI v3 follows only if the 
   61.36 %, the `BDOS.SYS` link by 60.70 % and a boot by 53.83 %, and made the linked images 6-9 % smaller (`BDOS.SYS`
   -9.05 %). The speed gain is the point, as expected; the size gain turned out not to be negligible. All 8,851
   generated frame accesses use the short offset; 1,024 `fhrll8` call sites remain. Constant stores, the address form,
-  register offsets and the prologue/epilogue share were not measured. The numbers and the M5 recommendation are in
+  register offsets and the prologue/epilogue share were not measured. The numbers and the M5 decision (owner, 2026-12-22: promote `E3` and `E6`) are in
   [01-machine.md](01-machine.md#experiment-a-results-215). The IR and BCC2 did not change, and the recorded IR is
   identical for both CPUs.
 

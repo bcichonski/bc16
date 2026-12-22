@@ -321,7 +321,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ### G21. Experiment A: the bc8186 frame instructions, `xsxi` mirrors the stack head, a host-only prototype (#215)
 - **Purpose:** measure whether a CPU with a frame pointer and frame-relative `mov` pays, before BASM, BCC3 or any
-  shipped program uses it (roadmap step 1.2, M5 stays the owner's decision).
+  shipped program uses it (roadmap step 1.2). **M5, decided (owner, 2026-12-22, PR #314):** the promoted forms are the
+  short-offset frame load and store (`E3`) and `mov xsxi, pp` (`E6`), the ones the templates use; BASM and BCC3
+  (#300, #301) take those. The other frame forms stay in the ISA and the CPU as built, not promoted, until measured.
 - **Rationale:** a B variable access costs about 30 executed instructions through the runtime (G16); the owner's
   bc64-2 analysis proposes the bc8186. The experiment adds the instructions to the ISA, the CPU, `bc81asmc` and the
   host `bc` only, under the existing ABI v2, so no shipped binary, ROM, disc or golden changes (AC-0).

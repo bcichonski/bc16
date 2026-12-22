@@ -394,7 +394,7 @@ shrink by 6-9 %. All 8,851 frame accesses of the generated code use the short fo
 by these programs (their offsets fit +-127; a larger frame would still need it). 1,024 call sites still move the
 stack head through `fhrll8` and none through `fhroll`.
 
-**Recommendation for M5 (a recommendation, not a decision; M5 stays open).** On the aggregate numbers, **promote the
+**M5, decided (owner, 2026-12-22, PR #314): as recommended here.** On the aggregate numbers, **promote the
 frame load and store forms with a short constant offset (`E3`) and `mov xsxi, pp` (`E6`)**, the forms the templates
 use: they give a 61 % cut of guest instructions on the largest workload and a 6-9 % smaller image with no change in
 the IR or the output of the compilers. Two limits of that claim:
