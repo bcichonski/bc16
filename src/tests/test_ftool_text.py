@@ -14,19 +14,7 @@ import ftool_mkdisc  # noqa: E402  (sibling modules, side-effect free)
 import ftool_text  # noqa: E402
 
 
-def _import_ftool():
-    # ftool.py has no __main__ guard: importing it runs main(); see tests/test_ftool.py.
-    saved_argv = sys.argv
-    sys.argv = ['ftool.py', 'noop']
-    try:
-        with mock.patch.object(bc64_env.Environment, 'log'):
-            import ftool
-    finally:
-        sys.argv = saved_argv
-    return ftool
-
-
-ftool = _import_ftool()
+import ftool
 
 SECTOR_SIZE = bc64_io.FloppyDriveV1.SECTOR_SIZE
 SECTORS = bc64_io.FloppyDriveV1.SECTORS
@@ -50,8 +38,6 @@ class TextTestCase(unittest.TestCase):
         original_env = ftool.env
         self.addCleanup(setattr, ftool, 'env', original_env)
         ftool.env = bc64_env.Environment(debug=False)
-        original_argv = ftool.argv
-        self.addCleanup(setattr, ftool, 'argv', original_argv)
 
         self.write('boot.sector', bytes([0x11]) * (SECTOR_SIZE - 4) + BOOT_SIGNATURE)
         self.write('sys.sector', bytes([0x22]) * 300)
@@ -84,12 +70,11 @@ class TextTestCase(unittest.TestCase):
         return self.read('out.txt')
 
     def run_main(self, *args):
-        ftool.argv = ['ftool.py'] + list(args)
         out, err = io.StringIO(), io.StringIO()
         code = 0
         with redirect_stdout(out), redirect_stderr(err):
             try:
-                ftool.main()
+                ftool.main(['ftool.py'] + list(args))
             except SystemExit as e:
                 code = e.code
         return code, out.getvalue(), err.getvalue()
@@ -326,9 +311,8 @@ class ImportErrorTests(TextTestCase):
         for args in ([], ['d'], ['d', 'h']):
             with self.subTest(args=args):
                 for command in ('importtext', 'exporttext'):
-                    ftool.argv = ['ftool.py', command] + args
                     with self.assertRaises(SystemExit) as cm:
-                        ftool.main()
+                        ftool.main(['ftool.py', command] + args)
                     self.assertEqual(cm.exception.code, 1)
 
 

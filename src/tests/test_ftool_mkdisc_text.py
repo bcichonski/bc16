@@ -12,19 +12,7 @@ import ftool_mkdisc as mk
 import ftool_text
 
 
-def _import_ftool():
-    # ftool.py has no __main__ guard: importing it runs main(); see tests/test_ftool.py.
-    saved_argv = sys.argv
-    sys.argv = ['ftool.py', 'noop']
-    try:
-        with mock.patch.object(bc64_env.Environment, 'log'):
-            import ftool
-    finally:
-        sys.argv = saved_argv
-    return ftool
-
-
-ftool = _import_ftool()
+import ftool
 
 BOOT = bytes(124) + bytes([0xbd, 0x05, 0x01, 0x01])
 HEAD = ('BOOTSECT.BIN boot.bin SR role=boot at=0/0 max=1\n'
@@ -131,15 +119,14 @@ class FreeSectorsTest(MkdiscTextTestCase):
 
 class CommandTest(MkdiscTextTestCase):
     def run_ftool(self, *args):
-        saved, saved_env = ftool.argv, ftool.env
-        ftool.argv = ['ftool.py'] + list(args)
+        saved_env = ftool.env
         ftool.env = bc64_env.Environment(debug=True)
         out, err = io.StringIO(), io.StringIO()
         try:
             with redirect_stdout(out), redirect_stderr(err):
-                ftool.main()
+                ftool.main(['ftool.py'] + list(args))
         finally:
-            ftool.argv, ftool.env = saved, saved_env
+            ftool.env = saved_env
         return out.getvalue(), err.getvalue()
 
     def test_mkdisc_prints_free_sector_summary(self):

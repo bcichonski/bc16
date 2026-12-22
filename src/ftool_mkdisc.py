@@ -41,7 +41,7 @@ After a successful write `ftool mkdisc` prints the output file and its free sect
 Everything is validated before anything is written: on any error `MkdiscError`
 is raised and the output file is neither created nor modified.
 
-This module has no side effects on import (ftool.py does, it runs main()).
+This module has no side effects on import.
 """
 
 import os
