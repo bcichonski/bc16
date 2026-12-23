@@ -221,6 +221,7 @@ SLOW = (
     "test_e2e_bcc64_bcc3_link_2",
     "test_e2e_bcc64_bcc3_link_3",
     "test_e2e_bcc64_bcc3_link_4",
+    "test_e2e_basm_bc8186_agreement",
 )
 
 # Source pins: the repo paths only one slow module checks. With --changed, the quick tier runs a
