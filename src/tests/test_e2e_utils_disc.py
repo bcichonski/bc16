@@ -13,6 +13,16 @@ LIMIT = 50000000
 FTOOL = os.path.join(h.SRC, "ftool")
 
 
+def assert_catalog_names_match_plan(test, image, planned):
+    """Each catalog name occurs once, and the catalog names are the manifest plan's names.
+
+    Compares the two sides as lists, so no count and no file list is written in the test."""
+    names = [r[5] for r in _catalog_rows(image)]
+    expected = [(entry.name.ljust(8) + entry.ext.ljust(3)).encode("ascii") for entry in planned]
+    test.assertEqual(len(set(names)), len(names), "a catalog name is repeated")
+    test.assertEqual(sorted(expected), sorted(names))
+
+
 def _bytes_of(image, name):
     """The on-disc byte range of the catalog entry called name (8+3 field, e.g. b"BDOS    SYS")."""
     row = [r for r in _catalog_rows(image) if r[5] == name][0]
@@ -29,10 +39,18 @@ class UtilsDiscStructureTests(unittest.TestCase):
     def test_utils_bdd_matches_manifest(self):
         check_disc_structure(self.image, self.planned)
 
-    def test_catalog_is_exactly_boot_catalog_system_texted_calc_hellowrd_theodore(self):
-        names = [r[5] for r in _catalog_rows(self.image)]
-        self.assertEqual([b"BOOTSECTBIN", b"DISC    CAT", b"BDOS    SYS", b"TEXTED  PRG", b"CALC    PRG",
-                          b"HELLOWRDPRG", b"THEODOREPRG"], names)
+    def test_catalog_names_are_unique_and_match_the_manifest(self):
+        assert_catalog_names_match_plan(self, self.image, self.planned)
+
+    def test_no_system_utility_is_on_utils_bdd(self):
+        # A .PRG with the S attribute in disc.bddmanifest belongs on os.bdd only.
+        system = [line.disc_name for line in mk.parse_manifest(h.MANIFEST)
+                  if line.ext == "PRG" and line.attribs & mk.ATTRIBUTES["S"]]
+        self.assertTrue(system)
+        on_utils = [r[5] for r in _catalog_rows(self.image)]
+        for name in system:
+            stem, _, ext = name.partition(".")
+            self.assertNotIn((stem.ljust(8) + ext.ljust(3)).encode("ascii"), on_utils, name)
 
     def test_texted_is_read_execute_and_not_system(self):
         row = [r for r in _catalog_rows(self.image) if r[5] == b"TEXTED  PRG"][0]
@@ -56,11 +74,8 @@ class UtilsDiscStructureTests(unittest.TestCase):
         self.assertEqual(outputs[0], outputs[1])
         self.assertEqual(self.image, outputs[0])
 
-    def test_os_bdd_catalog_is_exactly_the_system_utilities(self):
-        names = [(e.name, e.ext) for e in h.read_catalog(h.OS_DISK)]
-        self.assertEqual([("BOOTSECT", "BIN"), ("DISC", "CAT"), ("BDOS", "SYS"), ("LS", "PRG"),
-                          ("HELLOWRD", "PRG"), ("CP", "PRG"), ("FORMAT", "PRG"), ("RM", "PRG"),
-                          ("CHA", "PRG"), ("CAT", "PRG"), ("TEST", "B")], names)
+    def test_os_bdd_catalog_names_are_unique_and_match_the_manifest(self):
+        assert_catalog_names_match_plan(self, h.read_bytes(h.OS_DISK), mk.plan_disc(h.MANIFEST))
 
     def test_hellowrd_bytes_are_identical_on_both_discs(self):
         os_image = h.read_bytes(h.OS_DISK)

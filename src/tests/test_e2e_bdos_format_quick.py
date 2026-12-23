@@ -112,6 +112,7 @@ class BdosFormatQuickSystemDiscTests(unittest.TestCase):
             text = self.command(index, b"ls -a b:")
             self.assertNotIn(b".PRG", text)
             now = system_entries(text)
+            # A quick format keeps exactly the three fixed system entries (boot, catalog, BDOS.SYS).
             self.assertEqual([b"BOOT", b"DISC", b"BDOS"], [line[:4] for line in now])
             self.assertEqual([line for line in before if line.startswith(b"BDOS")],
                              [line for line in now if line.startswith(b"BDOS")])

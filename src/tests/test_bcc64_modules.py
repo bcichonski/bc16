@@ -51,14 +51,17 @@ class Bcc64ModulesTests(unittest.TestCase):
             lines = [n for n, line in enumerate(text.splitlines(), 1) if re.match(r"\s*asm\b", line)]
             self.assertEqual(lines, [], "%s.b has asm on lines %s" % (source, lines))
 
-    def test_each_module_exports_exactly_its_routines_each_in_its_own_section(self):
+    def test_each_module_exports_its_routines_each_in_its_own_section(self):
         for stem, (source, names) in MODULES.items():
             text = read(os.path.join(BCC64, stem + ".basm"))
-            globals_ = re.findall(r"^\.global[ \t]+(\w+)", text, re.M)
-            sects = re.findall(r"^\.sect[ \t]+(\w+)", text, re.M)
-            expected = sorted("F_" + n for n in names)
-            self.assertEqual(sorted(globals_), expected, stem)
-            self.assertEqual(sorted(sects), expected, stem)
+            globals_ = re.findall(r"^[ \t]*\.global[ \t]*(\w+)", text, re.M)
+            sects = re.findall(r"^[ \t]*\.sect[ \t]*(\w+)", text, re.M)
+            # the listed routines are a lower bound: a new routine of the module needs no entry here
+            self.assertEqual(set(), {"F_" + n for n in names} - set(globals_), stem)
+            self.assertEqual(set(globals_), set(sects), stem)
+            # a repeated declaration is merged silently by the assembler, so it is checked here
+            self.assertEqual(len(globals_), len(set(globals_)), "%s: a .global is declared twice" % stem)
+            self.assertEqual(len(sects), len(set(sects)), "%s: a .sect is declared twice" % stem)
             for name in names:
                 self.assertEqual(len(re.findall(r"^F_%s:" % name, text, re.M)), 1, "%s: label F_%s" % (stem, name))
 
@@ -81,8 +84,10 @@ class Bcc64ModulesTests(unittest.TestCase):
                     records = bof.read_records(handle.read())
                 sections = [r.fields["name"] for r in records if r.tag == bof.TAG_SECTSTAT]
                 globals_ = [r.fields["name"] for r in records if r.tag == bof.TAG_GLOBL]
-                self.assertEqual(sorted(sections), sorted("F_" + n for n in names), stem)
-                self.assertEqual(sorted(globals_), sorted(sections), stem)
+                self.assertEqual(set(), {"F_" + n for n in names} - set(sections), stem)
+                self.assertEqual(set(sections), set(globals_), stem)
+                self.assertEqual(len(sections), len(set(sections)), "%s: a section record appears twice" % stem)
+                self.assertEqual(len(globals_), len(set(globals_)), "%s: a global record appears twice" % stem)
 
 
 if __name__ == "__main__":

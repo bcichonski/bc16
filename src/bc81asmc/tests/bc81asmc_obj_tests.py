@@ -197,6 +197,7 @@ class TestHello(unittest.TestCase):
             with open(os.path.join(d, 'stdio.h'), 'w') as f:
                 f.write('#define STDIO_H 1\n')
             context = obj(HELLO_BASM, 'hello.basm', d)
+        # frozen BOF v1 example: HELLO.O is 99 bytes
         self.assertEqual(len(context.object_bytes), 99)
         self.assertEqual(context.object_bytes, HELLO_O)
 

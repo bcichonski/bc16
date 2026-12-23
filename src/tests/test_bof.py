@@ -71,6 +71,7 @@ class ConstantTests(unittest.TestCase):
 class HelloTests(unittest.TestCase):
     def test_hello_exact_bytes(self):
         data = build_hello().getvalue()
+        # frozen BOF v1 example: HELLO.O is 99 bytes
         self.assertEqual(len(data), 99)
         self.assertEqual(data, HELLO_O)
 

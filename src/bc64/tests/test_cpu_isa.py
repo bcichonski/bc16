@@ -21,6 +21,7 @@ class CpuIsaTests(unittest.TestCase):
 
     def test_decode_table_is_the_isa_opcode_table(self):
         self.assertEqual(set(self.cpu.instructions), set(bc818x_isa.OPCODE_NAMES))
+        # 16 = the 4-bit opcode nibble space: the decode table covers all of it
         self.assertEqual(len(self.cpu.instructions), 16)
         for nibble, name in bc818x_isa.OPCODE_NAMES.items():
             self.assertEqual(self.cpu.instructions[nibble].__name__, 'op_' + name)
