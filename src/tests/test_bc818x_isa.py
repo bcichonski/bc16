@@ -107,6 +107,7 @@ class OpcodeTests(unittest.TestCase):
             tuple(range(16)))
 
     def test_each_nibble_has_exactly_one_group_name(self):
+        # 16 = the 4-bit opcode nibble space; it cannot grow
         self.assertEqual(sorted(isa.OPCODE_NAMES), list(range(16)))
         self.assertEqual(len(set(isa.OPCODE_NAMES.values())), 16)
 
@@ -233,6 +234,7 @@ class FormTableTests(unittest.TestCase):
             self.assertTrue(form.syntax.startswith(form.mnemonic), form.key)
 
     def test_only_the_short_alias_is_not_emitted(self):
+        # the four reg_short aliases are the only non-emitted forms of the frozen bc8183 form table
         hidden = sorted(form.key for form in isa.FORMS if not form.emitted)
         self.assertEqual(hidden, ['and.reg_short', 'or.reg_short', 'sub.reg_short',
                                   'xor.reg_short'])
@@ -266,6 +268,7 @@ class FormTableTests(unittest.TestCase):
         self.assertEqual(count(lambda f: f.encoding == '5F kk p0 00 ii'), 2)
         self.assertEqual(count(lambda f: f.encoding == '5F k8 pq'), 10)
         self.assertEqual(count(lambda f: f.encoding == '5F kk p0'), 3)
+        # the bc8183 form table is frozen: 67 forms, the .BAI form ids are their indexes (#119, #300)
         self.assertEqual(count(lambda f: f.cpu == isa.CPU_BC8183), 67)
 
     def test_fixed_nibbles_and_bits(self):

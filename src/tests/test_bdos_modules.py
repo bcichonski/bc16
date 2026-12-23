@@ -1,6 +1,6 @@
 """Static and tool checks of the assembly library modules src/bdos/*a.basm (#122, C14).
 
-The 31 library routines (30 that used to be B functions with `asm` text, plus printf, #123) are separate .basm
+The library routines (they used to be B functions with `asm` text) are separate .basm
 modules: the B sources keep only prototypes, every routine is its own `.sect F_name`
 exported with `.global F_name`, and the modules assemble to objects that blink links.
 """
@@ -70,11 +70,9 @@ def b_sources():
 
 
 class BdosModulesTests(unittest.TestCase):
-    def test_there_are_30_routines(self):
-        # 30 routines of #122 + printf (#123) + the 2 allocator helpers of stdmema (mseeknode, mstackptr, #124)
-        # + bdio_fddout, bdio_run, bdio_install, bdos_halt (#125)
-        self.assertEqual(len(ALL_FUNCTIONS), 37)
-        self.assertEqual(len(set(ALL_FUNCTIONS)), 37)
+    def test_no_routine_is_listed_twice(self):
+        # MODULES is a lower bound (the routines that must be exported); a new routine needs no entry
+        self.assertEqual(sorted(ALL_FUNCTIONS), sorted(set(ALL_FUNCTIONS)))
 
     def test_stdmem_b_has_no_asm(self):
         # #124: the allocator is B only; stores go through poke16, register values come back from
@@ -122,8 +120,10 @@ class BdosModulesTests(unittest.TestCase):
                     records = bof.read_records(handle.read())
                 sections = [r.fields["name"] for r in records if r.tag == bof.TAG_SECTSTAT]
                 globals_ = [r.fields["name"] for r in records if r.tag == bof.TAG_GLOBL]
-                self.assertEqual(sorted(sections), sorted("F_" + n for n in names), stem)
-                self.assertEqual(sorted(globals_), sorted(sections), stem)
+                self.assertEqual(set(), {"F_" + n for n in names} - set(sections), stem)
+                self.assertEqual(set(sections), set(globals_), stem)
+                self.assertEqual(len(sections), len(set(sections)), "%s: a section record appears twice" % stem)
+                self.assertEqual(len(globals_), len(set(globals_)), "%s: a global record appears twice" % stem)
 
     def test_object_program_using_module_routines_links_without_unresolved_symbols(self):
         with tempfile.TemporaryDirectory() as tmp:

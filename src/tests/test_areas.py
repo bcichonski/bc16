@@ -67,12 +67,21 @@ class MapTests(unittest.TestCase):
             self.assertTrue(ids, "area %s has no happy test" % area)
 
     def test_happy_ids_of_a_module(self):
-        self.assertEqual(areas.happy_ids("tests.test_e2e_rom"), ["test_e2e_rom"])
-        self.assertEqual(len(areas.happy_ids("test_e2e_bdos")), 5)
-        self.assertEqual(areas.happy_ids("test_e2e_bdos_args"), [])
+        for module in sorted(areas.MODULE_AREA):
+            with self.subTest(module=module):
+                ids = areas.happy_ids(module)
+                self.assertEqual(ids, areas.happy_ids("tests." + module))
+                for ident in ids:
+                    self.assertTrue(ident == module or ident.startswith(module + "."), ident)
+                self.assertEqual(ids, [i for i in areas.HAPPY if i in ids])  # in HAPPY order
+        for ident in areas.HAPPY:  # completeness: every HAPPY id is returned for its own module
+            self.assertIn(ident, areas.happy_ids(ident.split(".")[0]), ident)
+        self.assertEqual(areas.happy_ids("test_e2e_no_such_module"), [])
 
-    def test_assembler_has_no_e2e_module(self):
-        self.assertNotIn("assembler", areas.areas_with_modules(areas.discover_modules(HERE)))
+    def test_areas_with_modules_leaves_out_an_area_without_module(self):
+        modules = ["test_e2e_rom"]
+        self.assertEqual(areas.areas_with_modules(modules), [areas.area_of_module("test_e2e_rom")])
+        self.assertEqual(areas.areas_with_modules([]), [])
 
 
 class TriggerTests(unittest.TestCase):

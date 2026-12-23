@@ -54,6 +54,7 @@ class SelectionTests(unittest.TestCase):
         self.assertIn("tests.test_ftool", modules["ftool"])
 
     def test_suite_order_and_groups(self):
+        # the suite list and order are run_tests.py's contract (groups, summary order, CI); a new suite is deliberate
         suites = run_tests.build_suites()
         self.assertEqual([s[0] for s in suites],
                          ["emulator", "ftool", "assembler", "compiler", "release", "e2e"])
@@ -63,10 +64,9 @@ class SelectionTests(unittest.TestCase):
     def test_group_filtering(self):
         suites = run_tests.build_suites()
         names = lambda group: [s[0] for s in run_tests.filter_suites(suites, group)]
-        self.assertEqual(names("unit"), ["emulator", "ftool", "assembler", "compiler", "release"])
-        self.assertEqual(names("e2e"), ["e2e"])
-        self.assertEqual(names("all"),
-                         ["emulator", "ftool", "assembler", "compiler", "release", "e2e"])
+        for group in ("unit", "e2e"):
+            self.assertEqual(names(group), [s[0] for s in suites if s[1] == group])
+        self.assertEqual(names("all"), [s[0] for s in suites])
 
     def test_release_suite_discovers_scripts_tests(self):
         suites = {s[0]: s for s in run_tests.build_suites()}

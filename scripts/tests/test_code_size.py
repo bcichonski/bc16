@@ -4,6 +4,7 @@ Run from scripts/: python3 -m unittest discover -s tests -t . -p "test_*.py"
 """
 
 import contextlib
+import glob
 import hashlib
 import io
 import os
@@ -78,8 +79,20 @@ class AssemblerLoading(unittest.TestCase):
 class RepoCheck(unittest.TestCase):
     def test_repo_discovers_the_known_programs(self):
         found = code_size.discover(ROOT)
-        self.assertEqual(sum(key.startswith("bdos/") for key in found), 13)
-        self.assertEqual(sum(key.startswith("code/") for key in found), 5)
+        for prefix in ("bdos/", "code/"):
+            self.assertTrue([key for key in found if key.startswith(prefix)], prefix)
+        for key, path in found.items():
+            self.assertTrue(os.path.isfile(path), key)
+            self.assertTrue(path.endswith(".b"), key)
+            with open(path, "r", encoding="utf8") as handle:
+                self.assertRegex(handle.read(), code_size.MAIN_RE, key)
+        # every bdos disc program that any src/*.bddmanifest links from src/bdos is discovered
+        for manifest in sorted(glob.glob(os.path.join(ROOT, "src", "*.bddmanifest"))):
+            with open(manifest, "r", encoding="utf8") as handle:
+                for line in handle:
+                    columns = line.split("#", 1)[0].split()
+                    if len(columns) >= 2 and columns[1].startswith("bdos/") and columns[1].endswith(".prg"):
+                        self.assertIn(columns[1][:-4], found, "%s: %s" % (os.path.basename(manifest), columns[1]))
         self.assertNotIn("bdos/std", found)
         self.assertNotIn("code/stdio", found)
 

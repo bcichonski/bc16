@@ -497,7 +497,10 @@ class NegatedJrxTests(unittest.TestCase):
 
     def test_negated_jrx_decodes_with_the_right_length(self):
         cases = self.negated_cases()
-        self.assertEqual(len(cases), 4 * 2 * 2 * 2)
+        present = {tuple(c.name.split()[1:]) for c in cases}  # (form, test, taken, direction)
+        wanted = {(form, test, taken, direction) for form in ('label', 'reg') for test in NEGATED
+                  for taken in ('taken', 'not-taken') for direction in ('fwd', 'bwd')}
+        self.assertEqual(wanted - present, set())  # every combination is covered; extra cases are fine
         for case in cases:
             with self.subTest(case.name):
                 ast, code, labels = assemble(case.prog)

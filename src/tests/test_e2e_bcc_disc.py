@@ -9,7 +9,7 @@ import e2e_harness as h
 import ftool_mkdisc as mk
 import ftool_text
 from tests.test_e2e_disc import _catalog_rows, check_disc_structure
-from tests.test_e2e_utils_disc import _bytes_of
+from tests.test_e2e_utils_disc import _bytes_of, assert_catalog_names_match_plan
 
 LIMIT = 50000000
 FTOOL = os.path.join(h.SRC, "ftool")
@@ -42,11 +42,8 @@ class BccDiscStructureTests(unittest.TestCase):
     def test_bcc_bdd_matches_manifest(self):
         check_disc_structure(self.image, self.planned)
 
-    def test_catalog_is_exactly_the_planned_list(self):
-        expected = ["BOOTSECT.BIN", "DISC.CAT", "BDOS.SYS", "LS.PRG", "CP.PRG", "RM.PRG", "CAT.PRG", "TEXTED.PRG", "BLINK.PRG", "BCC.PRG", "BCC2.PRG", "BCC3.PRG",
-                    "RUNTIME.O"] + ["%s.O" % n for n in OBJECTS] + ["%s.H" % n for n in HEADERS]
-        names = [r[5] for r in _catalog_rows(self.image)]
-        self.assertEqual([_field(n) for n in expected], names)
+    def test_catalog_names_are_unique_and_match_the_manifest(self):
+        assert_catalog_names_match_plan(self, self.image, self.planned)
 
     def test_library_objects_and_headers_are_read_only(self):
         for name in ["RUNTIME.O"] + ["%s.O" % n for n in OBJECTS] + ["%s.H" % n for n in HEADERS]:
@@ -104,9 +101,11 @@ class WorkDiscTests(unittest.TestCase):
 
     def test_catalog_is_exactly_the_three_system_files(self):
         names = [r[5] for r in _catalog_rows(self.image)]
+        # work.bdd is system files only (#129): a program added to work.bddmanifest must fail here.
         self.assertEqual([_field(n) for n in ("BOOTSECT.BIN", "DISC.CAT", "BDOS.SYS")], names)
 
     def test_work_bdd_has_all_data_sectors_free(self):
+        # 1856 = disc geometry: 2048 sectors minus the 192 reserved (boot, catalog, BDOS range up to 12/0).
         self.assertEqual(1856, mk.free_sectors_of_image(self.image))
 
     def test_boot_sector_and_system_bytes_equal_those_of_os_bdd(self):

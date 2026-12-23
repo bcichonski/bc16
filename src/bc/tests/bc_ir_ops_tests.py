@@ -148,7 +148,7 @@ class TemplateTests(unittest.TestCase):
             '=': ['cal :eq16', 'mov cs, 0x00', 'mov ci, a'],
             '!=': ['cal :eq16', 'mov cs, 0x00', 'dec a', 'mov ci, a'],
         }
-        self.assertEqual(len(expected), 17)
+        self.assertEqual(set(expected), {operator for operator, _ in bc_ir.BINARY_OPERATORS})
         for operator, lines in expected.items():
             with self.subTest(operator=operator):
                 self.assertEqual(code(bc_ir.render(bc_ir.binary_op(operator))), lines)

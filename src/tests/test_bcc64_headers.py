@@ -21,8 +21,11 @@ def headers(folder=BCC64):
 
 
 class Bcc64HeadersTests(unittest.TestCase):
-    def test_modules_exist(self):
-        self.assertEqual(["basm", "basm2", "basmi", "bcc", "bcc2", "bcc3", "blink", "bofw", "pre", "rdr"], [os.path.splitext(os.path.basename(p))[0] for p in headers()])
+    def test_every_header_has_its_b_source(self):
+        self.assertTrue(headers(), "no header in src/bcc64 (the per-header tests would be vacuous)")
+        for path in headers():
+            with self.subTest(header=os.path.basename(path)):
+                self.assertTrue(os.path.exists(os.path.splitext(path)[0] + ".b"))
 
     def test_each_module_starts_by_including_its_header(self):
         for path in headers():
