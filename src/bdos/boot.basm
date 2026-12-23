@@ -9,10 +9,10 @@
                    .def os_metacall, 0x0008
 ;bd_dstart 0x0001
 bd_bootstrap:      mov a, 0x02
-                   .mv dsdi, :bd_boot_loadmsg
+                   mov dsdi, :bd_boot_loadmsg
                    cal :bd_boot_oscall
                    mov ci, 0x20
-                   .mv dsdi, :bd_shell
+                   mov dsdi, :bd_shell
 bd_loop:           mov cs, 0x08
 bd_dmaconfig:      mov a, 0xf1
                    out #cs, a
@@ -42,7 +42,7 @@ bd_readsect:       mov a, 0xf2
                    sub ci
                    jmr z, :bd_boot_run
                    psh ci
-                   .mv csci, :bd_sectsize
+                   mov csci, :bd_sectsize
                    add dsdi, csci
                    pop ci
                    mov a, ci
@@ -56,11 +56,11 @@ bd_boot_oscall:    psh a
                    pop f
                    cal :os_metacall
                    ret
-bd_boot_run:       .mv csci, :bd_shell
+bd_boot_run:       mov csci, :bd_shell
                    xor a
                    jmp z, csci
 bd_boot_error:     mov a, 0x02
-                   .mv dsdi, :bd_boot_errmsg
+                   mov dsdi, :bd_boot_errmsg
                    cal :bd_boot_oscall
                    mov a, 0x2e
                    cal :bd_boot_oscall

@@ -89,7 +89,7 @@ class ReferenceBytesTests(unittest.TestCase):
         self.assertIn(flat, bytes(obj.object_bytes))
 
     def test_mv_takes_a_bc8186_pair(self):
-        self.assertEqual(code('.mv esei, :x\nx: nop\n').hex(' '), '16 00 12 04 00')
+        self.assertEqual(code('mov esei, :x\nx: nop\n').hex(' '), '16 00 12 04 00')
 
     def test_written_digits_select_the_width(self):
         self.assertEqual(code('mov a, #[xsxi+0x05]\n').hex(' '), 'e3 10 05')
@@ -224,7 +224,7 @@ class RegisterGuardTests(unittest.TestCase):
     def test_each_bc8186_name_in_an_old_form_is_rejected_on_bc8183(self):
         lines = ['mov ei, 0x01', 'mov a, xi', 'mov xs, es', 'mov a, #esei', 'mov #xsxi, a', 'psh es', 'pop xi',
                  'add ei', 'add esei, 0x0001', 'inc xsxi', 'dec esei', 'not xsxi', 'jmp z, esei', 'cal xsxi',
-                 'jrx z, ei', '.mv xsxi, :x']
+                 'jrx z, ei', 'mov xsxi, :x']
         names = ['ei', 'xi', 'xs', 'esei', 'xsxi', 'es', 'xi', 'ei', 'esei', 'xsxi', 'esei', 'xsxi', 'esei',
                  'xsxi', 'ei', 'xsxi']
         for line, name in zip(lines, names):
@@ -271,7 +271,7 @@ class RegisterGuardTests(unittest.TestCase):
 
 class MixedSpellingTests(unittest.TestCase):
     """A bc8186 register written together with another register (`esci`, `esa`) is no pair but a name, as before
-    #215: a defined name stays an immediate (D-18), and `.mv` with such a spelling is no instruction (D-7)."""
+    #215: a defined name stays an immediate (D-18), and `mov pp` with such a spelling is no instruction (D-7)."""
 
     MIXED = ('esci', 'csei', 'xsa', 'aes', 'esxi', 'xsci', 'eic', 'xsf')
 
@@ -289,13 +289,13 @@ class MixedSpellingTests(unittest.TestCase):
         for regs in self.MIXED:
             for cpu in CPUS:
                 with self.subTest(regs=regs, cpu=cpu):
-                    found = errors('x: nop\n  .mv {0}, :x\n'.format(regs), cpu)
+                    found = errors('x: nop\n  mov {0}, :x\n'.format(regs), cpu)
                     self.assertEqual(len(found), 1, found)
-                    self.assertEqual(found[0][:2], (2, 3))
+                    self.assertEqual(found[0][:2], (2, 6))
 
     def test_mv_with_xsxi_is_accepted_on_bc8186_and_rejected_on_bc8183(self):
-        self.assertEqual(code('.mv xsxi, :x\nx: nop\n').hex(' '), '17 00 13 04 00')
-        found = errors('.mv xsxi, :x\nx: nop\n', BC8183)
+        self.assertEqual(code('mov xsxi, :x\nx: nop\n').hex(' '), '17 00 13 04 00')
+        found = errors('mov xsxi, :x\nx: nop\n', BC8183)
         self.assertEqual(len(found), 1, found)
         self.assertIn("'xsxi' is a bc8186 register pair", found[0][2])
 

@@ -48,9 +48,19 @@
 //     LABEL, ABS, the EXTRNs in reference order, then the bytes as one BOFW
 //     unit with their fixes (NEED records are
 //     written where the .BAI has them);
+//   - the promoted bc8186 forms (form ids from BAI_FORMS up to 0x7f, #300)
+//     come from the generated table basm2_ptab (basm2tab.b, written by
+//     src/basmtab.py): 12 characters an entry, the form id as 2 hex digits,
+//     then the layout in the notation below. An id that is in neither table is
+//     the error "bad intermediate file: unknown form id". The kind BAI_D_MV is
+//     "mov pp, :label" (the entry at BAI_FORMS, a REF operand) or
+//     "mov pp, 0xHHHH" (a
+//     VALUE operand: the entry after it, "1chf1adb", two mov.imm8 as one
+//     4-byte unit, no fix);
 //   - the bytes of a form come from the table of basm2_form: 10 characters per
 //   form id (bc818x_isa.FORMS order, then
-//     .mv), one per nibble: 0-9 A-F a fixed nibble; a-h a nibble of an operand
+//     mov pp, :label), one per nibble: 0-9 A-F a fixed nibble; a-h a nibble
+//     of an operand
 //     value (operand (c - 'a') & 1, shifted
 //     right by ((c - 'a') >> 1) * 4); t operand 0 with bit 3 set; or one per
 //     reference placeholder: j LO8 (1 byte),

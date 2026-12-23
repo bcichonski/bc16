@@ -524,7 +524,7 @@ string a two-byte length, so a string may exceed 255 bytes.
 | `11` | `ENDF` | – | no code; the function's strings follow |
 | `12` | `RET` | – | `ret` |
 | `20` / `21` | `LDC` / `LDCD` | `value(2)` | constant into `csci` / `dsdi`: `mov cs, hi` `mov ci, lo` |
-| `22` / `23` | `LDS` / `LDSD` | `len(2) bytes` | `.mv csci, :string` / `.mv dsdi, :string`; the bytes go to the string pool |
+| `22` / `23` | `LDS` / `LDSD` | `len(2) bytes` | `mov csci, :string` / `mov dsdi, :string`; the bytes go to the string pool |
 | `24` / `25` | `LDVB` / `LDVW` | `offset(2)` | load a byte / word variable into `csci`: the C21 entry (`cal :vg8_m1`, `cal :vg16_m2`) when the offset has one, else `mov a, k` `cal :stackvar8gt8` / `…gt16`, or the long `stackvarget8` / `…16` form from ±127 |
 | `26` / `27` | `STVB` / `STVW` | `offset(2)` | store `csci` into a byte / word variable: the `vs8_k` / `vs16_k` entry, else `stackvar8st*`, or the long `stackvarset*` form |
 | `30` | `PUSH` | – | `psh cs` `psh ci` |
@@ -820,7 +820,7 @@ $ echo $?
   A chunk is a function's code (from `;FUNCTION` to `;END OF FUNCTION`) plus the string literals
   created while emitting it. A chunk is reachable when kept text contains a `:label` reference to a
   label it defines.
-- **References:** every `:name` outside `;` comments counts (`cal :F…`, `clr`/`jmp`, `.mv rr, :label`,
+- **References:** every `:name` outside `;` comments counts (`cal :F…`, `clr`/`jmp`, `mov pp, :label`,
   `.assert`). Labels in raw-byte `asm` items (`:name`, `hi(:name)`, `lo(:name)`) count the same way.
   Labels defined inside `asm` strings count too. `bdos.b`'s `main` calls `bdio_install()`, whose `.sect F_bdio_install`
   in `bdioa.basm` defines `bdio_call` (the bdio entry stub, D13), so that section is kept. Comments do not count.

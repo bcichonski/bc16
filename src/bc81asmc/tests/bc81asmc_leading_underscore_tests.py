@@ -25,7 +25,7 @@ def records(data):
 class TestGrammar(unittest.TestCase):
     def test_underscore_starts_label_and_directives(self):
         for text in ('_loc: nop', '.global _loc', '.extern __end', '.def _k, 0x1234',
-                     '.mv dsdi, :__end', '.db :_loc'):
+                     'mov dsdi, :__end', '.db :_loc'):
             program.parse(text + '\n')
 
     def test_digit_still_cannot_start_a_name(self):
@@ -36,23 +36,23 @@ class TestGrammar(unittest.TestCase):
 
 class TestFlatUnderscore(unittest.TestCase):
     def test_label_and_reference_same_bytes_as_plain_name(self):
-        plain = assemble('.org 0x0100\nstart: nop\n.mv dsdi, :start\nkil\n')
-        under = assemble('.org 0x0100\n_start: nop\n.mv dsdi, :_start\nkil\n')
+        plain = assemble('.org 0x0100\nstart: nop\nmov dsdi, :start\nkil\n')
+        under = assemble('.org 0x0100\n_start: nop\nmov dsdi, :_start\nkil\n')
         self.assertEqual(under.label_addresses, {'_start': 0x0100})
         self.assertEqual(bytes(under.bytes), bytes(plain.bytes))
 
     def test_def_and_global_and_extern_accepted_in_flat_mode(self):
         context = assemble('.org 0x0100\n.global _entry\n.extern __end\n.def _k, 0x0042\n'
-                           '_entry: .mv dsdi, :_k\nkil\n')
+                           '_entry: mov dsdi, :_k\nkil\n')
         self.assertEqual(context.label_addresses['_entry'], 0x0100)
         self.assertEqual(context.defs['_k'], 0x0042)
 
 
 class TestObjectUnderscore(unittest.TestCase):
     SOURCE = ('.extern __end\n.global _start\n'
-              '_start: .mv dsdi, :__end\n'
+              '_start: mov dsdi, :__end\n'
               '_loc: nop\n'
-              '.mv csci, :_loc\n'
+              'mov csci, :_loc\n'
               'kil\n')
 
     def test_extern_and_global_records(self):
@@ -71,7 +71,7 @@ class TestObjectUnderscore(unittest.TestCase):
 
     def test_undefined_underscore_reference_is_an_error(self):
         with self.assertRaises(AssemblerError):
-            assemble('.org 0x0100\n.mv dsdi, :_missing\nkil\n', obj=False)
+            assemble('.org 0x0100\nmov dsdi, :_missing\nkil\n', obj=False)
 
 
 if __name__ == '__main__':

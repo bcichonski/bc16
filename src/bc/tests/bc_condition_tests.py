@@ -138,7 +138,7 @@ class TestConditionImmediateForm(ConditionShapeTestCase):
 
     def test_string_constant_loads_dsdi_and_uses_register_form(self):
         lines = main_lines('byte main() { word x; x <- 1; if (x = "hi") { x <- 2; } return x; }')
-        self.assertContiguous(lines, ['.mv dsdi, :DATA0002', 'sub csci, dsdi', jumps(lines)[0]])
+        self.assertContiguous(lines, ['mov dsdi, :DATA0002', 'sub csci, dsdi', jumps(lines)[0]])
         self.assertBranchesOnce(lines, 'nz')
         self.assertNotIn('psh cs', lines)
 

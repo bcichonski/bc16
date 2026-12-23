@@ -358,7 +358,7 @@ eq16:           mov a, 0x23
 stackoffscalc: psh a
                psh cs
                psh ci
-               .mv dsdi, :sys_stackhead
+               mov dsdi, :sys_stackhead
                clr :peek16
                pop di
                pop ds
@@ -369,7 +369,7 @@ stackoffscalc: psh a
                xor a
                jmr z, :stoffclc_end
 stoffclc_sub:  sub csci, dsdi  
-stoffclc_end:  .mv dsdi, :sys_stackhead
+stoffclc_end:  mov dsdi, :sys_stackhead
                ret
 .sect stackoffsclc8
 ;=============
@@ -383,7 +383,7 @@ stoffclc_end:  .mv dsdi, :sys_stackhead
 ;        a - rubbish
 stackoffsclc8: psh a
                psh a
-               .mv dsdi, :sys_stackhead
+               mov dsdi, :sys_stackhead
                clr :peek16
                pop a
                and 0x80
@@ -398,7 +398,7 @@ stoffcl8_sub:  pop a
                mov di, a
                mov ds, 0x00
                sub csci, dsdi 
-stoffcl8_end:  .mv dsdi, :sys_stackhead
+stoffcl8_end:  mov dsdi, :sys_stackhead
                ret
 .sect stackheadroll
 ;=============
@@ -411,7 +411,7 @@ stoffcl8_end:  .mv dsdi, :sys_stackhead
 ;        a - rubbish
 stackheadroll: clr :stackoffscalc
                clr :poke16
-               .mv dsdi, :sys_stackhead
+               mov dsdi, :sys_stackhead
                ret
 .sect stackheadrll8
 ;=============
@@ -426,7 +426,7 @@ stackheadrll8: psh cs
                psh ci
                clr :stackoffsclc8
                clr :poke16
-               .mv dsdi, :sys_stackhead
+               mov dsdi, :sys_stackhead
                pop ci
                pop cs
                ret
@@ -656,9 +656,9 @@ vs8_2:         mov a, 0x02
 ; IN: csci - wanted size of the block
 ; OUT:csci - address after which free memory begins
 ;     dsdi - address of the block after which is enough free memory
-mseek:      .mv dsdi, :sys_seektmp
+mseek:      mov dsdi, :sys_seektmp
             clr :poke16
-            .mv dsdi, :sys_heaphead
+            mov dsdi, :sys_heaphead
             clr :peek16
             mov ds, cs
             mov di, ci
@@ -685,7 +685,7 @@ mseek_loop: psh ds
             sub csci, dsdi
             psh cs
             psh ci
-            .mv dsdi, :sys_seektmp
+            mov dsdi, :sys_seektmp
             clr :peek16
             mov ds, cs
             mov di, ci

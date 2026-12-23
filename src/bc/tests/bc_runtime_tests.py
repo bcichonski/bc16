@@ -78,7 +78,7 @@ class RuntimeFragmentTests(unittest.TestCase):
         basm = compile_source('byte main() { return 1; }')
         self.assertNotIn('sys_stdprntf:', basm)
         self.assertNotIn('sys_seektmp:', basm)
-        basm = compile_source('byte main() { asm ".mv dsdi, :sys_stdprntf"; return 1; }')
+        basm = compile_source('byte main() { asm "mov dsdi, :sys_stdprntf"; return 1; }')
         self.assertIn('sys_stdprntf:', basm)
         self.assertNotIn('sys_seektmp:', basm)
 
@@ -107,7 +107,7 @@ class RuntimeAssemblyTests(unittest.TestCase):
             'byte main() { return 1; }',
             'byte main() { byte x; x = 1; return x; }',
             'byte main() { asm "cal :mseek"; asm "cal :printstr"; return 1; }',
-            'byte main() { asm "cal :stackheadroll"; asm ".mv dsdi, :sys_stdprntf"; return 1; }',
+            'byte main() { asm "cal :stackheadroll"; asm "mov dsdi, :sys_stdprntf"; return 1; }',
         ]
         for source in sources:
             code, output = assemble(compile_source(source))

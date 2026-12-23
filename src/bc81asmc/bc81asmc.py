@@ -135,7 +135,7 @@ def first_pass(ast, verbose, context, cpu=isa.CPU_BC8183, forms=isa.FORMS):
                 "cannot encode '{0}': {1}".format(text, reason)))
             if verbose:
                 traceback.print_exc()
-        if ((unavailable or checks_names) and isinstance(line, (Instruction, MV))
+        if ((unavailable or checks_names) and isinstance(line, (Instruction, MV, MOVPL, MOVPI16))
                 and len(context.bytes) > saved[0] and len(context.operand_errors) == noperrors):
             message = None
             lacking = unavailable_forms_in(bytes(context.bytes[saved[0]:]), unavailable, forms) if unavailable else []
@@ -268,7 +268,7 @@ def compile(ast, verbose, defines=None, link_names=None, link_occurrences=None, 
         else:
             labeladdr = labeladdresses.get(label)
         if labeladdr is None:
-            # a use that emits hi and lo (cal, .db, .mv) is still one use
+            # a use that emits hi and lo (cal, .db, mov pp, :x) is still one use
             if (rline, rcol, label) not in reported:
                 reported.add((rline, rcol, label))
                 diagnostics.append(Diagnostic(rline, rcol, "undefined label ':{0}'".format(label)))

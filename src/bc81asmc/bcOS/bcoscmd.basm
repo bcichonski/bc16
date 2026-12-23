@@ -137,13 +137,13 @@ exec_wrt_addr: cal :printhex16
                pop ci
                psh ci
                psh cs
-exec_wrt_start: .mv dsdi, :var_promptbuf
+exec_wrt_start: mov dsdi, :var_promptbuf
                mov ci, 0x21
                cal :readstr
                mov a, cs
                sub 0x21
                jmr z,:exec_write_fin
-exec_wrt_copy: .mv dsdi, :var_promptbuf
+exec_wrt_copy: mov dsdi, :var_promptbuf
 exec_wrt_loop: mov a, #dsdi
                jmr z,:exec_wrt_eol
                mov cs, a
@@ -196,14 +196,14 @@ exec_xwrt_addr:cal :printhex16
                pop ci
                psh ci
                psh cs
-exec_xwrt_strt:.mv dsdi, :var_promptbuf
+exec_xwrt_strt:mov dsdi, :var_promptbuf
                mov ci, 0x21
                cal :readstr
                mov a, cs
                sub 0x21
                jmr nz,:exec_xwrt_copy
                jmr z, :exec_xwrt_fin
-exec_xwrt_copy:.mv dsdi, :var_promptbuf
+exec_xwrt_copy:mov dsdi, :var_promptbuf
                jmr nz,:exec_xwrt_loop
 exec_xwrt_nr1j:jmr z, :exec_xwrt_nr1
 exec_xwrt_pr1j:jmr nz, :exec_xwrt_pr1
@@ -253,7 +253,7 @@ exec_save:     cal :nextword
                mov a, #dsdi
                or a
                jmr z, :exec_save_nr3
-               .mv csci, :var_promptbuf
+               mov csci, :var_promptbuf
                cal :str_cpy
                xor a
                jmr z, :exec_s_inittap
@@ -277,7 +277,7 @@ exec_save_nr3: pop cs
 exec_save_err: cal :error
                xor a
                jmr z,:exec_save_end
-exec_s_inittap:.mv dsdi, :data_tape_check1
+exec_s_inittap:mov dsdi, :data_tape_check1
                mov cs, 0x10
                cal :tape_check
                jmr nz, :exec_save_fn1
@@ -325,7 +325,7 @@ exec_s_preamb: mov ci, 0xff
                cal :tape_write16
                mov ci, 0x00
                cal :tape_write8
-               .mv dsdi, :var_promptbuf
+               mov dsdi, :var_promptbuf
                mov cs, 0x0C
                cal :str_len8
                psh cs
@@ -354,7 +354,7 @@ exec_s_stop:   mov ci, 0x02
                mov a, 0x12
                out #ci, a
                mov cs, 0x10
-               .mv dsdi, :data_tape_check2
+               mov dsdi, :data_tape_check2
                cal :tape_check
                ret
 ;=============
@@ -373,7 +373,7 @@ exec_load_def: xor a
                mov cs, a
                mov ci, a
 exec_load_addr:cal :setvarparam16
-exec_load_init:.mv dsdi, :data_tape_check1
+exec_load_init:mov dsdi, :data_tape_check1
                mov cs, 0x10
                cal :tape_check
                jmr nz, :exec_load_end
@@ -386,14 +386,14 @@ exec_load_init:.mv dsdi, :data_tape_check1
                mov a, 0x22
                out #ci, a
 ;cannot check state, it would eat one bit
-exec_l_preamb: .mv dsdi, :var_promptbuf
+exec_l_preamb: mov dsdi, :var_promptbuf
                mov cs, 0x00
 ;size of the preamble
                mov ci, 0x18
                cal :tape_read_blk
                or a
                jmr nz, :exec_load_end
-               .mv dsdi, :var_promptbuf
+               mov dsdi, :var_promptbuf
                mov cs, 0x18
                mov ci, 0xbc
                cal :nextval8
@@ -405,14 +405,14 @@ exec_l_preamb: .mv dsdi, :var_promptbuf
                inc dsdi
                psh ds
                psh di
-               .mv dsdi, :var_param16
+               mov dsdi, :var_param16
                cal :peek16
                inc dsdi
                mov a, cs
                or ci
                jmr nz, :exec_l_addrset
                jmr z, :exec_l_addrget
-exec_l_error:  .mv dsdi, :data_load_prbad1
+exec_l_error:  mov dsdi, :data_load_prbad1
                cal :printstr
 exec_load_end: ret
 exec_l_addrget:pop di
@@ -423,7 +423,7 @@ exec_l_addrget:pop di
                psh di
 exec_l_addrset:psh cs
                psh ci
-               .mv dsdi, :data_load_prinf1
+               mov dsdi, :data_load_prinf1
                cal :printstr
                pop ci
                pop cs
@@ -440,7 +440,7 @@ exec_l_addrset:psh cs
                psh cs
                psh ci
                cal :print_space
-               .mv dsdi, :data_load_prinf2
+               mov dsdi, :data_load_prinf2
                cal :printstr
                pop ci
                pop cs
@@ -460,7 +460,7 @@ exec_l_addrset:psh cs
                or a
                jmr nz, :exec_l_err2
                jmr z, :exec_load_ret
-exec_l_err2:   .mv dsdi, :data_load_dtbad1
+exec_l_err2:   mov dsdi, :data_load_dtbad1
                cal :printstr
 exec_load_ret: mov ci, 0x02
                mov a, 0x12

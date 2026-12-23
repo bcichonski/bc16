@@ -178,7 +178,7 @@ dec16:         cal :os12_comperror
 ;       a    - lo(var_param16) + 1
 setvarparam16: psh ds
                psh di
-               .mv dsdi, :var_param16
+               mov dsdi, :var_param16
                cal :poke16
                pop di
                pop ds
@@ -391,11 +391,11 @@ nextval8_eof:  ret
 ;
 fatal:         psh a
                cal :print_newline
-               .mv dsdi, :data_fatal
+               mov dsdi, :data_fatal
                cal :printstr
                pop a
                cal :printhex8
-               .mv dsdi, :data_at
+               mov dsdi, :data_at
                cal :printstr
                pop ci
                pop cs
@@ -412,7 +412,7 @@ error:         psh ds
                psh ci
                psh a
                cal :print_newline
-               .mv dsdi, :data_error
+               mov dsdi, :data_error
                cal :printstr
                pop a
                cal :printhex8
@@ -433,7 +433,7 @@ print_format:  psh ds
                psh cs
                psh ci
                psh a
-               .mv dsdi, :var_param16
+               mov dsdi, :var_param16
                cal :peek16
                mov a, ci
                jmr z, :prnt_fmt_hexsp

@@ -17,7 +17,7 @@ HELLO = """\
 .extern print_newline
 .sect hello_main
 .global F_main
-F_main:     .mv dsdi, :msg
+F_main:     mov dsdi, :msg
             cal :printstr
             cal :print_newline
             ret

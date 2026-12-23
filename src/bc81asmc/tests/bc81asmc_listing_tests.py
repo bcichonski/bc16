@@ -86,7 +86,7 @@ class TestListing(unittest.TestCase):
         self.assertEqual(rows[1][2], '  cal :target')
 
     def test_mv_is_one_row_of_four_bytes(self):
-        src = ".org 0x0100\n.mv csci, :x\nx: nop\n"
+        src = ".org 0x0100\nmov csci, :x\nx: nop\n"
         rows = parse_rows(bc81asmc_listing.format_listing(src, build(src)))
         self.assertEqual(len(rows), 3)
         self.assertEqual(len(rows[1][1].split()), 4)

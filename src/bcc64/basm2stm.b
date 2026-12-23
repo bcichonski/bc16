@@ -395,9 +395,26 @@ byte basm2_stmt(word Pbai)
     {
         basm2_form(kind, Pname);
     }
+    if((kind >= BAI_FORMS) && (kind < 0x80))
+    {
+        //a promoted form (the generated table); any other id is an error
+        if(basm2_gen(kind, Pname) = 0)
+        {
+            return basm2_fail(line, "bad intermediate file: unknown form id",
+                0, 0);
+        }
+    }
     if(kind = BAI_D_MV)
     {
-        basm2_form(BAI_FORMS, Pname);
+        //mov pp, :label (a name) or mov pp, 0xHHHH (no name: a VALUE)
+        if(Pname = 0)
+        {
+            basm2_form(BAI_FORMS + 1, 0);
+        }
+        else
+        {
+            basm2_form(BAI_FORMS, Pname);
+        }
     }
     if(kind = BAI_D_DB)
     {

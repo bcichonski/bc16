@@ -37,7 +37,7 @@ PART1 = b"""\
 .def k, 0x1234
 #heap 0xe000
 helper: cal :ext
-        .mv csci, :msg
+        mov csci, :msg
         .db hi(:k), lo(:start), :inner
 #link bdioh
 #include part2.bas

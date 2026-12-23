@@ -39,8 +39,8 @@ loop:   jmr nz, :loop
         jmp z, :fwd
         jrx c, :fwd
         clr :start
-        .mv csci, :msg
-        .mv dsdi, :n
+        mov csci, :msg
+        mov dsdi, :n
         .db hi(:msg), lo(:msg), :start, :k, :n, :ext
         cal :n
         jmp nz, :n
@@ -58,7 +58,7 @@ later:  nop
 MOD2 = b"""\
 .global main
 .extern print
-main:   .mv csci, :text
+main:   mov csci, :text
         cal :print
         jrx z, :main
         ret
@@ -80,7 +80,7 @@ start:  mov a, 0x01
         cal :far
         jmp z, :start
         .db :near, hi(:far), lo(:start)
-        .mv dsdi, :far
+        mov dsdi, :far
 end:    kil
 """
 
@@ -92,7 +92,7 @@ start:  cal :helper
         cal :ext
         jmr z, :start
         .db :k, hi(:n), lo(:n)
-        .mv csci, :n
+        mov csci, :n
 helper: ret
 .global start
 .global k
@@ -127,7 +127,7 @@ ORGL = b"""\
 start:  cal :sub
         jmp z, :start
         .db :data, hi(:data), lo(:data)
-        .mv csci, :data
+        mov csci, :data
         jmr nz, :sub
         jrx z, :start
 sub:    ret

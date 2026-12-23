@@ -156,8 +156,8 @@ class TemplateTests(unittest.TestCase):
     def test_other_templates(self):
         self.assertEqual(code(bc_ir.render('LDC', (0x1234,))), ['mov cs, 0x12', 'mov ci, 0x34'])
         self.assertEqual(code(bc_ir.render('LDCD', (0xfffe,))), ['mov ds, 0xff', 'mov di, 0xfe'])
-        self.assertEqual(code(bc_ir.render('LDS', (b'hi',), 'DATA0001')), ['.mv csci, :DATA0001'])
-        self.assertEqual(code(bc_ir.render('LDSD', (b'hi',), 'S0')), ['.mv dsdi, :S0'])
+        self.assertEqual(code(bc_ir.render('LDS', (b'hi',), 'DATA0001')), ['mov csci, :DATA0001'])
+        self.assertEqual(code(bc_ir.render('LDSD', (b'hi',), 'S0')), ['mov dsdi, :S0'])
         self.assertEqual(code(bc_ir.render('PUSH')), ['psh cs', 'psh ci'])
         self.assertEqual(code(bc_ir.render('POPD')), ['pop di', 'pop ds'])
         self.assertEqual(code(bc_ir.render('SWAP')), ['mov ds, cs', 'mov di, ci', 'pop ci', 'pop cs'])

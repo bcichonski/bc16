@@ -105,7 +105,7 @@ mem_xcpy:   psh ds
             psh di
             psh cs
             psh ci
-            .mv dsdi, :var_param16
+            mov dsdi, :var_param16
             cal :peek16
             psh cs
             psh ci

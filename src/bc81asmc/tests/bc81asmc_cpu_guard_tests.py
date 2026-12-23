@@ -82,7 +82,7 @@ class TestGuard(unittest.TestCase):
     def test_mv_line_is_an_instruction_line(self):
         forms = tuple(dataclasses.replace(f, cpu='bc8186') if f.key.startswith('mov.imm8') else f
                       for f in isa.FORMS)
-        errors = errors_of(".mv csci, :lbl\nlbl: nop\n", forms=forms)
+        errors = errors_of("mov csci, :lbl\nlbl: nop\n", forms=forms)
         self.assertEqual(len(errors), 1)
         self.assertEqual(errors[0][:2], (1, 1))
         self.assertIn('bc8186', errors[0][2])

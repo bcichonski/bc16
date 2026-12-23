@@ -130,11 +130,11 @@ byte basm2_ref(byte kind, word Pname)
     poke8(BASM2_LEN, n + 1);
 }
 
-byte basm2_form(byte index, word Pname)
+#include basm2tab.b
+
+byte basm2_layout(word P, word Pname)
 {
-    //the bytes of form index (an id of bc818x_isa.FORMS, or BAI_FORMS for .mv)
-    //from the operands in BASM2_OPV
-    word P;
+    //the bytes of the layout at P (10 characters at most, see basm2.h)
     byte code;
     byte i;
     byte k;
@@ -142,37 +142,6 @@ byte basm2_form(byte index, word Pname)
     byte value;
     byte high;
 
-    //10 characters per form, see basm2.h (src/tests/test_basm2_forms.py checks
-    //the table against bc818x_isa.FORMS) the table is split into literals of at
-    //most 254 characters: forms 0-24, 25-49 and 50-67 (and .mv)
-    if(index < 25)
-    {
-        P <- "00        1adb      2ab0      3ad0      4cb0      "
-             "8a        9a        50ca      58a0      51ca      "
-             "58a1      52ca      58a2      53ca      58a3      "
-             "54ca      58a4      55ca      58a5      56ca      "
-             "58a6      57        5D        5E        59a0      " +
-                (index * 10);
-    }
-    else
-    {
-        if(index < 50)
-        {
-            P <- "5Aa0      5Ba0      5Ca0      5FA0c0hfdb5FA8cd    "
-                 "5FA1c0hfdb5FA9cd    5FA2c0hfdb5FAAcd    5FA3c0hfdb"
-                 "5FABcd    5FA4c0hfdb5FACcd    5FB2c0hfdb5FBAcd    "
-                 "5FB3c0hfdb5FBBcd    5FB4c0hfdb5FBCcd    5FB5c000db"
-                 "5FBDcd    5FB6c000db5FBEcd    5FADc0    5FAEc0    " +
-                    ((index - 25) * 10);
-        }
-        else
-        {
-            P <- "5FB7c0    6a0d      6tj       7ak       7tb0      "
-                 "E1a0m     E2tb      A8n       A0c0      A9m       "
-                 "A1ca      B0        F0        C0ab      C8ab      "
-                 "D8ab      Dadb      1cq1a00   " + ((index - 50) * 10);
-        }
-    }
     half <- 0;
     high <- 0;
     i <- 0;
@@ -242,6 +211,84 @@ byte basm2_form(byte index, word Pname)
         i <- i + 1;
         code <- peek8(P + i);
     }
+}
+
+byte basm2_gen(byte id, word Pname)
+{
+    //the bytes of a promoted form: its layout in the generated table
+    //(basm2_ptab, 12 characters an entry: the id as 2 hex digits, 10 of
+    //layout); 1 when the id is there, else 0
+    word P;
+    word Pe;
+    byte c;
+    byte hi;
+    byte lo;
+
+    P <- basm2_ptab();
+    while(peek8(P) != 0)
+    {
+        c <- peek8(P);
+        hi <- c - '0';
+        if(c > '9')
+        {
+            hi <- c - 55;
+        }
+        c <- peek8(P + 1);
+        lo <- c - '0';
+        if(c > '9')
+        {
+            lo <- c - 55;
+        }
+        if(((hi << 4) | lo) = id)
+        {
+            basm2_layout(P + 2, Pname);
+            return 1;
+        }
+        P <- P + 12;
+    }
+    return 0;
+}
+
+byte basm2_form(byte index, word Pname)
+{
+    //the bytes of a hand-tabled form (an id of bc818x_isa.FORMS below
+    //BAI_FORMS, BAI_FORMS for mov pp, :label, BAI_FORMS + 1 for
+    //mov pp, 0xHHHH) from the operands in BASM2_OPV
+    word P;
+
+    //10 characters per form, see basm2.h (src/tests/test_basm2_forms.py checks
+    //the table against bc818x_isa.FORMS) the table is split into literals of at
+    //most 254 characters: forms 0-24, 25-49 and 50-66, then mov pp forms
+    if(index < 25)
+    {
+        P <- "00        1adb      2ab0      3ad0      4cb0      "
+             "8a        9a        50ca      58a0      51ca      "
+             "58a1      52ca      58a2      53ca      58a3      "
+             "54ca      58a4      55ca      58a5      56ca      "
+             "58a6      57        5D        5E        59a0      " +
+                (index * 10);
+    }
+    else
+    {
+        if(index < 50)
+        {
+            P <- "5Aa0      5Ba0      5Ca0      5FA0c0hfdb5FA8cd    "
+                 "5FA1c0hfdb5FA9cd    5FA2c0hfdb5FAAcd    5FA3c0hfdb"
+                 "5FABcd    5FA4c0hfdb5FACcd    5FB2c0hfdb5FBAcd    "
+                 "5FB3c0hfdb5FBBcd    5FB4c0hfdb5FBCcd    5FB5c000db"
+                 "5FBDcd    5FB6c000db5FBEcd    5FADc0    5FAEc0    " +
+                    ((index - 25) * 10);
+        }
+        else
+        {
+            P <- "5FB7c0    6a0d      6tj       7ak       7tb0      "
+                 "E1a0m     E2tb      A8n       A0c0      A9m       "
+                 "A1ca      B0        F0        C0ab      C8ab      "
+                 "D8ab      Dadb      1cq1a00   1chf1adb  " +
+                    ((index - 50) * 10);
+        }
+    }
+    return basm2_layout(P, Pname);
 }
 
 byte basm2_db(word P, byte nops)

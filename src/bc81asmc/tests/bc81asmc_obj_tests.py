@@ -41,7 +41,7 @@ HELLO_BASM = ("#link stdio\n"
               ".extern stackvar8st16\n"
               ".extern F_puts\n"
               ".sect F_main\n"
-              "F_main:   .mv csci, :DATA0020\n"
+              "F_main:   mov csci, :DATA0020\n"
               "          mov a, 0x00\n"
               "          cal :stackvar8st16\n"
               "          cal :F_puts\n"
@@ -63,9 +63,9 @@ MULTI = (".global entry\n"
          ".sect first\n"
          "entry:  cal :far\n"
          "        cal :pre\n"
-         "        .mv csci, :tail\n"
-         "        .mv dsdi, :local\n"
-         "        .mv csci, :value\n"
+         "        mov csci, :tail\n"
+         "        mov dsdi, :local\n"
+         "        mov csci, :value\n"
          "back:   jmr nz, :back\n"
          "        jmr z, :fwd\n"
          "        jrx z, :far\n"
@@ -266,7 +266,7 @@ class TestFixKinds(unittest.TestCase):
         self.assertEqual((tag, off, target, code[off]), (bof.FIX_REL7, 1, 0x8000, 0))
 
     def test_mv_is_hilo(self):
-        data = obj("x: nop\n.mv dsdi, :x\n").object_bytes
+        data = obj("x: nop\nmov dsdi, :x\n").object_bytes
         (tag, off, target, code), = self.fixes(data)
         self.assertEqual((tag, off, target), (bof.FIX_HILO, 2, 0x8000))
         self.assertEqual((code[off], code[off + 2]), (0, 0))
@@ -348,7 +348,7 @@ class TestSectionsAndSymbols(unittest.TestCase):
         self.assertIn(bof.TAG_EXTRN, tags(data))
 
     def test_local_def_resolved_in_place(self):
-        data = obj(".def k, 0x1234\ncal :k\n.mv csci, :k\n").object_bytes
+        data = obj(".def k, 0x1234\ncal :k\nmov csci, :k\n").object_bytes
         recs = records(data)
         self.assertEqual(tags(data), [bof.TAG_HEADER, bof.TAG_SECTSTAT, bof.TAG_CODE, bof.TAG_END])
         code = recs[2].fields['bytes']
@@ -518,7 +518,7 @@ class TestTwoPass(unittest.TestCase):
         self.assertEqual(tags(data), [bof.TAG_HEADER, bof.TAG_SECTSTAT, bof.TAG_CODE, bof.TAG_END])
 
     def test_label_with_an_absolute_reference_has_label_record(self):
-        for line in ('cal :x', '.db :x', '.db hi(:x)', '.db lo(:x)', 'jmp z, :x', '.mv csci, :x'):
+        for line in ('cal :x', '.db :x', '.db hi(:x)', '.db lo(:x)', 'jmp z, :x', 'mov csci, :x'):
             with self.subTest(line=line):
                 data = obj("jmr z, :x\nx: nop\n" + line + "\n").object_bytes
                 self.assertEqual([r.fields['n'] for r in label_records(data)], [0])
@@ -536,7 +536,7 @@ class TestTwoPass(unittest.TestCase):
         text = (".org 0x0e00\n"
                 "start: nop\n"
                 "       cal :data\n"
-                "       .mv csci, :data\n"
+                "       mov csci, :data\n"
                 "       jmp z, :start\n"
                 "       jmr nz, :start\n"
                 "       jrx z, :data\n"
@@ -557,16 +557,16 @@ class TestTwoPass(unittest.TestCase):
         self.assertEqual(label_records(data), [])
 
     def test_declarations_after_use_give_the_same_object(self):
-        later = ("cal :e\njmr z, :g\ng: nop\ncal :k\n.mv csci, :c\n"
+        later = ("cal :e\njmr z, :g\ng: nop\ncal :k\nmov csci, :c\n"
                  ".global g\n.extern e\n.def c, 0x1234\n.global k\n.def k, 0x0005\n")
         first = (".global g\n.extern e\n.def c, 0x1234\n.global k\n.def k, 0x0005\n"
-                 "cal :e\njmr z, :g\ng: nop\ncal :k\n.mv csci, :c\n")
+                 "cal :e\njmr z, :g\ng: nop\ncal :k\nmov csci, :c\n")
         data = obj(later).object_bytes
         recs = records(data)
         self.assertEqual([r.fields['name'] for r in recs if r.tag == bof.TAG_GLOBL], ['g'])
         self.assertEqual([(r.fields['name'], r.fields['value']) for r in recs if r.tag == bof.TAG_ABS], [('k', 5)])
         self.assertEqual([r.fields['name'] for r in recs if r.tag == bof.TAG_EXTRN], ['e', 'g', 'k'])
-        self.assertEqual(code_bytes(data)[-4:], b'\x18\x12\x14\x34')   # .mv csci, :c filled in place
+        self.assertEqual(code_bytes(data)[-4:], b'\x18\x12\x14\x34')   # mov csci, :c filled in place
         self.assertEqual(sorted(tags(data)), sorted(tags(obj(first).object_bytes)))
 
     def test_label_numbers_follow_definition_order(self):

@@ -37,7 +37,7 @@ _start: mov a, 0x2a
         cal :_ext
 _loop:  jmr nz, :_loop
 #link bdioh
-        .mv csci, :_msg
+        mov csci, :_msg
 #codelimit 0x9000
         .db hi(:_msg), lo(:_msg), :_start, :_k, :_n, :_ext
         cal :_local

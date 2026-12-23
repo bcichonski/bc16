@@ -27,7 +27,7 @@ tape_check:    psh ci
                jmr z, :tape_check_ok
 tape_check_bad:psh ds
                psh di
-               .mv dsdi, :data_tape_check0
+               mov dsdi, :data_tape_check0
                cal :printstr
                pop di
                pop ds
@@ -94,7 +94,7 @@ tape_write8:   psh cs
                mov a, ci
                psh ds
                mov cs, 0x60
-               .mv dsdi, :data_tape_check2
+               mov dsdi, :data_tape_check2
                cal :tape_check
                pop ds
 tape_wr8_end:  pop di

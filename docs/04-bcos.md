@@ -98,7 +98,7 @@ keeps them working across OS versions:
                 mov a, 0x02          ; function number (here: PRINTSTR)
                 psh a
                 pop f                ; the function number goes in F
-                .mv dsdi, :message   ; arguments as the routine expects
+                mov dsdi, :message   ; arguments as the routine expects
                 cal :os_metacall     ; os_metacall lives at 0x0008
 ```
 

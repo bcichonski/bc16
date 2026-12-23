@@ -355,6 +355,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     bc8183 and is also assembled on the machine). The result is measured by `scripts/measurements/experiment_a.py`
     and recorded in `docs/analysis/01-machine.md`;
   - **the register-register 16-bit form** `5F k8 pq` stays bc8183's on both CPUs (D-9).
+  - **BASM (#300):** BASM takes the promoted forms (M5) from the generated table of C32; `mov pp, :label` and `mov pp, 0xHHHH` (A18) are its `.BAI` kind 0x82.
 - **Trade-offs:** a prototype under ABI v2 keeps the IR and BCC2 unchanged but needs `fhrll8` / `fhroll` calls on
   every frame move and a per-program `xsxi`; the bdio variant must be kept in step with `src/bdos/bdioa.basm` (a test
   compares them section by section). The bc8186 `BDOS.SYS` cannot boot on a `bc64` profile. The numbers are the
@@ -1692,6 +1693,39 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   split source builds byte-identical objects (the preprocessed text equals the one file).
 - **Related:** C13 (object-mode include rule), C25 (token stream), C26 (BCC identity), D16 (TextEd sources).
 
+### C32. BASM for the bc8186: a generated table for the promoted frame forms, `mov pp` in place of `.mv` (#300)
+- **Purpose:** BASM (pass 1 and pass 2) must assemble the promoted bc8186 frame forms (M5, G21) so that the compiler's
+  bc8186 output can be assembled on the machine, with the same bytes as `bc81asmc --obj --cpu bc8186`.
+- **Decision (D-1, D-3, D-5, D-6, D-7, D-10 of #300):**
+  - **D-1 (flagged deviation):** the promoted forms are the M5 set only: `E3` short-offset load and store (byte and word)
+    and `mov xsxi, pp`. The issue body was filed before M5 and named more; the rest (`E3` pair offset, the constant
+    stores `E5`, the address form `E4`, and `mov pp, xsxi`) are not promoted. The PR states this deviation; the owner had them filed as #318 (roadmap step 1.9).
+  - **D-3 (follow-up):** only the promoted family goes into a generated table. The 67 bc8183 forms of BASM stay
+    hand-written; moving them is a follow-up, to be decided on the measurements recorded in `docs/06-bcc64.md`.
+  - **Generated tables (C32, G12):** `src/bcc64/basmtab.b` (pass 1) and `basm2tab.b` (pass 2) are written by
+    `src/basmtab.py` from `bc818x_isa.py` (`PROMOTED_FORM_KEYS`), with `--check` as the currency test. They are B parts
+    (C31, no `.h`, D-4), committed, so the source disc has them.
+  - **D-5:** the frame offset reaches the `.BAI` as its encoded sign-magnitude byte; pass 1 checks width, range and sign,
+    pass 2 is a pure layout interpreter. `mov pp, :label` keeps the `.mv` statement (kind 0x82, REF); `mov pp, 0xHHHH` is
+    the same kind with a VALUE operand, one 4-byte unit. The `.BAI` format gains no kind; BOF stays v1.
+  - **D-6:** BASM takes the bc8186 names only in the promoted forms and `mov pp`, which takes `csci dsdi sssi af esei xsxi`.
+  - **D-7 (error texts):** `only xsxi is a base: <line>` for a non-`xsxi` base; every other unpromoted or out-of-range
+    form is `bad operand: <line>`; `.mv` is `unknown mnemonic: .mv` in BASM.
+  - **D-10 (defines):** PRE is unchanged and expands `#define`s before BASM parses. BASM agrees byte for byte with
+    `bc81asmc --obj --cpu bc8186` for the promoted forms and for `mov pp` over `csci dsdi sssi af esei xsxi`, and it rejects the unpromoted frame forms (D-1, D-6). BASM may accept more: a `#define`d frame
+    offset is its literal (a test pins it), and a `#define` whose name is a bc8186 register name is accepted, because PRE
+    expands it first.
+- **Rationale:** a generated table keeps BASM's frame entries in step with `bc818x_isa.py` (G14) without a second
+  hand copy. The promoted family is the one the templates use, so the whole encoder need not move for this story. A
+  statement with an unknown form id is an explicit pass 2 error, not 0 bytes.
+- **Usage:** see [06-bcc64.md](../../06-bcc64.md), "bc8186 forms and the generated table", for the forms, the regenerate
+  command (`cd src && python3 basmtab.py`, `--check`) and the `.BAI` layout; [02-assembler.md](../../02-assembler.md) for
+  the syntax.
+- **Trade-offs:** BASM.PRG grows by the table (the measured size is recorded in `docs/06-bcc64.md`); the table is code
+  that must stay in step with the ISA (guarded by `--check`); the bc8183 forms keep two sources (the hand table and the
+  ISA) until D-3's follow-up.
+- **Related:** G12, G14, G21, C13, C31, A17, A18.
+
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
   variables start at `0x0d80`).
@@ -2320,3 +2354,19 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   `NAME.bas` (3-character catalog extension) where the host names `NAME.basm`; otherwise the same files give a
   byte-identical `.o` (`src/tests/test_e2e_basm_parts.py`). RDR opens at most 3 files (main + 2 levels); a diagnostic
   names the part and its own line (`PART.BAS:2: error: …`), as RDR does for any include. Cost: 138 bytes of BASM.PRG.
+
+### A18. `mov pp, :label` and `mov pp, 0xHHHH` replace `.mv` (M17, #300)
+- **Purpose:** `.mv pair, :label` was a directive that only loaded a label address into a pair, and the bc8186 frame work
+  needed a pair constant as well. A rename gives one form for both, and removes a directive from both assemblers.
+- **Decision (owner, 2026-12-15, M17):** a rename only. `mov pp, :label` and `mov pp, 0xHHHH` emit the same two 8-bit
+  `mov`s as `.mv` (4 bytes, the `HILO` fix for a label), so every compiled program and ROM keeps its bytes. No new opcode
+  is added for pair constants. The forms are valid on the bc8183 too.
+- **Usage:**
+  - `pp` is a pair of `csci dsdi sssi af` (the pairs `.mv` took) on bc8183; `bc81asmc --cpu bc8186` and BASM also take `esei` and `xsxi`; `mov esa, :label` stays a syntax error (the name rule of [02-assembler.md](../../02-assembler.md));
+  - `.mv` is removed from `bc81asmc` and BASM, from every hand-written source (`.basm`, `.b`, `.h`) and from the output of
+    both compilers, in #300. A `.mv` line is now an error: BASM `unknown mnemonic: .mv`, `bc81asmc` the ordinary
+    parse error at the line (D-7);
+  - the history stays as it was written: the CHANGELOG, the spec plans and the analysis pages keep the old `.mv` text.
+- **Trade-offs:** a source written with `.mv` no longer assembles, so an old copy needs the rename. The gain is one form
+  for label and constant pairs, with no change to the emitted bytes (checked by the byte-identity compare of #300).
+- **Related:** C32 (BASM), G14 (the ISA table), G21 (the frame forms).

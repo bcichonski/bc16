@@ -2,7 +2,7 @@
 ;
                    .org 0x0000
                    .def bdos_bootaddr, 0x0e00
-os_start:          .mv csci, :os_init
+os_start:          mov csci, :os_init
                    xor a
                    jmp z, csci
 ;

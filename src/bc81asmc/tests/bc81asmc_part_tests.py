@@ -25,7 +25,7 @@ FLAT_HEAD = (".org 0x0100\n"
              "start:  mov a, LIMIT\n"
              "        cal :tail\n"
              "        jmr z, :start\n")
-FLAT_PART = ("middle: .mv csci, :text\n"
+FLAT_PART = ("middle: mov csci, :text\n"
              "        mov a, 0x05\n"
              "        .assert :tail > :middle\n"
              "        .assert :big = 0x1234\n"
@@ -41,7 +41,7 @@ OBJ_HEAD = (".global main\n"
             ".extern helper\n"
             ".sect main\n")
 OBJ_PART = ("#link stdio\n"
-            "main:   .mv csci, :text\n"
+            "main:   mov csci, :text\n"
             "        cal :helper\n"
             "        jmr z, :main\n")
 OBJ_TAIL = ("        ret\n"

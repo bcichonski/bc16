@@ -67,24 +67,24 @@ expression result in csci
 
 5 + 2*3  ->    2 3 * 5 +
 
-.mv csci, 0x0002
-.mv dsdi, 0x0003
+mov csci, 0x0002
+mov dsdi, 0x0003
 cal :mul16
-.mv dsdi, 0x0005
+mov dsdi, 0x0005
 cal :add16
 -- result in csci
 
 #0xABCD
 
-.mv csci, 0xABCD
+mov csci, 0xABCD
 mov a, #csci
 mov cs, 0x00
 mov ci, a
 
 variable + 7
-.mv dsdi, address(variable)
+mov dsdi, address(variable)
 cal :peek16
-.mv dsdi, 0x0007
+mov dsdi, 0x0007
 cal :add16
 
 

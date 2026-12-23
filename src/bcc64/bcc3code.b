@@ -219,7 +219,7 @@ byte bcc3_cal(word ref)
 
 byte bcc3_mv(byte reg, word ref)
 {
-    //.mv csci, :ref (reg BCC3_X_MOVCS) or .mv dsdi, :ref (BCC3_X_MOVDS)
+    //mov csci, :ref (reg BCC3_X_MOVCS) or mov dsdi, :ref (BCC3_X_MOVDS)
     bcc3_lb(reg);
     bcc3_lref(BOFW_F_HILO, ref, reg - 4);
     return bcc3_lend();
@@ -496,7 +496,7 @@ byte bcc3_endf()
 
 byte bcc3_lds(byte reg)
 {
-    //LDS / LDSD: the string goes to the pool (read 2), the line is .mv to its
+    //LDS / LDSD: the string goes to the pool (read 2), the line is mov to its
     //label
     word len;
     word n;

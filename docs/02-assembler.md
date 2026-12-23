@@ -84,7 +84,7 @@ HHHH  HH HH HH HH  source line
 - The bytes are the final values, read after pass 2, so a forward reference shows its real
   address and not `fa`. The bytes column holds up to 4 bytes and is padded to a fixed width.
 - A `.db` longer than 4 bytes goes on in extra rows that hold only an address and bytes. The
-  longest instruction (`.mv`) is 4 bytes, so only `.db` wraps.
+  longest bc8183 instruction (`mov pp, :label`, `mov pp, 0xHHHH`) is 4 bytes, so only `.db` wraps.
 - Trailing spaces are removed from the source text.
 
 An excerpt of `src/bdos/boot.lst`:
@@ -95,7 +95,7 @@ An excerpt of `src/bdos/boot.lst`:
 ...
                    ;bd_dstart 0x0001
 0e00  11 02        bd_bootstrap:      mov a, 0x02
-0e02  19 0e 15 59                     .mv dsdi, :bd_boot_loadmsg
+0e02  19 0e 15 59                     mov dsdi, :bd_boot_loadmsg
 ...
 0e55  65 72 72 00  bd_boot_errmsg:    .db 'err', 0x00
 ...
@@ -157,7 +157,7 @@ label:   mnemonic operands   ; comment
   prefix it with a colon: `:label`. A label or `.def` may resolve to 0x0000.
 - An identifier starts with a letter or `_` and continues with letters, digits or `_` (T5, A2). A leading `_` is
   allowed in labels, `.def`, `.global`, `.extern` and `:references`, so an object `.basm` can name the linker symbols
-  `__end` and `__heap` (`.extern __end` then `.mv dsdi, :__end`, see G17). Flat output is unchanged, since no build used such a name before.
+  `__end` and `__heap` (`.extern __end` then `mov dsdi, :__end`, see G17). Flat output is unchanged, since no build used such a name before.
 - A label may also stand alone on a line, optionally followed by a `; comment`. Such a line
   emits no bytes. The label gets the address of the next emitted byte. Several label-only lines
   in a row share that address. A label-only line at the end of the file gets the end address
@@ -185,8 +185,8 @@ label:   mnemonic operands   ; comment
   the whole pair encodes its segment register, the same bytes as `jrx t, es` / `jrx t, xs`: `jrx z, esei` is `E2 86`,
   `jrx nz, xsxi` is `E2 c7` (`E2 (t+8)p` with `p` = 6 or 7; the high bit of `(t+8)` is the register-mode bit).
 - A register operand is a whole name. A bc8186 register written together with another register (`esci`, `esa`) is a
-  name, not a pair: `esci` is a constant (`#define esci 0x1234`) and `.mv esa, :label` is a syntax error. The
-  two-register operand (also of `.mv`) is two bc8183 registers or `esei`/`xsxi`.
+  name, not a pair: `esci` is a constant (`#define esci 0x1234`) and `mov esa, :label` is a syntax error. The
+  two-register operand (also of `mov pp, :label`) is two bc8183 registers or `esei`/`xsxi`.
 
 ### Directives
 
@@ -194,7 +194,6 @@ label:   mnemonic operands   ; comment
 |---|---|
 | `.org 0xHHHH` | set the load/start address. Use it once, before any code or label (comments and `.def` may come first). A second `.org`, or a `.org` after code or a label, is an error (see [Errors](#errors)) |
 | `.db v, v, …` | emit bytes. Each `v` is `0xHH`, `'string'` (raw chars, add `0x00` yourself), `:label` (2 bytes, big-endian address), or `hi(:label)` / `lo(:label)` (1 byte: the high / low byte of the label's address; blanks inside the parentheses are allowed). A `.def` name works as a label, forward and backward, and an unknown label is the same positioned `undefined label` error as for `:label` |
-| `.mv pair, :label` | load a 16-bit label address into a pair. Expands to `mov hi,imm8` + `mov lo,imm8` (4 bytes) |
 | `.def name, 0xHHHH` | define a constant, used like a label (`:name`). Good for fixed addresses such as `bdos_bootaddr` |
 | `.global name` | export `name`, a label or a `.def` constant of this module, to the linker. Only with `--obj`: without it the line emits nothing (a label on the line gets the current address, like on `.def`). See [Object files](#object-files---obj) |
 | `.extern name` | import `name`, a label that another module defines. Only with `--obj`; without it the line emits nothing, so a name that is not defined in the file is the usual `undefined label` error |
@@ -432,6 +431,12 @@ The encoding column uses nibbles: `r`/`p` is a register number, `t` a condition 
 | `mov #pair, r` | `4p r0` | 2 | mem[pair] = r |
 | `psh r` | `8r` | 1 | push r (2-byte tagged frame) |
 | `pop r` | `9r` | 1 | pop into r |
+| `mov pp, :label` | `1h 00 1l 00` | 4 | pp = the 16-bit address of `label` (`hi` byte, then `lo` byte; the `HILO` fix below) |
+| `mov pp, 0xHHHH` | `1h hh 1l ll` | 4 | pp = a 16-bit constant (the same bytes as `mov hi, 0xHH` + `mov lo, 0xLL`) |
+
+`pp` is a register pair: `csci dsdi sssi af` on bc8183. `bc81asmc --cpu bc8186` and BASM also take `esei` and `xsxi`
+(the same bytes, see 06-bcc64.md). Both forms replace the old `.mv pair, :label` directive, which the
+assembler no longer accepts (removed in #300; `.mv` now gives the ordinary parse error at its line).
 
 ### The bc8186 frame forms
 
@@ -540,7 +545,7 @@ the assembler refuses to produce it.
 | `ret` | `B0` | 1 | return (see the stack frames section in [01-emulator.md](01-emulator.md)) |
 | `kil` | `F0` | 1 | halt the CPU (the emulator then dumps memory) |
 
-The usual long-jump idiom is `.mv csci, :target` then `xor a` then `jmp z, csci`.
+The usual long-jump idiom is `mov csci, :target` then `xor a` then `jmp z, csci`.
 
 ### I/O
 
@@ -555,7 +560,7 @@ The usual long-jump idiom is `.mv csci, :target` then `xor a` then `jmp z, csci`
 
 ```asm
                 .org 0x0000
-start:          .mv dsdi, :msg
+start:          mov dsdi, :msg
                 mov ci, 0x01        ; printer port
 loop:           mov a, #dsdi
                 jmr z, :done
@@ -623,7 +628,7 @@ is filled in place when its value is final, and becomes a fix entry otherwise (#
 | Reference | Same section as the label | Another section | `.org` file |
 |---|---|---|---|
 | relative (`jmr`, `jrx`, `clr`) | filled in place | fix and `LABEL` | filled in place |
-| absolute (`cal`, `.db :x`, `hi()`, `lo()`, `jmp t, :x`, `.mv`) | fix and `LABEL` (the section moves) | fix and `LABEL` | filled in place |
+| absolute (`cal`, `.db :x`, `hi()`, `lo()`, `jmp t, :x`, `mov pp, :x`) | fix and `LABEL` (the section moves) | fix and `LABEL` | filled in place |
 
 A relocatable section moves as a whole, so a relative offset inside it is final. The value of a local `.def` is also
 filled in place. The filled bytes are the ones a flat build (or the linker) would produce.
@@ -635,7 +640,7 @@ filled in place. The filled bytes are the ones a flat build (or the linker) woul
 | `.db hi(:x)` | `00` | `f8` `HI8` | the byte |
 | `.db lo(:x)`, `jmp t, :x` | `00` | `f9` `LO8` | the byte |
 | `jmr t, :x` | `00` | `fa` `REL7` | the byte |
-| `.mv pair, :x` | `00` and `00` (the `hi` byte at +1, the `lo` byte at +3 of the 4 bytes) | `fb` `HILO` | the `hi` byte (the `lo` byte is at offset + 2) |
+| `mov pp, :x` | `00` and `00` (the `hi` byte at +1, the `lo` byte at +3 of the 4 bytes) | `fb` `HILO` | the `hi` byte (the `lo` byte is at offset + 2) |
 
 The 16-bit placeholders hold the target as the entry names it (`k` or `0x8000 | n`). The entry offset is relative to
 the start of the `CODE` record. A relative jump to a **local `.def`** is not allowed in a relocatable module

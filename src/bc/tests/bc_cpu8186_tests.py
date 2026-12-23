@@ -208,7 +208,7 @@ class ProgramTextTests(unittest.TestCase):
     def test_the_entry_sets_xsxi_and_pushes_nothing(self):
         main = section(self.text, 'F_main')
         entry = main[:main.index('F_main:')]
-        start = entry.index('.mv csci, :__end')
+        start = entry.index('mov csci, :__end')
         self.assertEqual(entry[start + 1], 'mov xsxi, csci')
         self.assertFalse([line for line in entry if line.startswith(('psh', 'pop'))])
         old_main = section(self.old_text, 'F_main')

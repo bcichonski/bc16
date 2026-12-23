@@ -171,7 +171,7 @@ class BasmParseTests(unittest.TestCase):
                  b"        cal :ext\n"
                  b"loop:\n"
                  b"        jmr nz, :loop\n"
-                 b"        .mv csci, :msg\n"
+                 b"        mov csci, :msg\n"
                  b"        .db hi(:msg), lo( :msg ), :start\n"
                  b"        .assert :start < 0x1000\n"
                  b"done:   .assert :start < 0x1000\n"

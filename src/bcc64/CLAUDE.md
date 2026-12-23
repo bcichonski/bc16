@@ -30,6 +30,9 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   (read 1 lays out and classifies, read 2 writes; #188), writes the object `NAME.O`, then deletes `NAME.BAI`.
 - `basmi.b` and `basmi.h`: the `.BAI` format, the only code the two passes share. Its `BAI_*` defines are the record kinds and
   the form ids of `bc818x_isa.FORMS`.
+- `basmtab.b` (pass 1) and `basm2tab.b` (pass 2): the generated tables of the promoted bc8186 forms (#300, C32), pasted
+  by `basm.b` and `basm2.b`. Do not edit them: `src/basmtab.py` writes them from `bc818x_isa.py` (`PROMOTED_FORM_KEYS`).
+  Regenerate from `src/` with `python3 basmtab.py`; `python3 basmtab.py --check` must exit 0 (`src/tests/test_basmtab.py`).
 - Each program's memory map is in its header as `#define`s. Keep the header comment and the addresses together, and the code
   must end below `#heap 0xe000`.
 - The form table of pass 1 (`basm_match`) and the encoding table of pass 2 (`basm2_form`) are both checked against
@@ -72,7 +75,7 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   `src/bc/code_size.csv`).
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
   Measure before adding.
-- **BASM.PRG has 6,188 bytes of room left** (the linked image is 26,452 of 32,640 bytes after #252, whose part rule cost 138 bytes; before #252
+- **BASM.PRG has 4,343 bytes of room left and BASM2.PRG has 8,137** (after #300, measured on the branch with `scripts/measurements/basm_passes.py`: BASM.PRG is 28,297 of 32,640 bytes, BASM2.PRG 24,503; master `b36a91b` had 6,188 and 8,724; the table is in `docs/06-bcc64.md`, "Sizes and pass speeds of the bc8186 table"). The text below is the history before #300: the linked image is 26,452 of 32,640 bytes after #252, whose part rule cost 138 bytes; before #252
   6,502 left, 26,138 bytes: #108's table split (D17) cost about 56 bytes, the rest of the growth since #198 was already on master; 7,034 left and 25,606 bytes after #198, 8,262 left before it; the flat compile, the `bcc64/basm` row of `scripts/code_size.py`, is 26,144 bytes, 6 bytes
   longer; BASM2.PRG has 8,724 left, 23,916 bytes: #108's split cost about 112 bytes (8,850 left and 23,790 bytes after #198; 10,608 left, 22,032 bytes after #188); its name table holds 142 names of 8 characters). Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
 - `blink.b` and `blink.h`: BLINK.PRG (#105, C19). Includes only the bdos libraries (no RDR, PRE or BOFW). `src/blink.py` is its spec. The memory map
