@@ -179,8 +179,8 @@ class ObjTests(unittest.TestCase):
         lines = [l.strip() for l in main.splitlines() if l.strip() and not l.strip().startswith(';')]
         self.assertEqual(lines[:12], [
             '.sect F_main',
-            '.mv csci, :__end', '.mv dsdi, :sys_stackhead', 'cal :poke16',
-            '.mv csci, :__heap', '.mv dsdi, :sys_heaphead', 'cal :poke16',
+            'mov csci, :__end', 'mov dsdi, :sys_stackhead', 'cal :poke16',
+            'mov csci, :__heap', 'mov dsdi, :sys_heaphead', 'cal :poke16',
             'cal :F_main', 'ret',
             'sys_stackhead: .db 0x00, 0x00', 'sys_heaphead: .db 0x00, 0x00', 'F_main:'])
 

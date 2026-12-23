@@ -97,7 +97,7 @@ _REGISTER_NAMES = isa.REGISTER_NAMES + tuple(isa.BC8186_REGISTERS)
 def split_registers(text):
   # the two registers that a whole identifier names as an operand, or None: any two bc8183 registers (`csci`, `af`)
   # or a bc8186 pair (`esei`, `xsxi`). A bc8186 register in any other spelling (`esci`, `esa`) is no pair but a
-  # name, as before #215: defined names keep working (D-18) and `.mv esa` is no bc8186 instruction (D-7).
+  # name, as before #215: defined names keep working (D-18) and `mov esa, :x` is no bc8186 instruction (D-7).
   if text in isa.BC8186_PAIRS:
     return (text[:2], text[2:])
   for first in isa.REGISTER_NAMES:
@@ -119,12 +119,19 @@ def _whole_name(accept, what):
 
 paramreg = _whole_name(lambda name: name if name in _REGISTER_NAMES else None, 'register name')
 
+_RESERVED_PAIRS = frozenset(isa.PAIR_NAMES) | frozenset(isa.BC8186_PAIRS)
+
 def _register_pair(name):
   regs = split_registers(name)
   return RegisterPair(name, regs) if regs else None
 
 # two registers written as one name; the result keeps the registers it names (for the --cpu check, D-7)
 paramreg2 = _whole_name(_register_pair, 'two registers')
+# the source pair of `mov xsxi, pp`: a pair name proper (`af`, `csci`), not any two registers in a row; `aci` may be
+# a defined name and then falls through to the immediate form (`mov xsxi, aci` loads xsxi; #300)
+xsxisource = _whole_name(lambda name: _register_pair(name) if name in _RESERVED_PAIRS else None, 'two registers')
+# the frame base pair as a whole word: `xsxiValue` is a defined name, not `xsxi` and `Value`
+framebase = _whole_name(lambda name: name if name == isa.FRAME_BASE_PAIR_NAME else None, 'frame base pair')
 
 # bc8186 frame operands (#215): `[pair+o]` / `[pair-o]`, written `#[...]` for memory. A literal keeps its written
 # width (0xHH or 0xHHHH, D-18); the longer literal and the pair come first.
@@ -250,11 +257,11 @@ mMOVra = \
     )\
     .desc('mov pp,[xsxi+o] instruction')
 mMOVxp = \
-    lexeme(string('mov') >> sep >> lexeme(string(isa.FRAME_BASE_PAIR_NAME)) >> comma >> lexeme(paramreg2))\
+    lexeme(string('mov') >> sep >> lexeme(framebase) >> comma >> lexeme(xsxisource))\
     .map(lambda pair: FRAMEXSXI(pair, False))\
     .desc('mov xsxi,pp instruction')
 mMOVpx = \
-    lexeme(string('mov') >> sep >> lexeme(paramreg2) << comma << lexeme(string(isa.FRAME_BASE_PAIR_NAME)))\
+    lexeme(string('mov') >> sep >> lexeme(paramreg2) << comma << lexeme(framebase))\
     .map(lambda pair: FRAMEXSXI(pair, True))\
     .desc('mov pp,xsxi instruction')
 
@@ -504,6 +511,24 @@ mCLC = mADD16r | mADD16i16 | mSUB16r | mSUB16i16 | mMUL16r | mMUL16i16 | mDIV16r
        mADDi8 | mADDr | mSUBi8 | mSUBr | mANDi8 | mANDr | mORi8 | mORr | \
        mXORi8 | mXORr | mSHLi8 | mSHLr | mSHRi8 | mSHRr
 
+# the pair loads are two `mov` instructions, no ISA form of their own: named p* so the form-table guards skip them
+pMovLabel = \
+    lexeme(string('mov') >> sep >>
+        seq(
+            lexeme(paramreg2 << comma),
+            lexeme(labelarg)
+        ).combine(MOVPL)
+    )\
+    .desc('mov pp,:label instruction')
+pMovImm16 = \
+    lexeme(string('mov') >> sep >>
+        seq(
+            lexeme(paramreg2 << comma),
+            imm16
+        ).combine(MOVPI16)
+    )\
+    .desc('mov pp,i16 instruction')
+
 dORG = (lexeme(string('.org')) >> imm16)\
     .map(ORG)\
     .desc('.org directive')
@@ -511,10 +536,6 @@ dORG = (lexeme(string('.org')) >> imm16)\
 dDB  = (lexeme(string('.db')) >> paramdb.sep_by(comma))\
     .map(DB)\
     .desc('.db directive')
-
-dMV  = lexeme(seq(lexeme(string('.mv')) >> lexeme(paramreg2) << comma,
-            labelarg).combine(MV))\
-        .desc('.mv directive')
 
 dDEF = lexeme(seq(lexeme(string('.def')) >> lexeme(seq(pos, ident).combine(sourcename)) << comma,
             imm16).combine(DEF))\
@@ -545,9 +566,9 @@ dSECT = (lexeme(string('.sect')) >> dnamed).map(SECT).desc('.sect directive')
 # the bc8186 frame forms (#215) after mMOVrm (`mov a, #dsdi`) and before mMOVmr (`mov #dsdi, a`); the constant
 # store before the register store; `mov xsxi, pp` before `mov pp, xsxi`
 mnemonic = mNOP | mINC16 | mDEC16 | mINC | mDEC | mNOT16 | mNOT | mMOVri8 | mMOVrr | mMOVrm | \
-           mMOVrf | mMOVfi | mMOVfr | mMOVra | mMOVxp | mMOVpx | mMOVmr | \
+           mMOVrf | mMOVfi | mMOVfr | mMOVra | mMOVxp | mMOVpx | pMovLabel | pMovImm16 | mMOVmr | \
            mCLC | mJMP | mJMR | mKIL | mCAL | mCLR | mRET | mIN | mOUT | mPSH | mPOP | mJRX
-directive = dORG | dDB | dMV | dDEF | dASSERT | dGLOBAL | dEXTERN | dSECT
+directive = dORG | dDB | dDEF | dASSERT | dGLOBAL | dEXTERN | dSECT
 label = lexeme(seq(pos, ident << colon).combine(sourcename))
 instruction = mnemonic | directive
 linecomment = (ignore >> comment).map(LineComment)

@@ -142,7 +142,7 @@ def label_name(ref):
     return name
 
 # How the high and low byte references of one use form a single object-mode fix (--obj, #115):
-# `cal :x` and `.db :x` write the address as two adjacent bytes (ABS16); `.mv pair, :x` writes the
+# `cal :x` and `.db :x` write the address as two adjacent bytes (ABS16); `mov pair, :x` writes the
 # high byte in the first mov and the low byte in the second (HILO). A lone hi/lo reference has no pair.
 PAIR_ABS16 = 'abs16'
 PAIR_HILO = 'hilo'
@@ -1026,21 +1026,45 @@ class DB(Directive):
                         context.emit_byte(ord(char))
             else: context.emit_byte(val)
 
+def emit_pair_load(context, regs, load_hi, load_lo):
+    """`mov hi, ..` + `mov lo, ..` (4 bytes) for the pair `regs`; the registers come from the parsed
+    RegisterPair (a one-letter first register such as `af` splits at its register boundary)."""
+    first, second = getattr(regs, 'regs', None) or (regs[0:2], regs[2:])
+    context.emit_4bit(ASMCODES.MOVRI8)
+    context.emit_4bit(ASMCODES.REG2BIN(first))
+    load_hi()
+    context.emit_4bit(ASMCODES.MOVRI8)
+    context.emit_4bit(ASMCODES.REG2BIN(second))
+    load_lo()
+
 @dataclass
 class MV(Directive):
+    """`mov pp, :label` (the label's high and low byte, one HILO pair use)."""
     regs : str
     lbl : str
     def __str__(self):
-        return ".MV {0}, {1} ;{2}".format(self.regs.upper(), self.lbl, getattr(self, 'comment', ''))
+        return "MOV {0}, {1}".format(self.regs.upper(), self.lbl)
     def emit(self, context):
         super().emit(context)
-        context.emit_4bit(ASMCODES.MOVRI8)
-        context.emit_4bit(ASMCODES.REG2BIN(self.regs[0:2]))
         ref = paired_label_name(self.lbl, PAIR_HILO)
-        context.emit_hi8addr(ref)
-        context.emit_4bit(ASMCODES.MOVRI8)
-        context.emit_4bit(ASMCODES.REG2BIN(self.regs[2:]))
-        context.emit_lo8addr(ref)
+        emit_pair_load(context, self.regs, lambda: context.emit_hi8addr(ref), lambda: context.emit_lo8addr(ref))
+
+@dataclass
+class MOVPL(MV):
+    """The parsed `mov pp, :label`: the `MV` node (own class so the guard tables list it as a `mov` form)."""
+
+@dataclass
+class MOVPI16(Directive):
+    """`mov pp, 0xHHHH` (or a defined name): `mov hi, 0xHH` + `mov lo, 0xLL`, no fix."""
+    regs : str
+    i16 : int
+    def __str__(self):
+        return "MOV {0}, {1}".format(self.regs.upper(), hex_or_name(self.i16, 4))
+    def emit(self, context):
+        super().emit(context)
+        value = context.operand(self.i16, 16)
+        emit_pair_load(context, self.regs, lambda: context.emit_byte(context.hi(value)),
+                       lambda: context.emit_byte(context.lo(value)))
 
 @dataclass
 class DEF(Directive):

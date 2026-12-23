@@ -74,7 +74,7 @@ class FunctionSelectionTests(unittest.TestCase):
             '    asm "pop a";\n'
             '}\n'
             'byte main() {\n'
-            '    asm ".mv csci, :myhook";\n'
+            '    asm "mov csci, :myhook";\n'
             '    return 1;\n'
             '}\n')
         self.assertIn(';FUNCTION hook', basm)
@@ -83,7 +83,7 @@ class FunctionSelectionTests(unittest.TestCase):
     def test_function_kept_via_def_in_its_asm(self):
         basm = compile_source(
             'word holder() { asm ".def myconst, 0x1234"; }\n'
-            'byte main() { asm ".mv csci, :myconst"; return 1; }\n')
+            'byte main() { asm "mov csci, :myconst"; return 1; }\n')
         self.assertIn(';FUNCTION holder', basm)
 
     def test_function_kept_via_f_label_in_asm(self):
@@ -155,7 +155,7 @@ class FunctionSelectionTests(unittest.TestCase):
             'byte leaf() { return "LEAF"; }\n'
             'byte dead() { return "DEAD"; }\n'
             'word hook() { asm "myhook: psh a"; asm "pop a"; }\n'
-            'byte main() { asm ".mv csci, :myhook"; return leaf(); }\n')
+            'byte main() { asm "mov csci, :myhook"; return leaf(); }\n')
         code, out = assemble(basm)
         self.assertEqual(code, 0, out)
 

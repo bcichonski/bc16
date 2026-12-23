@@ -50,5 +50,5 @@ from the tree: the bc32 ROM (v1.1.1) ships in the `bc32-v1.0` release zip.
   the output is unchanged: build before and after, then `cmp` the two `bcos_v1_2_0.b81` files.
 - There is no "always" condition. Unconditional jumps set Z with `xor a` (where the flags are not
   already known), then use `jmr z, …` (±127 bytes) or `jrx z, :label` (any distance, 4 bytes).
-  `.mv csci, :label` + `jmp z, csci` is used only where the target is computed or the 8-byte
+  `mov csci, :label` + `jmp z, csci` is used only where the target is computed or the 8-byte
   `os_start` stub must keep its size.

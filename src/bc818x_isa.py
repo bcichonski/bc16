@@ -571,6 +571,18 @@ def _build_forms():
 FORMS = _build_forms()
 FORMS_BY_KEY = {form.key: form for form in FORMS}
 
+# The bc8186 forms BASM promotes (#300, M5 of G21): the short-offset frame loads and stores (E3,
+# byte and word) and `mov xsxi, pp` (E6). Keys of FORMS, in FORMS order; the BASM table generator
+# (src/basmtab.py) writes BASM's tables for exactly these forms, and the BCC3 story (#301) can use
+# the same list.
+PROMOTED_FORM_KEYS = (
+    'mov.frame_load8.short',
+    'mov.frame_load16.short',
+    'mov.frame_store8.short',
+    'mov.frame_store16.short',
+    'mov.xsxi_set',
+)
+
 
 def forms_unavailable_on(cpu, forms=FORMS):
     """The forms of the table `forms` that the CPU `cpu` does not execute, in table order."""

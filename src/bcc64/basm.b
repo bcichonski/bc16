@@ -13,6 +13,7 @@
 #include pre.b
 #include basmi.b
 #include bdioh.h
+#include basmtab.b
 
 byte basm_usage()
 {
@@ -82,6 +83,51 @@ word basm_identend(word P)
     return P;
 }
 
+word basm_frame(word P)
+{
+    //the frame operand #[xsxi+0xHH] / #[xsxi-0xHH] (P after the "#[") into
+    //BASM_CUR: class I and the encoded offset byte (0x80 for -, or the
+    //magnitude; -0x00 is 0x00). Class Z when the base is not xsxi (the base
+    //error), X when the offset is not 0xHH up to 0x7f. Returns the end, or 0
+    byte class;
+    byte sign;
+    word Pnum;
+    word value;
+
+    P <- basm_operand(P);
+    if(P = 0)
+    {
+        return 0;
+    }
+    class <- 'Z';
+    if(peek8(BASM_CUR) = 'U')
+    {
+        class <- 'I';
+    }
+    sign <- peek8(P);
+    Pnum <- P + 1;
+    P <- basm_operand(Pnum);
+    if((P = 0) || (peek8(P) != ']'))
+    {
+        return 0;
+    }
+    value <- #(BASM_CUR + 2);
+    if((class = 'I') && (((sign != '+') && (sign != '-')) ||
+        (peek8(Pnum) != '0') || (peek8(Pnum + 1) != 'x') ||
+        ((P - Pnum) != 4) || (value > 0x7f)))
+    {
+        class <- 'X';
+    }
+    if((sign = '-') && (value != 0))
+    {
+        value <- value | 0x80;
+    }
+    poke8(BASM_CUR, class);
+    poke8(BASM_CUR + 1, 0);
+    poke16(BASM_CUR + 2, value);
+    return P + 1;
+}
+
 word basm_operand(word P)
 {
     //parses one operand at P into BASM_CUR; returns the end of it, or 0
@@ -97,17 +143,21 @@ word basm_operand(word P)
     word n;
 
     char <- peek8(P);
+    if((char = '#') && (peek8(P + 1) = '['))
+    {
+        return basm_frame(P + 2);
+    }
     if(char = '#')
     {
         //#register (O when it is a, ci or di), #pair (M when csci, dsdi or
-        //sssi), #number (N below 0x10), else X
+        //sssi, z when af, esei or xsxi), #number (N below 0x10), else X
         P <- basm_operand(P + 1);
-        n <- basm_find("A R B P C", BASM_CUR, 1);
-        if(n > 4)
+        n <- basm_find("A R B P C Y k U", BASM_CUR, 1);
+        if(n > 7)
         {
-            n <- 5;
+            n <- 8;
         }
-        poke8(BASM_CUR, peek8("OHOHNXMMMMXX" + (n * 2) +
+        poke8(BASM_CUR, peek8("OHOHNXMMMMzzzzzzXX" + (n * 2) +
             ((#(BASM_CUR + 2)) > (7 + ((n = 2) * 8)))));
         poke8(BASM_CUR + 1, 0);
         return P;
@@ -120,9 +170,9 @@ word basm_operand(word P)
     Pend <- 0;
     if((char >= '0') && (char <= '9'))
     {
-        //decimal, or 0x and hex digits
+        //decimal, or 0x and hex digits (only 0x: 1x12 is no number)
         base <- 10;
-        if(peek8(P + 1) = 'x')
+        if((char = '0') && (peek8(P + 1) = 'x'))
         {
             base <- 16;
             P <- P + 2;
@@ -134,15 +184,25 @@ word basm_operand(word P)
             digit <- (peek8(P) | 0x20) - '0';
             if(digit > 9)
             {
+                //not a digit below a (@ and ` would be 9)
                 digit <- digit - 39;
+                if(digit < 10)
+                {
+                    digit <- 0xff;
+                }
             }
             if(digit < base)
             {
+                if(value > ((0xffff - digit) / base))
+                {
+                    //above 0xffff: no number
+                    len <- 1;
+                }
                 value <- (value * base) + digit;
                 P <- P + 1;
             }
         }
-        if(P != Ptext)
+        if((P != Ptext) && (len = 0))
         {
             Pend <- P;
         }
@@ -207,15 +267,16 @@ word basm_operand(word P)
             return P + 1;
         }
         //registers, pairs (high << 4 | low) and conditions: the class and the
-        //two nibbles of the value
+        //two nibbles of the value; the bc8186 names (ei es esei xsxi) have
+        //classes of their own (e k U): the promoted forms and mov pp take them
         n <- basm_find("a ci di cs ds f si ss pc csci dsdi sssi af z c n o nz "
-                       "nc nn no", Ptext, len);
+                       "nc nn no ei es esei xsxi", Ptext, len);
         class <- 'n';
         if(n != 0xff)
         {
-            class <- peek8("ARRRRRRRRPPCYTTTTTTTT" + n);
-            n <- ((peek8("00000000089=100000000" + n) - '0') << 4) |
-                (peek8("14589;<=?45<;01234567" + n) - '0');
+            class <- peek8("ARRRRRRRRPPCYTTTTTTTTeekU" + n);
+            n <- ((peek8("00000000089=1000000000067" + n) - '0') << 4) |
+                (peek8("14589;<=?45<;012345672623" + n) - '0');
         }
         value <- n;
     }
@@ -354,60 +415,85 @@ byte basm_fits(word Pcode, word Pop)
     {
         return (class = 'P') && ((#(Pop + 2)) = (0x119 - (#(BASM_OPS + 2))));
     }
+    if((code = 'G') && (class = 'R'))
+    {
+        //a frame data register: ci cs di ds (and a, ei, es below)
+        return (#(Pop + 2)) < 10;
+    }
     //the shape code and the class, or a pair of them that fits
     poke8(BASM_KEY, code);
     poke8(BASM_KEY + 1, class);
     return (code = class) ||
-        (basm_find("WB RA HO YP YC CP VB VS VL Vh Vl", BASM_KEY, 2) != 0xff);
+        (basm_find("WB RA HO YP YC Yk YU CP VB VS VL Vh Vl GA Ge KP Kk "
+        "FP FC Fk",
+        BASM_KEY, 2) != 0xff);
 }
 
-byte basm_match(byte mn, byte nops)
+byte basm_shapes(word Pcode, byte mn, byte nops)
 {
-    //the form id or directive kind whose mnemonic and operand shapes fit the
-    //operands, or 0xff
+    //TRUE when the nops operands fit the shape codes at Pcode: the character
+    //before them is not a blank, the one after them is (two need no blank)
+    byte ok;
+    byte i;
+    word P;
+
+    ok <- (mn = BASM_MN_DB) ||
+        ((nops < 3) && (peek8(Pcode - 1 + nops) != ' ') &&
+        ((nops = 2) || (peek8(Pcode + nops) = ' ')));
+    i <- 0;
+    while(ok && (i < nops))
+    {
+        P <- Pcode + i;
+        if(mn = BASM_MN_DB)
+        {
+            P <- "V";
+        }
+        ok <- basm_fits(P, BASM_OPS + (i * BASM_OPLEN));
+        i <- i + 1;
+    }
+    return ok;
+}
+
+byte basm_nib(byte char)
+{
+    //the value of the hex digit char (0-9 A-F)
+    if(char > '9')
+    {
+        return char - 55;
+    }
+    return char - '0';
+}
+
+byte basm_match(word Pmn, byte mn, byte nops)
+{
+    //the form id or directive kind whose mnemonic (Pmn, mn) and operand
+    //shapes fit the operands, or 0xff
     word P;
     byte index;
-    byte i;
-    byte ok;
-    word Pcode;
 
     //entries of 4 characters grouped by mnemonic: the mnemonic, '0' + the
     //index, two shape codes or blanks. The index is the form id in FORMS order
-    //(24-27 are never emitted), then .org .db .mv .def .global .extern .sect
-    //(67-73) the literals are at most 254 characters long, the second one holds
-    //the mnemonics from entry 63 on
-    index <- peek8("01567;?CGKOSUWY[]_acegijkmopqrstu" + mn) - '0';
+    //(24-27 are never emitted), then .org .db (67-68; 69 is the mov pp
+    //statement, kind 0x82), .def .global .extern .sect (70-73); mov pp,
+    //:label and mov pp, 0xHHHH (Bu) are that statement.
+    //The literals are at most 254 characters long, the second one holds
+    //the entries from 63 on
+    index <- peek8("01789=AEIMQUWY[]_acegiklmoqrstuv" + mn) - '0';
     if(index < 63)
     {
-        P <- "A0  B1RBB2RRB3RMB4MRC5R D6R E7B E8R ELPWEMPQF9B F:R FNPW"
-             "FOPQG;B G<R GVPWGWPQH=B H>R HXPWHYPQI?B I@R IZPWI[PQJAB "
-             "JBR J\PBJ]PQKCB KDR K^PBK_PQLEA LbP MFA M`P NGA NaP OPPW"
-             "OQPQPRPWPSPQQTPWQUPQRcTCRdTLSeTLSfTRTgTLThTJUiL UjC VkL "
-             "VlC Wm  Xn  YoRNYpRHZqHRZrOB" + (index * 4);
+        P <- "A0  B1RBB2RRB3RMB4MRBuYLBuYWC5R D6R E7B E8R ELPWEMPQF9B "
+             "F:R FNPWFOPQG;B G<R GVPWGWPQH=B H>R HXPWHYPQI?B I@R IZPW"
+             "I[PQJAB JBR J\PBJ]PQKCB KDR K^PBK_PQLEA LbP MFA M`P NGA "
+             "NaP OPPWOQPQPRPWPSPQQTPWQUPQRcTCRdTLSeTLSfTRTgTLThTJUiL "
+             "UjC VkL VlC Wm  Xn  YoRNYpRH" + (index * 4);
     }
     else
     {
-        P <- "[sW \tV ]uYL^vDW_wD `xD ayD " + ((index - 63) * 4);
+        P <- "ZqHRZrOB[sW \tV ]vDW^wD _xD `yD " + ((index - 63) * 4);
     }
     while(peek8(P) = (mn + 'A'))
     {
-        //nops shapes: the character at 1 + nops is a shape (or the index) and
-        //the one after it a blank
-        ok <- (mn = BASM_MN_DB) ||
-            ((nops < 3) && (peek8(P + 1 + nops) != ' ') &&
-            ((nops = 2) || (peek8(P + 2 + nops) = ' ')));
-        i <- 0;
-        while(ok && (i < nops))
-        {
-            Pcode <- P + 2 + i;
-            if(mn = BASM_MN_DB)
-            {
-                Pcode <- "V";
-            }
-            ok <- basm_fits(Pcode, BASM_OPS + (i * BASM_OPLEN));
-            i <- i + 1;
-        }
-        if(ok)
+        if(basm_shapes(P + 2, mn, nops))
         {
             index <- peek8(P + 1) - '0';
             if(index >= BAI_FORMS)
@@ -418,7 +504,42 @@ byte basm_match(byte mn, byte nops)
         }
         P <- P + 4;
     }
+    //the generated entries of the promoted bc8186 forms (basmtab.b): the
+    //mnemonic, the form id in two hex digits, the shape codes
+    P <- basm_ptab();
+    while(peek8(P))
+    {
+        if(pre_same(P, Pmn, 3) && basm_shapes(P + 5, mn, nops))
+        {
+            return (basm_nib(peek8(P + 3)) << 4) | basm_nib(peek8(P + 4));
+        }
+        P <- P + 8;
+    }
     return 0xff;
+}
+
+byte basm_base(byte mn, byte nops)
+{
+    //TRUE for the base error: a frame operand #[base+o] whose base is not
+    //xsxi (class Z), or a bare #pair (M, or z: #af #esei #xsxi) with a frame
+    //data pair (mov csci, #dsdi)
+    byte bad;
+    byte i;
+
+    if(nops = 0xff)
+    {
+        return 0;
+    }
+    bad <- (mn = BASM_MN_MOV) && (nops = 2) &&
+        (basm_shapes("KM", mn, 2) || basm_shapes("MK", mn, 2) ||
+        basm_shapes("Kz", mn, 2) || basm_shapes("zK", mn, 2));
+    i <- 0;
+    while(i < nops)
+    {
+        bad <- bad || (peek8(BASM_OPS + (i * BASM_OPLEN)) = 'Z');
+        i <- i + 1;
+    }
+    return bad;
 }
 
 byte basm_header(word Ppre, word P)
@@ -498,7 +619,7 @@ byte basm_line(word Ppre)
         P <- pre_wordend(P);
         mn <- basm_find("nop mov psh pop add sub and or xor shl shr not inc "
                         "dec mul div mod jmp jmr jrx cal clr ret kil in out "
-                        ".org .db .mv .def .global .extern .sect .assert",
+                        ".org .db .def .global .extern .sect .assert",
                         Pmn, P - Pmn);
         if(mn = 0xff)
         {
@@ -515,7 +636,7 @@ byte basm_line(word Ppre)
             kind <- 0xff;
             if(nops != 0xff)
             {
-                kind <- basm_match(mn, nops);
+                kind <- basm_match(Pmn, mn, nops);
             }
         }
         if((kind = 0xff) || (nops = 0xff))
@@ -523,6 +644,11 @@ byte basm_line(word Ppre)
             if(peek8(Pmn) = '.')
             {
                 return basm_say(Ppre, "malformed ", Pmn, P - Pmn);
+            }
+            if(basm_base(mn, nops))
+            {
+                return basm_say(Ppre, "only xsxi is a base: ", Pmn,
+                    pre_len(Pmn));
             }
             return basm_say(Ppre, "bad operand: ", Pmn, pre_len(Pmn));
         }

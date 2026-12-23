@@ -1,5 +1,5 @@
                    .org 0x1000
-hello_start:       .mv dsdi, :hello_message
+hello_start:       mov dsdi, :hello_message
 ;address of system subproc printstr
                    mov cs, 0x03
                    mov ci, 0x39

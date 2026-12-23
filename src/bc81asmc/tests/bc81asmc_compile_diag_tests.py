@@ -22,7 +22,7 @@ def errors_of(source):
 
 class TestUndefinedLabels(unittest.TestCase):
     def test_all_undefined_labels_reported_sorted(self):
-        source = "nop\ncal :b\nnop\n.db :a\n  .mv dsdi, :c\n"
+        source = "nop\ncal :b\nnop\n.db :a\n  mov dsdi, :c\n"
         self.assertEqual(errors_of(source), [
             (2, 5, "undefined label ':b'"),
             (4, 5, "undefined label ':a'"),
@@ -47,7 +47,7 @@ class TestZeroAddress(unittest.TestCase):
                          [0x00, 0xa8, 0x00, 0x00])
 
     def test_def_zero_resolves(self):
-        self.assertEqual(list(compile_source(".def zero, 0x0000\n.mv dsdi, :zero\n").bytes),
+        self.assertEqual(list(compile_source(".def zero, 0x0000\nmov dsdi, :zero\n").bytes),
                          [0x19, 0x00, 0x15, 0x00])
 
 

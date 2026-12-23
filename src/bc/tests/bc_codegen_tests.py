@@ -116,7 +116,7 @@ class TestExpressions(CodegenTestCase):
         for oper, instr in (('-', 'sub'), ('/', 'div'), ('%', 'mod')):
             with self.subTest(oper=oper):
                 lines = main_lines('byte main() {{ word a; a <- 9; return a {0} "hi"; }}'.format(oper))
-                self.assertContiguous(lines, ['.mv dsdi, :DATA0002', '{0} csci, dsdi'.format(instr)])
+                self.assertContiguous(lines, ['mov dsdi, :DATA0002', '{0} csci, dsdi'.format(instr)])
                 self.assertNotIn('psh cs', lines)
                 self.assertNotIn('mov ds, cs', lines)
 
@@ -129,7 +129,7 @@ class TestExpressions(CodegenTestCase):
 
     def test_const_right_operand_does_not_leak_dsdi_hint(self):
         lines = main_lines('byte main() { word a; a <- 9; word b; b <- a - 3; return b + a; }')
-        self.assertNotIn('.mv dsdi, :DATA0002', lines)
+        self.assertNotIn('mov dsdi, :DATA0002', lines)
         self.assertGreaterEqual(lines.count('mov ds, 0x00'), 1)
 
     def test_binary_operators_use_library_instruction(self):
@@ -171,7 +171,7 @@ class TestExpressions(CodegenTestCase):
 
     def test_unary_peek_of_string_loads_label_into_dsdi(self):
         lines = main_lines('byte main() { return #"hi"; }')
-        self.assertContiguous(lines, ['.mv dsdi, :DATA0002', 'cal :peek16'])
+        self.assertContiguous(lines, ['mov dsdi, :DATA0002', 'cal :peek16'])
         self.assertNotIn('mov ds, cs', lines)
 
     def test_unary_peek_of_variable_keeps_copy(self):
@@ -180,7 +180,7 @@ class TestExpressions(CodegenTestCase):
 
     def test_string_constant_goes_to_data_segment(self):
         basm = compile_source('byte main() { return "hi"; }')
-        self.assertIn('.mv csci, :DATA0002', basm)
+        self.assertIn('mov csci, :DATA0002', basm)
         self.assertIn(".db 'hi', 0x00", basm)
         self.assertLess(basm.index('DATA SEGMENT'), basm.index('COMPILER ASM STDLIB'))
 

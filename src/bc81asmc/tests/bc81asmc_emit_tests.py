@@ -55,12 +55,12 @@ class TestLabelsAbsolute(unittest.TestCase):
     def test_mv_expands_to_two_mov_imm8(self):
         # 1 ds hi / 1 di lo (4 bytes), label resolved forward
         self.assertEqual(
-            code(".org 0x0200\n.mv dsdi, :msg\nmsg: nop\n"),
+            code(".org 0x0200\nmov dsdi, :msg\nmsg: nop\n"),
             [0x19, 0x02, 0x15, 0x04, 0x00])
 
     def test_mv_backward_label(self):
         self.assertEqual(
-            code(".org 0x0200\nmsg: nop\n.mv csci, :msg\n"),
+            code(".org 0x0200\nmsg: nop\nmov csci, :msg\n"),
             [0x00, 0x18, 0x02, 0x14, 0x00])
 
     def test_cal_label(self):
@@ -109,8 +109,8 @@ class TestAddressZeroTargets(unittest.TestCase):
                          [0xa8, 0x00, 0x00])
 
     def test_def_zero_via_mv(self):
-        # .mv pair, :label = mov hi,imm8 + mov lo,imm8
-        self.assertEqual(code(".def zero, 0x0000\n.org 0x0010\n.mv dsdi, :zero\n"),
+        # mov pair, :label = mov hi,imm8 + mov lo,imm8
+        self.assertEqual(code(".def zero, 0x0000\n.org 0x0010\nmov dsdi, :zero\n"),
                          [0x19, 0x00, 0x15, 0x00])
 
     def test_def_zero_via_jrx(self):
@@ -134,8 +134,8 @@ class TestAddressZeroTargets(unittest.TestCase):
                          [0x00, 0xa9, 0x80, 0x03])
 
     def test_label_at_zero_via_mv(self):
-        # .mv csci, :label = mov hi,imm8 + mov lo,imm8
-        self.assertEqual(code("start: nop\n.mv csci, :start\n"),
+        # mov csci, :label = mov hi,imm8 + mov lo,imm8
+        self.assertEqual(code("start: nop\nmov csci, :start\n"),
                          [0x00, 0x18, 0x00, 0x14, 0x00])
 
 
@@ -292,7 +292,7 @@ class TestDirectives(unittest.TestCase):
 
     def test_def_used_with_mv(self):
         self.assertEqual(
-            code(".def abc, 0x1234\n.mv csci, :abc\n"),
+            code(".def abc, 0x1234\nmov csci, :abc\n"),
             [0x18, 0x12, 0x14, 0x34])
 
     def test_db_bytes(self):
@@ -552,7 +552,7 @@ class TestLabelOnlyLines(unittest.TestCase):
         self.assertEqual(code(label_only), code(with_label))
 
     def test_backward_forms_equal_labelled_instruction(self):
-        for ins in ('jmp z, :t', 'jmr z, :t', 'cal :t', 'clr :t', '.db :t', '.mv dsdi, :t', 'jrx z, :t'):
+        for ins in ('jmp z, :t', 'jmr z, :t', 'cal :t', 'clr :t', '.db :t', 'mov dsdi, :t', 'jrx z, :t'):
             with self.subTest(ins=ins):
                 self.assertSame(".org 0x0200\nt: nop\n%s\n" % ins,
                                 ".org 0x0200\nt:\nnop\n%s\n" % ins)
@@ -566,10 +566,10 @@ class TestLabelOnlyLines(unittest.TestCase):
                          [0x12, 0x36, 0x00])
 
     def test_mv_forward_and_backward(self):
-        self.assertEqual(code(".org 0x0200\n.mv dsdi, :msg\nmsg:\nnop\n"),
-                         code(".org 0x0200\n.mv dsdi, :msg\nmsg: nop\n"))
-        self.assertEqual(code(".org 0x0200\nmsg:\nnop\n.mv csci, :msg\n"),
-                         code(".org 0x0200\nmsg: nop\n.mv csci, :msg\n"))
+        self.assertEqual(code(".org 0x0200\nmov dsdi, :msg\nmsg:\nnop\n"),
+                         code(".org 0x0200\nmov dsdi, :msg\nmsg: nop\n"))
+        self.assertEqual(code(".org 0x0200\nmsg:\nnop\nmov csci, :msg\n"),
+                         code(".org 0x0200\nmsg: nop\nmov csci, :msg\n"))
 
     def test_cal_clr_jmp_jmr_forward(self):
         for ins in ('cal :fn', 'clr :fn', 'jmp z, :fn', 'jmr z, :fn'):

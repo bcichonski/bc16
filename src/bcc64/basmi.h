@@ -34,8 +34,11 @@
 //   label), kind (byte), operand count
 //                (byte), then the operands. kind below 0x80 is a form id (the
 //                index into bc818x_isa.FORMS, the
-//                BAI_F_* defines); 0x80 and up is a directive (BAI_D_*);
-//                BAI_D_NONE is a line with a label only.
+//                BAI_F_* defines of the bc8183 forms, the generated
+//                basmtab.b entries of the promoted bc8186 forms, ids from
+//                BAI_FORMS up); 0x80 and up is a directive (BAI_D_*);
+//                BAI_D_NONE is a line with a label only. BAI_D_MV is
+//                mov pp, :label (pair, REF) and mov pp, 0xHHHH (pair, VALUE).
 //                An operand is a type byte (BAI_O_*) and then a word
 //                (BAI_O_VALUE: a number, a register number,
 //                a pair, a condition) or a name (BAI_O_REF the :name reference,

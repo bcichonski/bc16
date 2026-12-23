@@ -63,12 +63,12 @@ os_call:       psh a
                pop ci
                mov cs, 0x00
                shl csci, 0x01
-               .mv dsdi, :os_metatab
+               mov dsdi, :os_metatab
                add dsdi, csci
                mov cs, #dsdi
                inc dsdi
                mov ci, #dsdi
-               .mv dsdi, :var_oscalladdr
+               mov dsdi, :var_oscalladdr
                cal :poke16
                pop di
                pop ds
@@ -82,13 +82,13 @@ os_call:       psh a
 ; 1.initialize os
 os_init:       mov cs, ss
                mov ci, si
-               .mv dsdi, :var_top_mem
+               mov dsdi, :var_top_mem
                cal :poke16
-               .mv csci, :user_mem
-               .mv dsdi, :var_user_mem
+               mov csci, :user_mem
+               mov dsdi, :var_user_mem
                cal :poke16
 ; 2.write greetings
-os_hello:      .mv dsdi, :data_os
+os_hello:      mov dsdi, :data_os
                cal :printstr
 ; #2b: OS_BOOT
 ; checks if floppy drive is present, if so loads the bootsector to memory
@@ -99,7 +99,7 @@ os_boot:       mov a, 0xf0
                in a, #ci
                and 0x10
                jmr z, :os_hello_nxt
-bdos_boot:     .mv dsdi, :data_bdos_boot
+bdos_boot:     mov dsdi, :data_bdos_boot
                cal :printstr
                mov ci, 0x08
                mov a, 0xfa
@@ -113,7 +113,7 @@ bdos_boot:     .mv dsdi, :data_bdos_boot
                cal :error
                xor a
                jmr z, :os_hello_nxt
-bdos_boot_cfg: .mv dsdi, :bdos_bootaddr
+bdos_boot_cfg: mov dsdi, :bdos_bootaddr
                mov a, 0xf1
                out #ci, a
                mov a, ds
@@ -146,13 +146,13 @@ bdos_boot_read:mov a, 0xf2
 bdos_boot_run: xor a
                jrx z, :bdos_bootaddr
 ; #2d: OS_HELLO_NXT continue bcos
-os_hello_nxt:  .mv dsdi, :data_free
+os_hello_nxt:  mov dsdi, :data_free
                cal :printstr
-               .mv dsdi, :var_user_mem
+               mov dsdi, :var_user_mem
                cal :peek16
                psh cs
                psh ci
-               .mv dsdi, :var_top_mem
+               mov dsdi, :var_top_mem
                cal :peek16
                pop di
                pop ds
@@ -162,23 +162,23 @@ os_hello_nxt:  .mv dsdi, :data_free
                psh di
                sub csci, dsdi
                cal :printhex16
-               .mv dsdi, :data_from
+               mov dsdi, :data_from
                cal :printstr
                pop ci
                pop cs
                cal :printhex16
-               .mv dsdi, :data_to
+               mov dsdi, :data_to
                cal :printstr
                pop ci
                pop cs
                cal :printhex16
                cal :print_newline
-               .mv dsdi, :data_helphint
+               mov dsdi, :data_helphint
                cal :printstr
 ; #2e: OS_PROMPT
-os_prompt:     .mv dsdi, :data_prompt
+os_prompt:     mov dsdi, :data_prompt
                cal :printstr
-               .mv dsdi, :var_promptbuf
+               mov dsdi, :var_promptbuf
                mov ci, 0x21
                cal :readstr
 ; #2f: OS_PARSE
@@ -193,7 +193,7 @@ os_exec_q:     mov a, 0xf0
 os_parse_notq: mov a, ci
                sub 0x48
                jmr nz, :os_parse_noth
-os_exec_help:  .mv dsdi, :data_help
+os_exec_help:  mov dsdi, :data_help
                cal :printstr
                xor a
                jmr z, :os_exec_back
@@ -220,42 +220,42 @@ os_exec_back: jmr z, :os_goto_parse
 os_parse_notp: mov a, ci
                sub 0x57
                jmr nz, :os_parse_notw
-os_exec_write: .mv dsdi, :var_promptbuf
+os_exec_write: mov dsdi, :var_promptbuf
                cal :exec_write
                xor a
                jmr z, :os_goto_parse
 os_parse_notw: mov a, ci
                sub 0x58
                jmr nz, :os_parse_notx
-os_exec_xwrite:.mv dsdi, :var_promptbuf
+os_exec_xwrite:mov dsdi, :var_promptbuf
                cal :exec_xwrite
                xor a
                jmr z, :os_goto_parse
 os_parse_notx: mov a, ci
                sub 0x53
                jmr nz, :os_parse_nots
-os_exec_save:  .mv dsdi, :var_promptbuf
+os_exec_save:  mov dsdi, :var_promptbuf
                cal :exec_save
                xor a
                jmr z, :os_goto_parse
 os_parse_nots: mov a, ci
                sub 0x4C
                jmr nz, :os_parse_notl
-os_exec_load:  .mv dsdi, :var_promptbuf
+os_exec_load:  mov dsdi, :var_promptbuf
                cal :exec_load
                xor a
                jmr z, :os_goto_parse
 os_parse_notl: mov a, ci
                sub 0x52
                jmr nz, :os_parse_notr
-os_exec_run:   .mv dsdi, :var_promptbuf
+os_exec_run:   mov dsdi, :var_promptbuf
                cal :exec_run
                xor a
                jmr z, :os_goto_parse
 os_parse_notr: mov a, ci
                sub 0x45
                jmr nz, :os_parse_unrec
-os_exec_exe:   .mv dsdi, :var_promptbuf
+os_exec_exe:   mov dsdi, :var_promptbuf
                cal :exec_exe
                xor a
                jmr z, :os_goto_parse

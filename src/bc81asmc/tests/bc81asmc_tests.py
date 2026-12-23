@@ -61,12 +61,17 @@ class TestGrammar(unittest.TestCase):
             DB(['quoted', 0xff, 'new', 0x00]))
 
     def test_directive_mv(self):
-        val = directive.parse(".mv af, :label")
+        val = mnemonic.parse("mov af, :label")
         if debug:
             print(val)
         self.assertEqual(
             val,
-            MV('af', ':label'))
+            MOVPL('af', ':label'))
+
+    def test_dot_mv_is_not_a_directive(self):
+        for parser in (directive, instruction):
+            with self.assertRaises(ParseError):
+                parser.parse(".mv af, :label")
 
     def test_directive_org(self):
         val = directive.parse('.org 0x0100')

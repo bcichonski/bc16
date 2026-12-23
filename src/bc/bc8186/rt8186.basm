@@ -26,7 +26,7 @@ fhrll8:        psh cs
                clr :stackoffsclc8
                clr :poke16
                mov xsxi, csci
-               .mv dsdi, :sys_stackhead
+               mov dsdi, :sys_stackhead
                pop ci
                pop cs
                ret
@@ -43,5 +43,5 @@ fhrll8:        psh cs
 fhroll:        clr :stackoffscalc
                clr :poke16
                mov xsxi, csci
-               .mv dsdi, :sys_stackhead
+               mov dsdi, :sys_stackhead
                ret

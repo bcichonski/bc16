@@ -43,16 +43,16 @@ def object_entry_text(main_label, cpu = bc_ir.CPU_BC8183):
     '''Object mode (C13, D4/D5): the text of the entry stub and the program cells at the head of F_main's
     section (shared by Context.object_entry and the .IR expander, #131). On the bc8186 (#215, rule 2) the stub
     also sets xsxi to the new stack head; it pushes nothing.'''
-    heap, heap_text = '.mv csci, :{0}'.format(HEAP_SYMBOL), HEAP_SYMBOL
+    heap, heap_text = 'mov csci, :{0}'.format(HEAP_SYMBOL), HEAP_SYMBOL
     xsxi = '\n                mov xsxi, csci' if cpu == bc_ir.CPU_BC8186 else ''
     return """;MAIN ENTRYPOINT (falls through from runtime_entry)
 ;&STACKHEAD <- {0}
-                .mv csci, :{0}{6}
-                .mv dsdi, :{1}
+                mov csci, :{0}{6}
+                mov dsdi, :{1}
                 cal :poke16
 ;&HEAPHEAD <- {3}
                 {4}
-                .mv dsdi, :{2}
+                mov dsdi, :{2}
                 cal :poke16
                 cal :{5}
                 ret
@@ -1367,14 +1367,14 @@ class PROGRAM(Instruction):
 
         entry = (""";MAIN ENTRYPOINT
 ;&STACKHEAD <- STACKHEAD + 2
-                .mv dsdi, :{1}
+                mov dsdi, :{1}
                 mov cs, 0x00
                 mov ci, 0x02
                 add csci, dsdi
-                .mv dsdi, :{1}
+                mov dsdi, :{1}
                 cal :poke16
 ;&HEAPHEAD <- {5}
-                .mv dsdi, :{2}
+                mov dsdi, :{2}
                 {4}
                 cal :poke16
                 cal :{0}

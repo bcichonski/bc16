@@ -15,6 +15,7 @@ import bc818x_isa as isa
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bcc64", "basm2.b")
 WIDTH = 10
 MV_LAYOUT = "1cq1a00"
+MV_CONST_LAYOUT = "1chf1adb"
 # BASM2 is a bc8183 tool (BASM is #300): its table covers the bc8183 forms, the first part of FORMS.
 BC8183_FORMS = tuple(form for form in isa.FORMS if form.cpu == isa.CPU_BC8183)
 
@@ -91,10 +92,38 @@ class Basm2FormsTests(unittest.TestCase):
 
     def test_mv_follows_the_forms_and_every_entry_fits(self):
         found = table()
-        self.assertEqual((len(BC8183_FORMS) + 1) * WIDTH, len(found))
-        self.assertEqual(MV_LAYOUT, found[len(BC8183_FORMS) * WIDTH:].rstrip())
+        # .mv, then (D-5) the entry of mov pp, 0xHHHH
+        self.assertEqual((len(BC8183_FORMS) + 2) * WIDTH, len(found))
+        mv = len(BC8183_FORMS) * WIDTH
+        self.assertEqual(MV_LAYOUT, found[mv:mv + WIDTH].rstrip())
+        self.assertEqual(MV_CONST_LAYOUT, found[mv + WIDTH:].rstrip())
         for form in BC8183_FORMS:
             self.assertLessEqual(len(expected_layout(form)), WIDTH, form.key)
+
+    def test_the_constant_entry_is_two_imm8_layouts_of_the_halves(self):
+        found = table()
+        imm8 = expected_layout(isa.FORMS[1])  # mov.imm8: 1 r ii
+        self.assertEqual("1adb", imm8)
+        # the high register is the pair's high nibble, its byte the constant's high byte; then the low half
+        high = "1" + code(0, 4) + code(1, 12) + code(1, 8)
+        low = imm8[:1] + code(0, 0) + code(1, 4) + code(1, 0)
+        self.assertEqual(high + low, found[(len(BC8183_FORMS) + 1) * WIDTH:].rstrip())
+
+    def test_the_generated_ids_follow_the_hand_table_and_fit(self):
+        path = os.path.join(os.path.dirname(SOURCE), "basm2tab.b")
+        with open(path, encoding="latin-1") as handle:
+            text = handle.read()
+        pieces = re.search(r'return ((?:"[^"]*"\s*)+);', text)
+        entries = "".join(re.findall(r'"([^"]*)"', pieces.group(1)))
+        self.assertTrue(entries)
+        self.assertEqual(0, len(entries) % 12)
+        for at in range(0, len(entries), 12):
+            entry = entries[at:at + 12]
+            form_id = int(entry[:2], 16)
+            with self.subTest(entry=entry):
+                self.assertGreaterEqual(form_id, len(BC8183_FORMS))
+                self.assertLess(form_id, 0x80)
+                self.assertLessEqual(len(entry[2:].rstrip()), WIDTH)
 
 
 if __name__ == "__main__":

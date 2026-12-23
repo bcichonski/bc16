@@ -32,24 +32,39 @@
 // Form table (basm_match): entries of 4 characters, grouped by mnemonic ('A' +
 // its position in the list of
 // basm_line): the mnemonic, '0' + the index (the form id of bc818x_isa.FORMS,
-// or 67..73 for the directives .org .db
-// .mv .def .global .extern .sect, kinds 0x80..0x86), then one shape code per
+// or 67..73 for the directives .org .db, the mov pp statement (69) and
+// .def .global .extern .sect, kinds 0x80..0x86), then one shape code per
 // operand, padded with blanks. A second
 // string gives '0' + the first entry of each mnemonic. The shape codes:
 //   R register  A register a  B number < 0x100  W number  N #number < 0x10  H
 //   #register  O #register a, ci or di
 //   M #csci/#dsdi/#sssi  P csci/dsdi  Q the pair implied by the first
-//   (csci<->dsdi)  C csci/dsdi/sssi  Y a pair  J a register of a pair (cs ci ds
-//   di ss si)
+//   (csci<->dsdi)  C csci/dsdi/sssi  Y a pair (esei xsxi too)  J a register of
+//   a pair (cs ci ds di ss si)
 //   T condition  L :label  D a name  V a .db item (number < 0x100, 'string',
 //   :label, hi(:label), lo(:label))
+// mov pp, :label and mov pp, 0xHHHH are entries of the mov group with the
+// index 69 (Y L, Y W): the mov pp statement (kind 0x82, a REF or a VALUE).
+// The promoted bc8186 forms (M5) are the generated entries of basm_ptab
+// (basmtab.b, written by src/basmtab.py from bc818x_isa.py, do not edit):
+// entries of 8 characters, the mnemonic, the form id (its FORMS index) in
+// two hex digits and at most two shape codes, tried after the hand group:
+//   G a ci cs di ds ei es  K csci dsdi esei  F csci dsdi esei sssi  U xsxi
+//   I #[xsxi+0xHH] / #[xsxi-0xHH] (two hex digits, up to 0x7f)
+// Only these forms and mov pp (esei xsxi) take the bc8186 names ei es esei
+// xsxi. An I operand is
+// one VALUE, the encoded offset byte (0x80 for -, or the magnitude; -0x00
+// is 0x00). A #[base+o] whose base is not xsxi (class Z), and a #pair with a
+// frame data pair (mov csci, #dsdi), is the error "only xsxi is a base".
 // An operand slot (BASM_OPLEN bytes): class, identifier flag, value (word),
 // text (word), text length. The classes are
 // shape codes where they can (A register a, R another register, P csci/dsdi, C
 // sssi, Y af, T condition,
 // B number < 0x100, W a bigger number, L :label, O/H #register, M #pair, N
-// #number), plus n another name, h hi(),
-// l lo(), S string, X a bad # form. A code fits its own class and the classes
+// #number, U xsxi, I a frame operand), plus n another name, h hi(),
+// l lo(), S string, X a bad # form, z #af/#esei/#xsxi, e ei/es, k esei,
+// Z a #[base+o] that is
+// not xsxi. A code fits its own class and the classes
 // in the list of basm_fits (W fits B, ...);
 // basm_fits turns a name that fits D into class D. The class gives the BAI_O_
 // type.
@@ -98,8 +113,9 @@
 #define BASM_OPLEN 8
 #define BASM_MAXOPS 60
 
+#define BASM_MN_MOV 1
 #define BASM_MN_DB 27
-#define BASM_MN_ASSERT 33
+#define BASM_MN_ASSERT 32
 
 byte basm_usage()
 byte basm_sync(word Ppre)
@@ -108,11 +124,16 @@ byte basm_say(word Ppre, word Ptext, word Pword, word len)
 word basm_scan(word Plist, word Pword)
 word basm_find(word Plist, word Pword, word len)
 word basm_identend(word P)
+word basm_frame(word P)
 word basm_operand(word P)
 byte basm_operands(word P)
 byte basm_assert(word P)
 byte basm_fits(word Pcode, word Pop)
-byte basm_match(byte mn, byte nops)
+byte basm_shapes(word Pcode, byte mn, byte nops)
+byte basm_nib(byte char)
+word basm_ptab()
+byte basm_match(word Pmn, byte mn, byte nops)
+byte basm_base(byte mn, byte nops)
 byte basm_strip(word P)
 byte basm_header(word Ppre, word P)
 byte basm_inhdr(word Ppre)

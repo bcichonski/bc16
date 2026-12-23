@@ -10,7 +10,7 @@ SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 SOURCE = (".global main\n"
           ".extern helper\n"
           ".sect main\n"
-          "main:   .mv csci, :text\n"
+          "main:   mov csci, :text\n"
           "        cal :helper\n"
           "        jmr z, :main\n"
           "        ret\n"

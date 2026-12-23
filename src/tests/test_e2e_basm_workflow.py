@@ -23,7 +23,7 @@ MAX_INSTRUCTIONS = 900000000
 HELLO_LINES = [
     b".extern printstr",
     b".global F_main",
-    b"F_main: .mv dsdi, :msg",
+    b"F_main: mov dsdi, :msg",
     b"        cal :printstr",
     b"        ret",
     b"msg:    .db 'a', 's', 'm', ' ', 'o', 'k', 0x00",

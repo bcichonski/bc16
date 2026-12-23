@@ -107,7 +107,7 @@ def classify(items):
             c, k = 'psh/pop (expression temps)', 1
         elif ins.startswith('.db'):
             c, k = 'string data', 1
-        elif re.match(r'mov (cs|ci|ds|di|a), 0x', ins) or ins.startswith('.mv'):
+        elif re.match(r'mov (cs|ci|ds|di|a), 0x', ins) or re.match(r'mov [a-z]{2,4}, (:|0x)', ins):
             c, k = 'constants / addresses', 1
         elif re.match(r'mov \w+, \w+$', ins):
             c, k = 'register moves', 1

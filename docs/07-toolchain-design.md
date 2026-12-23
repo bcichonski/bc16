@@ -249,7 +249,7 @@ name the function.
   record, and the linker patches it. There's no back-patching, because a file can't be
   rewritten.
 - **Strings** go into the current function's section, after its code. Their addresses
-  (`.mv` = two `mov`s) get an absolute relocation.
+  (`mov pp, :label` = two `mov`s) get an absolute relocation.
 - **Calls** to another function get a symbol relocation, so the callee can be in any
   object. The caller needs the callee's parameter types (byte parameters take 1 byte of the
   frame, word parameters 2), so every function must be declared before it's called. That's
@@ -604,7 +604,7 @@ statements:
 ```
 asm 0xd8, 0x81;                                  // out #cs, a
 asm 0xa8, :poke16;                               // cal :poke16
-asm 0x18, hi(:bdio_call), 0x14, lo(:bdio_call);  // .mv csci, :bdio_call
+asm 0x18, hi(:bdio_call), 0x14, lo(:bdio_call);  // mov csci, :bdio_call
 ```
 
 - **Items:** a number 0–255 or a `#define` name (1 byte); `:name` (2 bytes, high byte
@@ -652,8 +652,8 @@ assembly and B modules link together.
   `.org` file). Every other reference writes a placeholder plus a fix entry, and the
   linker patches it. The assembler needs a label name table with section and offset.
 - **The syntax is easy to parse in B:** lowercase mnemonics, hex-only immediates with a
-  fixed number of digits, `:label` references, `;` comments, four directives (`.org`,
-  `.db`, `.mv`, `.def`). See [../02-assembler.md](02-assembler.md).
+  fixed number of digits, `:label` references, `;` comments, the directives (`.org`,
+  `.db`, `.def`, `.assert`) and `mov pp, :label`. See [../02-assembler.md](02-assembler.md).
 - **New directives** for object output (the host `bc81asmc --obj` gets the same ones, see
   A14 in `docs/specs/memory/design-decisions.md`):
   - `.global name` / `.extern name`: export and import symbols. Without `.global`, labels
@@ -736,7 +736,7 @@ bytes. A reader that doesn't need a record skips it by its length.
 | `f8` | fix `HI8` | `(offset(1) target(2))…` | high byte of the target's address |
 | `f9` | fix `LO8` | `(offset(1) target(2))…` | low byte of the target's address |
 | `fa` | fix `REL7` | `(offset(1) target(2))…` | 7-bit relative offset (`jmr`) |
-| `fb` | fix `HILO` | `(offset(1) target(2))…` | high byte at `offset`, low byte at `offset + 2`: the two `mov`s of `.mv csci, :x` (`18 hh 14 ll`) in one entry |
+| `fb` | fix `HILO` | `(offset(1) target(2))…` | high byte at `offset`, low byte at `offset + 2`: the two `mov`s of `mov csci, :x` (`18 hh 14 ll`) in one entry |
 | `ed` | `END` | – | end of the module: `ed 00` |
 
 A name is the rest of its record, so it carries no length of its own.
@@ -749,7 +749,7 @@ the fix records that follow it patch bytes inside it; each `offset` is a positio
 - **16-bit kinds** (`f1`, `f2`) keep the target in the two placeholder bytes, so an entry is
   only the offset: 1 byte per call or jump.
 - **8-bit kinds** (`f8`, `f9`, `fa`) have a 1-byte placeholder, which can't hold a target,
-  so the entry carries it. `fb` does a `.mv` in 3 bytes instead of 6. `f8` and `f9` remain for
+  so the entry carries it. `fb` does a `mov pp, :x` in 3 bytes instead of 6. `f8` and `f9` remain for
   a lone `hi(:name)` or `lo(:name)` in raw `asm`.
 - There is no addend: the assembler has no `:label+n` expressions.
 
@@ -780,7 +780,7 @@ b0 06 01 48 45 4c 4c 4f          header: version 01, module 'HELLO'
 de 05 53 54 44 49 4f             NEED 'STDIO', from '#link stdio' in STDIO.H
 55 06 46 5f 6d 61 69 6e          SECTSTAT: relocatable section 'F_main'
 91 06 46 5f 6d 61 69 6e          GLOBL 'F_main' at offset 0
-c0 06 18 00 14 00 11 00          CODE, offsets 0-5: .mv csci, <string> (18 hh 14 ll); mov a, 0x00
+c0 06 18 00 14 00 11 00          CODE, offsets 0-5: mov csci, <string> (18 hh 14 ll); mov a, 0x00
 fb 03 01 80 00                   HILO at offset 1 (low byte at 3), target 8000 = local label 0
 ee 0d 73 74 61 63 6b 76 61 72 38 73 74 31 36
                                  EXTRN 'stackvar8st16' = symbol 0, at its first use
@@ -796,17 +796,17 @@ ed 00                            END
 ```
 
 The same bytes come out of the two-pass assembler (#188), so the example is still valid:
-its only local label, `DATA0020`, is reached by an absolute reference (`.mv`) from a relocatable
+its only local label, `DATA0020`, is reached by an absolute reference (`mov pp, :x`) from a relocatable
 section, so it keeps its fix and its `LABEL`, and the code has no relative jump to fill.
 
 How the bytes were derived: the instructions are what the host compiler writes for this `main`
-today. `bc` compiles it (built textually with `stdio.b`) to `.mv csci, :DATA0020`,
+today. `bc` compiles it (built textually with `stdio.b`) to `mov csci, :DATA0020`,
 `mov a, 0x00`, `cal :stackvar8st16`, `cal :FPUTS0013`, `mov cs, 0x00`, `mov ci, 0x00`, `ret`
 and `DATA0020: .db 'hi', 0x00`, which `bc81asmc` assembles at `0x602e` to
 `18 60 14 3f 11 00 a8 60 94 a8 60 21 18 00 14 00 b0 68 69 00`. In the object every address
 becomes a placeholder: `FPUTS0013` is the symbol `F_puts`, the runtime helper keeps its name
 `stackvar8st16`, and the string label `DATA0020` is local label 0. The 16-bit placeholders
-hold the target (`00 00`, `00 01`), the two 1-byte placeholders of the `.mv` are `00`, and
+hold the target (`00 00`, `00 01`), the two 1-byte placeholders of the `mov csci, :x` are `00`, and
 `fb` carries the target `80 00`. The records follow the writing rules: the `de` is written
 where `#link` appears, before the section; each `ee` is written at its first use and
 flushes the `CODE` record before it, whose fix record follows it directly; the strings come

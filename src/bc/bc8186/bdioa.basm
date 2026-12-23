@@ -53,7 +53,7 @@ F_bdio_get_procstackhead:
                 ret
 .sect F_bdio_get_sysstackhead
 F_bdio_get_sysstackhead:
-                .mv dsdi, :sys_stackhead
+                mov dsdi, :sys_stackhead
                 cal :peek16
                 ret
 .sect F_bdio_fddout
@@ -74,23 +74,23 @@ F_bdio_fddout:
 F_bdio_run:
                 .def bdio_run_sp, BDIO_VAR_FATAL_SP
                 .def bdio_run_sh, BDIO_VAR_FATAL_STACKHEAD
-                .mv dsdi, :sys_stackhead
+                mov dsdi, :sys_stackhead
                 cal :peek16
-                .mv dsdi, :bdio_run_sh
+                mov dsdi, :bdio_run_sh
                 cal :poke16
                 mov cs, ss
                 mov ci, si
-                .mv dsdi, :bdio_run_sp
+                mov dsdi, :bdio_run_sp
                 cal :poke16
                 mov a, 0x00
                 cal :stackvar8gt16
                 cal csci
-                .mv dsdi, :sys_stackhead
+                mov dsdi, :sys_stackhead
                 cal :peek16
                 mov xsxi, csci
                 mov cs, 0x00
                 mov ci, 0x00
-                .mv dsdi, :bdio_run_sp
+                mov dsdi, :bdio_run_sp
                 cal :poke16
                 ret
 ; bdio_install writes bdio_call into bcOS slot 0x37 (BCOSMETA_BDOSCALLADDR
@@ -101,31 +101,31 @@ F_bdio_run:
 ;   booted again without bcos) keeps the saved original. No program runs yet.
 .sect F_bdio_install
 F_bdio_install:
-                .mv csci, :bdio_call
+                mov csci, :bdio_call
                 .def bdio_slotaddr, 0x007a
                 .def bdio_fatalsp, BDIO_VAR_FATAL_SP
                 .def bdio_fatalsh, BDIO_VAR_FATAL_STACKHEAD
                 .def bdio_fatalorig, BDIO_VAR_FATAL_ORIG
                 .def bdio_fatalslot, BDIO_BCOS_FATALSLOT
-                .mv dsdi, :bdio_slotaddr
+                mov dsdi, :bdio_slotaddr
                 cal :poke16
-                .mv dsdi, :bdio_fatalslot
+                mov dsdi, :bdio_fatalslot
                 cal :peek16
-                .mv dsdi, :bdio_fatal
+                mov dsdi, :bdio_fatal
                 mov a, cs
                 sub ds
                 jmr nz, :bdio_install_save
                 mov a, ci
                 sub di
                 jmr z, :bdio_install_slot
-bdio_install_save: .mv dsdi, :bdio_fatalorig
+bdio_install_save: mov dsdi, :bdio_fatalorig
                 cal :poke16
-bdio_install_slot: .mv csci, :bdio_fatal
-                .mv dsdi, :bdio_fatalslot
+bdio_install_slot: mov csci, :bdio_fatal
+                mov dsdi, :bdio_fatalslot
                 cal :poke16
                 mov cs, 0x00
                 mov ci, 0x00
-                .mv dsdi, :bdio_fatalsp
+                mov dsdi, :bdio_fatalsp
                 cal :poke16
                 ret
 ; bdio_call: entered by bcOS (os_metacall, F=0x37), not by a B call. A, CSCI
@@ -153,7 +153,7 @@ bdio_call:      psh a
                 mov csci, xsxi
                 psh cs
                 psh ci
-                .mv dsdi, :sys_stackhead
+                mov dsdi, :sys_stackhead
                 cal :peek16
                 mov xsxi, csci
                 cal :F_bdio_dispatch
@@ -173,23 +173,23 @@ bdio_call:      psh a
 ;   back (the program's memory may be corrupted; its handles stay open).
 ;   bc8186: xsxi is set from that head too.
 bdio_fatal:     psh a
-                .mv dsdi, :bdio_fatalsp
+                mov dsdi, :bdio_fatalsp
                 cal :peek16
                 mov a, cs
                 or ci
                 jmr nz, :bdio_fatal_prog
-                .mv dsdi, :bdio_fatalorig
+                mov dsdi, :bdio_fatalorig
                 cal :peek16
                 pop a
                 psh ci
                 psh cs
                 ret
 bdio_fatal_prog: cal :print_newline
-                .mv dsdi, :bdio_fatal_msg
+                mov dsdi, :bdio_fatal_msg
                 cal :printstr
                 pop a
                 cal :printhex8
-                .mv dsdi, :bdio_fatal_at
+                mov dsdi, :bdio_fatal_at
                 cal :printstr
                 mov ds, ss
                 mov di, si
@@ -197,18 +197,18 @@ bdio_fatal_prog: cal :print_newline
                 cal :peek16
                 cal :printhex16
                 cal :print_newline
-                .mv dsdi, :bdio_fatalsh
+                mov dsdi, :bdio_fatalsh
                 cal :peek16
                 mov xsxi, csci
-                .mv dsdi, :sys_stackhead
+                mov dsdi, :sys_stackhead
                 cal :poke16
-                .mv dsdi, :bdio_fatalsp
+                mov dsdi, :bdio_fatalsp
                 cal :peek16
                 mov ss, cs
                 mov si, ci
                 mov cs, 0x00
                 mov ci, 0x00
-                .mv dsdi, :bdio_fatalsp
+                mov dsdi, :bdio_fatalsp
                 cal :poke16
                 ret
 bdio_fatal_msg: .db 'fatal error ', 0x00

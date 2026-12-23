@@ -18,7 +18,7 @@
 .extern sys_heaphead
 .sect F_mhead
 F_mhead:
-                .mv dsdi, :sys_heaphead
+                mov dsdi, :sys_heaphead
                 cal :peek16
                 ret
 .sect F_mseeknode

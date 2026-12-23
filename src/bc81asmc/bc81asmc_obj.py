@@ -11,7 +11,7 @@ is the same as without `--obj`. Then:
   to a label of the same section (a relocatable section moves as a whole), and any reference in an `.org`
   file (one absolute section). An out-of-range filled jump is a positioned error with the flat wording;
 - every other label reference becomes a fix entry (cal/.db :x -> ABS16, jrx/clr -> REL15, hi( ) -> HI8,
-  lo( )/jmp -> LO8, jmr -> REL7, .mv -> HILO); references to `.global`/`.extern` names always do;
+  lo( )/jmp -> LO8, jmr -> REL7, mov pp, :x -> HILO); references to `.global`/`.extern` names always do;
 - only a local label that a remaining fix targets gets a LABEL record, numbered 0, 1, 2... in definition
   order among those labels;
 - the records are written line by line in the order of the plan's section 2.4 (#115): NEED, section,

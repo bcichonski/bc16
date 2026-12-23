@@ -37,7 +37,7 @@ class TestSourcePositions(unittest.TestCase):
             "  jmr z, :l\n"
             "jrx nz, :l2\n"
             "clr :f\n"
-            ".mv dsdi, :x\n"
+            "mov dsdi, :x\n"
             ".db :a, 'q', 0x01, :b\n")
         cal, jmr, jrx, clr, mv, db = ast
         self.assertEqual((cal.arg, cal.arg.col, cal.arg.line), (':f', 5, 1))
