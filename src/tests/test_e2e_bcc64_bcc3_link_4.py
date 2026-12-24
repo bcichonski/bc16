@@ -6,9 +6,8 @@ import e2e_bcc3_link_lib as link
 
 class Bcc3Link4Tests(unittest.TestCase):
     def test_prg_equals_built_image(self):
-        for name in ("texted",):
-            with self.subTest(program=name):
-                link.link_session(self, "bcc3_link_" + name, name, name + ".b")
+        programs = [(name, name + ".b") for name in ('texted',)]
+        link.link_session(self, "bcc3_link_texted", programs)
 
 
 if __name__ == "__main__":

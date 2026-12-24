@@ -50,9 +50,9 @@ E2E has three tiers:
 - **happy path**: the main flows, one or more per area (the list is `HAPPY` in `src/tests/e2e_areas.py`). It runs on every pull request, in the
   `e2e-happy` CI job (timeout 5 minutes).
 - **quick**: the full tier without the slow modules, for the development loop. Every module not in `SLOW` (in `src/tests/e2e_areas.py`: the
-  modules that take 120 s or more in a 12-job run on the emulator) runs whole; a slow module runs only its happy-path ids, and is left out when
-  it has none. With `--changed`, a slow module runs whole when a source it pins (`SLOW_PINS`) or its own test file changed. So happy ⊆ quick ⊆ full.
-  On 12 CPUs, quick on a change that affects every area takes about 2–3 minutes (full about 8 minutes).
+  modules that take 120 s or more run whole on their own, `--jobs 1`, measured with `--timings`) runs whole; a slow module runs only its happy-path ids, and is left out when
+  it has none. With `--changed`, a slow module runs whole when a source it pins (`SLOW_PINS`), its own test file or a helper it imports changed.
+  So happy ⊆ quick ⊆ full. Quick takes about 2100 s of wall time with `--jobs 1` (measured, see `docs/test-review/`); `--jobs` shortens it.
 - **full**: every e2e test, edge cases included. It runs only on a push (merge) to `master`, not on pull requests. A pull request can
   therefore merge with an edge-case failure that only the master run shows. The full tier is split into areas named after the doc pages:
   `emulator`, `assembler`, `compiler`, `bcos`, `bdos` and `bcc64` (`docs/01-emulator.md` to `docs/06-bcc64.md`). CI runs one job per affected area, in
@@ -60,22 +60,34 @@ E2E has three tiers:
   every other area.
 Master also runs the full tier of every area nightly (03:00 UTC) and on manual dispatch. A red master run must be fixed right away: a later push that touches other areas runs only its own areas and can turn the badge green while the failure remains.
 
-An area runs only when something it depends on changes. Every e2e test builds and runs programs with the emulator, assembler, compiler and
-shared B libraries, so these work as a chain reaction:
+A change runs only the e2e **modules** that can see it (module-level selection; the areas stay the grouping for `--area`, the CI jobs and the
+happy-path list). Every module declares in `MODULE_USES` (`src/tests/e2e_areas.py`) which programs it runs, which discs it inspects, which
+sources it reads as test data and whether it boots bdos; a changed path selects the modules by these rules:
 
-| Changed | Areas that run |
+| Changed | Modules that run |
 | :--- | :--- |
-| the emulator, the assembler (including bcOS), the compiler, the shared B libraries (`src/bdos/std*.b` and friends, `src/bc/code/`), the build scripts in `src/`, the e2e harness, the test data, `run_tests.py`, the workflow | all |
-| `src/bdos/bdos.b`, `bdio.b`, `boot.basm` (the system the BC64 toolchain runs on) | `bdos`, `compiler` and `bcc64` |
-| other `src/bdos/` sources and the disc manifests | `bdos` and `compiler` |
-| `src/bcc64/` (the BC64 toolchain modules) | `bcc64` |
-| an e2e test module | the area of that module |
-| docs, `scripts/`, unit tests | none |
-| `src/web/` (the web console page) | none |
-| `.github/workflows/pages.yml` (the Pages workflow) | none |
-| a path the rules do not know | all |
+| the emulator, the assembler (including bcOS), the compiler and its runtime, the tools the build or the harness import, the build scripts in `src/`, the e2e harness and its map, the test data, `run_tests.py`, the workflow, a path the rules do not know | every module |
+| the boot closure of bdos (`boot.basm`, `bdos.b` and what it includes or links, followed from the `#include` and `#link` lines) | every module that boots bdos |
+| the closure of a program (a B or assembly source of a tool, a utility or a library that a program links) | the modules that run that program |
+| a source that goes onto a disc, or the disc manifest | the modules that inspect that disc |
+| a source a module reads as test input (corpora, `random_prog.b`, `*a.basm` assembled on the BC64) | that module |
+| an e2e test module, or a helper in `src/tests` | that module, or every module that imports the helper (transitively) |
+| a module without a declaration | selected by every source (a unit test fails for it) |
+| docs, `*.md`, `scripts/`, unit tests, `src/web/`, the release and Pages workflows | none |
 
-The map (modules to areas, the happy-path list and these rules) lives in `src/tests/e2e_areas.py`. Adding an e2e test means adding its
+`python3 src/tests/e2e_areas.py modules --paths <path>...` prints the selected modules as JSON (the spec plan's "Impacted test scope" uses it).
+Examples: `src/bdos/random.b` (a library that is not in `BDOS.SYS`) selects the random and theodore modules, the corpus modules that compile it
+and the inspectors of `bcc.bdd` and `utils.bdd`, not `test_e2e_bcos` or `test_e2e_bdos`; `src/bcc64/blink.b` selects the BLINK modules and the
+`bcc.bdd` inspectors, not the BCC corpus. `docs/test-review/areas.md` has the tables. CI still runs each area that has a selected module whole.
+
+A declaration that is too small silently drops a module from a change, so two checks guard it. The unit test `src/tests/test_module_uses_scan.py`
+is the static cross-check: it reads every e2e module and the `src/tests` helpers it imports and fails when a source, a disc or a program it
+visibly names is not covered by its `MODULE_USES` declaration (programs, discs, pins, builds, the boot flag), and, as a separate check, when an
+e2e module has no declaration at all. A name the scan cannot judge goes into its `ALLOWED` list with a reason. When you add an e2e module,
+declare it; when you change one, update its declaration to match. The scan sees only visible names, not names built at run time; the runtime
+trace of what a module really touches is follow-up #323.
+
+The map (modules to areas, their declarations, the happy-path list and these rules) lives in `src/tests/e2e_areas.py`. Adding an e2e test means adding its
 module to that map, and to `HAPPY` only if it is a main flow. An edge case belongs in a unit test when it can be one, and in the full e2e
 tier only when it needs the booted system.
 
@@ -86,14 +98,23 @@ python3 run_tests.py --group e2e --tier happy < /dev/null # the happy-path e2e t
 python3 run_tests.py --group e2e --tier quick < /dev/null # the quick tier: no slow modules, their happy-path ids only
 python3 run_tests.py --group e2e --area bdos < /dev/null  # the full e2e tests of one area (repeat --area for more)
 python3 run_tests.py --jobs 4 < /dev/null                 # e2e modules in parallel; default: the number of CPUs, --jobs 1 = one process
-python3 run_tests.py --group e2e --changed origin/master < /dev/null  # only the e2e areas the change affects since origin/master (none: nothing runs)
+python3 run_tests.py --group e2e --changed origin/master < /dev/null  # only the e2e modules the change selects since origin/master (none: nothing runs)
+python3 run_tests.py --group e2e --module test_e2e_bdos < /dev/null   # one e2e module, whole (repeatable; add --group e2e, else the unit group runs too)
+python3 run_tests.py --group unit --timings /tmp/timings.md < /dev/null  # wall time of every run unit, with the load average, as a Markdown table
 ```
 
 Add `--no-build` to skip the build when the ROM and discs are already built.
 
-**Development loop.** While developing, run `python3 run_tests.py --group unit < /dev/null`, `python3 run_tests.py --group e2e --tier happy < /dev/null`
-and `python3 run_tests.py --group e2e --changed origin/master < /dev/null` (only the e2e areas your change affects; when none is affected,
-nothing runs). Run the full suite, `python3 run_tests.py < /dev/null`, once just before pushing the PR.
+**Test slots.** Every subprocess the runner starts holds one machine-wide slot (flock files), so several runs on one machine (parallel agents,
+two worktrees) never run more test processes together than the CPU count. `BC16_TEST_SLOTS` sets the count (`0` disables), `BC16_TEST_SLOTS_DIR`
+the directory (default `~/.cache/bc16-run-tests`). A run that has to wait prints one line. The machine stays shared, so a time from `--timings`
+is read next to its load average.
+
+**Development loop.** While developing, run the tests of what you touch: a unit module with `python3 -m unittest` in its suite directory, an
+e2e module with `run_tests.py --group e2e --module NAME`. Every module must pass alone and in any order. Before pushing, one impacted run:
+`python3 run_tests.py --group unit < /dev/null` and `python3 run_tests.py --group e2e --changed origin/master --tier quick < /dev/null`
+(`scripts/verify.sh` does both; the `/grind` pipeline runs it once in Step 3b before the review; finalize reuses that verdict while the tree is unchanged, and a rework round runs only the reworked tasks' modules, then Step 3b once more). PR CI adds unit and the happy tier,
+and the full tiers per area run on master. Nobody runs the full suite before a PR (the owner rule since 2026-12-09).
 
 # Releases
 

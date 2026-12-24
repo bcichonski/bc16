@@ -7,6 +7,7 @@ Usage (from any directory):
     python3 run_tests.py [--group unit|e2e|all] [--no-build] [--update-golden]
                          [--machine NAME]
                          [--tier full|quick|happy] [--area NAME ...] [--jobs N] [--changed REF]
+                         [--module NAME ...] [--timings FILE]
 
 Each suite runs as a subprocess with the interpreter that started this script and
 with its own working directory, because the suites use flat imports.
@@ -38,24 +39,50 @@ the map doesn't know yet.
 to N at a time, and merges the results into one e2e line and table row with the same counts and
 wording as a single-process run; the output of failing modules is printed. --jobs 1 runs the e2e
 suite in one process, and --update-golden always does (goldens are shared between modules).
---changed REF runs only the e2e areas affected by the change since REF: the files of
+--changed REF runs only the e2e modules the change since REF selects (module level, see
+src/tests/e2e_areas.py; a changed path selects the modules that exercise it, not its whole area): the files of
 `git diff --name-only $(git merge-base REF HEAD)` (committed and uncommitted changes of tracked
-files) plus untracked, not-ignored files, mapped to areas by src/tests/e2e_areas.py (areas without
-e2e modules are dropped). It combines with --tier and excludes --area (exit 2). When no area is
+files) plus untracked, not-ignored files, mapped to modules by src/tests/e2e_areas.py. A slow module
+runs whole in the quick tier when its test file, a data pin or a helper it imports changed; a selection
+the quick tier trims to nothing passes without building. It combines with --tier and excludes --area (exit 2). When no area is
 affected e2e is reported PASS ("not run, no e2e area affected since REF") and nothing is built; an
-unknown REF exits with 2. The selected areas are printed before the e2e suite runs.
+unknown REF exits with 2. The selected areas and the number of modules are printed before the e2e suite runs.
+--module NAME (repeatable; the "tests." prefix is optional) runs those e2e modules whole, in one process
+each, and nothing else of the e2e suite. It is how an agent runs its own e2e modules through the runner.
+It excludes --area, --changed and a tier other than full, and needs the e2e suite (exit 2, with a message
+naming --module, also for an unknown module).
+Every subprocess the runner starts holds one test slot (machine-wide flock files; BC16_TEST_SLOTS = count, default the
+CPU count, 0 disables; BC16_TEST_SLOTS_DIR = directory, default ~/.cache/bc16-run-tests), so concurrent runs never run
+more than that many test processes together; a run that has to wait prints one line.
+--timings FILE times every run unit and writes a Markdown table to FILE: one row per unit test module
+(the emulator, ftool, assembler, compiler and release suites then run one process per module instead of
+one discover; a module that fails alone fails its suite), per e2e run unit (a module, or a slow module's
+happy ids; every unit is then its own process, also with --jobs 1) and for the build. Each row has the
+suite, the unit, its kind (whole / happy ids), the wall seconds, the result and the 1-minute load average
+at its start and end (blank without /proc/loadavg). The header records the UTC time, the commit, the CPU
+count, --jobs, the command line and the total wall time; a totals row per suite follows. Rows are appended
+as units finish; at the end the file is rewritten sorted by seconds, slowest first. When
+GITHUB_STEP_SUMMARY names a file, the table is appended to it too. Without --timings nothing changes.
 Exit code is 0 only if every selected suite passes. Standard library only.
 """
 
 import argparse
 import concurrent.futures
+import contextlib
+import fnmatch
 import glob
 import importlib.util
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
+
+try:
+    import fcntl
+except ImportError:  # Windows Git Bash: no semaphore, same behaviour as before slots
+    fcntl = None
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -126,18 +153,104 @@ def missing_build_output(manifest_path=MANIFEST):
     return None
 
 
+# Test slots: a machine-wide semaphore (N flock'ed files) so concurrent runs never run more than N test
+# processes together. Held by the real subprocess path only (run_build, run_suite), never by injected runners.
+SLOTS_ENV = "BC16_TEST_SLOTS"
+SLOTS_DIR_ENV = "BC16_TEST_SLOTS_DIR"
+SLOT_POLL_SECONDS = 0.2
+_slot_notice = threading.Lock()
+_slot_noticed = False
+
+
+class SlotError(OSError):
+    """The slot directory or a slot file cannot be used; the run fails rather than go unthrottled."""
+
+
+def slot_count(environ=None):
+    """Number of test slots: BC16_TEST_SLOTS (0 disables), else the CPU count."""
+    value = (os.environ if environ is None else environ).get(SLOTS_ENV, "").strip()
+    if value:
+        try:
+            return max(0, int(value))
+        except ValueError:
+            pass
+    return os.cpu_count() or 1
+
+
+def slot_dir(environ=None):
+    environ = os.environ if environ is None else environ
+    if environ.get(SLOTS_DIR_ENV):
+        return environ[SLOTS_DIR_ENV]
+    cache = environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(cache, "bc16-run-tests")
+
+
+def _try_slot(directory, count):
+    """Lock the first free slot file; returns its open file or None."""
+    for number in range(count):
+        handle = open(os.path.join(directory, "slot-%d" % number), "a+")
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return handle
+        except BlockingIOError:  # EWOULDBLOCK/EAGAIN: slot held by someone else, try the next
+            handle.close()
+        except BaseException:  # any other flock error is real: surface it, never spin on it
+            handle.close()
+            raise
+    return None
+
+
+@contextlib.contextmanager
+def test_slot(environ=None, sleep=time.sleep):
+    """Hold one test slot for the body; waits (printing one line per run) when none is free.
+
+    Yields the locked file (None when slots are disabled or unsupported): pass its fileno() to the
+    child as pass_fds so the lock lives until the child exits, even when this process dies first.
+    An unusable slot directory raises SlotError (an OSError) instead of running unthrottled."""
+    global _slot_noticed
+    count = slot_count(environ)
+    if fcntl is None or count <= 0:
+        yield None
+        return
+    directory = slot_dir(environ)
+    try:
+        os.makedirs(directory, exist_ok=True)
+        handle = _try_slot(directory, count)
+    except OSError as error:
+        raise SlotError("test slot directory %s is unusable (%s); fix it or set %s/%s=0"
+                        % (directory, error, SLOTS_DIR_ENV, SLOTS_ENV)) from error
+    while handle is None:
+        with _slot_notice:
+            if not _slot_noticed:
+                _slot_noticed = True
+                print("waiting for a test slot (%d slots in %s)" % (count, directory), flush=True)
+        sleep(SLOT_POLL_SECONDS)
+        handle = _try_slot(directory, count)
+    try:
+        yield handle
+    finally:
+        handle.close()  # closing releases the flock; a dead holder releases it too
+
+
+def _slot_fds(slot):
+    """The descriptors the child inherits: the locked slot file, so the lock outlives a dead runner."""
+    return () if slot is None else (slot.fileno(),)
+
+
 def run_build(root=ROOT):
     """Build the ROM and the discs from source. Returns (passed, summary, output, returncode)."""
     try:
-        completed = subprocess.run(
-            ["bash", "-c", BUILD_COMMAND],
-            cwd=os.path.join(root, "src"),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            encoding="utf-8",
-            errors="replace",
-        )
+        with test_slot() as slot:
+            completed = subprocess.run(
+                ["bash", "-c", BUILD_COMMAND],
+                pass_fds=_slot_fds(slot),
+                cwd=os.path.join(root, "src"),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                encoding="utf-8",
+                errors="replace",
+            )
     except OSError as error:
         return False, "could not start bash (%s)" % error, "", -1
     summary = "built" if completed.returncode == 0 else "exit code %d" % completed.returncode
@@ -239,15 +352,17 @@ def run_suite(name, rel_cwd, args, env=None):
     cwd = os.path.join(ROOT, rel_cwd)
     command = [sys.executable, "-m", "unittest"] + list(args)
     try:
-        completed = subprocess.run(
-            command,
-            cwd=cwd,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            encoding="utf-8",
-            errors="replace",
-        )
+        with test_slot() as slot:
+            completed = subprocess.run(
+                command,
+                pass_fds=_slot_fds(slot),
+                cwd=cwd,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                encoding="utf-8",
+                errors="replace",
+            )
     except OSError as error:
         return False, "could not start (%s)" % error, "", -1
     output = completed.stdout or ""
@@ -318,6 +433,32 @@ def changed_e2e_areas(paths, modules, area_map=E2E_AREAS):
     return [area for area in area_map.areas_with_modules(modules) if area in triggered]
 
 
+def changed_e2e_modules(paths, modules, area_map=E2E_AREAS):
+    """The e2e modules (of the list, in its order) that the changed paths select (module level)."""
+    selected = set(area_map.modules_for_paths(paths, modules))
+    return [m for m in modules if m.removeprefix("tests.") in selected]
+
+
+def changed_pinned_modules(paths, modules, area_map=E2E_AREAS):
+    """Bare names of the modules a change pins whole in the quick tier: a slow module whose own test
+    file or source pin changed, whose declared data pin (MODULE_USES) matches a changed path, or that
+    imports (transitively) a changed non-global helper in src/tests. A global path (the harness, e2e_areas.py,
+    the runner) selects every module but pins none: slow modules keep the quick-tier trimming."""
+    pinned = set(area_map.pinned_modules(paths))
+    bare = [m.removeprefix("tests.") for m in modules]
+    for path in paths:
+        path = path.replace("\\", "/")
+        for module in bare:
+            pins = area_map.MODULE_USES.get(module, {}).get("pins", ())
+            if area_map.is_slow(module) and any(fnmatch.fnmatchcase(path, pin) for pin in pins):
+                pinned.add(module)
+        directory, _, name = path.rpartition("/")
+        if (directory == "src/tests" and name.endswith(".py")
+                and area_map._rule_areas(path) is None):
+            pinned |= {m for m in area_map.importers(name[:-3], bare) if area_map.is_slow(m)}
+    return pinned
+
+
 def format_status(counts, passed):
     """unittest's final status line ("OK (...)" / "FAILED (...)") for merged counts."""
     keys = ("skipped", "expected failures", "unexpected successes")
@@ -358,19 +499,136 @@ def merge_results(units, results, seconds=0.0):
     return passed, summarise(output, returncode), output, returncode
 
 
-def run_e2e(name, rel_cwd, units, runner, env=None, jobs=1):
+def read_loadavg(path="/proc/loadavg"):
+    """The 1-minute load average as text, or "" where it is not available."""
+    try:
+        with open(path, encoding="ascii") as handle:
+            return handle.read().split()[0]
+    except (OSError, IndexError):
+        return ""
+
+
+def git_head(cwd=ROOT):
+    """The commit hash of HEAD, or "unknown"."""
+    try:
+        completed = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                   encoding="utf-8", errors="replace")
+    except OSError:
+        return "unknown"
+    return completed.stdout.strip() or "unknown" if completed.returncode == 0 else "unknown"
+
+
+TIMINGS_COLUMNS = "| Suite | Run unit | Kind | Seconds | Result | Load at start | Load at end |"
+TIMINGS_RULE = "|---|---|---|---|---|---|---|"
+
+
+class Timings:
+    """The --timings table: rows appended to the file as run units finish, sorted at finish()."""
+
+    def __init__(self, path, command, jobs, clock=time.monotonic, loadavg=read_loadavg):
+        self.path = path
+        self.command = command
+        self.jobs = jobs
+        self.clock = clock
+        self.loadavg = loadavg
+        self.lock = threading.Lock()
+        self.rows = []     # (seconds, line)
+        self.totals = []   # (suite, seconds, passed)
+        self.started = clock()
+        self.utc = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
+        self.commit = git_head()
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(self.header("running") + TIMINGS_COLUMNS + "\n" + TIMINGS_RULE + "\n")
+
+    def header(self, wall):
+        return ("# Test timings\n\n- time (UTC): %s\n- commit: %s\n- CPUs: %s\n- jobs: %d\n"
+                "- command: %s\n- total wall: %s\n\n" % (
+                    self.utc, self.commit, os.cpu_count(), self.jobs, self.command, wall))
+
+    def timed(self, suite, unit, kind, call):
+        """Run call() -> (passed, ...) and record a row for it."""
+        load_start = self.loadavg()
+        started = self.clock()
+        result = call()
+        seconds = self.clock() - started
+        line = "| %s | %s | %s | %.1f | %s | %s | %s |" % (
+            suite, unit, kind, seconds, "PASS" if result[0] else "FAIL", load_start, self.loadavg())
+        with self.lock:
+            self.rows.append((seconds, line))
+            with open(self.path, "a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+        return result
+
+    def suite_total(self, suite, seconds, passed):
+        with self.lock:
+            self.totals.append((suite, seconds, passed))
+
+    def render(self):
+        wall = "%.1f s" % (self.clock() - self.started)
+        lines = [self.header(wall) + TIMINGS_COLUMNS, TIMINGS_RULE]
+        lines += [line for _seconds, line in sorted(self.rows, key=lambda row: -row[0])]
+        lines += ["", "| Suite | Total seconds | Result |", "|---|---|---|"]
+        lines += ["| %s | %.1f | %s |" % (suite, seconds, "PASS" if passed else "FAIL")
+                  for suite, seconds, passed in self.totals]
+        return "\n".join(lines) + "\n"
+
+    def finish(self, summary_path=None):
+        """Rewrite the file sorted, slowest first; append the table to the job summary if given."""
+        text = self.render()
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as handle:
+                handle.write(text.replace("# Test timings", "### Test timings", 1) + "\n")
+
+
+def unit_modules(root, rel_cwd, args):
+    """The unit test modules a suite runs: its own module list, or the files its discover finds."""
+    if not args or args[0] != "discover":
+        return list(args)
+    start = args[args.index("-s") + 1]
+    pattern = args[args.index("-p") + 1]
+    prefix = start.replace(os.sep, ".").replace("/", ".")
+    return ["%s.%s" % (prefix, os.path.splitext(os.path.basename(path))[0])
+            for path in sorted(glob.glob(os.path.join(root, rel_cwd, start, pattern)))]
+
+
+def run_unit_modules(name, rel_cwd, args, runner, timings, root=ROOT):
+    """Run a unit suite one process per module (for --timings); a failing module fails the suite."""
+    modules = unit_modules(root, rel_cwd, args)
+    started = time.monotonic()
+    results = [timings.timed(name, module, "whole", lambda module=module: runner(name, rel_cwd, [module]))
+               for module in modules]
+    return merge_results([(module, [module]) for module in modules], results,
+                         time.monotonic() - started)
+
+
+def select_modules(modules, wanted):
+    """The e2e run units [(module, [module])] for the --module names, in suite order."""
+    return [(module, [module]) for module in modules if module in wanted]
+
+
+def run_e2e(name, rel_cwd, units, runner, env=None, jobs=1, timings=None):
     """Run the e2e units: one call with every id when jobs is 1 (or one unit), else one call per
-    unit with up to jobs at a time, merged by merge_results."""
+    unit with up to jobs at a time, merged by merge_results. With timings every unit is its own call."""
     def call(args):
         if env is None:
             return runner(name, rel_cwd, args)
         return runner(name, rel_cwd, args, env=env)
 
-    if jobs <= 1 or len(units) <= 1:
+    if timings is None and (jobs <= 1 or len(units) <= 1):
         return call([test_id for _module, ids in units for test_id in ids])
+
+    def run_unit(module, ids):
+        if timings is None:
+            return call(ids)
+        kind = "whole" if ids == [module] else "happy ids"
+        return timings.timed(name, module, kind, lambda: call(ids))
+
     started = time.monotonic()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = [pool.submit(call, ids) for _module, ids in units]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        futures = [pool.submit(run_unit, module, ids) for module, ids in units]
         results = [future.result() for future in futures]
     return merge_results(units, results, time.monotonic() - started)
 
@@ -446,13 +704,26 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
                         help="run up to N e2e modules at once, one process each, results merged "
                              "(default: the number of CPUs, %(default)s); --update-golden forces 1")
     parser.add_argument("--changed", metavar="REF",
-                        help="run only the e2e areas affected by the change since REF (merge base "
-                             "with HEAD, uncommitted and untracked files included; areas without "
-                             "e2e modules are dropped); combines with --tier, excludes --area; "
+                        help="run only the e2e modules the change since REF selects (merge base "
+                             "with HEAD, uncommitted and untracked files included; a path selects "
+                             "the modules that exercise it, not its whole area); combines with --tier, excludes --area; "
                              "nothing affected = e2e passes without building")
+    parser.add_argument("--module", action="append", metavar="NAME",
+                        help="run only this e2e module, whole (repeatable; the tests. prefix is optional); "
+                             "excludes --area, --changed and a tier other than full")
+    parser.add_argument("--timings", metavar="FILE",
+                        help="write a Markdown table of the wall time of every run unit (unit module, e2e "
+                             "module or happy ids, build) to FILE; every unit then runs as its own process")
     options = parser.parse_args(argv)
     if options.changed is not None and options.area:
         parser.error("--changed and --area are mutually exclusive")
+    wanted_modules = None
+    if options.module:
+        if options.area or options.changed is not None or options.tier != "full":
+            parser.error("--module excludes --area, --changed and a --tier other than full")
+        if options.group == "unit":
+            parser.error("--module needs the e2e suite (--group e2e or all)")
+        wanted_modules = {m if m.startswith("tests.") else "tests." + m for m in options.module}
     changed_list = None
     if options.changed is not None:
         try:
@@ -473,6 +744,16 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
     if suites is None:
         suites = build_suites()
     selected = filter_suites(suites, options.group)
+    if wanted_modules is not None:
+        known = {m for entry in selected if entry[0] == "e2e" for m in entry[3]}
+        unknown = sorted(wanted_modules - known)
+        if unknown:
+            parser.error("--module %s: unknown e2e module (known: %s)" % (
+                ", ".join(unknown), ", ".join(sorted(m.removeprefix("tests.") for m in known))))
+    timings = None
+    if options.timings:
+        timings = Timings(options.timings, "run_tests.py " + " ".join(sys.argv[1:] if argv is None else argv),
+                          jobs)
     # The golden-protection refusal only matters when the e2e suite is selected (the option is e2e-only).
     if any(entry[0] == "e2e" for entry in selected):
         effective_machine = options.machine if options.machine is not None else environ.get("BC64_E2E_MACHINE")
@@ -481,25 +762,41 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
             parser.error("a golden update on machine %s is refused: the goldens are bc64's" % effective_machine)
     # The e2e suite's run units after the tier and area filters; its args become their ids.
     e2e_units = {}
-    unaffected = set()  # e2e suite index when --changed selects no area
+    unaffected = set()  # e2e suite index when --changed selects no module
+    trimmed = set()  # e2e suite index when the quick tier trims the --changed selection to nothing (quick only)
     for index, (name, group, rel_cwd, args) in enumerate(selected):
         if name == "e2e" and args:
             areas = options.area
+            chosen = None
             if changed_list is not None:
-                areas = changed_e2e_areas(changed_list, args)
+                chosen = changed_e2e_modules(changed_list, args)
+                areas = sorted({E2E_AREAS.area_of_module(m) for m in chosen} - {None})
                 print("%-10s changed since %s: %s" % ("e2e", options.changed, ", ".join(areas) or "no area"))
+                if chosen:
+                    print("%-10s changed since %s: %d module(s) selected" % (
+                        "e2e", options.changed, len(chosen)))
                 sys.stdout.flush()
-            if changed_list is not None and not areas:
+            if wanted_modules is not None:
+                units = select_modules(args, wanted_modules)
+            elif changed_list is not None and not chosen:
                 unaffected.add(index)
                 units = []
             else:
-                pinned = E2E_AREAS.pinned_modules(changed_list) if changed_list is not None else ()
-                units = select_e2e(args, options.tier, areas, pinned=pinned)
+                pinned = (changed_pinned_modules(changed_list, args)
+                          if changed_list is not None else ())
+                if chosen is None:
+                    units = select_e2e(args, options.tier, areas, pinned=pinned)
+                else:
+                    units = select_e2e(chosen, options.tier, None, pinned=pinned)
+                if chosen is not None and not units and options.tier == "quick":
+                    trimmed.add(index)
             e2e_units[index] = units
             if options.tier == "quick" and index not in unaffected:
-                left_out = sum(1 for m in args if E2E_AREAS.is_slow(m)
+                left_out = sum(1 for m in (chosen if chosen is not None else args)
+                               if E2E_AREAS.is_slow(m)
                                and m.removeprefix("tests.") not in pinned
-                               and (not areas or E2E_AREAS.area_of_module(m) in areas))
+                               and (chosen is not None or not areas
+                                    or E2E_AREAS.area_of_module(m) in areas))
                 if left_out:
                     print("%-10s quick tier: %d slow module(s) left out or cut to happy tests; "
                           "--tier full runs them" % ("e2e", left_out))
@@ -512,7 +809,10 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
     if not options.no_build and any(suite[0] == "e2e" and suite[3] for suite in selected):
         print("%-10s ..." % "build")
         sys.stdout.flush()
-        passed, summary, output, returncode = build()
+        if timings is None:
+            passed, summary, output, returncode = build()
+        else:
+            passed, summary, output, returncode = timings.timed("build", "build", "whole", build)
         build_failed = not passed
         print("%-10s %s: %s" % ("build", "PASS" if passed else "FAIL", summary))
         if not passed and output:
@@ -522,11 +822,15 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
         sys.stdout.flush()
         all_passed = passed
     for index, (name, _group, rel_cwd, args) in enumerate(selected):
+        suite_started = time.monotonic()
         is_e2e = name == "e2e" and bool(args)
         missing = missing_build_output(manifest) if is_e2e and not build_failed else None
         if index in unaffected:
             passed, summary, output, returncode = True, "not run, no e2e area affected since %s" % (
                 options.changed), "", 0
+        elif index in trimmed:
+            passed, summary, output, returncode = True, (
+                "not run, the selected modules have no quick-tier tests (--tier full runs them)"), "", 0
         elif not args and index in e2e_units:
             passed, summary, output, returncode = False, "no e2e tests selected (tier %s, area %s)" % (
                 options.tier, ", ".join(options.area or ["any"])), "", -1
@@ -547,9 +851,13 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
                 if options.machine is not None:
                     golden_env["BC64_E2E_MACHINE"] = options.machine
             passed, summary, output, returncode = run_e2e(
-                name, rel_cwd, e2e_units[index], runner, env=golden_env, jobs=jobs)
+                name, rel_cwd, e2e_units[index], runner, env=golden_env, jobs=jobs, timings=timings)
+        elif timings is not None:
+            passed, summary, output, returncode = run_unit_modules(name, rel_cwd, args, runner, timings)
         else:
             passed, summary, output, returncode = runner(name, rel_cwd, args)
+        if timings is not None:
+            timings.suite_total(name, time.monotonic() - suite_started, passed)
         all_passed = all_passed and passed
         results.append((name, passed, parse_counts(output, returncode), returncode))
         label = "PASS" if passed else "FAIL"
@@ -562,6 +870,8 @@ def main(argv=None, suites=None, runner=run_suite, environ=None, manifest=MANIFE
         sys.stdout.flush()
 
     write_summary(results, environ.get("GITHUB_STEP_SUMMARY"))
+    if timings is not None:
+        timings.finish(environ.get("GITHUB_STEP_SUMMARY"))
     print("ALL PASSED" if all_passed else "SOME SUITES FAILED")
     return 0 if all_passed else 1
 

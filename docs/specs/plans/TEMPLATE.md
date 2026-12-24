@@ -200,6 +200,10 @@ How to confirm the whole change once all tasks are `Done`.
 *   **Unit Tests**: `dotnet test test/<Service>.UnitTests` — all green.
 *   **Integration Tests**: `dotnet test test/<Service>.IntegrationTests` — all green (when applicable).
 *   **Observable behaviour**: HTTP responses, DB rows, outbox rows, queue messages that demonstrate the goal is met.
+*   **Impacted test scope**: the checks that cover this change and nothing more. Fill in (a) the areas and e2e modules the tasks' pointers select
+    (`python3 src/tests/e2e_areas.py modules --paths <the paths of the tasks' Pointers>`), (b) each task's own test modules (unit: `python3 -m unittest`
+    in the suite directory; e2e: `run_tests.py --group e2e --module NAME`), (c) the run of the delivery: one impacted run (`scripts/verify.sh`: unit +
+    `--changed origin/master --tier quick`), once, again only after rework. Do not plan a full run or a tier run per wave.
 
 ---
 

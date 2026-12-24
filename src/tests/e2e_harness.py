@@ -1,7 +1,7 @@
 """Harness for end-to-end tests on the headless emulator (plain module, not a test).
 
 Provides a session runner (boots bc64.py on temp copies of the discs), a byte-exact golden
-compare with an update mode, regex masks, marker assertions, a slow-scenario decorator, a
+compare with an update mode, regex masks, marker assertions, a
 catalog reader and a disc-put helper. Imports are flat: run from src/ (as run_tests.py does).
 """
 import difflib
@@ -11,7 +11,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import unittest
 from collections import namedtuple
 
 import ftool_mkdisc
@@ -27,8 +26,11 @@ UTILS_MANIFEST = os.path.join(SRC, "utils.bddmanifest")
 TESTDATA = os.path.join(SRC, "bc64", "testdata")
 GOLDEN_DIR = os.path.join(TESTDATA, "e2e")
 DEFAULT_MAX_INSTRUCTIONS = 200000000
+DEFAULT_TIMEOUT = 600
+# Floor rate of the wall ceiling (guest instructions per second): one tenth of the emulator speed
+# measured on the build machine (about 430,000 instructions per second, docs/test-review/harness.md).
+FLOOR_RATE = 40000
 UPDATE_ENV = "BC64_UPDATE_GOLDEN"
-SLOW_ENV = "BC64_E2E_SLOW"
 MACHINE_ENV = "BC64_E2E_MACHINE"
 EXIT_INSTRUCTION_LIMIT = 3
 TAIL = 3000
@@ -77,10 +79,11 @@ def golden_path(scenario, kind="golden"):
     return os.path.join(GOLDEN_DIR, "%s.%s.txt" % (scenario, kind))
 
 
-def slow(test):
-    """Skip a scenario unless BC64_E2E_SLOW=1 is set."""
-    return unittest.skipUnless(os.environ.get(SLOW_ENV) == "1",
-                               "slow e2e scenario; set %s=1 to run" % SLOW_ENV)(test)
+def wall_ceiling(max_instructions, timeout=DEFAULT_TIMEOUT):
+    """Wall seconds after which run_session stops the emulator: the instruction budget divided by
+    the floor rate, never below the call's timeout. The instruction budget is the test limit; a
+    wall stop therefore means a hung host process, not a slow machine."""
+    return max(timeout, max_instructions / FLOOR_RATE)
 
 
 def _tail(data, limit=TAIL):
@@ -95,7 +98,7 @@ def write_blank_disc(path):
 
 
 def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_floppy=False,
-                max_instructions=DEFAULT_MAX_INSTRUCTIONS, inspect=None, seed=None, timeout=600,
+                max_instructions=DEFAULT_MAX_INSTRUCTIONS, inspect=None, seed=None, timeout=DEFAULT_TIMEOUT,
                 tapes=None, launcher=None, extra_env=None):
     """Boot the emulator headless with the keys of the session file; return the printer bytes.
 
@@ -105,7 +108,8 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
     tape_dir: pass a temp tape directory (--tape-dir). no_floppy: pass --no-floppy (no disks).
     inspect: optional callable(paths) run before cleanup; paths has "tmp", "a", "b", "tape".
     seed: optional int passed as --random-seed (reproducible port 0x05 random numbers).
-    timeout: seconds after which the emulator subprocess is stopped (default 600).
+    timeout: minimum wall seconds before the emulator subprocess is stopped (default 600); the real
+    ceiling is wall_ceiling(max_instructions, timeout), so it grows with a large instruction budget.
     tapes: optional {name: bytes} of tape files (.btap, one byte per bit) put in the tape dir before
     the run; implies tape_dir.
     launcher: optional test-only script run instead of bc64.py (same arguments), e.g. to inject a host
@@ -141,8 +145,15 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
                     handle.write(data)
             cmd += ["--tape-dir", paths["tape"]]
         env = dict(os.environ, **extra_env) if extra_env else None
-        result = subprocess.run(cmd, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
-                                env=env)
+        wall = wall_ceiling(max_instructions, timeout)
+        try:
+            result = subprocess.run(cmd, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True,
+                                    timeout=wall, env=env)
+        except subprocess.TimeoutExpired:
+            raise AssertionError(
+                "scenario %r stopped by the wall limit (%.0f s; instruction budget %s allows %.0f s at the "
+                "floor rate of %d instructions per second); the host process hung."
+                % (scenario, wall, max_instructions, max_instructions / FLOOR_RATE, FLOOR_RATE)) from None
         actual = read_bytes(output) if os.path.exists(output) else b""
         if result.returncode == EXIT_INSTRUCTION_LIMIT:
             raise AssertionError(

@@ -48,10 +48,17 @@ class BdosHeadersTests(unittest.TestCase):
                 self.assertEqual("#include %s.h" % stem, first)
 
     def test_header_area_rule_matches_b_rule(self):
+        # #319: a header change never runs less than its .b; a header of BDOS.SYS runs every booting module
         from tests import e2e_areas
+        booting = {m for m in e2e_areas.discover_modules() if e2e_areas.MODULE_USES[m]["boots"]}
+        boot_closure = e2e_areas.boot_closure()
         for path in headers():
             stem = os.path.splitext(os.path.basename(path))[0]
+            header = "src/bdos/%s.h" % stem
             with self.subTest(library=stem):
-                self.assertEqual(e2e_areas.areas_for_path("src/bdos/%s.b" % stem),
-                                 e2e_areas.areas_for_path("src/bdos/%s.h" % stem))
-                self.assertEqual(set(e2e_areas.AREAS), set(e2e_areas.areas_for_path("src/bdos/%s.h" % stem)))
+                by_header = set(e2e_areas.modules_for_paths([header]))
+                self.assertTrue(set(e2e_areas.modules_for_paths(["src/bdos/%s.b" % stem])) <= by_header)
+                self.assertTrue(e2e_areas.areas_for_path("src/bdos/%s.b" % stem)
+                                <= e2e_areas.areas_for_path(header))
+                if header in boot_closure:
+                    self.assertTrue(booting <= by_header)

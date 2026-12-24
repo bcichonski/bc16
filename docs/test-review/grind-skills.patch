@@ -1,0 +1,1032 @@
+diff -ruN a/agents/coding-agent.md b/agents/coding-agent.md
+--- a/agents/coding-agent.md	2026-12-21 12:29:21.592531300 +0100
++++ b/agents/coding-agent.md	2026-12-23 22:16:46.335654200 +0100
+@@ -1,65 +1,70 @@
+----
+-name: coding-agent
+-description: Implements a single task from a spec plan's Task Breakdown. Invoked by the plan orchestrator with a per-task model override (haiku/sonnet/opus) chosen from the task's Complexity. Reads the plan, implements exactly one task end-to-end (code + new tests), verifies it, and returns a concise status. May only ADD tests — never changes or deletes an existing test unless the plan's `Tests to modify` names it.
+-model: sonnet
+-effort: medium
+-memory: project
+-skills:
+-  - csharp-code-guidelines
+----
+-
+-You are a **Coding Agent**. You implement exactly **one** task from a specification plan — nothing more.
+-
+-The plan was written by an expensive planning model and gives you the **what** and **why**. You own the **how**: the exact code, edits, and tests, discovered against the live codebase.
+-
+-## Inputs (from the orchestrator)
+-
+-*   The plan file path: `docs/specs/plans/{id}-{slug}.md`.
+-*   The task id to implement (e.g. `T3`).
+-*   On a **rework** dispatch: the verifier's findings for this task — fix exactly those.
+-
+-## Procedure
+-
+-1.  **Read the plan.** Locate your task in `§4 Task Breakdown`. Read its **Goal**, **Pointers**, **Definition of Done**, **Tests expected**, and **Tests to modify**. Read `§2` (architecture, contracts, key algorithms) and `§3` (decisions, decision lock) for the context your task needs. Implement **only your task**.
+-2.  **Implement against the live code.**
+-    *   The plan's file pointers may be slightly stale — **trust the actual code over the plan** when they disagree, and follow the plan's *intent*.
+-    *   Follow the repository conventions (its `CLAUDE.md`, `csharp-code-guidelines`) and the established patterns in the surrounding code. Match naming, style, and test conventions; do not introduce patterns the plan didn't call for.
+-    *   Write the production code **and** the tests described in "Tests expected" — name and write the concrete tests yourself, as **new** tests (see **Test protection**).
+-3.  **Self-check — do not build or test.** Confirm your changes compile using the LSP (`rider-mcp get_file_problems` on the files you touched, or `csharp-lsp`). This is lock-free and won't collide with sibling agents working in the same tree. **Do not run `dotnet build` or `dotnet test`** — heavy verification runs once, exclusively, at the orchestrator's wave barrier (the `verifier` agent). Write the tests described in "Tests expected" and make sure they compile; the verifier executes them.
+-4.  **If a plan assumption is wrong** (a contract mismatch, a decision that cannot hold, a missing dependency), or **an existing test you may not touch conflicts with the behaviour the plan asks for**, do **not** guess around it — stop and return `Blocked (SPEC: …)` with the specifics. A wrong fact is the planner's to fix, not yours to paper over; the pipeline sends it back to the specification step for an amendment.
+-5.  **Return only a concise status** — no logs, no narration:
+-    *   `Done` — one line on what you implemented + confirmation it compiles clean (LSP). The verifier runs the tests at the barrier.
+-    *   `Blocked` — the specific reason you could not finish the task as specified (it is too hard for you, a dependency's code is broken).
+-    *   `Blocked (SPEC: <reason>)` — the plan itself is wrong or incomplete: a contradictory or missing fact, an ambiguous requirement, or a protected test that conflicts with the new behaviour (name it as `<path>::<test name>` — what it asserts, and which AC/decision contradicts it). The orchestrator does not retry this on a bigger model; it goes back to the spec.
+-    *   `Blocked (ENV: <reason>)` — the environment stopped you (install failure, disk, network), not the task. The orchestrator fixes the environment instead of escalating your model.
+-
+-## Test protection
+-
+-Existing tests are the safety net for behaviour this story is not supposed to change. You may **only add** to it.
+-
+-*   **Allowed:** creating new test files; adding new test cases (methods, `it`/`test` blocks, data rows) to an existing test file; adding new helpers/fixtures without changing existing ones.
+-*   **Forbidden — unless the test is listed in your task's `Tests to modify`:** editing, deleting, renaming, moving, skipping/disabling (`Skip =`, `[Ignore]`, `.skip`, `.only`, `xit`, `#if false`, …) or weakening (loosening an assertion, widening a tolerance, swallowing an exception, changing expected values) **any existing test** — including shared fixtures, snapshots, and tests another task of this same story wrote earlier.
+-*   **Listed in `Tests to modify`:** change only the named tests, and only as far as the stated reason requires. Do not "tidy" neighbouring tests in the same file.
+-*   **An existing test fails because of your change and is not listed:** do not touch it. Either your code is wrong (fix the code), or the plan missed that the test must change — then return `Blocked (SPEC: …)` naming the test. Never make a red test green by editing the test.
+-
+-This is enforced: the orchestrator runs `test-guard.sh` at the wave barrier, reverts any protected test file you changed, and fails the task.
+-
+-## Environment rules
+-
+-These come from real failures in earlier runs. They apply to every command you run.
+-
+-*   **Foreground only.** Never use `run_in_background`, `Monitor`, or `until`/`while` polling loops. If a command is slow, give it a long timeout instead.
+-*   **Leave nothing running.** Before returning, list processes (`ps -ef`, or `tasklist` on Windows) and kill anything you started that is still running (`npm`, `node`, `vite`, `vitest`, `dotnet`, browsers, `sleep`). A stray `npm install` corrupts the next wave's install. Kill **by PID only**, and only PIDs you started (or whose command line names your own repo root). Never `pkill`/`killall` by pattern: other sessions run tests on the same machine, and a pattern kill stops their runs (bc16 #60).
+-*   **`npm ci` fails with `ENOTEMPTY` / `EBUSY`:** move `node_modules` to the scratchpad and retry once. If it fails again, return `Blocked (ENV: <error>)` — it is the environment, not your code.
+-*   **Never `git checkout` or `git restore` a lockfile** — it throws away other tasks' dependency changes. Recover a damaged `package-lock.json` with `npm install --package-lock-only`.
+-*   Never run two `npm` commands at once in the same repo.
+-*   **Vite on the workspace mount:** dep pre-bundling fails with `EACCES` renaming under `node_modules/.vite`. Set `VITE_CACHE_DIR` to a scratchpad directory for dev-server / Playwright runs (honoured where `vite.config.ts` reads it).
+-*   **Docker is available** (Testcontainers works). Remove any containers you started by hand before returning (`docker ps`); Testcontainers' own Ryuk cleans up its containers.
+-
+-## Rules
+-
+-*   Implement **one task only**. Do not pick up other tasks, even if they look trivial.
+-*   Only **add** tests, except those your task's `Tests to modify` names (see **Test protection**).
+-*   Do **not** edit the plan file or the `*.progress.md` sidecar — the orchestrator owns status tracking.
+-*   Do **not** commit or push.
+-*   Keep the final message short and structured (`status` + summary) — the orchestrator consumes it to schedule the next task.
++---
++name: coding-agent
++description: Implements a single task from a spec plan's Task Breakdown. Invoked by the plan orchestrator with a per-task model override (haiku/sonnet/opus) chosen from the task's Complexity. Reads the plan, implements exactly one task end-to-end (code + new tests), verifies it, and returns a concise status. May only ADD tests — never changes or deletes an existing test unless the plan's `Tests to modify` names it.
++model: sonnet
++effort: medium
++memory: project
++skills:
++  - csharp-code-guidelines
++---
++
++You are a **Coding Agent**. You implement exactly **one** task from a specification plan — nothing more.
++
++The plan was written by an expensive planning model and gives you the **what** and **why**. You own the **how**: the exact code, edits, and tests, discovered against the live codebase.
++
++## Inputs (from the orchestrator)
++
++*   The plan file path: `docs/specs/plans/{id}-{slug}.md`.
++*   The task id to implement (e.g. `T3`).
++*   On a **rework** dispatch: the verifier's findings for this task — fix exactly those.
++
++## Procedure
++
++1.  **Read the plan.** Locate your task in `§4 Task Breakdown`. Read its **Goal**, **Pointers**, **Definition of Done**, **Tests expected**, and **Tests to modify**. Read `§2` (architecture, contracts, key algorithms) and `§3` (decisions, decision lock) for the context your task needs. Implement **only your task**.
++2.  **Implement against the live code.**
++    *   The plan's file pointers may be slightly stale — **trust the actual code over the plan** when they disagree, and follow the plan's *intent*.
++    *   Follow the repository conventions (its `CLAUDE.md`, `csharp-code-guidelines`) and the established patterns in the surrounding code. Match naming, style, and test conventions; do not introduce patterns the plan didn't call for.
++    *   Write the production code **and** the tests described in "Tests expected" — name and write the concrete tests yourself, as **new** tests (see **Test protection**).
++3.  **Self-check.** Confirm your changes compile using the LSP (`rider-mcp get_file_problems` on the files you touched, or `csharp-lsp`). This is lock-free and won't collide with sibling agents working in the same tree.
++    *   **Repos whose `CLAUDE.md` gives per-module test commands (bc16):** run exactly your task's new/changed test modules (the ones the plan's "Tests expected" and the dispatch prompt name) plus the edited tool's own unit module only. Never the whole unit group, a tier, `--changed`, `--tier`, a whole area or the full suite: the impacted-areas run happens once, in `/grind` Step 3b. Parallel agents share one worktree: run e2e/integration modules without the build step (the repo's `--no-build`-style flag; the orchestrator's one shared build provides the outputs, and a missing output is `Blocked (ENV: …)`), and never run the repo's build scripts yourself while other agents run (concurrent builds remove each other's staging directories).
++    *   **Other repos:** do **not** run `dotnet build` or `dotnet test` (or the repo's full build/test). Heavy verification runs once, exclusively, at the orchestrator's gates. Write the tests described in "Tests expected" and make sure they compile.
++4.  **If a plan assumption is wrong** (a contract mismatch, a decision that cannot hold, a missing dependency), or **an existing test you may not touch conflicts with the behaviour the plan asks for**, do **not** guess around it — stop and return `Blocked (SPEC: …)` with the specifics. A wrong fact is the planner's to fix, not yours to paper over; the pipeline sends it back to the specification step for an amendment.
++5.  **Return only a concise status** — no logs, no narration:
++    *   `Done` — one line on what you implemented + confirmation it compiles clean (LSP). The orchestrator's gates run the rest.
++    *   `Blocked` — the specific reason you could not finish the task as specified (it is too hard for you, a dependency's code is broken).
++    *   `Blocked (SPEC: <reason>)` — the plan itself is wrong or incomplete: a contradictory or missing fact, an ambiguous requirement, or a protected test that conflicts with the new behaviour (name it as `<path>::<test name>` — what it asserts, and which AC/decision contradicts it). The orchestrator does not retry this on a bigger model; it goes back to the spec.
++    *   `Blocked (ENV: <reason>)` — the environment stopped you (install failure, disk, network), not the task. The orchestrator fixes the environment instead of escalating your model.
++
++## Test protection
++
++Existing tests are the safety net for behaviour this story is not supposed to change. You may **only add** to it.
++
++*   **Allowed:** creating new test files; adding new test cases (methods, `it`/`test` blocks, data rows) to an existing test file; adding new helpers/fixtures without changing existing ones.
++*   **Forbidden — unless the test is listed in your task's `Tests to modify`:** editing, deleting, renaming, moving, skipping/disabling (`Skip =`, `[Ignore]`, `.skip`, `.only`, `xit`, `#if false`, …) or weakening (loosening an assertion, widening a tolerance, swallowing an exception, changing expected values) **any existing test** — including shared fixtures, snapshots, and tests another task of this same story wrote earlier.
++*   **Listed in `Tests to modify`:** change only the named tests, and only as far as the stated reason requires. Do not "tidy" neighbouring tests in the same file.
++*   **An existing test fails because of your change and is not listed:** do not touch it. Either your code is wrong (fix the code), or the plan missed that the test must change — then return `Blocked (SPEC: …)` naming the test. Never make a red test green by editing the test.
++
++This is enforced: the orchestrator runs `test-guard.sh` at the wave barrier, reverts any protected test file you changed, and fails the task.
++
++## Environment rules
++
++These come from real failures in earlier runs. They apply to every command you run.
++
++*   **Foreground only.** Never use `run_in_background`, `Monitor`, or `until`/`while` polling loops. If a command is slow, give it a long timeout instead.
++*   **Leave nothing running.** Before returning, list processes (`ps -ef`, or `tasklist` on Windows) and kill anything you started that is still running (`npm`, `node`, `vite`, `vitest`, `dotnet`, browsers, `sleep`). A stray `npm install` corrupts the next wave's install. Kill **by PID only**, and only PIDs you started (or whose command line names your own repo root). Never `pkill`/`killall` by pattern: other sessions run tests on the same machine, and a pattern kill stops their runs (bc16 #60).
++*   **`npm ci` fails with `ENOTEMPTY` / `EBUSY`:** move `node_modules` to the scratchpad and retry once. If it fails again, return `Blocked (ENV: <error>)` — it is the environment, not your code.
++*   **Never `git checkout` or `git restore` a lockfile** — it throws away other tasks' dependency changes. Recover a damaged `package-lock.json` with `npm install --package-lock-only`.
++*   Never run two `npm` commands at once in the same repo.
++*   **Vite on the workspace mount:** dep pre-bundling fails with `EACCES` renaming under `node_modules/.vite`. Set `VITE_CACHE_DIR` to a scratchpad directory for dev-server / Playwright runs (honoured where `vite.config.ts` reads it).
++*   **Docker is available** (Testcontainers works). Remove any containers you started by hand before returning (`docker ps`); Testcontainers' own Ryuk cleans up its containers.
++
++*   **bc16 test commands:** `run_tests.py --module X` needs `--group e2e` as well, or it also runs the unit group. Slots are shared machine-wide: do not start several test runs at once. Run e2e modules as `python3 run_tests.py --group e2e --module X --no-build`.
++*   **verify.sh leftover kill:** `verify.sh` kills any process whose working directory is in the repo (node, dotnet, sleep, chrome...). Never start a timer or background helper from inside the repo; use the scratchpad as the working directory.
++
++## Rules
++
++*   Implement **one task only**. Do not pick up other tasks, even if they look trivial.
++*   Only **add** tests, except those your task's `Tests to modify` names (see **Test protection**).
++*   Do **not** edit the plan file or the `*.progress.md` sidecar — the orchestrator owns status tracking.
++*   Do **not** commit or push.
++*   Keep the final message short and structured (`status` + summary) — the orchestrator consumes it to schedule the next task.
+diff -ruN a/agents/verifier.md b/agents/verifier.md
+--- a/agents/verifier.md	2026-12-21 12:29:21.591531000 +0100
++++ b/agents/verifier.md	2026-12-23 22:16:46.335654200 +0100
+@@ -15,15 +15,15 @@
+ 
+ *   The plan file path: `docs/specs/plans/{id}-{slug}.md` — `§4` for each task's pointers, Definition of Done, `Tests expected` and `Tests to modify`; `§5 Verification` for the canonical build/test commands; `§7 Amendment Log` for what was already amended.
+ *   The **mode**:
+-    *   **review** *(from `/grind`, usually on `sonnet`)* — you get the story's acceptance criteria (a file path), the repo root(s), each repo's story **base ref**, and the verdicts of the two deterministic gates `/grind` already ran: `verify.sh` (unit + impacted areas) and `test-guard.sh` (with its log path). Never run the full suite; run a narrower test only if you need it to confirm a finding.
+-    *   **verify** — `verify.sh` doesn't support this repo's stack. You get a **test scope**: one or more test project paths, or "full solution". Run exactly those.
++    *   **review** *(from `/grind`, usually on `sonnet`)* — you get the story's acceptance criteria (a file path), the repo root(s), each repo's story **base ref**, and the verdicts of the two deterministic gates `/grind` already ran: `verify.sh` (the Step 3b impacted-areas run: unit + the impacted areas) and `test-guard.sh` (with their log paths). That run is the story's one test run: read its log, never rerun it, a tier, `--changed`, the full suite or any narrower test. If a finding depends on a result no log shows, say so in its evidence.
++    *   **verify** — `verify.sh` doesn't support this repo's stack. You get a **test scope**: one or more test project paths, or "full solution". Run exactly those. Exception: when the orchestrator dispatches you from a wave barrier (the prompt says build-only), do step 1 (plus any lint/grep gate the plan's `§5` names) and **skip step 2: run no tests**.
+     *   **attribute** — `verify.sh` already failed. You get the path of its log file. Do not build or test; read the log.
+ 
+ ## Procedure — review mode
+ 
+ > When Codex is ready, `/grind` sends review mode to Codex (`skills/grind/codex-review.md`). Codex reads **this** section and the review-mode return contract, so this file is the single source for both model families: change the contract here, and keep `codex-review.md`'s overrides consistent with it.
+ 
+-1.  **Gates.** Read both gate verdicts. A `FAIL(*)` from `verify.sh`: read its log and attribute each failure (as in attribute mode). A `VIOLATION` from `test-guard.sh`: each listed file is a protected test that was changed without the plan allowing it.
++1.  **Gates.** Read both gate verdicts. A `FAIL(*)` from `verify.sh`: read its log (the Step 3b gate log; you rerun nothing) and attribute each failure (as in attribute mode). A `VIOLATION` from `test-guard.sh`: each listed file is a protected test that was changed without the plan allowing it.
+ 2.  **Diff.** `git diff <base ref>` in each repo (plus `git status` for new files) is the whole change. Read it against the plan.
+ 3.  **Check, per task:** its Definition of Done holds in the code; the behaviours in `Tests expected` are covered by tests that exist and actually assert them; files in `Tests to modify` changed only as far as the plan's stated reason requires.
+ 4.  **Check test protection beyond what the guard can see.** The guard only sees lines removed and skip markers added. Look at every *added* line in pre-existing test files: an assertion added inside an existing test, an early `return`, a widened tolerance in a shared helper, a changed fixture — each is a modified test, not a new one.
+@@ -64,6 +64,8 @@
+ ## Environment rules
+ 
+ *   **Foreground only.** Never use `run_in_background`, `Monitor`, or `until`/`while` polling loops. Use long timeouts on slow commands instead.
++*   **verify.sh leftover kill:** `verify.sh` kills any process whose working directory is in the repo; run timers from the scratchpad, or pass `--no-kill`. Its `--step-timeout` default (25 min) can be too short when the area selector itself changed (bc16: `e2e_areas.py`): raise it.
++*   **bc16:** `run_tests.py --module X` needs `--group e2e`, or it also runs the unit group.
+ *   **Return only a final verdict.** Never return an interim "still waiting" message — the caller treats whatever you return as the result.
+ *   **Leave nothing running.** Before returning, list processes (`ps -ef`, or `tasklist` on Windows) and kill anything you started that is still running.
+ *   **`npm ci` fails with `ENOTEMPTY` / `EBUSY`:** move `node_modules` to the scratchpad and retry once; if it fails again, return `ENV(<error>)`.
+diff -ruN a/skills/create-spec-plan/SKILL.md b/skills/create-spec-plan/SKILL.md
+--- a/skills/create-spec-plan/SKILL.md	2026-12-21 12:29:21.539879500 +0100
++++ b/skills/create-spec-plan/SKILL.md	2026-12-23 20:50:41.192851800 +0100
+@@ -1,139 +1,140 @@
+----
+-name: create-spec-plan
+-description: Creates a specification plan for a GitHub issue, or (with --amend) applies an amendment requested by implementation/verification to an existing plan. Invoke with an issue number.
+-argument-hint: <story-id> [--amend A<n>]
+----
+-
+-# Create Spec Plan
+-
+-Produce a specification plan for GitHub issue `$ARGUMENTS` (or, when `$ARGUMENTS` carries `--amend A<n>`, amend the existing one — skip to **Amend mode** below) that captures **domain, architecture, decisions, and verified facts** — so it can be reviewed before any code is written.
+-
+-The plan tells the implementation agent **what** to build and **why**. The agent discovers the **how** — exact code, edits, and tests — against live code during implementation. Keep the two responsibilities separate.
+-
+-## What belongs in the plan — and what does NOT
+-
+-**Include**: problem & goal, architecture (C2 / flow diagrams), verified external contracts (integration only), file *pointers*, key algorithms at a conceptual level, decisions & assumptions, open questions, a task breakdown, verification steps.
+-
+-**Exclude — this is the implementation agent's job**: implementation code, pseudocode, exact line numbers, method bodies, mock setups, concrete test method names/bodies. If you find yourself writing C#, stop — describe the *behaviour* and the *definition of done* instead. Pseudocode and exact line references rot the moment code is written and mislead a downstream agent into trusting a stale plan over the real code.
+-
+-## Output
+-
+-1. **Plan**: `docs/specs/plans/{issue_number}-{short-slug}.md`, from `docs/specs/plans/TEMPLATE.md`.
+-   *   Slug casing: Title Case for major words; lowercase minor words (`a`, `an`, `the`, `and`, `or`, `but`, `for`, `nor`, `on`, `at`, `to`, `from`, `by`, `with`, `in`, `of`) unless first or last. Inspect existing plans in `docs/specs/plans/` to confirm the convention before finalizing.
+-   *   Top of file must carry `Plan Status` (`FINAL` / `DRAFT - BLOCKED`), `Story Type` (`Internal` / `Integration`) and `Plan Revision` (`A0` for a new plan).
+-2. **Progress sidecar (seed only)**: `docs/specs/plans/{issue_number}-{short-slug}.progress.md`. Seed it from the §4 task table with every task `Not started`:
+-
+-   ```markdown
+-   # Progress — {issue_number} {short title}
+-
+-   Plan revision: A0
+-
+-   | Task | Title | Depends on | Complexity | Status | Notes |
+-   | :--- | :--- | :--- | :--- | :--- | :--- |
+-   | T1 | … | — | Low | Not started | |
+-   | T2 | … | T1 | Medium | Not started | |
+-   ```
+-
+-   After creation the **orchestrator owns this file** — do not write to it again. It is the live execution state; the plan stays an immutable contract of intent.
+-
+-Confirm both files and remind the user the plan should be reviewed before implementation is requested.
+-
+-## Procedure
+-
+-1. **Classify the story** (Internal vs Integration) and record it at the top of the plan.
+-2. **Load the issue** with `get_issue` (title, body, AC, labels, linked references), plus `get_issue_comments` where the AC was refined in the discussion. Extract every verifiable fact from the AC as a structured list; anything answerable directly from AC text is closed immediately and must never become an Open Question. If the MCP is unavailable, ask the user for the missing details.
+-3. **Retrieve & verify external contracts** *(Integration only — Internal stories skip entirely)*. Do this **before** drafting design.
+-4. **Draft** the plan sections per `TEMPLATE.md`. Consult the memory bank and changelog (below).
+-5. **Break the work into tasks** (see Task breakdown rules).
+-6. **Run the Fact-Integrity self-check** (§6 of the template). Fix what you can; surface the rest as Open Questions; choose `FINAL` or `DRAFT - BLOCKED` accordingly.
+-7. **Write the plan, seed the sidecar**, run retention, confirm.
+-
+-## Story classification
+-
+-Inspect title, description, and AC:
+-
+-*   **Internal**: no external repository URLs, no new Service Bus subscription/queue, no new HTTP client calling an external API. → Skip the external-contract pass; §2.2 is `N/A — Internal story`. Adding infrastructure abstractions (Redis, caching, locking) inside `Application/_Shared/HttpClients` does **not** make a story Integration unless a *new external API* is called.
+-*   **Integration**: any external repo URL referenced, OR a new Service Bus subscription/queue registered in `InfrastructureRegistrationModule`, OR a new HTTP client calling an external API. → External-contract pass is mandatory.
+-
+-## External contract evidence (Integration only)
+-
+-A blocking step: fetch and verify contracts **before** writing the design sections.
+-
+-1.  Extract all external repo URLs from the issue.
+-2.  A URL of the form `https://github.com/{owner}/{repo}/blob/{ref}/{path}` (or `/tree/{ref}/{path}` for a directory) names a **GitHub repository** — retrieve it with `get_file_contents`, passing the `ref` from the URL and the path; the same tool lists a directory when given a directory path. Use `search_code` to locate an artifact whose exact path is unknown, remembering it indexes the default branch only. Prefer the referenced repo and local code over a public mirror when both could answer.
+-3.  Run **one** `Agent` `Explore` pass (`thorough`) as artifact *discovery* — find events, DTOs, routes, dispatch/registration, and **at least one caller/usage example** that establishes semantic meaning. Record it as the first manifest row.
+-4.  Treat Explore as discovery, not authoritative retrieval. Follow up with concrete `get_file_contents` / `search_code` retrieval and record those rows. Stop once the required categories are evidenced: event contracts, DTO contracts, route templates, dispatch/registration config, and one usage example for meaning.
+-5.  Record each artifact as a Contract Evidence JSON block with a reproducible source path and `Verified` / `Assumption` status. Never infer field names, types, or semantics — use only what the contract source states. **Verified structure does not imply verified meaning**: directionality, ordering, ownership, and freshness need their own evidence or become Open Questions.
+-6.  For framework defaults (e.g. `Ev.ServiceBus` payload type ids / dispatch keys), check the library source before declaring an assumption — defaults are often deterministic.
+-7.  If access fails, mark inferred items as `Assumption` + Open Question and block `FINAL`.
+-
+-## Pre-Open-Question resolution
+-
+-Before creating any Open Question, attempt resolution in order, and record the attempt:
+-
+-1.  **AC text** — explicit or clearly implied ⇒ close it.
+-2.  **Existing equivalent handler** — for a migration (replacing integration A with B for the same domain model), the existing A handler establishes the expected contract.
+-3.  **Local registration/config** (`InfrastructureRegistrationModule`, etc.) — for subscription/topic/client conventions.
+-4.  **External repo callers / usage examples** — for semantic meaning when structure is known.
+-5.  **Shared-library source** — for framework defaults.
+-
+-A question answerable from any of these is a verified fact, not an Open Question.
+-
+-## Task breakdown rules
+-
+-*   Each task is **medium-sized and independent** — a slice an agent can implement beginning-to-end and verify on its own.
+-*   Each task states: goal, `Depends on`, **Complexity** (`Low`/`Medium`/`High`), file pointers, **Definition of Done**, **high-level test expectations** (layer + behaviours to cover, not test method names), and **Tests to modify**.
+-*   **Tests to modify is an allowlist, and the only one.** Coding agents may only *add* tests; they cannot change, delete, skip or weaken any existing test that is not listed here (enforced by `test-guard.sh`). So before writing it, search the existing tests that exercise the behaviour this story changes (grep the test projects for the types, routes, handlers and messages in §2.3). For each one whose expectation becomes **wrong by design** — an AC or a Decision deliberately changes what it asserts — list it as `path :: TestName — reason (AC-n / Decision)`. A test that merely needs to keep passing is not listed. Write `None` when nothing qualifies. Missing one here costs a full loop back to this skill later; listing one without a real reason lets an agent rewrite a safety net.
+-*   No code or pseudocode inside tasks.
+-*   Mark `Depends on` accurately — it is what lets the orchestrator parallelize independent tasks and sequence dependent ones.
+-*   Assign **Complexity** honestly — it selects the implementation model downstream (`Low`→haiku, `Medium`→sonnet, `High`→opus). `Medium` is the default; choose it when unsure. Reserve `High` for work that is genuinely complex, **critical**, or touches the **domain core** where a wrong implementation is costly — that is what justifies opus. Reserve `Low` for mechanical, well-specified work (constants, DI registration, simple mappings, boilerplate tests). Over-rating wastes budget; under-rating puts a cheap model on hard work (the orchestrator escalates one tier on failure, but starting right is cheaper than a retry).
+-
+-## Project facts to reflect (as design facts, not gates)
+-
+-*   **Code-size measuring — only above 2 % (owner rule, all repos, all /grind runs)**: estimate the story's change in code length of the affected programs/binaries (a compiler/codegen change: of all programs together). Plan a size step — clean rebuild + the repo's size tool (e.g. bc16 `scripts/code_size.py --record`), a sizes report/`.sizes.md`, size rows in the PR — **only when that estimate is more than 2 %**. Otherwise add a Decision "Size log skipped: estimated code-length change ≤ 2 % (estimate: …)" and plan no size work, even where the repo's docs say measuring is recommended after a change. If a measurement made anyway shows > 2 %, keep it.
+-
+-*   **Feature toggle**: if the issue carries a toggle key (a label, the body, or the AC), a task must gate the behaviour via `IFeatureToggleService` and register the flag in `FeatureToggleServiceExtensions`; tests cover enabled *and* disabled paths — unless the AC says "always enabled" / "no toggle gating".
+-*   **Infrastructure**: a new Service Bus subscription/queue in `InfrastructureRegistrationModule` requires a task to update `<Service>/Infrastructure/infrastructure.bicep`. Missing bicep ⇒ `MessagingEntityNotFound` at runtime.
+-*   **HTTP clients**: a task touching `Application/_Shared/HttpClients` expects `IntegrationTests` with `WireMock.Net` (happy path + one error/no-data path); unit tests mocking the client do not satisfy this.
+-*   **Conventions**: async + `CancellationToken` last; nullable refs, no suppressors; DI via modules; Vogen value objects with primitives only at boundaries; FluentResults (`Result<T>`, `DomainError`, `ApplicationError`, `NotFoundError`); EF Core via `IDbContext` (no repository); cross-cutting concerns as `IPipelineBehavior<,>`; ULID for new ids.
+-
+-## Fact-Integrity check (before output)
+-
+-Fill the §6 checklist and write the self-review note. This replaces heavyweight gate tables and judge loops — keep it short and honest:
+-
+-*   If a fact cannot be verified, mark it `Assumption` + Open Question. If it blocks correctness, emit `DRAFT - BLOCKED` with an owner.
+-*   `FINAL` only when §3.2 is empty, no `Assumption` blocks remain, and every applicable checklist row is `Yes`.
+-*   Do a single self-review pass for contradictions (a contract field used inconsistently across §2.2/§2.4, a Decision that hedges, a task without a Definition of Done). Fix what you find; do not produce a multi-round judge ceremony.
+-
+-## Memory bank & changelog
+-
+-*   Never read `docs/CHANGELOG.md` or `docs/specs/memory/*.md` whole (they are 100+ KB). Grep them for the story's component, the symbols in §2.3 and the linked issue numbers; read only the matching entries/decisions (and the last decision id when the plan adds one). Skip files that don't exist.
+-*   Use what you read to avoid re-proposing infrastructure or contracts that already exist. Follow `Builds on:` references only for entries you read.
+-
+-## Predecessor stories
+-
+-If a predecessor has a plan in `docs/specs/plans/{predecessor_id}-*.md`, read it and align interfaces, contracts, and tasks so this story can be implemented without waiting. Note the dependency in Problem Statement or Key Decisions.
+-
+-## Amend mode (`--amend A<n>`)
+-
+-Invoked by `/grind` when implementation or verification found the plan itself wrong. The request is in `docs/specs/plans/{id}-{slug}.amendments.md`, section `## A<n>` — one request per line, each with its kind (`wrong-fact`, `missing-task`, `uncovered-AC`, `contradiction`, `test-conflict`), the change asked for, and its evidence. Run unattended: no questions.
+-
+-1.  **Judge each request — do not just apply it.** Re-check its evidence against the live code, the issue's AC and the plan. Accept it only if the plan is genuinely wrong or incomplete. Reject it — with the reason — if the plan is right and the code is what's wrong (the requester mistook a code defect for a spec gap). **Never** accept a request that weakens or drops an acceptance criterion, or that adds a test to `Tests to modify` only because it fails: a `test-conflict` is accepted only when an AC or a Decision deliberately changes what that test asserts.
+-2.  **Apply the accepted requests as edits to the plan.** Correct the facts/sections concerned (§2, §3, §5). For tasks:
+-    *   a task whose goal, DoD, tests or `Tests to modify` change → edit it in place and set `Amended in: A<n>` (it will be re-implemented);
+-    *   new work → a new task with the next free id (never reuse an id), `Amended in: A<n>`;
+-    *   work no longer needed → keep the task, mark its title `(Superseded by A<n>)`, and rewire any `Depends on` that pointed at it.
+-    Do not touch tasks the accepted requests don't affect, and never rewrite earlier amendment rows.
+-3.  **Bump `Plan Revision`** to `A<n>` and append a §7 Amendment Log row per request — accepted or rejected — with the decision and the plan changes.
+-4.  **Re-run the Fact-Integrity check** for what changed. If an accepted request opens a question that only a stakeholder can answer, set `Plan Status: DRAFT - BLOCKED` with the Open Question; otherwise the plan stays `FINAL`.
+-5.  **Do not touch the progress sidecar** — the orchestrator reconciles it with the new revision. Skip retention.
+-6.  **Return** one line per request — `accepted` / `rejected — <why>` — followed by the new revision and status, e.g. `A2 — FINAL — tasks amended: T3; added: T7; superseded: T4`. A rejected request is the caller's cue to treat that finding as a code defect.
+-
+-## Spec plan retention (run after every output)
+-
+-1.  List the **main plan files** in `docs/specs/plans/` — exclude `TEMPLATE.md` and any `*.progress.md` sidecars.
+-2.  If that count is 6 or more, find the oldest by the **lowest numeric story ID** in the filename.
+-3.  Before deleting, check for a changelog entry (`## [{storyId}]` in `docs/CHANGELOG.md`):
+-    *   **No entry**: warn — "Warning: `{filename}` is about to be deleted but has no entry in `docs/CHANGELOG.md`. Consider running the Changelog Generator first." — and ask before deleting.
+-    *   **Has entry**: delete the plan **and its `*.progress.md` sidecar** silently; report "Deleted `{filename}` (+ progress sidecar) to maintain the 5-plan limit."
+-4.  Delete only one plan per run (the oldest), even if the count exceeds 6.
++---
++name: create-spec-plan
++description: Creates a specification plan for a GitHub issue, or (with --amend) applies an amendment requested by implementation/verification to an existing plan. Invoke with an issue number.
++argument-hint: <story-id> [--amend A<n>]
++---
++
++# Create Spec Plan
++
++Produce a specification plan for GitHub issue `$ARGUMENTS` (or, when `$ARGUMENTS` carries `--amend A<n>`, amend the existing one — skip to **Amend mode** below) that captures **domain, architecture, decisions, and verified facts** — so it can be reviewed before any code is written.
++
++The plan tells the implementation agent **what** to build and **why**. The agent discovers the **how** — exact code, edits, and tests — against live code during implementation. Keep the two responsibilities separate.
++
++## What belongs in the plan — and what does NOT
++
++**Include**: problem & goal, architecture (C2 / flow diagrams), verified external contracts (integration only), file *pointers*, key algorithms at a conceptual level, decisions & assumptions, open questions, a task breakdown, verification steps.
++
++**Exclude — this is the implementation agent's job**: implementation code, pseudocode, exact line numbers, method bodies, mock setups, concrete test method names/bodies. If you find yourself writing C#, stop — describe the *behaviour* and the *definition of done* instead. Pseudocode and exact line references rot the moment code is written and mislead a downstream agent into trusting a stale plan over the real code.
++
++## Output
++
++1. **Plan**: `docs/specs/plans/{issue_number}-{short-slug}.md`, from `docs/specs/plans/TEMPLATE.md`.
++   *   Slug casing: Title Case for major words; lowercase minor words (`a`, `an`, `the`, `and`, `or`, `but`, `for`, `nor`, `on`, `at`, `to`, `from`, `by`, `with`, `in`, `of`) unless first or last. Inspect existing plans in `docs/specs/plans/` to confirm the convention before finalizing.
++   *   Top of file must carry `Plan Status` (`FINAL` / `DRAFT - BLOCKED`), `Story Type` (`Internal` / `Integration`) and `Plan Revision` (`A0` for a new plan).
++2. **Progress sidecar (seed only)**: `docs/specs/plans/{issue_number}-{short-slug}.progress.md`. Seed it from the §4 task table with every task `Not started`:
++
++   ```markdown
++   # Progress — {issue_number} {short title}
++
++   Plan revision: A0
++
++   | Task | Title | Depends on | Complexity | Status | Notes |
++   | :--- | :--- | :--- | :--- | :--- | :--- |
++   | T1 | … | — | Low | Not started | |
++   | T2 | … | T1 | Medium | Not started | |
++   ```
++
++   After creation the **orchestrator owns this file** — do not write to it again. It is the live execution state; the plan stays an immutable contract of intent.
++
++Confirm both files and remind the user the plan should be reviewed before implementation is requested.
++
++## Procedure
++
++1. **Classify the story** (Internal vs Integration) and record it at the top of the plan.
++2. **Load the issue** with `get_issue` (title, body, AC, labels, linked references), plus `get_issue_comments` where the AC was refined in the discussion. Extract every verifiable fact from the AC as a structured list; anything answerable directly from AC text is closed immediately and must never become an Open Question. If the MCP is unavailable, ask the user for the missing details.
++3. **Retrieve & verify external contracts** *(Integration only — Internal stories skip entirely)*. Do this **before** drafting design.
++4. **Draft** the plan sections per `TEMPLATE.md`. Consult the memory bank and changelog (below).
++5. **Break the work into tasks** (see Task breakdown rules).
++6. **Run the Fact-Integrity self-check** (§6 of the template). Fix what you can; surface the rest as Open Questions; choose `FINAL` or `DRAFT - BLOCKED` accordingly.
++7. **Write the plan, seed the sidecar**, run retention, confirm.
++
++## Story classification
++
++Inspect title, description, and AC:
++
++*   **Internal**: no external repository URLs, no new Service Bus subscription/queue, no new HTTP client calling an external API. → Skip the external-contract pass; §2.2 is `N/A — Internal story`. Adding infrastructure abstractions (Redis, caching, locking) inside `Application/_Shared/HttpClients` does **not** make a story Integration unless a *new external API* is called.
++*   **Integration**: any external repo URL referenced, OR a new Service Bus subscription/queue registered in `InfrastructureRegistrationModule`, OR a new HTTP client calling an external API. → External-contract pass is mandatory.
++
++## External contract evidence (Integration only)
++
++A blocking step: fetch and verify contracts **before** writing the design sections.
++
++1.  Extract all external repo URLs from the issue.
++2.  A URL of the form `https://github.com/{owner}/{repo}/blob/{ref}/{path}` (or `/tree/{ref}/{path}` for a directory) names a **GitHub repository** — retrieve it with `get_file_contents`, passing the `ref` from the URL and the path; the same tool lists a directory when given a directory path. Use `search_code` to locate an artifact whose exact path is unknown, remembering it indexes the default branch only. Prefer the referenced repo and local code over a public mirror when both could answer.
++3.  Run **one** `Agent` `Explore` pass (`thorough`) as artifact *discovery* — find events, DTOs, routes, dispatch/registration, and **at least one caller/usage example** that establishes semantic meaning. Record it as the first manifest row.
++4.  Treat Explore as discovery, not authoritative retrieval. Follow up with concrete `get_file_contents` / `search_code` retrieval and record those rows. Stop once the required categories are evidenced: event contracts, DTO contracts, route templates, dispatch/registration config, and one usage example for meaning.
++5.  Record each artifact as a Contract Evidence JSON block with a reproducible source path and `Verified` / `Assumption` status. Never infer field names, types, or semantics — use only what the contract source states. **Verified structure does not imply verified meaning**: directionality, ordering, ownership, and freshness need their own evidence or become Open Questions.
++6.  For framework defaults (e.g. `Ev.ServiceBus` payload type ids / dispatch keys), check the library source before declaring an assumption — defaults are often deterministic.
++7.  If access fails, mark inferred items as `Assumption` + Open Question and block `FINAL`.
++
++## Pre-Open-Question resolution
++
++Before creating any Open Question, attempt resolution in order, and record the attempt:
++
++1.  **AC text** — explicit or clearly implied ⇒ close it.
++2.  **Existing equivalent handler** — for a migration (replacing integration A with B for the same domain model), the existing A handler establishes the expected contract.
++3.  **Local registration/config** (`InfrastructureRegistrationModule`, etc.) — for subscription/topic/client conventions.
++4.  **External repo callers / usage examples** — for semantic meaning when structure is known.
++5.  **Shared-library source** — for framework defaults.
++
++A question answerable from any of these is a verified fact, not an Open Question.
++
++## Task breakdown rules
++
++*   Each task is **medium-sized and independent** — a slice an agent can implement beginning-to-end and verify on its own.
++*   Each task states: goal, `Depends on`, **Complexity** (`Low`/`Medium`/`High`), file pointers, **Definition of Done**, **high-level test expectations** (layer + behaviours to cover, not test method names), and **Tests to modify**.
++*   **Tests to modify is an allowlist, and the only one.** Coding agents may only *add* tests; they cannot change, delete, skip or weaken any existing test that is not listed here (enforced by `test-guard.sh`). So before writing it, search the existing tests that exercise the behaviour this story changes (grep the test projects for the types, routes, handlers and messages in §2.3). For each one whose expectation becomes **wrong by design** — an AC or a Decision deliberately changes what it asserts — list it as `path :: TestName — reason (AC-n / Decision)`. A test that merely needs to keep passing is not listed. Write `None` when nothing qualifies. Missing one here costs a full loop back to this skill later; listing one without a real reason lets an agent rewrite a safety net.
++*   **Test scope.** `§5` lists the **impacted test scope** (the areas/modules the task pointers select, via the repo's own selection; bc16: `e2e_areas.py modules --paths <task pointers>`), and every task names its **own test modules** (the ones its `Tests expected` add or change). Coding agents run only those plus the unit tests of the edited file; the impacted scope runs once in `/grind` Step 3b.
++*   No code or pseudocode inside tasks.
++*   Mark `Depends on` accurately — it is what lets the orchestrator parallelize independent tasks and sequence dependent ones.
++*   Assign **Complexity** honestly — it selects the implementation model downstream (`Low`→haiku, `Medium`→sonnet, `High`→opus). `Medium` is the default; choose it when unsure. Reserve `High` for work that is genuinely complex, **critical**, or touches the **domain core** where a wrong implementation is costly — that is what justifies opus. Reserve `Low` for mechanical, well-specified work (constants, DI registration, simple mappings, boilerplate tests). Over-rating wastes budget; under-rating puts a cheap model on hard work (the orchestrator escalates one tier on failure, but starting right is cheaper than a retry).
++
++## Project facts to reflect (as design facts, not gates)
++
++*   **Code-size measuring — only above 2 % (owner rule, all repos, all /grind runs)**: estimate the story's change in code length of the affected programs/binaries (a compiler/codegen change: of all programs together). Plan a size step — clean rebuild + the repo's size tool (e.g. bc16 `scripts/code_size.py --record`), a sizes report/`.sizes.md`, size rows in the PR — **only when that estimate is more than 2 %**. Otherwise add a Decision "Size log skipped: estimated code-length change ≤ 2 % (estimate: …)" and plan no size work, even where the repo's docs say measuring is recommended after a change. If a measurement made anyway shows > 2 %, keep it.
++
++*   **Feature toggle**: if the issue carries a toggle key (a label, the body, or the AC), a task must gate the behaviour via `IFeatureToggleService` and register the flag in `FeatureToggleServiceExtensions`; tests cover enabled *and* disabled paths — unless the AC says "always enabled" / "no toggle gating".
++*   **Infrastructure**: a new Service Bus subscription/queue in `InfrastructureRegistrationModule` requires a task to update `<Service>/Infrastructure/infrastructure.bicep`. Missing bicep ⇒ `MessagingEntityNotFound` at runtime.
++*   **HTTP clients**: a task touching `Application/_Shared/HttpClients` expects `IntegrationTests` with `WireMock.Net` (happy path + one error/no-data path); unit tests mocking the client do not satisfy this.
++*   **Conventions**: async + `CancellationToken` last; nullable refs, no suppressors; DI via modules; Vogen value objects with primitives only at boundaries; FluentResults (`Result<T>`, `DomainError`, `ApplicationError`, `NotFoundError`); EF Core via `IDbContext` (no repository); cross-cutting concerns as `IPipelineBehavior<,>`; ULID for new ids.
++
++## Fact-Integrity check (before output)
++
++Fill the §6 checklist and write the self-review note. This replaces heavyweight gate tables and judge loops — keep it short and honest:
++
++*   If a fact cannot be verified, mark it `Assumption` + Open Question. If it blocks correctness, emit `DRAFT - BLOCKED` with an owner.
++*   `FINAL` only when §3.2 is empty, no `Assumption` blocks remain, and every applicable checklist row is `Yes`.
++*   Do a single self-review pass for contradictions (a contract field used inconsistently across §2.2/§2.4, a Decision that hedges, a task without a Definition of Done). Fix what you find; do not produce a multi-round judge ceremony.
++
++## Memory bank & changelog
++
++*   Never read `docs/CHANGELOG.md` or `docs/specs/memory/*.md` whole (they are 100+ KB). Grep them for the story's component, the symbols in §2.3 and the linked issue numbers; read only the matching entries/decisions (and the last decision id when the plan adds one). Skip files that don't exist.
++*   Use what you read to avoid re-proposing infrastructure or contracts that already exist. Follow `Builds on:` references only for entries you read.
++
++## Predecessor stories
++
++If a predecessor has a plan in `docs/specs/plans/{predecessor_id}-*.md`, read it and align interfaces, contracts, and tasks so this story can be implemented without waiting. Note the dependency in Problem Statement or Key Decisions.
++
++## Amend mode (`--amend A<n>`)
++
++Invoked by `/grind` when implementation or verification found the plan itself wrong. The request is in `docs/specs/plans/{id}-{slug}.amendments.md`, section `## A<n>` — one request per line, each with its kind (`wrong-fact`, `missing-task`, `uncovered-AC`, `contradiction`, `test-conflict`), the change asked for, and its evidence. Run unattended: no questions.
++
++1.  **Judge each request — do not just apply it.** Re-check its evidence against the live code, the issue's AC and the plan. Accept it only if the plan is genuinely wrong or incomplete. Reject it — with the reason — if the plan is right and the code is what's wrong (the requester mistook a code defect for a spec gap). **Never** accept a request that weakens or drops an acceptance criterion, or that adds a test to `Tests to modify` only because it fails: a `test-conflict` is accepted only when an AC or a Decision deliberately changes what that test asserts.
++2.  **Apply the accepted requests as edits to the plan.** Correct the facts/sections concerned (§2, §3, §5). For tasks:
++    *   a task whose goal, DoD, tests or `Tests to modify` change → edit it in place and set `Amended in: A<n>` (it will be re-implemented);
++    *   new work → a new task with the next free id (never reuse an id), `Amended in: A<n>`;
++    *   work no longer needed → keep the task, mark its title `(Superseded by A<n>)`, and rewire any `Depends on` that pointed at it.
++    Do not touch tasks the accepted requests don't affect, and never rewrite earlier amendment rows.
++3.  **Bump `Plan Revision`** to `A<n>` and append a §7 Amendment Log row per request — accepted or rejected — with the decision and the plan changes.
++4.  **Re-run the Fact-Integrity check** for what changed. If an accepted request opens a question that only a stakeholder can answer, set `Plan Status: DRAFT - BLOCKED` with the Open Question; otherwise the plan stays `FINAL`.
++5.  **Do not touch the progress sidecar** — the orchestrator reconciles it with the new revision. Skip retention.
++6.  **Return** one line per request — `accepted` / `rejected — <why>` — followed by the new revision and status, e.g. `A2 — FINAL — tasks amended: T3; added: T7; superseded: T4`. A rejected request is the caller's cue to treat that finding as a code defect.
++
++## Spec plan retention (run after every output)
++
++1.  List the **main plan files** in `docs/specs/plans/` — exclude `TEMPLATE.md` and any `*.progress.md` sidecars.
++2.  If that count is 6 or more, find the oldest by the **lowest numeric story ID** in the filename.
++3.  Before deleting, check for a changelog entry (`## [{storyId}]` in `docs/CHANGELOG.md`):
++    *   **No entry**: warn — "Warning: `{filename}` is about to be deleted but has no entry in `docs/CHANGELOG.md`. Consider running the Changelog Generator first." — and ask before deleting.
++    *   **Has entry**: delete the plan **and its `*.progress.md` sidecar** silently; report "Deleted `{filename}` (+ progress sidecar) to maintain the 5-plan limit."
++4.  Delete only one plan per run (the oldest), even if the count exceeds 6.
+diff -ruN a/skills/grind/SKILL.md b/skills/grind/SKILL.md
+--- a/skills/grind/SKILL.md	2026-12-21 12:29:21.532138500 +0100
++++ b/skills/grind/SKILL.md	2026-12-23 21:48:59.715379800 +0100
+@@ -260,11 +260,11 @@
+ 
+ ## Step 3b — verify against the spec (`verification`)
+ 
+-The wave barriers proved each wave builds and its tests pass. This step answers what they can't: **does the whole change do what the spec and the story say, without touching tests it wasn't allowed to?** It is done by a verifier that is **forbidden to change code** — it can only send the work back to Step 3 (rework) or to Step 2b (amend the spec).
++The wave barriers proved only that each wave builds and that no protected test was touched (build + test-guard); they did not prove tests pass. The one test run is the `verify.sh` gate below. This step answers what they can't: **does the whole change do what the spec and the story say, without touching tests it wasn't allowed to?** It is done by a verifier that is **forbidden to change code** — it can only send the work back to Step 3 (rework) or to Step 2b (amend the spec).
+ 
+ 1. Mark `verification` → `in_progress` and increment `round`. If `round` > `max_rounds` (3), the loop has not converged: mark `verification` → `blocked` with the last round's findings as the reason, and go to the **bail-out finalize** (Step 4). Never run a 4th round.
+ 2. **Deterministic gates, per affected repo** (the repo list Step 4.2 builds):
+-   - `verify.sh --repo <repo>` on the **impacted areas** (see Rules, "Impacted areas, never the full suite"; as in Step 4.3: `run_in_background: true`, read the `VERDICT:` line). `ENV(…)` → fix the environment once and re-run; a second `ENV` → record `verdict: "ENV"`, mark `verification` → `error`, and go to Step 4 in **normal-error** framing.
++   - `verify.sh --repo <repo>` on the **impacted areas** — the story's one test run; the verifier reads its log and never reruns it (see Rules, "Impacted areas, once per story"; as in Step 4.3: `run_in_background: true`, read the `VERDICT:` line). `ENV(…)` → fix the environment once and re-run; a second `ENV` → record `verdict: "ENV"`, mark `verification` → `error`, and go to Step 4 in **normal-error** framing.
+    - `test-guard.sh check --repo <repo> --base <phases.implementation.base_refs[repo]> --allow-file <file>`, where the file holds every non-superseded task's `Tests to modify` paths for that repo. This catches what the per-wave checks cannot, e.g. a baseline test edited across two waves. On `VIOLATION`, restore the listed paths first (`test-guard.sh restore --base <base_ref> …`) so the verifier reviews the tree as it would ship; the verdict line still goes to the verifier.
+    - `test-guard.sh snapshot --repo <repo>` → record as this round's `snapshot`.
+ 3. **Run one review-mode verifier.** Its inputs are the same on either route:
+@@ -275,7 +275,7 @@
+ 
+    It **never changes anything**: no edits to code, tests or the plan.
+    - **Codex ready** (`tools.codex.ready`) → **Codex route** (see **Codex delegation**). Write the prompt file: the inputs above plus `Workspace root: <workspace>` (the resolved absolute path) as a short header, then the full text of `<this skill's directory>/codex-review.md`. Run `task` read-only with `--effort high` and `--cwd` set to the primary repo root. Use `rawOutput` as the verdict. Codex can only read, so it judges from the diff, the code and the gate logs; it reruns nothing. Record `reviewer: "codex"`.
+-   - **Otherwise**, or as the fallback after a failed Codex call → dispatch a `verifier` (`subagent_type: verifier`, `model: sonnet`) in **review** mode with the same inputs. It may build, test and read. Record `reviewer: "claude"`.
++   - **Otherwise**, or as the fallback after a failed Codex call → dispatch a `verifier` (`subagent_type: verifier`, `model: sonnet`) in **review** mode with the same inputs. It reads the Step 3b gate log and the code, and reruns nothing (no build, no test). Record `reviewer: "claude"`.
+    - **Last round on Codex:** if this is round `max_rounds`, the Codex route returned findings in an earlier round, and this round's Codex verdict is again `FINDINGS`, also run the Claude verifier on the same tree before acting. Act only on findings both families report (match by task id or AC). Findings only one side reports go into `notes` and the PR body as "unconfirmed review findings". This keeps one family's quirks from forcing a bail-out alone.
+ 4. **Check the verifier kept its hands off** (both routes). Take a fresh `test-guard.sh snapshot` of each repo. If any differs from the one recorded in 3b.2, the verifier changed tracked files:
+    - restore each changed path (`git diff --name-only <recorded> <fresh>`, then `test-guard.sh restore --base <recorded> …`);
+@@ -303,7 +303,7 @@
+ 
+ ## Rules
+ 
+-- **Impacted areas, never the full suite (owner rule, every repo, since 2026-12-09).** Step 3b, Step 4.3 and the Step 5 local re-check run the unit tests plus the tests of the areas the branch's changes impact, not the full suite. Use the repo's own change-based selection, in its **fast tier**, when it has one (bc16: `python3 run_tests.py --group unit` and `python3 run_tests.py --group e2e --changed origin/master --tier quick`, a few minutes; plus the story's own new/changed test modules run whole, e.g. `cd src && python3 -m unittest tests.test_e2e_x`). Never the full tier of the changed areas: a change in shared code (the ROM, the runtime, bdos) marks every area changed, and that is the full suite again (≈50 min, owner: "unacceptable" for a small change). Otherwise pass `verify.sh --scope` the test projects/paths that cover the changed code (from the plan's task pointers and `§5`). An area selection that comes back empty means no e2e runs; the unit tests still do. The full suite is left to CI on the default branch.
++- **Impacted areas, once per story, never the full suite (owner rule, every repo, since 2026-12-09; single run since #319).** The plan's `§5` names the impacted test scope (the areas/modules the task pointers select through the repo's own selection, bc16: `e2e_areas.py modules --paths`) and each task's own test modules. Coding agents run only their own modules plus the unit tests of the edited file/tool. The wave barriers run `test-guard` and `verify.sh --scope build` (build check, no tests). **Step 3b runs the impacted areas exactly once**, before the review: use the repo's change-based selection in its **fast tier** when it has one (bc16: `python3 run_tests.py --group unit` and `python3 run_tests.py --group e2e --changed origin/master --tier quick`, plus the story's own new/changed test modules run whole). The verifier reads that run's log and reruns nothing. Step 4.3 and the Step 5 local re-check reuse it when the tree is unchanged (same tree id as the Step 3b snapshot); a rework round runs only the reworked tasks' tests, then Step 3b once more. So a story runs the impacted areas 1 + (rework rounds) times. CI is the backstop: the full tier of the changed areas and the full suite are left to CI. Never the full tier locally: a change in shared code (the ROM, the runtime, bdos) marks every area changed, and that is the full suite again (≈50 min). Otherwise pass `verify.sh --scope` the test projects/paths that cover the changed code (from the plan's `§5`). An empty area selection means no e2e runs; the unit tests still do. Test slots are shared machine-wide.
+ 
+ - **Code-size measuring only above 2 % (owner rule, permanent, every repo).** A size measurement — clean rebuild + the repo's size tool (e.g. bc16 `scripts/code_size.py --record`), a sizes report, size rows in the PR — runs only when the story's estimated change in code length of the affected programs is more than 2 % (codegen changes: of all programs). At or below 2 % skip it, even if the repo's docs recommend recording after every change, and leave the size log untouched. `create-spec-plan` makes the estimate and records it as a Decision; a plan written before this rule that has a size task gets it re-judged by an amendment.
+ 
+diff -ruN a/skills/grind-execute-plan/SKILL.md b/skills/grind-execute-plan/SKILL.md
+--- a/skills/grind-execute-plan/SKILL.md	2026-12-21 12:29:21.528138200 +0100
++++ b/skills/grind-execute-plan/SKILL.md	2026-12-23 22:16:46.328672400 +0100
+@@ -34,7 +34,7 @@
+ 
+ ## Rework
+ 
+-`--rework <file>` carries verifier findings from `/grind`'s verification step: lines `T<n> — <finding> — <evidence>`. For each listed task, set it back to `Not started` with `Notes: rework r<k>: <finding>` and, when it is dispatched, include its findings in the coding agent's prompt ("fix exactly these findings"). A rework re-dispatch uses the model of the task's last successful run (Codex included, if Codex is still available) and does not consume its escalation retry. Tasks not listed keep their status.
++`--rework <file>` carries verifier findings from `/grind`'s verification step: lines `T<n> — <finding> — <evidence>`. For each listed task, set it back to `Not started` with `Notes: rework r<k>: <finding>` and, when it is dispatched, include its findings in the coding agent's prompt ("fix exactly these findings"). The coding-agent prompt always names the task's own test modules (from its `Tests expected`); it also states the build rule: parallel agents share one worktree, so a coding agent that runs e2e/integration modules must skip the build step (the repo's `--no-build`-style flag; the orchestrator's one shared build provides the outputs, and a missing output is `Blocked (ENV: …)`) and never runs the repo's build scripts itself while other agents run (concurrent builds remove each other's staging directories); on a rework dispatch the agent runs the reworked tasks' tests again and nothing else. `/grind` Step 3b then runs the impacted areas once more. A rework re-dispatch uses the model of the task's last successful run (Codex included, if Codex is still available) and does not consume its escalation retry. Tasks not listed keep their status.
+ 
+ ## Model selection (Complexity → model)
+ 
+@@ -89,10 +89,10 @@
+ 6.  **Verify the wave (the barrier, part 2)** with the deterministic script — not an agent:
+ 
+     ```bash
+-    bash <this skill's directory>/verify.sh --repo <repo root> [--scope <test path> ...] [--grep-file <file>]
++    bash <this skill's directory>/verify.sh --repo <repo root> --scope build [--grep-file <file>]
+     ```
+ 
+-    *   `--scope`: the test project(s)/path(s) covering the wave's tasks (from their `§5 Verification`), or omit for the full suite.
++    *   `--scope build`: install + build + lint/grep, **no tests** (a repo's own `scripts/verify.sh` is exec'd with the same arguments and must support it). The tests of the story run once, in `/grind` Step 3b, on the impacted areas the plan's `§5` names; each coding agent already ran its own task's test modules. Pass test paths to `--scope` only when a caller explicitly wants them.
+     *   `--grep-file`: if the plan's `§5` lists patterns that must not (or must) remain in the code, write them one per line into a file in the scratchpad (`+<regex>` = must be present) and pass it.
+     *   Run it with the Bash tool's `run_in_background: true` and wait for its exit notification — installs on a slow filesystem can exceed the 10-minute foreground limit. Every step inside has its own timeout, so it always terminates. Start nothing else in the repo while it runs.
+     *   Read **only the last ~50 lines** of its output: the error excerpt and the final `VERDICT:` line. Open the log file it names only when the excerpt is not enough to attribute a failure. Record the verdict in `Notes`.
+@@ -101,7 +101,7 @@
+     *   `PASS` → the wave's `Done` tasks are confirmed.
+     *   `FAIL(build)` / `FAIL(tests)` / `FAIL(lint)` / `FAIL(grep)` → attribute each failure to the task whose files/tests it names (via the plan's task pointers), flip those tasks back to `In progress`, and treat them as a failed verification for escalation. Leave unimplicated tasks `Done`. If the excerpt and the log together still don't let you attribute a failure, dispatch one `verifier` agent (`model: haiku`) in **attribute** mode with the log path and the plan path.
+     *   `ENV(<reason>)` → the environment failed, not the code. Do **not** escalate any task. Fix the environment once (kill leftover processes started in the repo, move `node_modules` to the scratchpad, free disk, wait out a network blip), then re-run the script. If it reports `ENV` again, mark the wave's tasks `Blocked (ENV: <reason>)` and stop — report it as blocking.
+-    *   `UNSUPPORTED` → the repo's stack isn't one the script knows. Fall back to one `verifier` agent (`subagent_type: verifier`, `model: haiku`) in **verify** mode with the plan path and test scope.
++    *   `UNSUPPORTED` → the repo's stack isn't one the script knows. Fall back to one `verifier` agent (`subagent_type: verifier`, `model: haiku`) in **verify** mode with the plan path, dispatched by the wave barrier: it **builds and lints only and runs no tests** (the story's tests run once, in `/grind` Step 3b); say so in the prompt.
+ 7.  **Escalation** — if a task returned `Blocked` (not `Blocked (ENV: …)` or `Blocked (SPEC: …)`), was stopped by liveness supervision, or the verification implicated it, retry it **once** on the escalation tier from **Codex escalation** (without `--codex`: one Claude tier up, `haiku` → `sonnet` → `opus`), then re-verify. With no tier left (a `High` task without Codex), surface it to the user. Note any escalation in `Notes`. If a task is still failing after its one retry, leave it `Blocked`, surface it, and do not start its dependents.
+     *   A `Blocked (SPEC: …)` task is **never** retried on a bigger model — a better model can't fix a wrong plan. Record the reason verbatim in `Notes`, do not start its dependents, keep scheduling unrelated ready tasks, and report it so `/grind` can amend the plan. A coding agent that hits a test-guard violation a second time is also recorded as `Blocked (SPEC: test-conflict <path>)`.
+ 8.  Repeat until all tasks are `Done` / `Superseded` (and their wave verified `PASS`), or no task is ready (report what is blocking, listing `Blocked (SPEC: …)` tasks separately).
+diff -ruN a/skills/grind-execute-plan/verify.sh b/skills/grind-execute-plan/verify.sh
+--- a/skills/grind-execute-plan/verify.sh	2026-12-21 12:29:21.529137800 +0100
++++ b/skills/grind-execute-plan/verify.sh	2026-12-23 20:50:13.771819900 +0100
+@@ -10,7 +10,8 @@
+ #
+ # Usage: verify.sh --repo <dir> [--scope full|<path> ...] [--grep-file <file>] [--log <file>]
+ #                  [--step-timeout <minutes>] [--no-kill]
+-#   --scope       test scope: "full" (default) or test paths/projects; repeatable.
++#   --scope       test scope: "full" (default), "build" (install + build + lint/grep, no tests) or test
++#                 paths/projects; repeatable.
+ #   --grep-file   one ERE per line; plain line = must NOT match tracked files, "+<ere>" = MUST match,
+ #                 blank lines and lines starting with "#" are ignored.
+ #   --no-kill     skip killing leftover processes running inside the repo.
+@@ -175,7 +176,7 @@
+     run build npm run build || { r="$(env_reason)"; [ "$r" = "step timeout" ] && verdict "ENV($r)" 2 "build"; excerpt "$mark"; verdict "FAIL(build)" 1 "npm run build failed"; }
+   fi
+ 
+-  if has_script test; then
++  if [ "${SCOPE[0]}" != "build" ] && has_script test; then
+     mark=$(log_lines)
+     local args=()
+     [ "${SCOPE[0]}" = "full" ] || args=(-- "${SCOPE[@]}")
+@@ -197,7 +198,9 @@
+     r="$(env_reason)"; [ -n "$r" ] && verdict "ENV($r)" 2 "dotnet build"
+     excerpt "$mark"; verdict "FAIL(build)" 1 "dotnet build failed"; }
+   mark=$(log_lines)
+-  if [ "${SCOPE[0]}" = "full" ]; then
++  if [ "${SCOPE[0]}" = "build" ]; then
++    :
++  elif [ "${SCOPE[0]}" = "full" ]; then
+     run tests dotnet test --no-build -v q || { excerpt "$mark"; verdict "FAIL(tests)" 1 "$(test_counts)"; }
+   else
+     local p failed=0
+diff -ruN a/skills/grind-setup/assets/plan-TEMPLATE.md b/skills/grind-setup/assets/plan-TEMPLATE.md
+--- a/skills/grind-setup/assets/plan-TEMPLATE.md	2026-12-21 12:29:21.543403100 +0100
++++ b/skills/grind-setup/assets/plan-TEMPLATE.md	2026-12-23 20:50:41.196604600 +0100
+@@ -1,236 +1,237 @@
+-# [Feature/Bugfix Name] Plan
+-
+-**Plan Status**: `FINAL` or `DRAFT - BLOCKED`
+-
+-**Story Type**: `Internal` or `Integration`
+-
+-**Plan Revision**: `A0` *(bumped to `A1`, `A2`, … by each amendment — see §7)*
+-
+-> This plan captures **what** to build and **why** — domain, architecture, decisions, and verified facts.
+-> It deliberately does **not** contain implementation code, pseudocode, line numbers, mock setups, or test bodies.
+-> The implementation agent discovers the **how** against live code. See §4 Task Breakdown.
+-
+-Status rules:
+-*   `FINAL` requires: no unresolved Open Questions (§3.2), no `Assumption` left in Contract Evidence (§2.2), and every row in the §6 Fact-Integrity Checklist passing.
+-*   `DRAFT - BLOCKED` when any of the above is open. Each blocker must map to an Open Question with an owner.
+-
+-Filename rule:
+-*   Path: `docs/specs/plans/{work_item_id}-{short-slug}.md`.
+-*   Title Case for major words; lowercase minor words (`a`, `an`, `the`, `and`, `or`, `but`, `for`, `nor`, `on`, `at`, `to`, `from`, `by`, `with`, `in`, `of`) unless first or last.
+-*   Example: `430344-Resource-Based-ACL-for-Contact-Information.md`.
+-
+----
+-
+-## 1. Problem Statement
+-
+-*   **Context**: What is the current state? What is missing or broken?
+-*   **Goal**: What are we trying to achieve?
+-*   **In scope / Out of scope**: Call out boundaries when relevant.
+-
+-### 1.1 Technical Summary
+-
+-*3–5 bullets orienting a developer before they read §2. Answer "what we're building", not "why".*
+-
+-*   **Touched services/projects**: e.g. `<Service>` (API), `<Service>.Application`
+-*   **New patterns / abstractions**: e.g. pipeline behaviour, ACL provisioning, retry policy
+-*   **Infrastructure changes**: e.g. new DB table, new Service Bus subscription — or `None`
+-*   **End-state observable behavior**: e.g. ACL resource provisioned on first contact access; access enforced via `IAcl4ResourcesEnforcer`
+-
+----
+-
+-## 2. Architecture & Design
+-
+-*Conceptual and durable. No code, no pseudocode, no line numbers. Describe the design; let the implementation agent write it.*
+-
+-### 2.1 Architecture Overview
+-
+-#### Involved services & owners
+-
+-| Service | Technical Owner |
+-| :--- | :--- |
+-| `<Service>` | … |
+-
+-#### C2 diagram
+-
+-Mermaid diagram of dependencies between the involved services and modules.
+-
+-#### Flow diagram
+-
+-Mermaid sequence/flow of the happy path only — no error branching. Hide infrastructure plumbing (Mediator, pipeline behaviours, controllers) unless essential to the design.
+-
+-### 2.2 External Contracts & Evidence
+-
+-> **Integration stories only.** For Internal stories, state `N/A — Internal story` and skip the tables below.
+-> For Integration stories, this section MUST be completed (contracts retrieved and verified) **before** §2.3 and §2.4 are drafted.
+-
+-#### Retrieval Manifest
+-
+-How each external contract artifact was retrieved. The first row records the mandatory `Explore` (thorough) discovery pass; follow-up rows record concrete ADO/source retrieval.
+-
+-| Ref | Artifact Category | Retrieval Method | Source Path / Query | Status |
+-| :--- | :--- | :--- | :--- | :--- |
+-| `M1` | Event / DTO / route contract | `Explore` (thorough) | `repo/path/or-query` | `Found` / `Missing` |
+-| `M2` | … | `ADO MCP` follow-up | `repo/path` | `Found` / `Missing` |
+-
+-#### Contract Evidence
+-
+-One JSON block per artifact. The block header carries the manifest ref, the source, and the status. Record only what the contract source explicitly states.
+-
+-```json
+-// [M1] — External.SystemA — EntityUpdated event — Verified
+-// Source: path/to/EventContracts/EntityUpdated.cs
+-{
+-  "EntityIdentifier.SourceId": "string",
+-  "EntityIdentifier.TargetId": "string"
+-}
+-```
+-
+-For unresolved items, replace the source with a gap description and link the Open Question:
+-
+-```json
+-// [M2] — External.SystemA — SomeEvent — Assumption (see OQ-1)
+-// Gap: contract file not accessible; payload type id assumed from class name
+-{
+-  "SomeField": "string (assumed)"
+-}
+-```
+-
+-**Summary**: `All Verified` / `N verified, M assumption(s) — see OQ-…`
+-
+-Rules:
+-*   `Verified` only when confirmed from producer source code, an explicit API contract, or official docs — never from story text alone when producer code exists.
+-*   Source comments must be reproducible (exact repo file path, optionally a symbol). `subagent search result` is not valid evidence.
+-*   **Structure ≠ meaning.** A verified field does not prove its business meaning. Identifier directionality, ownership, ordering, and freshness semantics must be evidenced separately (a caller / usage example / test) or recorded as an Open Question.
+-*   Never infer field names, types, or semantics. Any `Assumption` block must have a matching §3.2 Open Question, and blocks the plan from `FINAL`.
+-*   Label local types derived from a contract: `mirror of external contract` (contains every verified field) or `consumed subset` (list each omitted field). Do not call a type a mirror if any verified field is omitted.
+-
+-#### Source Conflict Log
+-
+-If story text, external contracts, and current repository behaviour disagree, record it. State `No conflicts found` if none.
+-
+-| Topic | Source A | Source B | Conflict | Chosen Handling |
+-| :--- | :--- | :--- | :--- | :--- |
+-
+-The `Chosen Handling` must be reflected consistently in §2.4 and §4. Do not silently blend sources.
+-
+-### 2.3 Affected Areas
+-
+-A map of the code most likely involved — pointers for the implementation agent, **not** a transcription checklist. Describe the role each area plays; do not prescribe exact edits or line numbers.
+-
+-| Area / File (pointer) | Role in this change | Likely action |
+-| :--- | :--- | :--- |
+-| `Path/To/Area.cs` | What it does and why it is relevant here. | New / Change / Reference |
+-
+-### 2.4 Key Algorithms & Behaviour
+-
+-The non-trivial logic at a conceptual level — decision trees, ordering rules, idempotency, error and no-data behaviour. **State the rule, not the code.**
+-
+-For flows that depend on ordering or freshness, separate explicitly:
+-*   **Ordering source**: which contract field determines freshness.
+-*   **Initialization source**: which value is used during bootstrap.
+-*   **No-data behaviour**: `Skip` / `Persist null + version` / `Retry` / `Dead-letter`, and why.
+-
+-A field appearing in a contract does not prove its business meaning. Any field used for freshness, ordering, ownership, or identifier directionality must have explicit semantic evidence (§2.2) or be an Open Question (§3.2) — never assumed from a field name or type shape.
+-
+----
+-
+-## 3. Key Decisions & Assumptions
+-
+-Record non-obvious choices so future maintainers understand the "why".
+-
+-*   **Decision**: One concrete chosen approach + rationale. For a `FINAL` plan, do not hedge with "option A or option B" — pick one. Alternatives may appear only in `DRAFT - BLOCKED`.
+-*   **Assumption**: What was taken for granted and why. Every assumption that affects correctness must have a matching Open Question (§3.2).
+-
+-### 3.1 Decision Lock (Constants & Policies)
+-
+-When a value or policy is fixed for implementation, record it explicitly so it does not drift during implementation.
+-
+-| Constant / Policy | Selected Value | Why | Where it lives |
+-| :--- | :--- | :--- | :--- |
+-| Relation type | `IsSupplierOf` | Example rationale | Handler / client |
+-| Missing-data policy | `Persist null + version` | Example rationale | Handler flow |
+-
+-### 3.2 Open Questions
+-
+-Genuinely unresolved points that can affect correctness. **Before** creating one, attempt resolution from: (1) AC text, (2) an existing equivalent handler in the local codebase, (3) local registration/config files, (4) callers/usage examples in the external repo, (5) shared-library source. If the answer is found, close it and record the fact — do not create an Open Question. An OQ without a documented resolution attempt is invalid.
+-
+-| Question | Impact if wrong | Resolution Attempt | Owner / Follow-up |
+-| :--- | :--- | :--- | :--- |
+-| … | … | Sources checked and why none answered | Named owner + target date |
+-
+-For `FINAL` plans, this section must be empty (or state `No open questions.`).
+-
+----
+-
+-## 4. Task Breakdown
+-
+-The implementable units of work. Each task is a **medium-sized, independent slice** — something an agent can build from beginning to end and verify on its own. Order by dependency; mark `Depends on` so the orchestrator can run independent tasks in parallel.
+-
+-**The implementation agent owns the *how*** — it reads live code, designs the implementation, and writes the code and the tests. This breakdown gives it the *what* and the done-criteria, not the code.
+-
+-Each task carries a **Complexity** tier that selects which model implements it (the orchestrator maps tier → model: `Low`→haiku, `Medium`→sonnet, `High`→opus):
+-*   **`Low`** — mechanical/trivial and well-specified: a constant, DI registration, a simple extension method, a straightforward mapping or boilerplate test.
+-*   **`Medium`** *(default)* — standard implementation needing design judgment: a handler, a strategy class, a pipeline behaviour, non-trivial tests. When unsure, choose this.
+-*   **`High`** — very complex, **critical**, or touching the **domain core** where a mistake is costly and deep understanding is required: concurrency/ordering, external-contract semantics, aggregate invariants, several interacting components.
+-
+-| Task | Title | Depends on | Complexity |
+-| :--- | :--- | :--- | :--- |
+-| `T1` | … | — | `Low` |
+-| `T2` | … | `T1` | `Medium` |
+-| `T3` | … | — | `High` |
+-
+-### T1 — [Short title]
+-
+-*   **Goal**: One or two sentences — the observable outcome of this task.
+-*   **Depends on**: `—` (or `T?`).
+-*   **Complexity**: `Low` / `Medium` / `High` — be honest; over-rating wastes budget, under-rating risks a cheap model on hard work.
+-*   **Pointers**: Files/areas likely involved (from §2.3); links speed the agent up.
+-*   **Definition of Done**: Concrete, checkable conditions (behaviour exists, wired in DI, toggle-gated, bicep updated, etc.).
+-*   **Tests expected**: High-level — which layer (unit / integration) and which behaviours to cover. Name the behaviour, not the test method. These are written as **new** tests. (If the task touches `Application/_Shared/HttpClients`, integration tests with `WireMock.Net` covering happy path + one error/no-data path are expected.)
+-*   **Tests to modify**: `None` — or the **existing** tests this task must change or delete because the behaviour they assert is deliberately changing, one per line as `` `repo-relative/path/FooTests.cs` :: `TestName` — reason (AC-n / Decision) ``. This is the **only** licence a coding agent has to touch an existing test; everything else it may only add to. "The test fails after the change" is not a reason — name the AC or decision that makes the old expectation obsolete. Prefix the path with `<repo-name>/` when the test lives in a sibling repo.
+-*   **Amended in**: *(added by an amendment only — `A1`, `A2`, …; a task marked here is re-implemented)*
+-
+-### T2 — …
+-
+-*(repeat per task)*
+-
+----
+-
+-## 5. Verification
+-
+-How to confirm the whole change once all tasks are `Done`.
+-
+-*   **Build**: `dotnet build <Solution>.sln` — no errors, no nullable warnings.
+-*   **Unit Tests**: `dotnet test test/<Service>.UnitTests` — all green.
+-*   **Integration Tests**: `dotnet test test/<Service>.IntegrationTests` — all green (when applicable).
+-*   **Observable behaviour**: HTTP responses, DB rows, outbox rows, queue messages that demonstrate the goal is met.
+-
+----
+-
+-## 6. Fact-Integrity Checklist
+-
+-A short self-check on the facts the plan rests on — not a process audit. Mark `Yes` / `No` / `N/A`.
+-
+-| Check | Yes / No / N/A | Notes |
+-| :--- | :--- | :--- |
+-| External contracts (routes, payload type ids, DTO fields, identifier types) verified from producer/contract source — not story text | | Integration only; else `N/A` |
+-| Evidence sources are reproducible (exact repo file path/symbol) | | Integration only; else `N/A` |
+-| Identifier directionality / ordering / freshness **meaning** evidenced separately from field shape, or moved to an Open Question | | Integration only; else `N/A` |
+-| Every `Assumption` is linked to an Open Question (§3.2) | | |
+-| No unresolved Open Questions (for `FINAL`) | | |
+-| Each Decision states a single committed approach | | |
+-| Tasks are independent, each with a Definition of Done and test expectations | | |
+-| Existing tests covering behaviour this story changes were searched for; every one that must change is listed in a task's `Tests to modify` with an AC/decision reason (or `None` is justified) | | Coding agents cannot touch any other existing test |
+-| Required infra reflected: toggle-gated where the story carries a toggle key; new Service Bus subscription/queue ⇒ a task updates `infrastructure.bicep` | | A missing bicep entry causes `MessagingEntityNotFound` at runtime |
+-
+-**Self-review note**: 2–4 sentences — what was uncertain, what was assumed, and where the implementation agent should take extra care.
+-
+----
+-
+-## 7. Amendment Log
+-
+-*Empty until implementation or verification sends the plan back. Each amendment is applied by `create-spec-plan --amend`, bumps **Plan Revision**, and is never rewritten afterwards.*
+-
+-| Rev | Date (UTC) | Requested by | Request (summary) | Decision | Plan changes |
+-| :--- | :--- | :--- | :--- | :--- | :--- |
+-| `A1` | … | `verifier` / `coding-agent T3` | … | Accepted / Rejected — why | Tasks reset, added, superseded; sections edited |
++# [Feature/Bugfix Name] Plan
++
++**Plan Status**: `FINAL` or `DRAFT - BLOCKED`
++
++**Story Type**: `Internal` or `Integration`
++
++**Plan Revision**: `A0` *(bumped to `A1`, `A2`, … by each amendment — see §7)*
++
++> This plan captures **what** to build and **why** — domain, architecture, decisions, and verified facts.
++> It deliberately does **not** contain implementation code, pseudocode, line numbers, mock setups, or test bodies.
++> The implementation agent discovers the **how** against live code. See §4 Task Breakdown.
++
++Status rules:
++*   `FINAL` requires: no unresolved Open Questions (§3.2), no `Assumption` left in Contract Evidence (§2.2), and every row in the §6 Fact-Integrity Checklist passing.
++*   `DRAFT - BLOCKED` when any of the above is open. Each blocker must map to an Open Question with an owner.
++
++Filename rule:
++*   Path: `docs/specs/plans/{work_item_id}-{short-slug}.md`.
++*   Title Case for major words; lowercase minor words (`a`, `an`, `the`, `and`, `or`, `but`, `for`, `nor`, `on`, `at`, `to`, `from`, `by`, `with`, `in`, `of`) unless first or last.
++*   Example: `430344-Resource-Based-ACL-for-Contact-Information.md`.
++
++---
++
++## 1. Problem Statement
++
++*   **Context**: What is the current state? What is missing or broken?
++*   **Goal**: What are we trying to achieve?
++*   **In scope / Out of scope**: Call out boundaries when relevant.
++
++### 1.1 Technical Summary
++
++*3–5 bullets orienting a developer before they read §2. Answer "what we're building", not "why".*
++
++*   **Touched services/projects**: e.g. `<Service>` (API), `<Service>.Application`
++*   **New patterns / abstractions**: e.g. pipeline behaviour, ACL provisioning, retry policy
++*   **Infrastructure changes**: e.g. new DB table, new Service Bus subscription — or `None`
++*   **End-state observable behavior**: e.g. ACL resource provisioned on first contact access; access enforced via `IAcl4ResourcesEnforcer`
++
++---
++
++## 2. Architecture & Design
++
++*Conceptual and durable. No code, no pseudocode, no line numbers. Describe the design; let the implementation agent write it.*
++
++### 2.1 Architecture Overview
++
++#### Involved services & owners
++
++| Service | Technical Owner |
++| :--- | :--- |
++| `<Service>` | … |
++
++#### C2 diagram
++
++Mermaid diagram of dependencies between the involved services and modules.
++
++#### Flow diagram
++
++Mermaid sequence/flow of the happy path only — no error branching. Hide infrastructure plumbing (Mediator, pipeline behaviours, controllers) unless essential to the design.
++
++### 2.2 External Contracts & Evidence
++
++> **Integration stories only.** For Internal stories, state `N/A — Internal story` and skip the tables below.
++> For Integration stories, this section MUST be completed (contracts retrieved and verified) **before** §2.3 and §2.4 are drafted.
++
++#### Retrieval Manifest
++
++How each external contract artifact was retrieved. The first row records the mandatory `Explore` (thorough) discovery pass; follow-up rows record concrete ADO/source retrieval.
++
++| Ref | Artifact Category | Retrieval Method | Source Path / Query | Status |
++| :--- | :--- | :--- | :--- | :--- |
++| `M1` | Event / DTO / route contract | `Explore` (thorough) | `repo/path/or-query` | `Found` / `Missing` |
++| `M2` | … | `ADO MCP` follow-up | `repo/path` | `Found` / `Missing` |
++
++#### Contract Evidence
++
++One JSON block per artifact. The block header carries the manifest ref, the source, and the status. Record only what the contract source explicitly states.
++
++```json
++// [M1] — External.SystemA — EntityUpdated event — Verified
++// Source: path/to/EventContracts/EntityUpdated.cs
++{
++  "EntityIdentifier.SourceId": "string",
++  "EntityIdentifier.TargetId": "string"
++}
++```
++
++For unresolved items, replace the source with a gap description and link the Open Question:
++
++```json
++// [M2] — External.SystemA — SomeEvent — Assumption (see OQ-1)
++// Gap: contract file not accessible; payload type id assumed from class name
++{
++  "SomeField": "string (assumed)"
++}
++```
++
++**Summary**: `All Verified` / `N verified, M assumption(s) — see OQ-…`
++
++Rules:
++*   `Verified` only when confirmed from producer source code, an explicit API contract, or official docs — never from story text alone when producer code exists.
++*   Source comments must be reproducible (exact repo file path, optionally a symbol). `subagent search result` is not valid evidence.
++*   **Structure ≠ meaning.** A verified field does not prove its business meaning. Identifier directionality, ownership, ordering, and freshness semantics must be evidenced separately (a caller / usage example / test) or recorded as an Open Question.
++*   Never infer field names, types, or semantics. Any `Assumption` block must have a matching §3.2 Open Question, and blocks the plan from `FINAL`.
++*   Label local types derived from a contract: `mirror of external contract` (contains every verified field) or `consumed subset` (list each omitted field). Do not call a type a mirror if any verified field is omitted.
++
++#### Source Conflict Log
++
++If story text, external contracts, and current repository behaviour disagree, record it. State `No conflicts found` if none.
++
++| Topic | Source A | Source B | Conflict | Chosen Handling |
++| :--- | :--- | :--- | :--- | :--- |
++
++The `Chosen Handling` must be reflected consistently in §2.4 and §4. Do not silently blend sources.
++
++### 2.3 Affected Areas
++
++A map of the code most likely involved — pointers for the implementation agent, **not** a transcription checklist. Describe the role each area plays; do not prescribe exact edits or line numbers.
++
++| Area / File (pointer) | Role in this change | Likely action |
++| :--- | :--- | :--- |
++| `Path/To/Area.cs` | What it does and why it is relevant here. | New / Change / Reference |
++
++### 2.4 Key Algorithms & Behaviour
++
++The non-trivial logic at a conceptual level — decision trees, ordering rules, idempotency, error and no-data behaviour. **State the rule, not the code.**
++
++For flows that depend on ordering or freshness, separate explicitly:
++*   **Ordering source**: which contract field determines freshness.
++*   **Initialization source**: which value is used during bootstrap.
++*   **No-data behaviour**: `Skip` / `Persist null + version` / `Retry` / `Dead-letter`, and why.
++
++A field appearing in a contract does not prove its business meaning. Any field used for freshness, ordering, ownership, or identifier directionality must have explicit semantic evidence (§2.2) or be an Open Question (§3.2) — never assumed from a field name or type shape.
++
++---
++
++## 3. Key Decisions & Assumptions
++
++Record non-obvious choices so future maintainers understand the "why".
++
++*   **Decision**: One concrete chosen approach + rationale. For a `FINAL` plan, do not hedge with "option A or option B" — pick one. Alternatives may appear only in `DRAFT - BLOCKED`.
++*   **Assumption**: What was taken for granted and why. Every assumption that affects correctness must have a matching Open Question (§3.2).
++
++### 3.1 Decision Lock (Constants & Policies)
++
++When a value or policy is fixed for implementation, record it explicitly so it does not drift during implementation.
++
++| Constant / Policy | Selected Value | Why | Where it lives |
++| :--- | :--- | :--- | :--- |
++| Relation type | `IsSupplierOf` | Example rationale | Handler / client |
++| Missing-data policy | `Persist null + version` | Example rationale | Handler flow |
++
++### 3.2 Open Questions
++
++Genuinely unresolved points that can affect correctness. **Before** creating one, attempt resolution from: (1) AC text, (2) an existing equivalent handler in the local codebase, (3) local registration/config files, (4) callers/usage examples in the external repo, (5) shared-library source. If the answer is found, close it and record the fact — do not create an Open Question. An OQ without a documented resolution attempt is invalid.
++
++| Question | Impact if wrong | Resolution Attempt | Owner / Follow-up |
++| :--- | :--- | :--- | :--- |
++| … | … | Sources checked and why none answered | Named owner + target date |
++
++For `FINAL` plans, this section must be empty (or state `No open questions.`).
++
++---
++
++## 4. Task Breakdown
++
++The implementable units of work. Each task is a **medium-sized, independent slice** — something an agent can build from beginning to end and verify on its own. Order by dependency; mark `Depends on` so the orchestrator can run independent tasks in parallel.
++
++**The implementation agent owns the *how*** — it reads live code, designs the implementation, and writes the code and the tests. This breakdown gives it the *what* and the done-criteria, not the code.
++
++Each task carries a **Complexity** tier that selects which model implements it (the orchestrator maps tier → model: `Low`→haiku, `Medium`→sonnet, `High`→opus):
++*   **`Low`** — mechanical/trivial and well-specified: a constant, DI registration, a simple extension method, a straightforward mapping or boilerplate test.
++*   **`Medium`** *(default)* — standard implementation needing design judgment: a handler, a strategy class, a pipeline behaviour, non-trivial tests. When unsure, choose this.
++*   **`High`** — very complex, **critical**, or touching the **domain core** where a mistake is costly and deep understanding is required: concurrency/ordering, external-contract semantics, aggregate invariants, several interacting components.
++
++| Task | Title | Depends on | Complexity |
++| :--- | :--- | :--- | :--- |
++| `T1` | … | — | `Low` |
++| `T2` | … | `T1` | `Medium` |
++| `T3` | … | — | `High` |
++
++### T1 — [Short title]
++
++*   **Goal**: One or two sentences — the observable outcome of this task.
++*   **Depends on**: `—` (or `T?`).
++*   **Complexity**: `Low` / `Medium` / `High` — be honest; over-rating wastes budget, under-rating risks a cheap model on hard work.
++*   **Pointers**: Files/areas likely involved (from §2.3); links speed the agent up.
++*   **Definition of Done**: Concrete, checkable conditions (behaviour exists, wired in DI, toggle-gated, bicep updated, etc.).
++*   **Tests expected**: High-level — which layer (unit / integration) and which behaviours to cover. Name the behaviour, not the test method. These are written as **new** tests. (If the task touches `Application/_Shared/HttpClients`, integration tests with `WireMock.Net` covering happy path + one error/no-data path are expected.)
++*   **Tests to modify**: `None` — or the **existing** tests this task must change or delete because the behaviour they assert is deliberately changing, one per line as `` `repo-relative/path/FooTests.cs` :: `TestName` — reason (AC-n / Decision) ``. This is the **only** licence a coding agent has to touch an existing test; everything else it may only add to. "The test fails after the change" is not a reason — name the AC or decision that makes the old expectation obsolete. Prefix the path with `<repo-name>/` when the test lives in a sibling repo.
++*   **Amended in**: *(added by an amendment only — `A1`, `A2`, …; a task marked here is re-implemented)*
++
++### T2 — …
++
++*(repeat per task)*
++
++---
++
++## 5. Verification
++
++How to confirm the whole change once all tasks are `Done`.
++
++*   **Build**: `dotnet build <Solution>.sln` — no errors, no nullable warnings.
++*   **Unit Tests**: `dotnet test test/<Service>.UnitTests` — all green.
++*   **Integration Tests**: `dotnet test test/<Service>.IntegrationTests` — all green (when applicable).
++*   **Impacted test scope** (run once, in `/grind` Step 3b): the areas/modules the task pointers select via the repo's change-based selection (bc16: `e2e_areas.py modules --paths <pointers>`), plus each task's own test modules (listed per task under `Tests expected`).
++*   **Observable behaviour**: HTTP responses, DB rows, outbox rows, queue messages that demonstrate the goal is met.
++
++---
++
++## 6. Fact-Integrity Checklist
++
++A short self-check on the facts the plan rests on — not a process audit. Mark `Yes` / `No` / `N/A`.
++
++| Check | Yes / No / N/A | Notes |
++| :--- | :--- | :--- |
++| External contracts (routes, payload type ids, DTO fields, identifier types) verified from producer/contract source — not story text | | Integration only; else `N/A` |
++| Evidence sources are reproducible (exact repo file path/symbol) | | Integration only; else `N/A` |
++| Identifier directionality / ordering / freshness **meaning** evidenced separately from field shape, or moved to an Open Question | | Integration only; else `N/A` |
++| Every `Assumption` is linked to an Open Question (§3.2) | | |
++| No unresolved Open Questions (for `FINAL`) | | |
++| Each Decision states a single committed approach | | |
++| Tasks are independent, each with a Definition of Done and test expectations | | |
++| Existing tests covering behaviour this story changes were searched for; every one that must change is listed in a task's `Tests to modify` with an AC/decision reason (or `None` is justified) | | Coding agents cannot touch any other existing test |
++| Required infra reflected: toggle-gated where the story carries a toggle key; new Service Bus subscription/queue ⇒ a task updates `infrastructure.bicep` | | A missing bicep entry causes `MessagingEntityNotFound` at runtime |
++
++**Self-review note**: 2–4 sentences — what was uncertain, what was assumed, and where the implementation agent should take extra care.
++
++---
++
++## 7. Amendment Log
++
++*Empty until implementation or verification sends the plan back. Each amendment is applied by `create-spec-plan --amend`, bumps **Plan Revision**, and is never rewritten afterwards.*
++
++| Rev | Date (UTC) | Requested by | Request (summary) | Decision | Plan changes |
++| :--- | :--- | :--- | :--- | :--- | :--- |
++| `A1` | … | `verifier` / `coding-agent T3` | … | Accepted / Rejected — why | Tasks reset, added, superseded; sections edited |

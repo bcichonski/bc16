@@ -12,15 +12,10 @@ class BccHelloTests(unittest.TestCase):
         # D5: boot, shell, bcc and exit together stay within the AC 4 limit.
         lib.check_identity(self, "hello", "helloworld.b", max_instructions=lib.BCC_MAX_INSTRUCTIONS)
 
-    def test_helloworld_with_headers_only_on_a(self):
-        lib.check_identity(self, "hello", "helloworld.b", headers_on_b=False)
-
-    def test_old_tok_is_replaced(self):
-        old = bytes(range(256)) * 3
-        expected, tok, out, _ = lib.run_bcc("bcc_old_tok", "hello", "helloworld.b", old_tok=old)
-        self.assertIn(b"ok", out)
-        self.assertEqual(expected, tok[:len(expected)])
-        self.assertEqual(bytes(len(tok) - len(expected)), tok[len(expected):])
+    def test_helloworld_with_headers_only_on_a_replaces_an_old_tok(self):
+        # one session for both rules: the headers found on A only, and an old .TOK (junk, 3 sectors) replaced by the
+        # new one (check_identity: equal to the host's, zero padding after it)
+        lib.check_identity(self, "hello", "helloworld.b", headers_on_b=False, old_tok=bytes(range(256)) * 3)
 
     def test_no_argument_prints_usage_and_writes_nothing(self):
         found = {}
