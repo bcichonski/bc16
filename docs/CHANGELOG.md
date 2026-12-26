@@ -12,6 +12,211 @@ PR on GitHub, and drafts from the diff. The format for an entry is in
 
 ---
 
+## [205] Rewrite count and inventory pins of growing sets as rules — 2026-12-23
+
+Tags: `tests`
+PR: [#321](https://github.com/bcichonski/bc16/pull/321)
+Builds on: #90, #129, #299
+
+### What was built
+- **Deleted:** `test_e2e_bcc_disc::test_catalog_is_exactly_the_planned_list` and `test_e2e_utils_disc::test_os_bdd_catalog_is_exactly_the_system_utilities`. The manifest checks already cover them. The one gap, a repeated catalog name, became new rule tests (`test_catalog_names_are_unique_and_match_the_manifest`, `test_os_bdd_catalog_names_are_unique_and_match_the_manifest`).
+- **Rewritten as rules:**
+  - `test_bdos_modules` / `test_bcc64_modules`: "listed ⊆ sections, sections = globals" instead of an exact routine list; no routine listed twice instead of `len(ALL_FUNCTIONS) == 37`.
+  - `test_bcc64_headers::test_modules_exist`: the header glob is not empty and every `.h` has its `.b`.
+  - `test_areas`: happy ids are the module's own, in `HAPPY` order; an area with no module is left out (synthetic module list).
+  - `test_run_tests::test_group_filtering`: a group gives its suites in build order.
+  - `test_code_size::test_repo_discovers_the_known_programs`: every id is a `.b` with `main`, every bdos disc program of the manifests is found, no library is.
+  - The utils disc test now checks that no `S`-attribute `.PRG` of `disc.bddmanifest` is on `utils.bdd`.
+  - The count lines of `NegatedJrxTests` and `TemplateTests.test_binary_operator_templates` check coverage instead of a number.
+- **Kept with a one-line contract comment:** the frozen bc8183 form table (67 forms, `.BAI` ids), the 16-entry opcode nibble space, the 99-byte BOF v1 `HELLO.O`, `run_tests.py`'s suite order, `work.bdd` as system files only, and the 1856 free sectors.
+
+### Key decisions reflected in the diff
+- Test-only change: no product code or build output changes. Exact values stay only where they are a real contract, and each says why.
+- #205 was folded into #319 by the owner (2026-12-23). Gaps found here that are not count pins are left for #319.
+
+## [300] BASM for the bc8186: generated encoder table, frame `mov` forms, `mov pp` replaces `.mv` — 2026-12-23
+
+Tags: `assembler` `compiler` `bcos` `bdos` `abi` `build` `tests` `docs`
+PR: [#320](https://github.com/bcichonski/bc16/pull/320)
+Builds on: #215, #299, #119
+
+### What was built
+- **Generated encoder table:** `src/basmtab.py` writes BASM's pass 1 and pass 2 tables (`src/bcc64/basmtab.b`, `basm2tab.b`) from `PROMOTED_FORM_KEYS` in `src/bc818x_isa.py`. `--check` fails when the committed tables are stale. Decision **C32**.
+- **BASM pass 1** (`basm.b`, `basm.h`): assembles the M5 forms, the `E3` short-offset frame load/store (`mov a, #[xsxi+0x05]`, `mov #[xsxi-0x02], csci`) and `mov xsxi, pp`. A base other than `xsxi` gives `only xsxi is a base`; unpromoted forms and bad numbers give `bad operand`.
+- **BASM pass 2** (`basm2.b`, `basm2stm.b`): lays out the generated forms. `mov pp, 0xHHHH` is one 4-byte unit that a BOF record never splits. An unknown form id is an error and leaves no `.O`.
+- **`.mv` → `mov pp, :label` / `mov pp, 0xHHHH`** (M17, decision **A18**) in both assemblers. On bc8186 `esei` and `xsxi` work as the pair too. Every `.basm` source (bcOS, `boot.basm`, `bdioa.basm`, `runtime.basm`, the bc8186 variants) and the `bc`/BCC3 templates use it, and `.mv` is now an error.
+- **`bc81asmc` fixes:** `.mv af` / `mov af, …` encode again, and pair names match only as whole words (`xsxiValue`, `aci` work as defines).
+- **Measurements:** `scripts/measurements/basm_passes.py` reports pass 1 and pass 2 guest instructions net of a boot-and-exit session; numbers in `docs/06-bcc64.md`. `BASM.PRG` grew 26,452 → 28,297 B, `BASM2.PRG` 23,916 → 24,503 B; passes +0.8 % / +0.9 %. 39 rows appended to `src/bc/code_size.csv`.
+- **Tests:** `test_basmtab.py`, `test_basm_pass1_tables.py`, `bc81asmc_mov_pp_tests.py`, `test_e2e_basm_frame.py`, `test_e2e_basm2_forms_generated.py`, and `test_e2e_basm_bc8186_agreement.py` (BASM against `bc81asmc --obj --cpu bc8186` for every promoted form and the 252/253-byte record boundary).
+
+### Key decisions reflected in the diff
+- Only the M5 promoted forms are in. The `E3` pair offset, `E5` constant stores, `E4` address form and `mov pp, xsxi` went to #318 (roadmap step 1.9). Only the promoted frame family uses the generated table; the bc8183 forms stay hand-written.
+- Apart from BASM itself, all binaries are byte-identical to master.
+
+## [70] ftool: run `main()` only under a `__main__` guard — 2026-12-22
+
+Tags: `build` `tests`
+PR: [#317](https://github.com/bcichonski/bc16/pull/317)
+
+### What was built
+- `src/ftool.py`: `main(argv=None)` reads `sys.argv` when called, `checkargs(no, argv)` takes the list, and the module ends with `if __name__ == '__main__': main()`. Importing it no longer runs a command. Messages and exit codes are unchanged.
+- `ftool_mkdisc.py`, `ftool_text.py`: docstrings no longer say that ftool runs on import.
+- `test_ftool.py`, `test_ftool_text.py`, `test_ftool_mkdisc_text.py` drop the `_import_ftool()` workaround and pass argument lists to `main(...)`. New `ImportAndEntryPointTests`: a fresh-interpreter import prints nothing and creates no file; script runs still work and still exit 1 on missing arguments.
+
+## [63] Memory bus refuses out-of-range addresses and non-byte values; the CPU stops cleanly — 2026-12-22
+
+Tags: `emulator` `tests` `docs`
+PR: [#316](https://github.com/bcichonski/bc16/pull/316)
+Builds on: #7
+
+### What was built
+- `src/bc64/bc64_mem.py`: `read_byte` / `write_byte` refuse an address outside `0 … size-1` (negative ones included), and `write_byte` refuses a value outside `0x00–0xff`, with the new `MemoryAccessError` (`kind`, `addr`, `value`). The bus never wraps or masks.
+- `src/bc64/bc8183_cpu.py`: a refused access inside an instruction prints `MEM at XXXX: <message>, CPU stopped`, exits 0 and writes the dump, like the #7 stack stops. Only the existing exception path catches it (`foreign_register_stop` included).
+- Decision **E20** and `docs/01-emulator.md`: the stop does not rewind PC or undo earlier effects of the same instruction (`psh pc`, `mov #pair, pc` while PC > `0xff`, the only reachable bad values).
+- Tests: the wrap pins in `test_membus.py` now expect `MemoryAccessError`; new `test_cpu_membus_stop.py` (10 tests) and a `psh pc` CLI test in `test_bc64_cli.py`.
+
+### Key decisions reflected in the diff
+- Stop instead of wrap or mask, for both addresses and values (owner to confirm E20). This replaces #7's "MemBus stays a plain bytearray"; the CPU's own wraps (PC, pairs, frames, FDD DMA) are unchanged.
+
+## [215] Experiment A: bc8186 frame instructions (host-only prototype on bc64+) — 2026-12-22
+
+Tags: `emulator` `assembler` `compiler` `abi` `tests` `docs`
+PR: [#314](https://github.com/bcichonski/bc16/pull/314)
+Builds on: #299
+
+### What was built
+- **ISA** (`src/bc818x_isa.py`): register `xs`, the pairs `esei` and `xsxi`, and the bc8186 frame forms `E3`–`E6` (frame load/store, address, constant store, `mov xsxi, pp`), tagged `cpu: bc8186`.
+- **CPU** (`src/bc64/bc8183_cpu.py`): executes the new registers and frame forms on `--machine bc64+`, with clean stops at the frame edges. Tests `test_cpu_frame.py`, `test_cpu_frame_stop.py`, `test_cpu_bc8186_registers.py`, `test_cpu_bc8186_stop_gaps.py`.
+- **Assembler:** `bc81asmc --cpu bc8186` parses and encodes the forms (`bc81asmc_grammar.py`, `bc81asmc_ast.py`); tests `bc81asmc_bc8186_tests.py` and extended opcode agreement tests.
+- **Compiler:** host `bc --obj --cpu bc8186` (`bc.py`, `bc_ir.py`, `bc_ast.py`) emits frame templates and links the new runtime `src/bc/bc8186/rt8186.basm` and `bdioa.basm`; `xsxi` mirrors the stack head under ABI v2. Tests `bc_cpu8186_tests.py`, `test_bc8186_build.py`, `test_e2e_bc8186_frame.py`.
+- **Measurement:** `scripts/measurements/experiment_a.py` against the #299 baseline: boot −53.8 %, `texted.b` compile −61.4 %, `BDOS.SYS` link −60.7 % guest instructions; linked images 6–9 % smaller. Results in `docs/analysis/01-machine.md`.
+- Decision **G21**; M5 decided by the owner (promote `E3` and `E6`, `docs/analysis/README.md`).
+
+### Key decisions reflected in the diff
+- BASM and BCC are untouched (#300, #301); nothing on the bc64 profile changes (102 outputs byte-identical).
+- The roadmap row (prototype) was followed instead of the issue's "design note only" (owner, 2026-12-21).
+- Known limit: the 16-bit register-register ALU form with `esei`/`xsxi` first ends with an exception, not a clean stop (#315).
+
+## [299] bc64+ machine profiles and ISA feature tags; the bc64 baseline — 2026-12-21
+
+Tags: `emulator` `assembler` `build` `tests` `docs`
+PR: [#313](https://github.com/bcichonski/bc16/pull/313)
+Builds on: #277, #252
+
+### What was built
+- **ISA:** `src/bc8183_isa.py` renamed to `src/bc818x_isa.py`. Each form records its CPU (`cpu`, default `bc8183`). New `CPU_FEATURES` (bc8186 ⊇ bc8183), `cpu_features`, `forms_unavailable_on`, `form_for_bytes`.
+- **CPU:** a form the CPU lacks, and an unknown `5F` code (no longer a `KeyError`), stop the machine cleanly with a stderr and trace line, exit 0 and the dump. With the shipped table no guard is installed.
+- **Emulator:** `bc64.py --machine bc64` (default, bc8183) / `--machine bc64+` (bc8186); `run(limit)` records `instructions_executed`; `WebMachine` takes an optional `machine`.
+- **Assembler:** `bc81asmc --cpu bc8183|bc8186`; a form the CPU lacks gets a positioned error. `src/bcos_rom.py` passes `--cpu bc8183`.
+- **Tests:** `run_tests.py --machine NAME` (`BC64_E2E_MACHINE`); golden writes refuse a non-bc64 profile; `test_e2e_machine_profiles` checks byte-identical output on both profiles. New `test_cpu_features.py`, `test_machine_profiles.py`, `bc81asmc_cpu_guard_tests.py`, `test_bcos_rom_cpu.py`, `test_isa_cpu_tags.py`, `test_machine_profile_option.py`.
+- **Baseline:** `scripts/measurements/baseline.py`; the bc64 table in `docs/01-emulator.md` (boot 52,742; `texted.b` compile 368,865,750; `BDOS.SYS` link 42,028,346 guest instructions).
+- Decision **G20**; docs `01`, `02`, `07`, README and the CLAUDE.md files.
+
+### Key decisions reflected in the diff
+- One emulator for both generations and one bc8183 ROM. Code sizes in the baseline come from `code_size.csv` records, not a new run.
+
+## [295] Web console: source discs, `.bdd` upload, responsive width, paper look — 2026-12-11
+
+Tags: `build` `tests` `docs`
+PR: [#296](https://github.com/bcichonski/bc16/pull/296)
+Builds on: #6, #278, #279
+
+### What was built
+- **Source discs:** `pages.yml` runs `./makesrcdisc`; `scripts/make_web.py` writes a `group` (`system` / `source` / `work`) per disc into `manifest.json`, and the drive picker groups them.
+- **Upload…** (`.bdd`): the size is checked first (262,144 bytes or a notice), the worker inserts it under the at-prompt rule with no reset, a clashing name gets `-2`, `-3`, …, and a failed insert is rolled back.
+- **Layout:** the font is fitted so 80 columns fill the frame (8.5–28 px); rows follow the window height without losing printed lines; the side panel moves below at ≤ 960 px. Minimum width 432 px.
+- **Look:** teleprinter paper with tractor-feed margins, IBM Plex Mono Regular in `src/web/fonts/` with its OFL licence (no font CDN), a 16-colour palette with `minimumContrastRatio: 4.5`, a print head that follows the cursor, and an eased paper scroll, both off under `prefers-reduced-motion`.
+- Tests in `test_make_web.py`, `test_pages_workflow.py`, `test_web_site.py`; docs `01-emulator.md`, G19, CLAUDE.md and README.
+
+### Key decisions reflected in the diff
+- Minimum width 432 px, not 360 px (owner, 2026-12-11). Courier Prime was ruled out: no box-drawing glyphs.
+- `.btap` upload stays with #264/#265.
+
+## [6] Web console deploy (GitHub Pages), how-to and decision G19 — 2026-12-10
+
+Tags: `build` `tests` `docs`
+PR: [#294](https://github.com/bcichonski/bc16/pull/294)
+Builds on: #263, #275, #276, #277, #278, #279
+
+### What was built
+- `.github/workflows/pages.yml`: builds the system and the site (`make_web.py` → `dist/web`) on `bc64-v*` tags and `workflow_dispatch`, and deploys to GitHub Pages, independent of `release.yml`. A running deploy is never cancelled. Structural test `scripts/tests/test_pages_workflow.py`.
+- `src/tests/e2e_areas.py`: `pages.yml` selects no e2e area (with a trigger test in `test_areas.py`).
+- "How to build and run the web console" in `docs/01-emulator.md`; decision **G19** (the Python emulator under Pyodide in a module Web Worker, served as a static site); README and CLAUDE.md notes; `docs/analysis/10-web-console-roadmap.md` steps 1–7 done.
+
+### Key decisions reflected in the diff
+- Chrome only for now (owner, 2026-12-10). The acceptance criteria were checked by hand in headless Chromium; there is no committed browser test.
+
+## [279] Web console page MVP (`src/web`) — 2026-12-10
+
+Tags: `build` `tests` `docs`
+PR: [#293](https://github.com/bcichonski/bc16/pull/293)
+Builds on: #277, #278
+
+### What was built
+- `src/web/worker.js` (module worker): loads pinned Pyodide 314.0.8 from jsDelivr, then `manifest.json`, `bc64py.zip`, the ROM and the discs; powers on with `os.bdd` in A and `utils.bdd` in B; runs `WebMachine` in adaptive ~30 ms slices and stops completely while waiting for a key, paused, halted or after an error. Type-ahead capped at 16 KiB; Swap/Eject/Blank re-checked against `at_prompt()`; Reset keeps the discs.
+- `index.html`, `app.js`, `style.css`: xterm 6.0.0 with SRI (80 × 25), the console's key map, Reset and Pause/Resume, a status line with instr/s, load progress with *Retry*, a drive panel (changed marker, *Download*, *Swap…* and *Eject* only at a prompt, `beforeunload` warning) and a help panel.
+- `src/tests/e2e_areas.py`: `src/web/*` selects no e2e area. Tests `scripts/tests/test_web_site.py` (references resolve, external URLs pinned, SRI valid) and `test_web_worker_glue.py`.
+
+### Key decisions reflected in the diff
+- Swap/Eject are allowed at any shell prompt and at the monitor `>` (owner, 2026-12-10). The cursor does not blink, so an idle tab uses no CPU.
+
+## [278] Web console site build (`scripts/make_web.py`) — 2026-12-10
+
+Tags: `build` `tests`
+PR: [#292](https://github.com/bcichonski/bc16/pull/292)
+Builds on: #277
+
+### What was built
+- `scripts/make_web.py` (standard library only) builds `dist/web/`: `bc64py.zip` (the emulator without tests), `rom/`, every `.bdd` in `src/` (`os.bdd` and `utils.bdd` first), `manifest.json` (commit, ROM version, discs, build date, and `readstr_loop` / `var_promptbuf` read from `bcos.map`), and the tracked files of `src/web/`.
+- A missing build output gives one `make_web: error:` line and exit 1. The site is built in a temporary folder and swapped in; an existing folder is replaced only when empty or marked `generator: make_web`; an `--out` inside `src/web/` is refused.
+- `scripts/tests/test_make_web.py` (29 tests on fake build trees); the root `CLAUDE.md` lists the command.
+
+## [277] Web machine (`bc64_web.py`): keyboard rewind, `at_prompt()`, media hot swap — 2026-12-10
+
+Tags: `emulator` `bcos` `tests` `docs`
+PR: [#291](https://github.com/bcichonski/bc16/pull/291)
+Builds on: #275, #276
+
+### What was built
+- `src/bc64/bc64_web.py`: `NeedInput(BaseException)` and `WebEnvironment` (`media_prompts = False`, type-ahead queue, output buffer). `WebMachine.step(n)` returns `running` / `halted` / `wait`; on `NeedInput` it rewinds PC to the `IN`. `type_keys` maps CR/LF to `0x0d`, `0x7f` to `0x08` and drops escape sequences. `at_prompt()` reports shell / monitor / none from `readstr_loop` and the prompt buffer, read from `bcos.map` (`parse_map`, `read_map_addresses`). `insert_disc` / `insert_tape` raise `MediaNotAllowed` away from a prompt.
+- bcOS: `.global readstr_loop` in `bcoslib.basm` (ROM byte-identical).
+- Decision **E19** (only the keyboard may defer host input); `docs/01-emulator.md`, `docs/04-bcos.md`.
+- Tests: `src/bc64/tests/test_web.py` (rewind, halts, key map, `at_prompt`, map reader) and `src/tests/test_e2e_web.py` (equivalence with `ScriptedEnvironment` under random slices, hot swap, prompt detection, rewind guard).
+
+## [276] Host-managed media: `Environment.media_prompts`, insert/eject on floppy and tape — 2026-12-10
+
+Tags: `emulator` `devices` `tests` `docs`
+PR: [#290](https://github.com/bcichonski/bc16/pull/290)
+Builds on: #275
+
+### What was built
+- `Environment.media_prompts` (default `True`, the console unchanged) in `bc64_env.py`.
+- `FloppyDriveV1.insert(drive, path)` / `eject(drive)`: the path is used as given; a swap closes the old handle; an empty drive in host mode reports `0xe2` / `0xe3` and never prompts; the software eject `0xf4` empties the drive in both modes.
+- `TapeRecorder.insert(path)` / `eject()`: an eject or swap while a tape file is open gives end-of-tape `0x88`; a bit transfer with no open file does nothing.
+- Decision **E18**; `docs/01-emulator.md`. Tests in `src/bc64/tests/test_devices.py`, including a byte-identity check of a host-inserted cassette write against a prompted run.
+
+## [275] Move `Bc64` and `import_rom` into `bc64/bc64_machine.py` — 2026-12-10
+
+Tags: `emulator` `tests` `docs`
+PR: [#288](https://github.com/bcichonski/bc16/pull/288)
+
+### What was built
+- New `src/bc64/bc64_machine.py` with `Bc64`, `import_rom`, `MEMORY_SIZE`, `TOP_ADDRESS` and `STACK_TOP`, moved verbatim. `src/bc64.py` keeps the console front end and imports them, so the by-path loaders and the count launcher's monkeypatch work unchanged.
+- New `src/bc64/tests/test_bc64_machine.py`; `test_isa_single_source.py` guards the new file too.
+- `docs/01-emulator.md`, `src/bc64/CLAUDE.md`, `docs/changelog-entry-template.md` name the new location.
+
+## [263] Web console spike: Pyodide in a worker at about 0.5× native — 2026-12-10
+
+Tags: `docs`
+PR: [#287](https://github.com/bcichonski/bc16/pull/287)
+
+### What was built
+- `docs/analysis/09-web-console.md`: the spike's measurements (Node and Chromium with Pyodide 314.0.8 run the emulator at about 0.5× native; boot ≈0.2 s and `ls` ≈0.9 s after a ≈1.9 s load), the rewind confirmed byte-equal, and slice costs. Findings: a **module** worker is required, Pyodide is vendored, no `TZ` fix is needed. Chrome is the only supported browser.
+- The spike code itself stays on the unmerged branch `ai/spike/263-pyodide-worker` (`spike/web-console/`).
+
+### Key decisions reflected in the diff
+- Option A (sliced loop with the `IN` rewind) confirmed; option B is not needed.
+
 ## [252] Split the oversized sources so every source fits one disc file — 2026-12-09
 
 Tags: `compiler` `assembler` `bcos` `bdos` `build` `tests` `docs`
