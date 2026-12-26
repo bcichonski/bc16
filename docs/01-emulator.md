@@ -233,8 +233,9 @@ the happy-path tier on `bc64`, and the profile-identity module (`test_e2e_machin
 The whole e2e set on `bc64+` is not part of the normal runs; the owner or CI runs it with
 `python3 run_tests.py --group e2e --machine bc64+`.
 
-Long scenarios are marked `@h.slow` and are skipped unless `BC64_E2E_SLOW=1` is set, for example
-`cd src && BC64_E2E_SLOW=1 python3 -m unittest tests.test_e2e_bdos`. No scenario is slow yet.
+The wall time of one emulator session is limited by its instruction budget (`max_instructions`, the test limit); the harness derives the wall ceiling
+from the budget at a low floor rate, never below the call's own `timeout`, so a wall stop means a hung host process, and the error names the limit that
+stopped the run. Slow modules are the `SLOW` list of `src/tests/e2e_areas.py` (README, "Testing").
 
 ### Regenerating goldens
 

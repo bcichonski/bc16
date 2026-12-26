@@ -51,7 +51,7 @@ harness is `src/tests/e2e_harness.py`, a plain module and not a test. Scripts an
 `python3 run_tests.py --update-golden` (see above), or one module with `BC64_UPDATE_GOLDEN=1`, e.g.
 `cd src && BC64_UPDATE_GOLDEN=1 python3 -m unittest tests.test_e2e_bdos`, then review the diff. Goldens of
 bdos sessions that load system-disc programs are compared under `DISC_MASKS` and never pin a track, sector or
-length. Long scenarios need `BC64_E2E_SLOW=1`. Scripts
+length. Scripts
 must not use `q` or a bad-argument command followed by more commands. `q` ends the session with
 `fatal error F0 at FF0C` and a bcOS `KIL` (exit 0); a bad-argument command such as `d 00` ends it with an
 empty-stack `RET` stop (exit 0, a stderr line). Either one may only be the last command. There are no known failures now. Known bugs are `expectedFailure` tests that name their issue;

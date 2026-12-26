@@ -127,7 +127,7 @@ class QuickChangedTests(unittest.TestCase):
     def test_quick_with_changed_trims_slow_modules_of_the_affected_areas(self):
         code, e2e, _builds, out, _err = self.run_main(
             ["--group", "e2e", "--tier", "quick", "--jobs", "1", "--changed", "HEAD"],
-            ["src/tests/test_e2e_basm_cli.py"])
+            ["src/bcc64/basm.b"])
         self.assertEqual(code, 0)
         (args,) = e2e
         self.assertNotIn("tests.test_e2e_basm_lib_6", args)
@@ -159,18 +159,90 @@ class QuickChangedTests(unittest.TestCase):
         args, out = self.quick_changed(["src/tests/test_e2e_shared_modules.py"])
         self.assertIn("tests.test_e2e_shared_modules", args)
         self.assertNotIn("tests.test_e2e_basm_lib_6", args)
-        self.assertIn("1 slow module", out)
+        self.assertNotIn("slow module", out)  # only the changed module is selected, none left out
 
     def test_changed_basm_source_pins_no_slow_module(self):
         args, out = self.quick_changed(["src/bcc64/basm.b"])
         self.assertNotIn("tests.test_e2e_basm_lib_6", args)
         self.assertNotIn("tests.test_e2e_shared_modules", args)
-        self.assertIn("2 slow module", out)
+        self.assertIn("1 slow module", out)
 
     def test_every_slow_module_pinned_prints_no_left_out_line(self):
         _args, out = self.quick_changed(["src/bcc64/basm.b", "src/bdos/bdioa.basm",
                                          "src/tests/test_e2e_shared_modules.py"])
         self.assertNotIn("slow module", out)
+
+
+class ModuleSelectionTests(unittest.TestCase):
+    """--changed selects modules, not whole areas (T5)."""
+
+    run_main = ChangedOptionTests.run_main
+    setUp = QuickChangedTests.setUp
+
+    def test_path_selects_only_its_module_not_the_rest_of_the_area(self):
+        _code, e2e, _b, out, _err = self.run_main(
+            ["--group", "e2e", "--jobs", "1", "--changed", "HEAD"],
+            ["src/tests/test_e2e_basm_workflow.py"])
+        self.assertEqual(e2e, [["tests.test_e2e_basm_workflow"]])
+        self.assertIn("1 module(s) selected", out)
+
+    def test_changed_helper_runs_its_importers_whole_in_quick(self):
+        link = ["tests.test_e2e_bcc64_bcc3_link_%d" % n for n in range(1, 5)]
+        saved = list(SUITES)
+        SUITES[:] = [("e2e", "e2e", "src", link + ["tests.test_e2e_bcos"])]
+        self.addCleanup(SUITES.__setitem__, slice(None), saved)
+        _code, e2e, _b, _out, _err = self.run_main(
+            ["--group", "e2e", "--jobs", "1", "--tier", "quick", "--changed", "HEAD"],
+            ["src/tests/e2e_bcc3_link_lib.py"])
+        (args,) = e2e
+        self.assertEqual(sorted(args), sorted(link))
+
+    def test_selection_trimmed_to_nothing_passes_without_building(self):
+        saved = list(SUITES)
+        SUITES[:] = [("e2e", "e2e", "src", ["tests.test_e2e_basm_lib_6", "tests.test_e2e_bcos"])]
+        self.addCleanup(SUITES.__setitem__, slice(None), saved)
+        code, e2e, builds, out, _err = self.run_main(
+            ["--group", "e2e", "--tier", "quick", "--changed", "HEAD"], ["src/bcc64/basm.b"])
+        self.assertEqual(code, 0)
+        self.assertEqual((e2e, builds), ([], []))
+        self.assertIn("no quick-tier tests (--tier full runs them)", out)
+        self.assertNotIn("no e2e tests selected", out)
+
+
+class QuickPinningRegressionTests(unittest.TestCase):
+    """Quick-tier pinning: declared data pins, global paths, tier-correct empty message."""
+
+    run_main = ChangedOptionTests.run_main
+    setUp = ChangedOptionTests.setUp
+
+    def run_with(self, modules, argv, paths):
+        saved = list(SUITES)
+        SUITES[:] = [("e2e", "e2e", "src", modules)]
+        self.addCleanup(SUITES.__setitem__, slice(None), saved)
+        return self.run_main(["--group", "e2e", "--jobs", "1", "--changed", "HEAD"] + argv, paths)
+
+    def test_declared_data_pin_runs_the_slow_module_whole(self):
+        slow = "tests.test_e2e_bcc64_bcc2_corpus_libs"
+        _code, e2e, _b, _out, _err = self.run_with(
+            [slow, "tests.test_e2e_bcos"], ["--tier", "quick"], ["src/bdos/random.b"])
+        (args,) = e2e
+        self.assertIn(slow, args)
+
+    def test_global_harness_change_does_not_pin_slow_modules(self):
+        slow = "tests.test_e2e_bcc64_bcc2_corpus_libs"
+        _code, e2e, _b, _out, _err = self.run_with(
+            [slow, "tests.test_e2e_bcos"], ["--tier", "quick"], ["src/tests/e2e_harness.py"])
+        (args,) = e2e
+        self.assertNotIn(slow, args)
+        self.assertIn("tests.test_e2e_bcos", args)
+
+    def test_happy_tier_trimmed_to_zero_keeps_the_no_tests_fail(self):
+        code, e2e, builds, out, _err = self.run_with(
+            ["tests.test_e2e_basm_cli", "tests.test_e2e_bcos"], ["--tier", "happy"],
+            ["src/tests/test_e2e_basm_cli.py"])
+        self.assertNotEqual(code, 0)
+        self.assertEqual((e2e, builds), ([], []))
+        self.assertNotIn("no quick-tier tests", out)
 
 
 class GitChangedPathsTests(unittest.TestCase):

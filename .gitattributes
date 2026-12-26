@@ -11,3 +11,4 @@ src/bcc text eol=lf
 src/bc/code_size.csv text eol=lf
 src/bcl text eol=lf
 src/makesrcdisc text eol=lf
+scripts/verify.sh text eol=lf

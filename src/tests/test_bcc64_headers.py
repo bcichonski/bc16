@@ -58,11 +58,16 @@ class Bcc64HeadersTests(unittest.TestCase):
                 self.assertEqual(set(), (set(FUNCTION.findall(read(path))) & bdos_functions) - {"main"})
 
     def test_module_changes_trigger_the_bcc64_area(self):
+        # #319: a bcc64 source selects bcc64 modules (and the bcc.bdd/basm.bdd inspectors), never every area
         from tests import e2e_areas
         for path in sorted(glob.glob(os.path.join(BCC64, "*.[bh]"))):
             rel = "src/bcc64/" + os.path.basename(path)
             with self.subTest(path=rel):
-                self.assertEqual({"bcc64"}, e2e_areas.areas_for_path(rel))
+                selected = e2e_areas.modules_for_paths([rel])
+                self.assertTrue([m for m in selected if e2e_areas.area_of_module(m) == "bcc64"])
+                found = e2e_areas.areas_for_path(rel)
+                self.assertIn("bcc64", found)
+                self.assertEqual(set(), found & {"emulator", "assembler", "bcos"})
 
 
 if __name__ == "__main__":

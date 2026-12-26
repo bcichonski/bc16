@@ -174,7 +174,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   `run_tests.py` at the repo root (standard library only) runs each suite as a subprocess in its
   own directory, so the suites never share module names or `sys.path`. A clean run should read
   as a result, not as log output, so a passing test prints nothing and does not depend on time,
-  test order or files left in the tree.
+  test order or files left in the tree. Every unit and e2e module passes when run alone (from its
+  suite directory) and in any order; a module that needs `src/` on `sys.path` sets it up itself (#319).
 - **Usage:**
   - `pip install -e .`, then `python3 run_tests.py` from the repo root runs every
     suite (CI checks CPython 3.14 before a test or code change lands);
@@ -360,6 +361,31 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   every frame move and a per-program `xsxi`; the bdio variant must be kept in step with `src/bdos/bdioa.basm` (a test
   compares them section by section). The bc8186 `BDOS.SYS` cannot boot on a `bc64` profile. The numbers are the
   aggregate of the template set; the unmeasured forms and the prologue/epilogue share are named in the results.
+
+### G22. One impacted test run per delivery; module-level selection; test slots; timing capture (#319)
+- **Purpose:** the suite had grown slow and was run again at every wave and rework step; a delivery now runs the tests once and runs only what a change can reach.
+- **Rationale:** an area is the grouping of the doc pages, not what a path affects: a change to one bdos library selected all 116 e2e modules. Declaring what each
+  module runs, inspects and reads lets the runner select the modules that can see a change. Parallel sessions on one machine overloaded it, which made timings
+  meaningless and sessions hit wall limits, so concurrent runs share a fixed number of slots.
+- **Usage:**
+  - **single impacted run:** the check before pushing, and the `/grind` gate in Step 3b (before the review; finalize reuses its verdict while the tree is unchanged), is `run_tests.py --group unit` then `--group e2e --changed origin/master
+    --tier quick` (changed slow modules whole), run once by `scripts/verify.sh` (default scope; after a rework round only the reworked tasks' modules run, then Step 3b once more). The wave barrier uses `verify.sh --scope build`
+    (the pipeline build and a syntax check of every tracked Python file, no tests). Coding agents run only their own modules. Never the full suite locally;
+  - **`scripts/verify.sh`** answers the shared gate contract (`--repo`, `--scope build|full|impacted|none|<module>...`, `--grep-file`, `--log`, `--step-timeout` in
+    minutes (default 25; use 50 when `e2e_areas.py` itself changed), `--no-kill`) and ends with one `VERDICT:` line. Its leftover-process kill ends every process
+    whose cwd is inside the repo; `--no-kill` skips it;
+  - **module selection:** `MODULE_USES` in `src/tests/e2e_areas.py` declares for each e2e module the programs it runs, the discs it inspects, the data pins it reads and
+    whether it boots bdos; the rules are in G13. The closure of a source follows the object-mode semantics of `bc --obj` (`#include X.h` textual; `#include X.b` with an
+    `X.h` links `X`; `#link X` links `X.b` or `X.basm`). An e2e module without a declaration is selected by every source, and a unit test fails for it;
+  - **test slots:** every subprocess of `run_tests.py` holds one flock slot (`BC16_TEST_SLOTS` = count, default the CPU count, `0` disables;
+    `BC16_TEST_SLOTS_DIR`, default `~/.cache/bc16-run-tests`); there is no semaphore without `fcntl` (Windows);
+  - **timing capture:** `--timings FILE` writes one row per run unit (wall seconds, result, load average at start and end) and a total; in CI it is appended to the job
+    summary. `SLOW` is derived from these numbers (120 s or more run whole alone, `--jobs 1`);
+  - **review record:** the review of the suites (what was trivial, repeated, duplicate, flaky, in the wrong area or tier) and its before/after timings are in
+    `docs/test-review/`.
+- **Trade-offs:** a module declaration can go stale (a program it starts but did not declare is not selected); the conservative default (undeclared = every source), the unit
+  tests and the master full tiers are the backstop. CI keeps each selected area whole. The slots cap total test processes, so a run can wait for another session's.
+- **Related:** G11, G13.
 
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
@@ -2167,31 +2193,36 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - the pyramid and the tiers are described in `README.md`, "Testing"; an edge case goes into a unit test when possible, else into the full e2e tier;
   - tiers: `happy` (explicit test ids, `HAPPY` in `src/tests/e2e_areas.py`, at least one per area that has modules), `quick` (`full` without the
     `SLOW` modules: every other module whole, a slow module only its `HAPPY` ids, dropped when it has none; with `--changed`, a slow module runs whole
-    when a source it pins (`SLOW_PINS`) or its own test file changed) and `full` (every e2e test; happy ⊆ quick ⊆ full).
-    `python3 run_tests.py --tier happy|quick|full` (default `full`). `SLOW` = the modules that take 120 s or more in a 12-job run on the fast
-    emulator, listed by hand (a new slow module is added to `SLOW` by hand). A slow module's source pins name only the repo paths that only that
+    when a source it pins (`SLOW_PINS`), its own test file or a helper it imports changed) and `full` (every e2e test; happy ⊆ quick ⊆ full).
+    `python3 run_tests.py --tier happy|quick|full` (default `full`). `SLOW` = the modules that take 120 s or more run whole on their own
+    (`--jobs 1`, from `--timings`; #319, D-14), listed by hand (a new slow module is added to `SLOW` by hand). A slow module's source pins name only the repo paths that only that
     module checks, so editing one of them runs its identity test even in quick;
   - areas are the doc pages: `emulator`, `assembler`, `compiler`, `bcos`, `bdos`, `bcc64` (apps and utilities are bdos; the BC64 toolchain in `src/bcc64/` is bcc64, #118). `MODULE_AREA` maps every e2e module
     to one area (a unit test fails for an unmapped one; the runner still runs an unmapped module in the full tier). `--area NAME` (repeatable)
     runs the modules of those areas; the assembler has no e2e module yet, so selecting only it reports FAIL "no e2e tests selected";
-  - triggers are path rules in `src/tests/e2e_areas.py` (chain reaction: emulator, assembler including bcOS, compiler, shared B libraries, build
-    scripts, harness, test data, `run_tests.py` and the workflow run all areas; `bdos.b`, `bdio.b` and `boot.basm` also run `bcc64`;
-    other `src/bdos/` sources and the disc manifests run `bdos` and `compiler`; `src/bcc64/` runs `bcc64`; docs, `scripts/` and unit tests run none; an unknown path runs all). The CLI `python3 src/tests/e2e_areas.py changed --base <sha>
-    --head <sha>` prints the JSON list of areas, and all areas when the base cannot be resolved;
+  - triggers are path rules in `src/tests/e2e_areas.py`, at **module** level since #319: the emulator, the assembler including bcOS, the compiler and
+    runtime, the tools the build imports, build scripts, harness, test data, `run_tests.py` and the workflow run every module; the boot closure of
+    bdos (followed from `#include` and `#link`) runs every module that boots bdos; the closure of a program runs the modules that run it; a disc's
+    sources and manifest run the modules that inspect it; data pins run their module; a changed test module or helper runs itself or its importers;
+    an undeclared module is selected by every source (a unit test fails for it); docs, `scripts/` and unit tests run none; an unknown path runs all.
+    Each module declares its programs, discs, data pins and boot flag in `MODULE_USES`. The area functions keep their contract (the areas of the
+    selected modules). The CLI `python3 src/tests/e2e_areas.py changed --base <sha> --head <sha>` prints the JSON list of areas (each runs whole in CI),
+    and all areas when the base cannot be resolved; `modules --paths P...` (or `--base/--head`) prints the selected modules;
   - CI concurrency: each master push has its own concurrency group, so it is never cancelled or replaced while pending (each push selects areas from its own diff); a newer PR run cancels an older run of the same PR;
   - `--jobs N` (default: CPU count) runs the e2e modules as parallel `unittest` processes and merges them into one result with the same counts;
     `--jobs 1` and `--update-golden` run one process (goldens are shared between modules);
   - CI (`.github/workflows/tests.yml`): `unit` on push and PR; `e2e-happy` on PR only (timeout 5 minutes); on push to `master`, and on the nightly 03:00 UTC and manual runs (every area), `e2e-areas` selects
     the areas and an `e2e (<area>)` matrix job runs each (timeout 60 minutes, `fail-fast: false`); a docs-only push runs no e2e job;
   - a new e2e test is added to the map, and to `HAPPY` only if it is a main flow;
-  - development loop (D10): while developing, run `--group unit` and `--group e2e --changed origin/master --tier quick` (the e2e areas the change
-    affects, quick tier; none affected runs nothing); `--group e2e --tier happy` remains the PR CI check and a smoke run. The full suite runs once,
-    just before pushing the PR. Stated in `README.md`, "Testing".
+  - development loop (D10, changed by #319): while developing, run the tests of what you touch (`python3 -m unittest` in the suite directory;
+    `run_tests.py --group e2e --module NAME` for an e2e module). One impacted run, `--group unit` then `--group e2e --changed origin/master --tier quick`
+    (`scripts/verify.sh`), is the check before pushing; `--group e2e --tier happy` remains the PR CI check and a smoke run. The full suite is not
+    run before a PR (owner rule, 2026-12-09); the full tiers run per area on master. See G22. Stated in `README.md`, "Testing".
 - **Trade-offs:** PRs do not run the full e2e suite, so a PR can merge with an edge-case failure that only the master run catches; the owner
   accepted this (#175). The map must be kept in step with the tests (checked by unit tests). The chain reaction runs every area for most source
-  changes, so the saving is mostly on docs, bdos-only and test-only changes. The quick tier leaves the whole runs of the eight slow modules
-  (`basm_obj_runtime`, `basm_lib_1`, `basm_lib_2`, `basm_lib_3`, `basm_lib_4`, `basm_lib_6`, `basm_obj`, `shared_modules`) out until the pre-PR full run;
-  their happy ids stay in quick, and a change to a pinned source runs its module whole.
+  changes, so the saving is mostly on docs, bdos-only and test-only changes. The quick tier leaves the whole runs of the slow modules out (their happy ids
+  stay in quick, and a change to a pinned source, the module's own test file or a helper it imports runs the module whole); the full run of them is on
+  master. Since #319 the chain reaction is cut at module level (G22), so a change to one library no longer runs every area.
 
 ### G14. One ISA module is the only place the bc8183 encoding is written
 - **Purpose:** the CPU and the assembler cannot disagree on an opcode, because there is one copy of every number (#5).

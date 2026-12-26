@@ -34,34 +34,49 @@ def numbered(lines, first=10, step=10):
     return [b"%d %s" % (first + i * step, line) for i, line in enumerate(lines)]
 
 
+def save_session(script, name, catalogs=None):
+    """Run a save session on A=os.bdd, B=utils.bdd; return (printer bytes, B disc image after it).
+
+    catalogs: optional dict filled with the (name, ext) rows of A and B after the session.
+    """
+    kept = {}
+
+    def inspect(paths):
+        kept["disc"] = h.read_bytes(paths["b"])
+        if catalogs is not None:
+            catalogs["a"] = [(e.name, e.ext) for e in h.read_catalog(paths["a"])]
+            catalogs["b"] = [(e.name, e.ext) for e in h.read_catalog(paths["b"])]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "session.txt")
+        with open(path, "wb") as handle:
+            handle.write(script)
+        out = h.run_session(name + "_save", path, disks={"a": h.OS_DISK, "b": h.UTILS_DISK},
+                            max_instructions=LIMIT, inspect=inspect)
+    return out, kept["disc"]
+
+
+def load_session(disc, script, name):
+    """Run a fresh boot (a restart) with the B disc image `disc` kept from a save session."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "session.txt")
+        with open(path, "wb") as handle:
+            handle.write(script)
+        disc_path = os.path.join(tmp, "restart.bdd")
+        with open(disc_path, "wb") as handle:
+            handle.write(disc)
+        return h.run_session(name + "_load", path, disks={"a": h.OS_DISK, "b": disc_path},
+                             max_instructions=LIMIT)
+
+
 def run_two_sessions(save_script, load_script, name, catalogs=None):
     """Run save_script, then load_script with session 1's B disc kept (a restart); return both outputs.
 
     A is a fresh os.bdd copy each session, B (utils.bdd, where texted lives) carries the files.
     catalogs: optional dict filled with the (name, ext) rows of A and B after session 1.
     """
-    kept = {}
-
-    def inspect(paths):
-        kept["disc"] = os.path.join(kept["tmp"], "restart.bdd")
-        shutil.copyfile(paths["b"], kept["disc"])
-        if catalogs is not None:
-            catalogs["a"] = [(e.name, e.ext) for e in h.read_catalog(paths["a"])]
-            catalogs["b"] = [(e.name, e.ext) for e in h.read_catalog(paths["b"])]
-
-    with tempfile.TemporaryDirectory() as tmp:
-        kept["tmp"] = tmp
-        scripts = []
-        for index, text in enumerate((save_script, load_script)):
-            path = os.path.join(tmp, "session%d.txt" % index)
-            with open(path, "wb") as handle:
-                handle.write(text)
-            scripts.append(path)
-        first = h.run_session(name + "_save", scripts[0], disks={"a": h.OS_DISK, "b": h.UTILS_DISK},
-                              max_instructions=LIMIT, inspect=inspect)
-        second = h.run_session(name + "_load", scripts[1], disks={"a": h.OS_DISK, "b": kept["disc"]},
-                               max_instructions=LIMIT)
-    return first, second
+    first, disc = save_session(save_script, name, catalogs)
+    return first, load_session(disc, load_script, name)
 
 
 def section(out, start, end):
@@ -87,16 +102,25 @@ def cat_records(out, marker=b"A>cat -c b:"):
 
 
 class TextedRoundTripTests(unittest.TestCase):
+    """The two save sessions (note.txt, long.txt) run once for the class; each test boots its own restart."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.note_catalogs = {}
+        cls.note_first, cls.note_disc = save_session(
+            b"b:\ntexted\n" + insert_script([b"first line", b"second line", b"third line"]) +
+            b"s note.txt\nq\nexit\n", SCENARIO_OWNER, cls.note_catalogs)
+        cls.long_first, cls.long_disc = save_session(
+            b"b:\ntexted\n" + insert_script(LONG_LINES) + b"s long.txt\nq\nexit\n", "texted_long")
+
     def assert_no_debug(self, out):
         for text in DEBUG_TEXT:
             self.assertNotIn(text, out)
 
     def test_save_restart_load_prints_same_lines(self):
-        save = b"b:\ntexted\n" + insert_script([b"first line", b"second line", b"third line"]) + \
-            b"s note.txt\nq\nexit\n"
         load = b"b:\ntexted\nl note.txt\np 0 65535\nq\nexit\n"
-        catalogs = {}
-        first, second = run_two_sessions(save, load, SCENARIO_OWNER, catalogs)
+        catalogs = self.note_catalogs
+        first, second = self.note_first, load_session(self.note_disc, load, SCENARIO_OWNER)
         self.assertIn(("NOTE", "TXT"), catalogs["b"])
         self.assertNotIn(("NOTE", "TXT"), catalogs["a"])
         h.assert_markers(first, [b"texted>s note.txt", b"0003 lines saved", b"Bye!"])
@@ -110,19 +134,16 @@ class TextedRoundTripTests(unittest.TestCase):
     def test_file_over_one_sector_with_80_character_lines(self):
         expected = numbered(LONG_LINES)
         self.assertGreater(sum(len(line) + 1 for line in expected), 2 * h.SECTOR_SIZE)
-        save = b"b:\ntexted\n" + insert_script(LONG_LINES) + b"s long.txt\nq\nexit\n"
         load = b"b:\ntexted\nl long.txt\np 0 65535\nq\nexit\n"
-        first, second = run_two_sessions(save, load, "texted_long")
+        first, second = self.long_first, load_session(self.long_disc, load, "texted_long")
         h.assert_markers(first, [b"%04d lines saved" % len(LONG_LINES)])
         h.assert_markers(second, [b"%04d lines loaded" % len(LONG_LINES)])
         self.assertEqual(expected, printed_lines(second))
         self.assert_no_debug(second)
 
     def test_missing_file_prints_error_and_keeps_buffer(self):
-        save = b"b:\ntexted\n" + insert_script([b"first line", b"second line", b"third line"]) + \
-            b"s note.txt\nq\nexit\n"
         load = b"b:\ntexted\nl note.txt\np 0 65535\nl missing.txt\np 0 65535\nq\nexit\n"
-        _, second = run_two_sessions(save, load, "texted_missing")
+        second = load_session(self.note_disc, load, "texted_missing")
         h.assert_markers(second, [b"texted>l missing.txt", b"error: E0 file not found"])
         self.assertEqual(1, second.count(b"error: E0 file not found"))
         self.assertEqual(1, second.count(b"lines loaded"))
@@ -131,12 +152,10 @@ class TextedRoundTripTests(unittest.TestCase):
         self.assertEqual(OWNER_LINES, after.splitlines())
 
     def test_load_replaces_a_non_empty_buffer(self):
-        save = b"b:\ntexted\n" + insert_script([b"first line", b"second line", b"third line"]) + \
-            b"s note.txt\nq\nexit\n"
         # Lines 5 and 20 exist before the load: 5 is not in the file, 20 would be overwritten.
         load = (b"b:\ntexted\ni 5 15\nold five\nold twenty\nold thirty-five\nold fifty\n\n"
                 b"p 0 65535\nl note.txt\np 0 65535\nq\nexit\n")
-        _, second = run_two_sessions(save, load, "texted_replace")
+        second = load_session(self.note_disc, load, "texted_replace")
         before = section(second, b"texted>p 0 65535\n", b"texted>l note.txt").replace(b"\r", b"")
         h.assert_markers(before, [b"5 old five", b"20 old twenty", b"35 old thirty-five",
                                   b"50 old fifty"])
@@ -154,9 +173,8 @@ class TextedRoundTripTests(unittest.TestCase):
             crossing += offset // h.SECTOR_SIZE != (end - 1) // h.SECTOR_SIZE
             offset = end
         self.assertGreaterEqual(crossing, 2, "the file must have records across sector boundaries")
-        save = b"b:\ntexted\n" + insert_script(LONG_LINES) + b"s long.txt\nq\nexit\n"
         load = b"cat -c b:long.txt\nexit\n"
-        _, second = run_two_sessions(save, load, "texted_cat")
+        second = load_session(self.long_disc, load, "texted_cat")
         h.assert_markers(second, [b"A>cat -c b:long.txt", b"printing B:LONG    TXT"])
         records, tail = cat_records(second)
         self.assertEqual(expected, records)

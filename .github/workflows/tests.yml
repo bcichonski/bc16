@@ -53,7 +53,7 @@ jobs:
           test -s ci-check.bdd
 
       - name: Unit tests
-        run: python run_tests.py --group unit < /dev/null
+        run: python run_tests.py --group unit --timings "$RUNNER_TEMP/timings.md" < /dev/null
 
       - name: Code size (3.14 only, informational)
         if: matrix.python-version == '3.14'
@@ -104,7 +104,7 @@ jobs:
         run: pip install -e .
 
       - name: E2E tests (happy path)
-        run: python run_tests.py --group e2e --tier happy < /dev/null
+        run: python run_tests.py --group e2e --tier happy --timings "$RUNNER_TEMP/timings.md" < /dev/null
 
       - name: Guard (the build and tests leave the checkout clean)
         if: always()
@@ -201,7 +201,7 @@ jobs:
       - name: E2E tests
         env:
           AREA: ${{ matrix.area }}
-        run: python run_tests.py --group e2e --area "$AREA" < /dev/null
+        run: python run_tests.py --group e2e --area "$AREA" --timings "$RUNNER_TEMP/timings.md" < /dev/null
 
       - name: Guard (the build and tests leave the checkout clean)
         if: always()

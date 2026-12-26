@@ -25,7 +25,10 @@ FRAME_PAIRS = ("csci", "dsdi", "esei")
 SET_PAIRS = ("csci", "dsdi", "sssi", "esei")
 # mov pp: the bc8183 pairs, and esei xsxi, which --cpu bc8186 takes too (D-10)
 MOV_PP_PAIRS = ("csci", "dsdi", "sssi", "af", "esei", "xsxi")
-OFFSETS = ("+0x00", "-0x00", "+0x7f", "-0x7f", "+0x2a")
+# both extremes and minus zero; +0x00 and +0x2a of every register and pair used here are pinned on the host by
+# bc81asmc_bc8186_tests.py::test_plus_zero_and_plus_0x2a_offsets_of_every_agreement_register_and_pair, and
+# test_e2e_basm_frame.py stays the BASM sign-magnitude pin (-0x00, +0x7f, -0x7f, a defined name)
+OFFSETS = ("-0x00", "+0x7f", "-0x7f")
 BOUNDARY = (252, 253)
 
 
@@ -73,8 +76,9 @@ def lines_source(lines):
 
 
 def pad(count):
-    """COUNT bytes: 4-byte `mov pp, 0xHHHH` units and a .db for the rest (cheaper than a statement per byte)."""
-    return ["mov sssi, 0x0000"] * (count // 4) + ([".db " + ", ".join(["0x00"] * (count % 4))] if count % 4 else [])
+    """COUNT zero bytes as .db lines of 14 values (a statement per 4-byte unit would cost a BASM line each)."""
+    lines = [".db " + ",".join(["0x00"] * 14) for _ in range(count // 14)]
+    return lines + ([".db " + ",".join(["0x00"] * (count % 14))] if count % 14 else [])
 
 
 class Bc8186AgreementTests(BasmObjMixin, unittest.TestCase):

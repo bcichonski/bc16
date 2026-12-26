@@ -1,9 +1,15 @@
 """The assembler takes its numbers and name lists from the shared ISA table (src/bc818x_isa.py)."""
+import os
+import sys
 import unittest
 
 import parsy
 
-import bc818x_isa as isa
+SRC_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if SRC_DIR not in sys.path:
+    sys.path.append(SRC_DIR)
+
+import bc818x_isa as isa  # noqa: E402  (the shared ISA table lives in src/, not on the path when run alone)
 import bc81asmc_ast as asm_ast
 import bc81asmc_grammar as grammar
 
