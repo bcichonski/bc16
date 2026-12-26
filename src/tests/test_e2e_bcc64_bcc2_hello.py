@@ -24,18 +24,14 @@ def counted_session(scenario, command, **kwargs):
 class Bcc2HelloTests(unittest.TestCase):
     def test_helloworld_chain_equals_bc_ir_within_10_million_instructions(self):
         # D6: BCC2's share = the session `bcc` + `bcc2` minus the same session without `bcc2`.
+        # An old .IR (junk, 3 sectors) is on B in the chain session and must be replaced (check_ir: equal to the host's,
+        # zero padding after it); its delete adds a few thousand instructions to the share, far below the limit.
         (expected, ir, names, out, _), both = counted_session(
-            "bcc2_hello_chain", "bcc b:hello\nbcc2 b:hello")
+            "bcc2_hello_chain", "bcc b:hello\nbcc2 b:hello", old_ir=bytes(range(256)) * 3)
         lib2.check_ir(self, expected, ir, names, out, "hello")
         self.assertNotIn("HELLO.TOK", names)
         _, bcc_only = counted_session("bcc2_hello_bcc_only", "bcc b:hello")
         self.assertLessEqual(both - bcc_only, lib2.BCC2_MAX_INSTRUCTIONS, "BCC2 share %d" % (both - bcc_only))
-
-    def test_old_ir_is_replaced(self):
-        old = bytes(range(256)) * 3
-        expected, ir, names, out, _ = lib2.run_bcc2(
-            "bcc2_old_ir", "hello", lib2.corpus_sources("hello", "helloworld.b"), "hello.b", old_ir=old)
-        lib2.check_ir(self, expected, ir, names, out, "hello")
 
 
 if __name__ == "__main__":

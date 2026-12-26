@@ -100,6 +100,22 @@ class ReferenceBytesTests(unittest.TestCase):
     def test_minus_zero_is_zero(self):
         self.assertEqual(code('mov a, #[xsxi-0x00]\n'), code('mov a, #[xsxi+0x00]\n'))
 
+    def test_plus_zero_and_plus_0x2a_offsets_of_every_agreement_register_and_pair(self):
+        # the offsets the BC64 agreement test no longer samples (#319 T11): same registers and pairs as it covers
+        registers = ('a', 'ci', 'cs', 'di', 'ds', 'es', 'ei')
+        pairs = ('csci', 'dsdi', 'esei')
+        for name in registers + pairs:
+            for template in ('mov {0}, #[xsxi{1}]\n', 'mov #[xsxi{1}], {0}\n'):
+                with self.subTest(template.format(name, '+o')):
+                    base = code(template.format(name, '+0x05'))
+                    plus_zero = code(template.format(name, '+0x00'))
+                    self.assertEqual(plus_zero[:-1], base[:-1])
+                    self.assertEqual(plus_zero[-1], 0x00)
+                    self.assertEqual(code(template.format(name, '-0x00')), plus_zero)
+                    plus_2a = code(template.format(name, '+0x2a'))
+                    self.assertEqual(plus_2a[:-1], base[:-1])
+                    self.assertEqual(plus_2a[-1], 0x2a)
+
     def test_a_frame_line_with_a_label_and_a_comment(self):
         context = assemble('lbl: mov csci, #[xsxi-0x02] ; load\n  jmp z, :lbl\n', BC8186)
         self.assertEqual(bytes(context.bytes).hex(' '), 'e3 84 82 68 00')

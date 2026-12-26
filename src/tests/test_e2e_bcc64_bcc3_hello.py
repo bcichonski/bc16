@@ -8,13 +8,13 @@ import e2e_bcc3_lib as lib3
 LAUNCHER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e_count_launcher.py")
 
 
-def counted_session(scenario, command):
+def counted_session(scenario, command, **kwargs):
     """run_bcc3 of helloworld with the instruction counter; returns (result tuple, instructions)."""
     with tempfile.TemporaryDirectory() as tmp:
         count_file = os.path.join(tmp, "count.txt")
         result = lib3.run_bcc3(scenario, "hello", None, lib3.corpus_sources("hello", "helloworld.b"), "hello.b",
                                command=command, launcher=LAUNCHER,
-                               extra_env={"BC64_TEST_COUNT_FILE": count_file})
+                               extra_env={"BC64_TEST_COUNT_FILE": count_file}, **kwargs)
         with open(count_file) as handle:
             return result, int(handle.read())
 
@@ -22,17 +22,13 @@ def counted_session(scenario, command):
 class Bcc3HelloTests(unittest.TestCase):
     def test_helloworld_equals_bc_obj_within_8_million_instructions(self):
         # D8: BCC3's share = the session `b:` + `bcc3 b:hello` minus the same session without `bcc3`.
-        (expected, o, names, out, _), both = counted_session("bcc3_hello_speed", "b:\nbcc3 b:hello")
+        # An old .O (junk, 3 sectors) is on B and must be replaced (check_object: equal to the host's, zero padding
+        # after it); its delete adds a few thousand instructions to the share, far below the limit.
+        (expected, o, names, out, _), both = counted_session("bcc3_hello_speed", "b:\nbcc3 b:hello",
+                                                             old_o=bytes(range(256)) * 3)
         lib3.check_object(self, expected, o, names, out, "hello")
         _, boot_only = counted_session("bcc3_hello_boot_only", "b:")
         self.assertLessEqual(both - boot_only, lib3.BCC3_MAX_INSTRUCTIONS, "BCC3 share %d" % (both - boot_only))
-
-    def test_old_o_is_replaced(self):
-        old = bytes(range(256)) * 3
-        expected, o, names, out, _ = lib3.run_bcc3("bcc3_old_o", "hello", None,
-                                                   lib3.corpus_sources("hello", "helloworld.b"), "hello.b",
-                                                   old_o=old)
-        lib3.check_object(self, expected, o, names, out, "hello")
 
 
 if __name__ == "__main__":
