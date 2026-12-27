@@ -1,0 +1,12 @@
+bcOS 1.2
+free F2C6 from 0D38 to FFFE
+type h for help
+> w 2000
+2000 hello
+2007 
+> s 2000 0005 hello.txt
+> l 3000
+load 3000 for 0005 hello.txt
+> p 3000 0005
+3000 hello
+> 

@@ -316,9 +316,6 @@ So a program that changes size needs no test or golden edit.
 There are no known failures now. Known bugs are marked as `expectedFailure` tests that name
 their issue, so they show as expected failures, not failures.
 
-The tape round trip (`test_tape_round_trip`, `test_e2e_bcos.py`) passes. `l <addr>` still reads
-the saved address as the length, a bcOS bug: issue #239.
-
 When a fix lands, the test reports an unexpected success: remove its decorator then.
 
 ## Memory

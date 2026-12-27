@@ -30,14 +30,13 @@ class BcosMonitorTests(unittest.TestCase):
                        markers=[b"> d 0000 0010", b"2000 68 65 6C 6C 6F", b"> p 2000 0005",
                                 b"2000 hello"])
 
-    # `l 3000` still prints "load 3000 for 2000": bcOS reads the saved address as the length (bug
-    # #239). It loads the 5 bytes, then the tape ends and `l` stops with "load error bad data"
-    # (the emulator no longer crashes at the tape end, #62). No golden is committed, because the
-    # output is still wrong; only markers are asserted.
     def test_tape_round_trip(self):
+        # A load past the end of the tape can still leave all five bytes in memory (#239).
         out = self.run_scenario("bcos_tape", tape_dir=True)
-        h.assert_markers(out, [b"> s 2000 0005 hello.txt", b"> l 3000", b"> p 3000 0005",
-                               b"3000 hello"])
+        h.check_golden(h.golden_path("bcos_tape"), out, scenario="bcos_tape",
+                       markers=[b"> s 2000 0005 hello.txt", b"> l 3000", b"load 3000 for 0005 hello.txt",
+                                b"> p 3000 0005", b"3000 hello"])
+        self.assertNotIn(b"load error", out)
 
     def test_exec_run_exe_and_save(self):
         # `x` enters two tiny programs that each store a marker byte (the first at 2100, the second
