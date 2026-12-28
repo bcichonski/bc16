@@ -84,15 +84,15 @@ bdio_freemem() - returns how much free memory we have
 bcos 0x37 (os_metatab entry at 0x007a): bdio_call() - allows to call every bdio subroutine from user program - injected into os_call bcos mechanism
   F = 0x37, A = call number, CSCI = param1, DSDI = param2, then cal :os_metacall
 
-## memory map (bc64, bcos 1.2, bdos 1.1)
-0x0000..0x0d39 - bcos 1.2
+## memory map (bc64, bcos 1.3, bdos 1.1)
+0x0000..0x0d3d - bcos 1.3
   0x0008         - os_metacall
   0x000c..0x007b - os_metatab
 0x0d80..0x0dd1 - bdio variables and file descriptor tables
 0x0dd2..0x0dfe - shell command prompt buffer (programs read their arguments from here)
 0x0e00..0x0e7f - bdos boot sector at boot, later temporary sector buffer
 0x0e80..0x0eff - catalog scan sector buffer
-0x0f00..0x5b4c - bdos 1.1 shell + bdio, followed by its variable stack
+0x0f00..0x4528 - bdos 1.1 shell + bdio (end 0x4529 in bdos.map), followed by its variable stack
 0x5c00..0x5dff - buffers for buffered file io (128 bytes per handle)
 0x5e00..0x5eff - used-sector map built by fcreate (256 bytes, one bit per sector)
 0x5f00..0x5fcf - unused

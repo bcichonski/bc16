@@ -13,7 +13,7 @@ import unittest
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUN = os.path.join(SRC, "run")
-ROM = os.path.join("bc81asmc", "bcOS", "bcos_v1_2_0.b81")
+ROM = os.path.join("bc81asmc", "bcOS", "bcos_v1_3_0.b81")
 BUILD_CMD = "./buildos && ./buildtools && ./buildapps && ./makedisc"
 MARKER = "started.txt"
 STAND_IN_BC64 = (

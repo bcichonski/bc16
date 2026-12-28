@@ -6,7 +6,7 @@ modules it names by `#link`, in that order (`bcoslib`, `bcostape`, ...). `build(
 `main()`) makes the ROM in the sources' folder:
 
 1. `bc81asmc.py --obj` for every source (`bcos.o`, `bcoslib.o`, ...);
-2. `blink.py --rom bcos --out bcos_v1_2_0.b81 --map bcos.map --assert-file bcos.basm` links the ROM image and
+2. `blink.py --rom bcos --out bcos_v1_3_0.b81 --map bcos.map --assert-file bcos.basm` links the ROM image and
    checks every `.assert` of `bcos.basm` against the linked addresses (an assert that names a module's label,
    such as `user_mem <= 0x0d80`, is only a warning in step 1);
 3. the joined flat text (`joined_text()`: `bcos.basm`, then each module in `#link` order) is assembled flat:
@@ -33,7 +33,7 @@ BCOS_DIR = os.path.join(ASM_DIR, 'bcOS')
 ASM = os.path.join(ASM_DIR, 'bc81asmc.py')
 BLINK = os.path.join(SRC, 'blink.py')
 MAIN = 'bcos'
-ROM_NAME = 'bcos_v1_2_0.b81'
+ROM_NAME = 'bcos_v1_3_0.b81'
 MAP_NAME = 'bcos.map'
 LST_NAME = 'bcos.lst'
 # The ROM runs on the base CPU: the build assembles for it, so a later CPU's form cannot enter the ROM (#299).
@@ -131,7 +131,7 @@ def assemble_flat(text, path):
 
 
 def build(folder=BCOS_DIR, asserts=(), python=None):
-    """Build the ROM from the sources in `folder`, writing the objects, `bcos_v1_2_0.b81`, `bcos.map` and
+    """Build the ROM from the sources in `folder`, writing the objects, `bcos_v1_3_0.b81`, `bcos.map` and
     `bcos.lst` there. `asserts` are extra `blink.py --assert` expressions. Returns a `Build`."""
     python = python or sys.executable
     result = Build()

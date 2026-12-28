@@ -1,3 +1,6 @@
+# os v1.3 features
+system call 0x34 (os_version) returns the version: cs = major, ci = minor
+
 # os v1.2 features
 extended library of subroutines
 usage of new bc8183 cpu instruction set
@@ -25,6 +28,7 @@ which will reset the OS)
 # system calls
 programs call bcos subroutines indirectly: function number in F (mov a, NN; psh a; pop f), then cal :os_metacall (0x0008)
 the full table of function numbers is in docs/04-bcos.md
+entry 0x34 (0x0074) is os_version since 1.3: read it before calling, a 1.2 ROM has 0x0000 there
 entry 0x37 (0x007a) is filled in by bdos with the address of bdio_call
 
 # error codes

@@ -180,7 +180,7 @@ class WebHotSwapTests(WebEquivalenceBase):
         rng = random.Random(1)
         m = self.machine()
         boot = self.run_to_wait(m, rng)
-        h.assert_markers(boot, [b"bcOS 1.2", b"bDOS 1.1 shell"])
+        h.assert_markers(boot, [b"bcOS 1.3", b"bDOS 1.1 shell"])
         out = self.send(m, b"ls b:\r", rng)
         h.assert_markers(out, [row("TEXTED", "PRG")])
         outputs = [out]
@@ -197,7 +197,7 @@ class WebHotSwapTests(WebEquivalenceBase):
         outputs.append(out)
         # no reset: the boot banner never comes back after the swaps
         for text in outputs:
-            self.assertNotIn(b"bcOS 1.2", text)
+            self.assertNotIn(b"bcOS 1.3", text)
             self.assertNotIn(b"bDOS 1.1", text)
 
 

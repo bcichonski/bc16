@@ -22,7 +22,7 @@ class BcosMonitorTests(unittest.TestCase):
     def test_boot_and_unknown_command(self):
         out = self.run_scenario("bcos_unknown")
         h.check_golden(h.golden_path("bcos_unknown"), out, scenario="bcos_unknown",
-                       markers=[b"bcOS 1.2", b"type h for help", b"> z", b"error 01"])
+                       markers=[b"bcOS 1.3", b"type h for help", b"> z", b"error 01"])
 
     def test_dump_write_print(self):
         out = self.run_scenario("bcos_dump_write_print")
@@ -72,12 +72,12 @@ class BcosMonitorTests(unittest.TestCase):
     def test_quit_ends_session_cleanly(self):
         out = self.run_scenario("bcos_quit")
         h.check_golden(h.golden_path("bcos_quit"), out, scenario="bcos_quit",
-                       markers=[b"bcOS 1.2", b"> q", b"fatal error F0"])
+                       markers=[b"bcOS 1.3", b"> q", b"fatal error F0"])
 
     def test_bad_argument_ends_session_cleanly(self):
         out = self.run_scenario("bcos_bad_arg")
         h.check_golden(h.golden_path("bcos_bad_arg"), out, scenario="bcos_bad_arg",
-                       markers=[b"bcOS 1.2", b"> d 00", b"error 03"])
+                       markers=[b"bcOS 1.3", b"> d 00", b"error 03"])
         self.assertNotIn(b"> d 0000 0010", out)
 
 

@@ -23,9 +23,9 @@ Older generations are frozen as GitHub Releases, tagged `bc16-v1.0` (bc8181/8182
 From `src/`:
 
 ```bash
-bc64 bc81asmc/bcOS/bcos_v1_2_0.b81                 # after `pip install -e .` (repo root), works from any directory
-python bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81        # normal run (this is what ./run does)
-python bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 d      # any 2nd argument turns on CPU trace
+bc64 bc81asmc/bcOS/bcos_v1_3_0.b81                 # after `pip install -e .` (repo root), works from any directory
+python bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81        # normal run (this is what ./run does)
+python bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 d      # any 2nd argument turns on CPU trace
 ```
 
 - The first argument is a **raw binary ROM image**. It is loaded at address `0x0000`, and
@@ -147,7 +147,7 @@ CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [The b
 From `src/`:
 
 ```bash
-printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --disk-a os.bdd --output out.txt
+printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --disk-a os.bdd --output out.txt
 ```
 
 This boots bcOS from the ROM, mounts `os.bdd` as drive A, runs `ls` and `hellowrd`, and exits. The ROM,
@@ -156,7 +156,7 @@ This boots bcOS from the ROM, mounts `os.bdd` as drive A, runs `ls` and `hellowr
 The default two-disc session mounts `utils.bdd` as drive B too. From `src/`, on copies of the discs:
 
 ```bash
-printf 'b:\ntexted\nq\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --disk-a os.bdd --disk-b utils.bdd --output out.txt
+printf 'b:\ntexted\nq\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --disk-a os.bdd --disk-b utils.bdd --output out.txt
 ```
 
 This boots from `os.bdd` in A, makes B the active drive with `b:`, runs TextEd from `utils.bdd`, quits it with `q`
@@ -164,7 +164,7 @@ and stops the system. `--disk-b` answers the `Disk B name:` prompt the same way 
 `out.txt` then holds the printer output, including the typed commands:
 
 ```
-bcOS 1.2
+bcOS 1.3
 booting from FDDlding
 bDOS 1.1 shell
 9FF5 bytes free

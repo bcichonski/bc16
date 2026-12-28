@@ -1,7 +1,7 @@
 #!/bin/bash
 # Launch the bc64 emulator on the bcOS ROM. Run from src/.
 # Needs the build outputs (ignored by git on a fresh clone): the ROM and os.bdd.
-ROM=./bc81asmc/bcOS/bcos_v1_2_0.b81
+ROM=./bc81asmc/bcOS/bcos_v1_3_0.b81
 BUILD_CMD="./buildos && ./buildtools && ./buildapps && ./makedisc"
 missing=0
 for f in "$ROM" ./os.bdd; do
@@ -21,4 +21,4 @@ elif command -v python3 >/dev/null 2>&1; then
 else
     PY="python"
 fi
-$PY ./bc64.py ./bc81asmc/bcOS/bcos_v1_2_0.b81 $1
+$PY ./bc64.py ./bc81asmc/bcOS/bcos_v1_3_0.b81 $1

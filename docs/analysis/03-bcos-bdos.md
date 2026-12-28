@@ -4,18 +4,18 @@ Part of the [bc64-2 analysis](README.md). The machine underneath is [01-machine.
 
 ## Where they stand
 
-**bcOS 1.2** (ROM, `src/bc81asmc/bcOS/`, reference [04-bcos.md](../04-bcos.md)):
+**bcOS 1.3** (ROM, `src/bc81asmc/bcOS/`, reference [04-bcos.md](../04-bcos.md)):
 
-- about 3.4 KB at `0x0000–0x0d39`, linked from `bcos.basm` and five modules (G18); **71 bytes of headroom** before the bdio
+- about 3.4 KB at `0x0000–0x0d3d`, linked from `bcos.basm` and five modules (G18); **66 bytes of headroom** before the bdio
   variables at `0x0d80`;
 - the monitor (`d p w x s l r e`, single letters, fixed-width hex, O5), the tape routines, the print, read and parse
-  routines, and the system-call table `os_metatab` (56 slots; `0x34`–`0x36` free, `0x37` is the bdio hook);
+  routines, and the system-call table `os_metatab` (56 slots; `0x34` is `os_version` (#35, since 1.3), `0x35`–`0x36` free, `0x37` is the bdio hook);
 - six slots point at `os12_comperror` since 1.2 (the removed software 16-bit arithmetic, O3);
 - principle O1: the ROM stays minimal; features go to libraries or bdos.
 
 **bdos 1.1** (`src/bdos/`, reference [05-bdos.md](../05-bdos.md)):
 
-- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (19 KB, `0x0f00–0x5b4c`), all B except the loader and
+- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (13.5 KB, `0x0f00–0x4528`), all B except the loader and
   the entry stub (D1, D13);
 - BFS: a flat catalog of 16-byte entries (8 per sector, at most 248 files), contiguous files of at most 255 sectors
   (32,640 B), attributes `SRWX`, no dates; a new file goes into the largest free gap (D12);
@@ -34,10 +34,10 @@ What users and the toolchain hit:
 | no load address in the catalog | every program runs at `0x6000`; no relocation | #42 |
 | 1 write handle | a tool that writes two files (a linker map, a listing) cannot | |
 | output goes only to the printer | no redirection to a file, no pager | |
-| `BDOS.SYS` fills memory up to its buffers | no room for new kernel features | #45 |
+| `BDOS.SYS` has limited room before its buffers | about 5.8 KB free: little room for new kernel features | #45 |
 | no rename | `cp` + `rm` | |
 | debug leftovers and no convention | noise in output | #46 |
-| bcOS has no version call, cryptic `error XX` | programs cannot check the ROM; users need the docs | #35 |
+| bcOS prints cryptic `error XX` | users need the docs | |
 
 ## bcOS 2.0
 
@@ -46,9 +46,9 @@ that run without bdos, and staying the stable system-call ABI (G1) for everythin
 
 ### With no room (bcOS 1.3, on the bc64 memory map)
 
-Only what fits in 71 bytes, or what frees bytes first:
+Only what fits in 66 bytes, or what frees bytes first:
 
-- the **version call** in slot `0x34` (#35): `csci` = version; programs and bdos check for bc64-2 features with it;
+- the **version call** in slot `0x34` (#35): **done** in bcOS 1.3, `csci` = version; programs and bdos check for bc64-2 features with it;
 - **free bytes** only by tidying. The ROM stays bc8183 code and keeps its copy and fill loops. Since #302 bdos
   gets `cpl`/`cpr`/`fil` through `std`'s `memcpy`, `mfill` and `mzero`. Its `strncpy` calls still use the ROM.
   Private copies of the bcOS routines for BC128 belong to [step 2.2](08-roadmap.md) (#306).
@@ -67,7 +67,7 @@ legacy layout keeps bcOS 1.x. Then bcOS can afford:
 
 | Feature | Why |
 |---|---|
-| a **console driver**: `print` handles the terminal control codes (clear, cursor, inverse) and reads the keyboard status and extended keys; new slots `0x34`–`0x36` and an extended table behind one "extended call" slot | programs written for the terminal work with and without bdos; bdos and B libraries call it instead of emitting codes themselves |
+| a **console driver**: `print` handles the terminal control codes (clear, cursor, inverse) and reads the keyboard status and extended keys; new slots `0x35`–`0x36` and an extended table behind one "extended call" slot | programs written for the terminal work with and without bdos; bdos and B libraries call it instead of emitting codes themselves |
 | **error texts** (`error 03: bad address` instead of `error 03`) | the monitor becomes usable without the docs |
 | a **`b` command** to re-run the floppy boot, and an `m` command to show the bank mapping | recovery after a disc swap; banking visible |
 | loading a sector from disc in the monitor | recovery when bdos does not boot |

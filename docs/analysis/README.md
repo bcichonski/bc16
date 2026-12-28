@@ -34,9 +34,9 @@ and [compiler changes](05-bcc.md#2-code-generation-for-the-bc8186).
 | Part | Version | Key numbers |
 |---|---|---|
 | CPU | **bc8183** v1.2 (20240814) | 8-bit `A`, three register pairs, 16-bit ALU on pairs, relative jumps and calls, tagged stack, no interrupts |
-| Memory | 64 KB | bcOS 3.4 KB (71 B headroom), bdos about 21 KB with buffers, user programs 40,958 B |
+| Memory | 64 KB | bcOS 3.4 KB (66 B headroom), bdos about 21 KB with buffers, user programs 40,958 B |
 | Devices | keyboard (blocking), printer stream, tape, RTC, random, 2 floppies | 6 of 16 ports; discs 256 KB, 1,856 free sectors |
-| bcOS | 1.2 | 56 system-call slots, 3 free |
+| bcOS | 1.3 | 56 system-call slots, 2 free |
 | bdos | 1.1 | flat catalog, 248 files, ≤ 32,640 B per file, 1 write + 3 read handles, shell with search path |
 | Language | B 1.5 | unsigned `word`/`byte`, C precedence, blocks; no `for`, `break`, arrays, structs, signed numbers |
 | Toolchain on the host | `bc` 1.5, `bc81asmc`, `blink.py`, `ftool` | the reference for everything on the machine |

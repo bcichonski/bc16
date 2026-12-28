@@ -11,6 +11,10 @@
 #include bdioh.h
 #include stdio.h
 
+#define BCOS_VERSION_SLOT 0x0074
+// Keep the required version in the startup message in sync with this word.
+#define BCOS_MIN_VERSION 0x0103
+
 #define FNAMETEMP_ADDR 0x5fe0
 #define FNAMETEMP_SIZE 0x0b
 
@@ -44,6 +48,8 @@ byte printhelp()
 }
 
 byte eject()
+
+word bdos_romver()
 
 byte bdos_halt()
 
@@ -172,6 +178,19 @@ byte main()
     byte loop;
     byte drive;
     byte hardkill;
+    word romver;
+
+    // Calling an empty slot on bcOS 1.2 would jump to reset.
+    romver <- 0;
+    if((#(BCOS_VERSION_SLOT)) != 0)
+    {
+        romver <- bdos_romver();
+    }
+    if(romver < BCOS_MIN_VERSION)
+    {
+        printf("%nbDOS needs bcOS 1.3 or newer, this ROM is older%n");
+        bdos_halt();
+    }
 
     bdio_install();
 

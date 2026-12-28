@@ -17,7 +17,7 @@ Everything here is B source except `boot.basm` and the library modules `*a.basm`
 ./buildtools                                      # ls cp format rm cha cat (./bcl each)
 ./buildapps                                       # helloworld texted theodore calc (./bcl each), then buildasm
 ./makedisc                                        # boot.btap -> boot.sector, then ftool mkdisc: fresh os.bdd, utils.bdd, bcc.bdd and basm.bdd from the .prg files, and work.bdd (system files only)
-python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter "os.bdd" for disk A and "utils.bdd" for disk B, then e.g. "ls -a"
+python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81     # (or `bc64 ...`) boot; enter "os.bdd" for disk A and "utils.bdd" for disk B, then e.g. "ls -a"
 ```
 
 ## Structure

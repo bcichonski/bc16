@@ -11,10 +11,10 @@ live in `src/bc64/tests/` (`src/tests/test_ftool.py` for `ftool.py`).
 ```bash
 python3 -m unittest discover -s bc64/tests -t . -p "test_*.py"     # emulator package tests (all suites: ../run_tests.py)
 python3 -m unittest bc64.tests.test_cpu.CpuTests.test_CLC16_opcodes   # a single test
-python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 [d]                # run; "d" (any 2nd arg) = per-instruction trace
-bc64 bc81asmc/bcOS/bcos_v1_2_0.b81 [d]                           # same via the console command (`pip install -e .`), any directory
-python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --machine bc64     # bc64 release discs only
-printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --disk-a os.bdd --output out.txt   # headless (keys from stdin); use a copy of os.bdd; ROM and os.bdd come from the build
+python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 [d]                # run; "d" (any 2nd arg) = per-instruction trace
+bc64 bc81asmc/bcOS/bcos_v1_3_0.b81 [d]                           # same via the console command (`pip install -e .`), any directory
+python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --machine bc64     # bc64 release discs only
+printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --disk-a os.bdd --output out.txt   # headless (keys from stdin); use a copy of os.bdd; ROM and os.bdd come from the build
 ```
 
 The default `bc64+` runs the built discs and owns the e2e goldens. Both profiles run the ROM and boot loader.

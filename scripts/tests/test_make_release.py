@@ -96,7 +96,7 @@ class Bc64ZipTests(ZipChecks, unittest.TestCase):
     zip_root = "bc64-unittest"
 
     # Stand-in build outputs: the ROM and both discs are untracked, so the tests never need a real build.
-    BUILT = {"src/bc81asmc/bcOS/bcos_v1_2_0.b81": b"stand-in ROM\r\n\x00\xff",
+    BUILT = {"src/bc81asmc/bcOS/bcos_v1_3_0.b81": b"stand-in ROM\r\n\x00\xff",
              "src/os.bdd": b"stand-in os.bdd\x00\x01\r\n",
              "src/utils.bdd": b"stand-in utils.bdd\x00\x02\r\n",
              "src/bcc.bdd": b"stand-in bcc.bdd\x00\x03\r\n",
@@ -118,7 +118,7 @@ class Bc64ZipTests(ZipChecks, unittest.TestCase):
         return make_release.make_bc64(ROOT, cls.zip_root, out_dir, built_root=work)
 
     def test_holds_what_is_needed_to_run_and_build(self):
-        for name in ("src/bc64.py", "src/bc64/bc8183_cpu.py", "src/bc81asmc/bcOS/bcos_v1_2_0.b81",
+        for name in ("src/bc64.py", "src/bc64/bc8183_cpu.py", "src/bc81asmc/bcOS/bcos_v1_3_0.b81",
                      "src/os.bdd", "src/run", "src/bcc", "src/buildos", "src/makedisc",
                      "src/disc.bddmanifest", "src/ftool.py", "src/bc64_toolchain.py",
                      "src/bc/bc.py", "src/bc81asmc/bc81asmc.py", "src/bdos/bdos.b",
