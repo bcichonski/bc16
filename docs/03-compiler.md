@@ -893,10 +893,12 @@ and `mfill` above still call the bcOS ROM loops.
 
 ## Library modules (`#link` in flat mode)
 
-The assembly routines of the B libraries are not in the `.b` files. They are in `.basm` modules in `src/bdos/`
-(and `src/bcc64/` since #125: `basma.basm`, `basm2a.basm`) (#122, decision [C14](specs/memory/design-decisions.md#c14-flat-bc-pastes-the-used-sections-of-linked-basm-modules-122)),
-one `.sect F_name` and `.global F_name` per routine. The `.b` keeps a prototype for each routine and one `#link NAME`
-line. The routines of each module are listed in [05-bdos.md](05-bdos.md#library-modules).
+The assembly routines of the B libraries live in `.basm` modules in `src/bdos/` (#122) and `src/bcc64/`
+(`basma.basm` and `basm2a.basm` from #125, `prea.basm` from #249). Each routine has one `.sect F_name`
+and `.global F_name` ([C14](specs/memory/design-decisions.md#c14-flat-bc-pastes-the-used-sections-of-linked-basm-modules-122)).
+A library declares its routines in the header (or the `.b` if there is no header) and puts `#link NAME` in the `.b`.
+For example, `pre.h` declares `pre_bucket`, `pre_find` and `pre_same`, and `pre.b` links `prea`.
+The routines of each module are listed in [05-bdos.md](05-bdos.md#library-modules).
 
 - **Lookup:** in a flat build `#link NAME` reads `NAME.basm` from the folder of the main source, then from `src/bdos`.
   If neither has it, the line has no effect (as for a `#link` of a B object). `#include` lines of a module are looked up

@@ -76,13 +76,13 @@
 // Memory (G2): the code is at 0x6000 and must end below #heap 0xe000 (the build
 // asserts it), the PRG is at most 32,640
 // bytes. The software stack of B grows up from the end of the code, so the data
-// starts at 0xe400, above room for it.
+// starts at 0xe200, above room for it.
 // Everything the program owns at run time is there, up to the CPU stack that
 // grows down from 0xfffe:
-//   BASM_PRE    0xe400  PRE context (PRE_CTX_LEN, its RDR context is the first
+//   BASM_PRE    0xe200  PRE context (PRE_CTX_LEN, its RDR context is the first
 //   part)
-//   BASM_TABLE  0xe700  the PRE define table, BASM_TABLELEN bytes (4,352:
-//   bdioh.h alone takes 3,545)
+//   BASM_TABLE  0xe500  the PRE define table, BASM_TABLELEN bytes (4,864:
+//   bdioh.h takes 4,083 including the heads)
 //   BASM_BAI    0xf800  the .BAI writer context (BAI_CTX_LEN)
 //   BASM_NAME   0xf920  catalog name of the source; BASM_OUT the .BAI name;
 //   BASM_FILE the file of the last record
@@ -100,9 +100,9 @@
 #define BASM_OK 0x00
 #define BASM_ERR 0x03
 
-#define BASM_PRE 0xe400
-#define BASM_TABLE 0xe700
-#define BASM_TABLELEN 0x1100
+#define BASM_PRE 0xe200
+#define BASM_TABLE 0xe500
+#define BASM_TABLELEN 0x1300
 #define BASM_BAI 0xf800
 #define BASM_NAME 0xf920
 #define BASM_OUT 0xf930

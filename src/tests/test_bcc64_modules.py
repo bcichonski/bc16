@@ -26,6 +26,7 @@ import bof
 MODULES = {
     "basma": ("basm", ("basm_scan", "basm_strip")),
     "basm2a": ("basm2", ("basm2_look",)),
+    "prea": ("pre", ("pre_bucket", "pre_find", "pre_same")),
 }
 
 

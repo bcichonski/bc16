@@ -7,8 +7,8 @@ no arguments. It writes three discs to src/ (*.bdd is ignored by git):
     srcbdos.bdd  src/bdos: the BDOS, its libraries and the disc utilities and applications (*.b, *.basm,
                  the headers that are not on the compiler disc), and the runtime src/bc/runtime.basm
     srcbasm.bdd  src/bcc64: the assembler BASM (basm, basm2, basmi, basma, basm2a) and the libraries it
-                 uses (rdr, pre, bofw)
-    srcbcc.bdd   src/bcc64: the compiler BCC, the linker BLINK and the libraries they use (rdr, pre)
+                 uses (rdr, pre, prea, bofw)
+    srcbcc.bdd   src/bcc64: the compiler BCC, the linker BLINK and the libraries they use (rdr, pre, prea)
 
 Every source is stored as a TextEd file (decision D16, `kind=text` of `ftool mkdisc`), read-write
 (attributes R W), with its disc name upper-cased: `X.b` -> `X.B`, `X.h` -> `X.H`, `X.basm` -> `X.BAS`
@@ -42,8 +42,8 @@ import ftool_text  # noqa: E402
 # disc -> (source folder relative to src/, patterns of the files in it); extra files are (path, disc name)
 DISCS = {
     "srcbdos": [("bdos", ["*.b", "*.h", "*.basm"]), ("bc", ["runtime.basm"])],
-    "srcbasm": [("bcc64", ["basm*.b", "basm*.h", "basm*.basm", "rdr.*", "pre.*", "bofw.*"])],
-    "srcbcc": [("bcc64", ["bcc*.b", "bcc*.h", "blink*.b", "blink*.h", "rdr.*", "pre.*"])],
+    "srcbasm": [("bcc64", ["basm*.b", "basm*.h", "basm*.basm", "rdr.*", "pre.*", "prea.basm", "bofw.*"])],
+    "srcbcc": [("bcc64", ["bcc*.b", "bcc*.h", "blink*.b", "blink*.h", "rdr.*", "pre.*", "prea.basm"])],
 }
 EXTENSIONS = {".b": "B", ".h": "H", ".basm": "BAS"}
 NAME_ALIASES = {"helloworld": "HELLOWRD"}

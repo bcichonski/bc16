@@ -94,7 +94,7 @@ byte main()
 {
     scan(BDIO_DRIVEB, "PMAIN   TXT", 0x0400);
     scan(BDIO_DRIVEA, "PRULES  TXT", 0x0400);
-    scan(BDIO_DRIVEA, "PTABLE  TXT", 16);
+    scan(BDIO_DRIVEA, "PTABLE  TXT", 148);
     scan(BDIO_DRIVEA, "PLONG   TXT", 0x0400);
     scan(BDIO_DRIVEA, "EDEF1   TXT", 0x0400);
     scan(BDIO_DRIVEA, "EDEF2   TXT", 0x0400);

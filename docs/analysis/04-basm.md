@@ -13,10 +13,10 @@ BASM's output stays byte-identical to `bc81asmc --obj` (the test that holds the 
   conditional assembly.
 - **Output:** `.btap` (flat), `.o` (BOF v1, two-pass since #188, A14), `.lst` and `.map` on the host.
 - **BASM on the BC64:** two programs, because the shared modules (RDR, PRE, BOFW) and the runtime alone are 26.7 KB of the
-  32,640-byte file limit (C16). `BASM.PRG` is 26,452 B (6,188 B of room), `BASM2.PRG` about 23.9 KB. Pass 2 holds about
+  32,640-byte file limit (C16). `BASM.PRG` is 26,274 B (6,366 B of room) after #249, `BASM2.PRG` 22,578 B. Pass 2 holds about
   150 names; only the first error is reported.
-- **Speed on the machine:** pass 1 costs **100,000–140,000 instructions per code line** (about 0.25 s natively), pass 2
-  about 100,000 per statement, 70 % of it bdos file I/O. Assembling `runtime.basm` (656 lines) takes 186 s + 66 s.
+- **Earlier bc64 timings:** pass 1 cost **100,000–140,000 instructions per code line** (about 0.25 s natively), pass 2
+  about 100,000 per statement, 70 % of it bdos file I/O. Assembling `runtime.basm` (656 lines) took 186 s + 66 s.
 
 ## What bc64-2 asks of the assemblers
 
@@ -95,13 +95,13 @@ tight; it may have to move to a shared module or to pass 2.
 
 ### 5. Speed on the machine
 
-Pass 1 at 100,000+ instructions per line is mostly not assembling: it is reading TextEd records, preprocessing
-(`#define` lookup over 132+ names from `bdioh.h`), and bdos calls. The same pattern costs BCC 38 M of its 98 M
-instructions on `ls.b` (#249). In order:
+Pass 1 reads TextEd records, preprocesses the source and calls bdos. Before #249, looking up names in the
+137 definitions from `bdioh.h` took 25.36 M of the 46.57 M net instructions for `bdioa` on bc64+.
 
 1. **Measure** BASM's total instructions on `runtime.basm` before and after each change (no profiler).
-2. **Hash the `#define` table** in PRE (shared with BCC, #249; bc64+ step 1.7): a 64-entry hash on the first and last character and the
-   length, instead of a linear scan. One change speeds up BASM and BCC.
+2. **PRE hash (done in #249, bc64+ step 1.7).** BASM and BCC sum all name bytes and use the low six bits to select
+   one of 64 chains. With the lookup in assembly, [BASM on `bdioa`](../06-bcc64.md#pre-lookup-measurements-249)
+   takes 21.00 M net instructions, including 0.17 M for lookup.
 3. **Precompiled headers**: `bdioh.h` parsed once into a binary `BDIOH.HP` that PRE loads with one read; most sources
    include it.
 4. **Bigger reads**: RDR reads one sector at a time through the buffered calls; reading whole files into a bank (when
@@ -130,7 +130,7 @@ Everything above lands here first (it is the reference). Host-only extras that c
 2. Generated encoder tables for BASM, one family first with both passes measured (the same story as the first new
    instruction, so the generator is proven on it). This comes before expressions, `.if` and listings.
 3. The bc8186 instructions, group by group, in the order of [01-machine.md](01-machine.md#proposed-instructions-by-measured-payoff).
-4. Speed: measured totals, the PRE hash (#249, bc64+ step 1.7), precompiled headers.
+4. Speed: measured totals, the PRE hash (done in #249, bc64+ step 1.7), precompiled headers.
 5. `.if`, local labels, `.ds`/`.dw`/`.incbin`, all errors.
 6. Expressions (constant first, label + n with a BOF addend only if needed).
 

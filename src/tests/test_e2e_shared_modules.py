@@ -254,6 +254,8 @@ class SharedModulesTests(unittest.TestCase):
         for folder in (BDOS_DIR, BCC64_DIR):
             for lib in glob.glob(os.path.join(folder, "*.b")) + glob.glob(os.path.join(folder, "*.h")):
                 shutil.copy(lib, tmp)
+        for module in glob.glob(os.path.join(BCC64_DIR, "*a.basm")):
+            shutil.copy(module, tmp)
         shutil.copy(program, os.path.join(tmp, "prog.b"))
         self.run_tool(tmp, os.path.join(h.SRC, "bc", "bc.py"), "--btap", "prog.b")
         self.run_tool(tmp, os.path.join(h.SRC, "bc81asmc", "bc81asmc.py"), "--btap", "prog.basm")
