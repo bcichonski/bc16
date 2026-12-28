@@ -66,11 +66,11 @@ a library is a header, a source and, when it has assembly routines, a module: `X
 
 ## Library modules
 
-The assembly routines of the libraries are in `.basm` modules in `src/bdos/` (#122, decision
+The assembly routines of the libraries are in `.basm` modules in `src/bdos/` and `src/bcc64/` (#122, decision
 [C14](specs/memory/design-decisions.md#c14-flat-bc-pastes-the-used-sections-of-linked-basm-modules-122)). Each routine is
 one `.sect F_name` with `.global F_name`. A program gets them through `#link NAME` (see
-[03-compiler.md](03-compiler.md#library-modules-link-in-flat-mode)). `./buildos` assembles every module to an object
-`src/bdos/<name>.o` (ignored by git). The prototypes stay in the headers, or in the `.b` where there is no header:
+[03-compiler.md](03-compiler.md#library-modules-link-in-flat-mode)). `./buildos` assembles the bdos modules to `src/bdos/<name>.o`.
+`./buildasm` assembles the bcc64 modules to `src/build/asm/<name>.o`. The prototypes stay in the headers, or in the `.b` where there is no header:
 
 | Module | Routines | Prototype in |
 |---|---|---|
@@ -83,6 +83,7 @@ one `.sect F_name` with `.global F_name`. A program gets them through `#link NAM
 | `bdosa.basm` | `eject`, `bdos_halt` (`kil`) | `bdos.b` |
 | `basma.basm` | `basm_scan`, `basm_strip` (`src/bcc64`, BASM) | `basm.h` |
 | `basm2a.basm` | `basm2_look` (`src/bcc64`, BASM2) | `basm2.h` |
+| `prea.basm` | `pre_bucket`, `pre_find`, `pre_same` (`src/bcc64`, PRE for BCC and BASM, #249) | `pre.h` |
 | `fddtesta.basm` | `getFddPing` | `fddtest.b` |
 
 `bdos.b` and `fddtest.b` have no header, so their prototypes stay in the `.b`. `bdio.h` (#126) holds the prototypes of `bdio.b`.
@@ -680,7 +681,8 @@ The only file that `blink` ever deletes is a `NAME.PRG` that it created itself.
 
 `bcc.bdd` is built by `./makedisc` from `src/bcc.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the other
 discs, then the utilities `LS`, `CP`, `RM`, `CAT` and `TEXTED`, the linker `BLINK`, the three compiler passes `BCC`, `BCC2` and `BCC3`, the runtime and library objects, and the library headers. The library
-files are read-only (`R`), so a build on drive A cannot change them. Its table is below.
+files are read-only (`R`), so a build on drive A cannot change them. The table shows the earlier #108 build.
+In the #249 build `BCC.PRG` takes 157 sectors (19,979 bytes).
 
 | File | Source | Attributes | Start (track/sector) | Length (sectors) |
 |---|---|---|---|---|
@@ -743,7 +745,7 @@ sectors 192 to 2047 (1,856 sectors) are free. An all-zero image does not work: `
 `./makesrcdisc` (no arguments, after `./buildos && ./makedisc`) runs `scripts/make_source_discs.py`, which writes three bootable
 discs to `src/` with the sources as TextEd files (D16, attributes `RW`): `srcbdos.bdd` holds `src/bdos` (`*.b`, `*.basm`, the headers
 that are not on `bcc.bdd`) and `bc/runtime.basm`; `srcbasm.bdd` the assembler sources of `src/bcc64` (basm, basm2, basmi, basma, basm2a,
-rdr, pre, bofw); `srcbcc.bdd` the compiler and linker sources (bcc, blink, rdr, pre). `X.basm` is stored as `X.BAS`, `helloworld.b` as
+rdr, pre, prea, bofw); `srcbcc.bdd` the compiler and linker sources (bcc, blink, rdr, pre, prea). Both carry `PREA.BAS` (#249). `X.basm` is stored as `X.BAS`, `helloworld.b` as
 `HELLOWRD.B`. Each disc starts with the system lines of `work.bddmanifest`. Only git-tracked files are taken. Sources over 255 sectors are split into part files (#252, C31), so every source is on a disc (the `bcc*`, `blink*` and `basm*` patterns take the parts); a source that breaks a TextEd rule (a line over 80 characters) is skipped and listed;
 the build still succeeds. The source discs are not part of `./makedisc` or the release zip.
 
@@ -752,34 +754,34 @@ the build still succeeds. The source discs are not part of `./makedisc` or the r
 `basm.bdd` is built by `./makedisc` from `src/basm.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the
 other discs, then the file tools `LS`, `CP`, `RM` and `CAT` (from track 12, sector 0, D16), then `BASM.PRG` and `BASM2.PRG`. The two programs are built by `./buildasm`,
 which `./buildapps` calls, into the ignored folder `src/build/asm/` (`./bcl` links `basm.prg` and `basm2.prg` there, with the bdos library
-objects copied in, the bcc64 libraries built with `bc --obj` and `basma`/`basm2a` assembled with `bc81asmc --obj`). The disc is not
-committed; it is in the bc64 release zip. The linked images are 26,138 bytes for `BASM.PRG` and 23,916 bytes for `BASM2.PRG` (the `prg/` rows of
-`scripts/code_size.py`, 2026-12-08).
+objects copied in, the bcc64 libraries built with `bc --obj` and `basma`, `basm2a` and `prea` assembled with `bc81asmc --obj`). The disc is not
+committed; it is in the bc64 release zip. The #249 linked images are 26,274 bytes for `BASM.PRG` and 22,578 bytes for `BASM2.PRG`.
+BASM has 4,864 bytes for PRE definitions, including the 128 bytes of chain heads. `bdioa` uses 4,083 bytes with `bdioh.h`.
 
 The disc holds the boot sector, the catalog and `BDOS.SYS` as on `os.bdd`, then the table below. The positions and
-lengths are those of a build at the time of writing. The 627 sectors of the programs and headers after the 192 reserved ones
-leave **1,229 free sectors** of the 1,856 allocatable ones.
+lengths are from the #249 build. The 605 sectors of the programs and headers after the 192 reserved ones
+leave **1,251 free sectors** of the 1,856 allocatable ones.
 
 | File | Source | Attributes | Start (track/sector) | Length (sectors) |
 |---|---|---|---|---|
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
 | `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
-| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 34 |
-| `CP.PRG` | `bdos/cp.prg` | SRX | 14/2 | 37 |
-| `RM.PRG` | `bdos/rm.prg` | SRX | 16/7 | 32 |
-| `CAT.PRG` | `bdos/cat.prg` | SRX | 18/7 | 40 |
-| `BASM.PRG` | `build/asm/basm.prg` | RX | 20/15 | 205 |
-| `BASM2.PRG` | `build/asm/basm2.prg` | RX | 33/12 | 187 |
-| `STD.H` | `bdos/std.h` | R | 45/7 | 3 |
-| `STDIO.H` | `bdos/stdio.h` | R | 45/10 | 6 |
-| `STRINGS.H` | `bdos/strings.h` | R | 46/0 | 5 |
-| `STDMEM.H` | `bdos/stdmem.h` | R | 46/5 | 2 |
-| `BDOSTLS.H` | `bdos/bdostls.h` | R | 46/7 | 1 |
-| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 46/8 | 3 |
-| `BDOSH.H` | `bdos/bdosh.h` | R | 46/11 | 8 |
-| `BDIOH.H` | `bdos/bdioh.h` | R | 47/3 | 63 |
-| `RANDOM.H` | `bdos/random.h` | R | 51/2 | 1 |
+| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 31 |
+| `CP.PRG` | `bdos/cp.prg` | SRX | 13/15 | 34 |
+| `RM.PRG` | `bdos/rm.prg` | SRX | 16/1 | 29 |
+| `CAT.PRG` | `bdos/cat.prg` | SRX | 17/14 | 36 |
+| `BASM.PRG` | `build/asm/basm.prg` | RX | 20/2 | 206 |
+| `BASM2.PRG` | `build/asm/basm2.prg` | RX | 33/0 | 177 |
+| `STD.H` | `bdos/std.h` | R | 44/1 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 44/4 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 44/10 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 44/15 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 45/1 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 45/2 | 3 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 45/5 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 45/13 | 63 |
+| `RANDOM.H` | `bdos/random.h` | R | 49/12 | 1 |
 
 The nine headers are TextEd files (`kind=text`), so `#include stdio.h` in a source on drive B resolves on drive A (see
 [06-bcc64.md](06-bcc64.md)).
@@ -813,8 +815,11 @@ bcc [d:]name      NAME.B -> NAME.TOK on the same drive, then prints ok
 ### Errors
 
 ```
-MANY.B:770: error: define table full
+MANY.B:800: error: define table full
 ```
+
+In this example each definition uses 69 bytes (a five-byte name, a 60-byte value and four bytes of overhead).
+After the 128 bytes of heads, 79 entries fit. The 80th fails at TextEd line 800.
 
 The format is `NAME.EXT:line: error: text`, the file and line of the offending line (an included header when the error is in one).
 For a main file that is not found, the line is 0 (`CHR.B:0: error: file not found`). The errors are the reader's and the
@@ -826,7 +831,7 @@ deleted, so no `.TOK` is left behind.
 ### Limits
 
 - A line is at most 80 characters (TextEd lines); a preprocessed line at most 120. `#include` nests at most 3 levels.
-- `#define` table 5,120 bytes (the corpus needs 4,152 bytes, 165 defines, `texted`); identifier table 5,120 bytes, 256 names of
+- `#define` table 5,632 bytes including the heads (`texted` needs 4,636 bytes for 166 defines); identifier table 5,120 bytes, 256 names of
   up to 15 characters (the corpus needs 160 identifiers); LINK list 256 bytes, 16 names. Numbers are at most `0xffff`.
 - Only `NAME.TOK` is written, and it is written through the buffered write handle.
 - **Deletes.** A failed compile deletes its unfinished `NAME.TOK`. A delete keeps the catalog compact (D21), so files listed

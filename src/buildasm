@@ -3,7 +3,7 @@
 # The host compiler resolves #include relative to the main file, so the bdos libraries and the bcc64 sources
 # are copied into one folder and compiled there (the way the e2e tests do), together with the bdos library
 # objects (bdos/*.o, built by buildos). The bcc64 libraries (rdr pre bofw basmi) are compiled with bc --obj and
-# the hand-written modules (basma basm2a) assembled with bc81asmc --obj there; then ./bcl links basm and basm2
+# the hand-written modules (basma basm2a prea) assembled with bc81asmc --obj there; then ./bcl links basm and basm2
 # into build/asm/basm.prg and build/asm/basm2.prg (the sources in basm.bddmanifest), and blink, bcc, bcc2 and bcc3 into build/asm/blink.prg,
 # build/asm/bcc.prg, build/asm/bcc2.prg and build/asm/bcc3.prg (bcc.bddmanifest). Called by buildapps.
 # Pick the Python interpreter: winpty python on Git Bash (Windows), else python3, else python.
@@ -30,8 +30,8 @@ rm -rf build/asm
 mkdir -p build/asm
 cp bdos/*.b bdos/*.h bdos/*.o bcc64/*.b bcc64/*.h build/asm/
 check_exit_code $?
-# the hand-written assembly modules of bcc64 (#link basma, #link basm2a); the generated basm.basm/basm2.basm are not
-cp bcc64/basma.basm bcc64/basm2a.basm build/asm/
+# the hand-written assembly modules of bcc64 (#link basma, #link basm2a, #link prea)
+cp bcc64/basma.basm bcc64/basm2a.basm bcc64/prea.basm build/asm/
 check_exit_code $?
 
 for lib in rdr pre bofw basmi; do
@@ -40,7 +40,7 @@ for lib in rdr pre bofw basmi; do
     check_exit_code $?
 done
 
-for module in basma basm2a; do
+for module in basma basm2a prea; do
     echo building $module object...
     $PY ./bc81asmc/bc81asmc.py --obj ./build/asm/$module.basm
     check_exit_code $?

@@ -19,7 +19,6 @@ Earlier bc64 measurements, before the [bc64+ rebuild](#2-code-generation-for-the
 |---|---|---|
 | compile `helloworld` (TextEd + three passes) | 14.9 M | budget 30 M |
 | link `helloworld` | 10.4 M | budget 15 M |
-| BCC on `ls.b` | 98 M | 38 M of it is the `#define` lookup in PRE (#249) |
 | compile `texted.b` (three passes) | 362 M | 880 s natively |
 | link `BDOS.SYS` | — | 133 s |
 
@@ -51,7 +50,9 @@ the errors, BLINK sections and runtime checks are bc64+ step 1.7.*
 
 - **Chaining (#132)**: `bcc hello` runs `bcc2`, `bcc3` and `blink` when each one succeeds (bdos 1.2's `bdio_chain`,
   [03-bcos-bdos.md](03-bcos-bdos.md#1-process-chaining-scripts-redirection)). A flag stops after a pass (`bcc -c` = no link).
-- **Speed of PRE (#249)**: a hash of the `#define` table. Shared with BASM; on `ls.b` it removes most of 38 M of 98 M.
+- **Speed of PRE (done in #249).** BCC and BASM use the low six bits of the sum of all name bytes to select a chain.
+  With the hash, chain walk and comparison in assembly, BCC on `ls.b` fell from 34.35 M to 19.40 M net instructions
+  on bc64+. [Lookup alone](../06-bcc64.md#pre-lookup-measurements-249) fell from 14.45 M to 0.14 M.
 - **Precompiled headers**: `BDIOH.HP` and friends, loaded with one read.
 - **Errors**: up to N errors per pass instead of the first one where recovery is cheap (BCC's lexer errors, BCC2's
   undeclared names); the host `bc` reports the original file and line (#28), as BCC already does.
@@ -127,7 +128,7 @@ machine becomes an evening, not a week. Proof: the tools built on the BC64 are b
 
 1. Record the three passes' total instructions on `texted.b` (done in #299).
 2. Ship bc8186 code generation in `bc` and BCC3 and measure the new runtime (#301, above).
-3. The PRE hash (#249), #236, #28, #230 (bc64+ step 1.7).
+3. The PRE hash (done in #249), #236, #28, #230 (bc64+ step 1.7).
 4. Peephole rules; `#optimize` (#172).
 5. Overlays and archives in BLINK and `blink.py` when a program needs them (the BASIC interpreter is the likely first).
 6. Self-hosting as the bc64-2 toolchain milestone.

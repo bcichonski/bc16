@@ -107,6 +107,7 @@ MODULE_AREA = {
     "test_e2e_basm_lib_4": "bcc64",
     "test_e2e_basm_lib_5": "bcc64",
     "test_e2e_basm_lib_6": "bcc64",
+    "test_e2e_basm_prea": "bcc64",
     "test_e2e_basm2_errors": "bcc64",
     "test_e2e_basm2_order": "bcc64",
     "test_e2e_basm2_forms_generated": "bcc64",
@@ -117,6 +118,7 @@ MODULE_AREA = {
     "test_e2e_basm_disc_tools": "bcc64",
     "test_e2e_bcc64_blink": "bcc64",
     "test_e2e_bcc64_bcc_errors": "bcc64",
+    "test_e2e_bcc64_pre_hash": "bcc64",
     "test_e2e_bcc64_blink_errors": "bcc64",
     "test_e2e_bcc64_blink_link": "bcc64",
     "test_e2e_bcc64_blink_bdos": "bcc64",
@@ -431,6 +433,7 @@ MODULE_USES = {
     "test_e2e_basm_lib_4": _basm_lib("stdmema", "bdosa", "fddtesta"),
     "test_e2e_basm_lib_5": _basm_lib("bdosha"),
     "test_e2e_basm_lib_6": _basm_lib("bdioa"),
+    "test_e2e_basm_prea": _uses(programs=_BASM_PASSES, builds=("src/bcc64/prea.basm",)),
     "test_e2e_basm2_errors": _uses(programs=_BASM_PASSES),
     "test_e2e_basm2_order": _uses(programs=_BASM_PASSES),
     "test_e2e_basm2_forms_generated": _uses(programs=("basm2",)),
@@ -451,6 +454,7 @@ MODULE_USES = {
     # bcc64: the compiler passes BCC, BCC2, BCC3 (A = bcc.bdd, B = work.bdd). The sources on B are TextEd files
     # written on the host (ftool_text, global); only a module that types `texted` runs TextEd.
     "test_e2e_bcc64_bcc_errors": _reads_work(_uses(programs=("bcc",), pins=_HEADERS)),
+    "test_e2e_bcc64_pre_hash": _reads_work(_uses(programs=("bcc",), pins=_HEADERS)),
     "test_e2e_bcc64_bcc_smoke": _reads_work(_uses(programs=("bcc",), pins=("src/bdos/helloworld.b",) + _HEADERS)),
     "test_e2e_bcc64_bcc_hello": _bcc_corpus("bcc", "helloworld"),
     "test_e2e_bcc64_bcc_corpus_libs_1": _bcc_corpus("bcc", "std", "stdio", "strings", "stdmem", "bdostls"),

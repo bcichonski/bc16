@@ -92,7 +92,7 @@ class LibraryNeedsTests(unittest.TestCase):
                                     "%s calls %s but needs none of %s" % (lib, name, sorted(self.owners[name])))
 
     def test_objects_need_only_known_libraries_and_not_themselves(self):
-        known = set(BDOS_LIBS + BCC64_LIBS) | {"stda", "stdioa", "stringsa", "stdmema", "bdosha", "bdioa", "bdosa"}
+        known = set(BDOS_LIBS + BCC64_LIBS) | {"stda", "stdioa", "stringsa", "stdmema", "bdosha", "bdioa", "bdosa", "prea"}
         for lib in BDOS_LIBS + BCC64_LIBS:
             with self.subTest(library=lib):
                 self.assertLessEqual(self.needs[lib], known)

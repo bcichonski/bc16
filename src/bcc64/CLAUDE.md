@@ -1,20 +1,24 @@
 # bcc64 (the BC64 toolchain written in B)
 
-Reference: `docs/06-bcc64.md`. Decisions C12, C16, C17 and C19 in `docs/specs/memory/design-decisions.md`.
+Reference: `docs/06-bcc64.md`. Decisions C12, C16, C17, C19 and C33 in `docs/specs/memory/design-decisions.md`.
 
 This folder holds the B sources of the tools that run on the BC64 itself: the assembler (#119: `basm`, which is BASM.PRG, pass 1, and `basm2`, which is BASM2.PRG, pass 2), the linker (#105: `blink`, BLINK.PRG, C19), and the
 compiler passes BCC, BCC2 and BCC3 (#106–#108; design in `docs/07-toolchain-design.md`). They are **not part of bdos**. They are
 ordinary bdos programs, and they include the bdos libraries (`std.b`, `bdosh.b`, …) from `src/bdos/`. Nothing in
 `src/bdos/` may include a file from here. Since #126 they are linked with blink: `./buildasm` copies the bdos sources and the library
 objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/asm/`, builds `rdr pre bofw basmi` with `bc --obj` and
-`basma basm2a` with `bc81asmc --obj` there, and `./bcl` links `basm` and `basm2` into `build/asm/basm.prg` and `basm2.prg` (the sources of `basm.bddmanifest`); it also links `blink` into `build/asm/blink.prg` (on `bcc.bddmanifest`).
+`basma basm2a prea` with `bc81asmc --obj` there, and `./bcl` links `basm` and `basm2` into `build/asm/basm.prg` and `basm2.prg` (the sources of `basm.bddmanifest`); it also links `blink` into `build/asm/blink.prg` (on `bcc.bddmanifest`).
 
 ## Shared modules
 
 `rdr.b` (line reader), `pre.b` (preprocessor) and `bofw.b` (BOF v1 object writer) are include libraries; `basmi.b` is built the same way. Include them after
 `std.b` and `bdosh.b`, and include `rdr.b` before `pre.b`. In an object build each is a library object (`rdr.o`, `pre.o`, `bofw.o`, `basmi.o`).
+- PRE (#249, C33) reserves the first 128 bytes of the caller's define table for 64 chain heads. Keep the entry layout in
+  `pre.h`, `pre.b` and `prea.basm` in sync. Only `pre_bucket` computes the hash (sum all name bytes, keep six low bits).
+  `pre_find` walks one chain. B handles insertion and rebuilds the chains after removing a changed definition.
+  `pre.b` has `#link prea` for these routines and `pre_same`, also used by BCC and BASM.
 - Each `X.b` starts with `#include X.h`, and every `#define` and prototype is in the header (`src/tests/test_bcc64_headers.py`). Its dependency lines follow
-  (`#include Y.h` + `#link Y`, for example `rdr.b`: `std`, `bdosh`, `stdio`; `pre.b`: `std`, `rdr`, `bdosh`), so the library compiles alone (D15).
+  (`#include Y.h` + `#link Y`, for example `rdr.b`: `std`, `bdosh`, `stdio`; `pre.b` links `std`, `rdr`, `prea`), so the library compiles alone (D15).
 - They have no globals and no fixed addresses: the caller provides the context blocks (`X_CTX_LEN`).
 - Function names start with `rdr_`, `pre_` or `bofw_`, and must not clash with a bdos library function (the build fails on a duplicate).
 
@@ -41,8 +45,9 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   `bc818x_isa.FORMS` by `src/tests/test_basmi_forms.py` and `src/tests/test_basm2_forms.py`. A change to the ISA forms needs both.
 - `basma.basm` (`basm_scan`, `basm_strip`) and `basm2a.basm` (`basm2_look`) are the assembly modules of the hot loops (#125, C14). The
   `.h` keeps the prototypes, `basm.b` has `#link basma` and `basm2.b` has `#link basm2a`; flat `bc` finds the module next to the `.b`.
-  `src/buildasm` copies both into `build/asm/` and assembles them with `bc81asmc --obj`. There is no text `asm "…"` in this folder (`src/tests/test_no_text_asm.py`).
-  A module section that calls a B function names it `F_name` (C17).
+  `src/buildasm` copies both and `prea.basm` into `build/asm/` and assembles them with `bc81asmc --obj`. There is no text `asm "…"` in this folder (`src/tests/test_no_text_asm.py`).
+  Use only instruction forms BASM accepts in a bcc64 module. Check the object from BASM + BASM2 against `bc81asmc --obj`
+  (for PRE, `test_e2e_basm_prea`). A module section that calls a B function names it `F_name` (C17).
 - Function names start with `basm_`, `basm2_` or `basmi_`. `main` is the entry point of each program and is not a library function.
 - `bcc.b` and `bcc.h`: BCC.PRG (#106, C26), pass 1 of the compiler. Includes `std.b`, `bdosh.b`, `strings.b`, `bdostls.b`,
   `bdosargs.b`, `rdr.b` and `pre.b` (`pre_objmode` on: `#include X.b` is a `LINK`); `#link stdio`. Writes `NAME.TOK` (the `bc --tok` format, C25). Its memory map is in `bcc.h` and the code
@@ -72,13 +77,14 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
 
 - The e2e tests are the area `bcc64`: `src/tests/test_e2e_shared_modules.py` and `src/tests/test_e2e_basm*.py` (BASM, BASM2 and
   the `.o` identity with `bc81asmc --obj`), with programs and goldens in
-  `src/bc64/testdata/e2e/shared_modules_*`. A test copies `src/bdos/*.b|h` and `src/bcc64/*.b|h` into one temp folder and
+  `src/bc64/testdata/e2e/shared_modules_*`. A test copies `src/bdos/*.b|h` and `src/bcc64/*.b|h` with the `*a.basm` modules into one temp folder and
   compiles there.
 - Code size: `python3 scripts/code_size.py` measures each module (`module/rdr`, `module/pre`, `module/bofw` rows in
   `src/bc/code_size.csv`).
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
   Measure before adding.
-- **BASM.PRG has 6,587 bytes of room and BASM2.PRG has 10,062** (#302, linked sizes 26,053 and 22,578).
+- **BASM.PRG has 6,366 bytes of room and BASM2.PRG has 10,062** (#249, linked sizes 26,274 and 22,578).
+  BCC.PRG uses 19,979 of its 30,640-byte budget.
   BCC3.PRG uses 18,616 of its 30,640-byte budget. See `docs/06-bcc64.md`, "Linked images and room".
   Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
 - `blink.b` and `blink.h`: BLINK.PRG (#105, C19). Includes only the bdos libraries (no RDR, PRE or BOFW). `src/blink.py` is its spec. The memory map

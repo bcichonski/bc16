@@ -1242,13 +1242,14 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - after the C9 closure, the kept module fragments join the kept runtime fragments in one closure, and are emitted after
     them, in link order then file order;
   - modules are named `<lib>a.basm`: `stda`, `stdioa`, `stringsa`, `stdmema`, `bdosha`, `bdioa`, `bdosa`, `fddtesta` in
-    `src/bdos`, and `basma`, `basm2a` in `src/bcc64` (#125: the hot loops of BASM and BASM2). Each name is 8 characters or
+    `src/bdos`, and `basma`, `basm2a` (#125) and `prea` (#249, C33) in `src/bcc64`. Each name is 8 characters or
     fewer, and `std.b` can later become `std.o` without a clash (D2);
   - the `#link` line goes in the `.b` that holds the function's body, not in a header, so two `.b` files that include
     one header cannot define the same routine twice (D3). Prototypes stay in the `.h` files (std, stdio, strings, stdmem,
     bdosh), and in the `.b` for bdio, bdos and fddtest, which have no header (D6);
   - `bc --obj` does not read modules: the prototypes become `.extern`, and the `#link` names are the object's `de` records
-    (C13). `./buildos` assembles each module to `src/bdos/<name>.o` with `bc81asmc --obj`, next to `bc/runtime.o`.
+    (C13). `./buildos` assembles the bdos modules to `src/bdos/<name>.o` with `bc81asmc --obj`.
+    `./buildasm` assembles the bcc64 modules to `src/build/asm/<name>.o`.
 - **Trade-offs:** the module routines are hand-written copies of the compiled bodies, so a change to a B body must be copied
   into its module by hand, and the size record (`scripts/code_size.py`) shows any difference. Until #126 the flat paste is
   how a disc program gets these routines, while the `--obj` build links the module objects, so one routine exists in two
@@ -1592,7 +1593,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - **Errors:** each is `NAME.EXT:line: error: text` through RDR/PRE, with the file and line of the offending line (line 0 for a
     main file that is not found). The compile stops, every handle is closed and the unfinished `NAME.TOK` is deleted, so no
     `.TOK` is left. The BDOS catalog hole that a delete can leave is not fixed here (#247). Fixed by #247 (D21).
-  - **Capacities (D7):** the `#define` table 5,120 bytes, the identifier table 5,120 bytes (256 names; the corpus needs 160 names,
+  - **Capacities (D7):** the `#define` table originally 5,120 bytes (5,632 since C33), the identifier table 5,120 bytes (256 names; the corpus needs 160 names,
     1,696 bytes), the LINK list 256 bytes (16 names). They are the constants of `bcc.h`.
   - **Size and speed (D8, D5):** `BCC.PRG` is 20,836 bytes linked (flat 20,842), 9,804 bytes under the 30,640-byte hard budget
     and within the 25,940-byte target of AC 3. The helloworld BCC step runs within 12 M instructions; the figures are in
@@ -1794,6 +1795,40 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   that must stay in step with the ISA (guarded by `--check`); the bc8183 forms keep two sources (the hand table and the
   ISA) until D-3's follow-up.
 - **Related:** G12, G14, G21, G24, C13, C31, A17, A18.
+
+### C33. PRE hashes every byte of a define name and searches one chain in assembly (#249)
+
+- **Decision (owner, A1, 2026-12-28).** BCC and BASM share the same index. Sum all name bytes modulo 256 and
+  use the low six bits to select one of 64 chains. This gave 1.22, 1.90 and 1.73 chain steps per lookup on
+  `ls`, `texted` and `bdioa`, respectively, fewer than adding the length, using XOR or rotating before adding.
+- **Layout.** The first 128 bytes of the caller's table hold 64 word addresses. Each entry holds a next address
+  (zero terminates the chain), byte lengths for name and value, then the name and value. B appends new entries
+  and links them at the head. A changed definition warns, removes the old entry, compacts the table and rebuilds
+  the chains before insertion. Both tables grow by 512 bytes, to 5,632 in BCC and 4,864 in BASM. This covers
+  the heads and two extra bytes per entry up to 192 definitions. Beyond that the table can fill earlier.
+- **Assembly.** `pre.b` links `prea.basm` (C14). `pre_bucket` computes the head address for both search and
+  insertion. `pre_find` skips unequal lengths and compares from the first byte. `pre_same` also serves BCC and
+  BASM directly. A bcc64 module must use only forms BASM assembles, so users can build it on the BC64.
+  For example, BASM rejects `mov es, #dsdi` even though the host accepts it.
+
+**Alternatives measured on bc64+ (A1 prototypes).** Net guest instructions per command, with the change in
+linked bytes per program relative to master `ab0fe72`. The ordered variants binary-search an array of entry
+addresses by length, then by name. All variants produced identical `.TOK` and `.BAI` files.
+
+| Implementation | BCC hello | BCC ls | BCC texted | BASM bdioa | BASM bdosha | Δ bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Linear, B (master) | 2,603,056 | 34,347,844 | 89,103,435 | 46,569,048 | 4,452,535 | 0 |
+| **Hash, assembly (chosen)** | 2,393,754 | 19,399,812 | 43,578,863 | 21,000,738 | 4,269,245 | +221 |
+| Hash, B only | 2,540,711 | 20,970,716 | 47,043,203 | 22,305,682 | 4,497,665 | +451 |
+| Ordered, last byte first | 2,401,772 | 19,476,325 | 43,751,950 | 21,118,159 | 4,279,071 | +552 |
+| Ordered, first byte first | 2,400,893 | 19,500,091 | 43,773,172 | 21,139,990 | 4,277,568 | +532 |
+| Linear, assembly | 2,394,980 | 20,304,991 | 46,528,244 | 22,687,869 | 4,269,298 | −63 |
+
+The chosen hash used the fewest instructions on all five inputs and the least code among the indexed versions.
+On `ls`, lookup alone cost 136,046 instructions against 206,596 and 217,066 for binary search (last and first
+byte first), 1,120,745 for linear assembly and 14,454,981 on master. Reversing the comparison **with the hash**
+saved only 29 byte comparisons on `ls` (813 → 784), added 19 code bytes and cost 0–0.004 % more instructions
+overall. PRE stores names as written. See the [final measurements](../../06-bcc64.md#pre-lookup-measurements-249).
 
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
@@ -2070,7 +2105,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - **build:** `./buildos` assembles `runtime.basm` and every `*a.basm` with `bc81asmc --obj`, compiles every library with
     `bc --obj`, then `./bcl bdos`. `./bcl path/name` is `bc --obj path/name.b` then `blink.py path/name --map path/name.map`.
     `buildtools` and `buildapps` run `./bcl` for each program; `buildasm` stages the sources and the library objects in
-    `build/asm`, builds the bcc64 libraries (`rdr pre bofw basmi`) with `bc --obj`, `basma` and `basm2a` with
+    `build/asm`, builds the bcc64 libraries (`rdr pre bofw basmi`) with `bc --obj`, `basma`, `basm2a` and `prea` with
     `bc81asmc --obj`, and links `basm` and `basm2`. blink finds the library objects in the main object's folder and
     `runtime.o` in `src/bc/`, so no `--lib` is given;
   - **discs:** the manifests name the `.prg` files (`BDOS.SYS` is `bdos/bdos.prg`, `BASM.PRG` is `build/asm/basm.prg`);

@@ -5,6 +5,7 @@
 #include bdioh.h
 #link std
 #link rdr
+#link prea
 
 byte pre_isblank(byte char)
 {
@@ -92,23 +93,6 @@ byte pre_isword(word Pword, word len, word Pkey)
     return (peek8(Pkey + len) = 0);
 }
 
-byte pre_same(word Pa, word Pb, word len)
-{
-    //TRUE when the len characters at Pa and Pb are equal
-    word i;
-
-    i <- 0;
-    while(i < len)
-    {
-        if(peek8(Pa + i) != peek8(Pb + i))
-        {
-            return FALSE;
-        }
-        i <- i + 1;
-    }
-    return TRUE;
-}
-
 byte pre_isplain(byte char)
 {
     //TRUE for a character that pre_expand copies as it is, one by one
@@ -181,36 +165,43 @@ byte pre_malformed(word Pctx)
 
 word pre_entvalue(word Pentry)
 {
-    //an entry is: name length, value length, the name, the value
-    return Pentry + 2 + peek8(Pentry);
+    //an entry is: next entry, name length, value length, the name, the value
+    return Pentry + 4 + peek8(Pentry + 2);
 }
 
 word pre_entnext(word Pentry)
 {
-    return Pentry + 2 + peek8(Pentry) + peek8(Pentry + 1);
+    return Pentry + 4 + peek8(Pentry + 2) + peek8(Pentry + 3);
 }
 
 word pre_lookup(word Pctx, word Pname, word len)
 {
     //the table entry of the name (len characters at Pname), or 0
-    word Pentry;
-    word Pend;
+    return pre_find(#(Pctx + PRE_C_TABLE), Pname, len);
+}
 
-    Pentry <- #(Pctx + PRE_C_TABLE);
-    Pend <- #(Pctx + PRE_C_USED);
-    Pend <- Pentry + Pend;
-    while(Pentry < Pend)
+byte pre_chain(word Ptable, word Pentry)
+{
+    //puts a finished entry at the front of its chain
+    word Phead;
+
+    Phead <- pre_bucket(Ptable, Pentry + 4, peek8(Pentry + 2));
+    poke16(Pentry, #(Phead));
+    poke16(Phead, Pentry);
+}
+
+byte pre_rechain(word Ptable, word used)
+{
+    //builds all chains again after an entry was dropped
+    word Pentry;
+
+    mzero(Ptable, PRE_HEADSLEN);
+    Pentry <- Ptable + PRE_HEADSLEN;
+    while(Pentry < (Ptable + used))
     {
-        if(peek8(Pentry) = len)
-        {
-            if(pre_same(Pname, Pentry + 2, len))
-            {
-                return Pentry;
-            }
-        }
+        pre_chain(Ptable, Pentry);
         Pentry <- pre_entnext(Pentry);
     }
-    return 0;
 }
 
 byte pre_emit(word Pctx, word Psrc, word len)
@@ -291,7 +282,7 @@ byte pre_expand(word Pctx, word Ptext)
                         if(Pentry)
                         {
                             pre_emit(Pctx, pre_entvalue(Pentry),
-                                peek8(Pentry + 1));
+                                peek8(Pentry + 3));
                         }
                         else
                         {
@@ -410,7 +401,7 @@ byte pre_define(word Pctx)
     Pentry <- pre_lookup(Pctx, Pname, nameLen);
     if(Pentry)
     {
-        if((peek8(Pentry + 1) = valueLen) &&
+        if((peek8(Pentry + 3) = valueLen) &&
             pre_same(Pvalue, pre_entvalue(Pentry), valueLen))
         {
             return PRE_OK;
@@ -422,20 +413,22 @@ byte pre_define(word Pctx)
         memcpy(Pnext, Pentry, Ptable + used - Pnext);
         used <- used - (Pnext - Pentry);
         poke16(Pctx + PRE_C_USED, used);
+        pre_rechain(Ptable, used);
     }
 
     Pnext <- #(Pctx + PRE_C_CAP);
-    if((used + nameLen + valueLen + 2) > Pnext)
+    if((used + nameLen + valueLen + 4) > Pnext)
     {
         rdr_error(Pctx, "define table full");
         return PRE_ERR;
     }
     Pentry <- Ptable + used;
-    poke8(Pentry, nameLen);
-    poke8(Pentry + 1, valueLen);
-    memcpy(Pname, Pentry + 2, nameLen);
-    memcpy(Pvalue, Pentry + 2 + nameLen, valueLen);
-    poke16(Pctx + PRE_C_USED, used + nameLen + valueLen + 2);
+    poke8(Pentry + 2, nameLen);
+    poke8(Pentry + 3, valueLen);
+    memcpy(Pname, Pentry + 4, nameLen);
+    memcpy(Pvalue, Pentry + 4 + nameLen, valueLen);
+    pre_chain(Ptable, Pentry);
+    poke16(Pctx + PRE_C_USED, used + nameLen + valueLen + 4);
     return PRE_OK;
 }
 
@@ -673,6 +666,8 @@ byte pre_open(word Pctx, word Ptable, word capacity, byte drive, word Pcatname)
     mzero(Pctx + PRE_C_TABLE, PRE_CTX_LEN - PRE_C_TABLE);
     poke16(Pctx + PRE_C_TABLE, Ptable);
     poke16(Pctx + PRE_C_CAP, capacity);
+    mzero(Ptable, PRE_HEADSLEN);
+    poke16(Pctx + PRE_C_USED, PRE_HEADSLEN);
     if(rdr_open(Pctx, drive, Pcatname) != RDR_OK)
     {
         return PRE_ERR;

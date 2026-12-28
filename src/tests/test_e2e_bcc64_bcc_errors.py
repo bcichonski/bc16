@@ -18,7 +18,7 @@ WORK_DISK = os.path.join(h.SRC, "work.bdd")
 MAX_INSTRUCTIONS = 900000000
 ATTR_RW = 0x03
 DEFINES = 120
-# 120 entries of 70 bytes overflow the 5,120 byte define table; few long entries keep the lookups cheap
+# 120 entries of 69 bytes overflow the 5,632 byte define table; few long entries keep the lookups cheap
 VALUE = b"x" * 60
 
 # (main name, {file: text}, the expected diagnostic line)

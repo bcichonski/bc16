@@ -21,6 +21,12 @@
 // rdr_error(Pctx, ...) and
 // rdr_warning(Pctx, ...) work on a PRE context.
 //
+// Define table: capacity includes the 128 bytes of heads (the minimum).
+// The low 6 bits of the sum of all name bytes select one of 64 word heads.
+// Each head points to the newest entry on its chain. Zero ends a chain.
+// Entries follow the heads: next address (word), name and value lengths
+// (one byte each), name bytes, value bytes. PRE_C_USED includes the heads.
+//
 // Calls:
 //   pre_open(Pctx, Ptable, capacity, drive, Pcatname)
 //                         zeroes the context, empties the define table
@@ -79,9 +85,7 @@
 //   without the blanks around it. A
 //                         redefinition with another value prints the warning
 //                         "redefined: NAME" and the new value
-//                         wins. The table holds the entries (name length, value
-//                         length, name, value) in the
-//                         caller's area; a full table is an error.
+//                         wins. A full table is an error.
 //   #link NAME            exactly one identifier.
 //   #code X, #heap X, #codelimit X
 //                         X is hex, with or without 0x, at most 0xffff, never
@@ -111,6 +115,7 @@
 
 #define PRE_MAXLINE 120
 #define PRE_CTX_LEN 730
+#define PRE_HEADSLEN 128
 
 #define PRE_D_NONE 0
 #define PRE_D_INCLUDE 1
@@ -143,6 +148,7 @@ word pre_skipblanks(word Ptext)
 word pre_wordend(word Ptext)
 word pre_len(word Ptext)
 byte pre_isword(word Pword, word len, word Pkey)
+// prea.basm compares 0..255 bytes. Zero bytes always compare equal.
 byte pre_same(word Pa, word Pb, word len)
 byte pre_isplain(byte char)
 byte pre_isname(word Pname, word len)
@@ -150,7 +156,14 @@ byte pre_say(word Pctx, byte warning, word Ptext, word Pextra, word extraLen)
 byte pre_malformed(word Pctx)
 word pre_entvalue(word Pentry)
 word pre_entnext(word Pentry)
+// prea.basm: pre_bucket and pre_find take a name of 1..255 bytes.
+// pre_bucket returns the address of the chain head.
+// pre_find searches entries written by pre_define and returns the entry or 0.
+word pre_bucket(word Ptable, word Pname, word len)
+word pre_find(word Ptable, word Pname, word len)
 word pre_lookup(word Pctx, word Pname, word len)
+byte pre_chain(word Ptable, word Pentry)
+byte pre_rechain(word Ptable, word used)
 byte pre_emit(word Pctx, word Psrc, word len)
 byte pre_expand(word Pctx, word Ptext)
 byte pre_directive(word Pctx, word Ptext)

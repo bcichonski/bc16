@@ -1,0 +1,107 @@
+; prea.basm - define lookup and byte comparison for PRE (pre.h).
+; Three word parameters at xsxi + 0, 2, 4. Return the result in csci.
+.global F_pre_bucket
+.global F_pre_find
+.global F_pre_same
+.sect F_pre_bucket
+; pre_bucket(Ptable, Pname, len) - address of the two-byte chain head.
+; Sum all len bytes (1..255). Byte overflow leaves the low six bits intact.
+F_pre_bucket:
+                mov dsdi, #[xsxi+0x02]
+                mov csci, #[xsxi+0x04]
+                mov a, 0x00
+                pre_bucket_char:
+                mov f, #dsdi
+                add f
+                inc dsdi
+                dec csci
+                jmr nz, :pre_bucket_char
+                and 0x3f
+                add a
+                mov ds, 0x00
+                mov di, a
+                mov csci, #[xsxi+0x00]
+                add csci, dsdi
+                ret
+.sect F_pre_find
+; pre_find(Ptable, Pname, len) - entry address or zero. Reuse this frame
+; for pre_bucket. Each link points to the next link, followed by the two
+; lengths (name, value) and the bytes of the name and value.
+F_pre_find:
+                cal :F_pre_bucket
+                pre_find_link:
+                mov a, #csci
+                inc csci
+                mov ci, #csci
+                mov cs, a
+                or ci
+                jmr z, :pre_find_none
+                add csci, 0x0002
+                mov a, #[xsxi+0x05]
+                mov f, #csci
+                sub f
+                jmr z, :pre_find_cmp
+                pre_find_next:
+                dec csci
+                dec csci
+                xor a
+                jmr z, :pre_find_link
+                pre_find_none:
+                ret
+                pre_find_cmp:
+; Save the length field address. Count down in the unused high byte of
+; len, keeping its low byte intact for the rest of the chain.
+                mov a, #csci
+                mov #[xsxi+0x04], a
+                psh cs
+                psh ci
+                add csci, 0x0002
+                mov dsdi, #[xsxi+0x02]
+                pre_find_char:
+                mov a, #csci
+                mov f, #dsdi
+                sub f
+                jmr nz, :pre_find_diff
+                inc csci
+                inc dsdi
+                mov a, #[xsxi+0x04]
+                dec a
+                mov #[xsxi+0x04], a
+                jmr nz, :pre_find_char
+                pop ci
+                pop cs
+                dec csci
+                dec csci
+                ret
+                pre_find_diff:
+                pop ci
+                pop cs
+                xor a
+                jmr z, :pre_find_next
+.sect F_pre_same
+; pre_same(Pa, Pb, len) - compare 0..255 bytes, consuming len in the frame.
+F_pre_same:
+                mov csci, #[xsxi+0x00]
+                mov dsdi, #[xsxi+0x02]
+                pre_same_char:
+                mov a, #[xsxi+0x05]
+                or a
+                jmr z, :pre_same_yes
+                dec a
+                mov #[xsxi+0x05], a
+                mov a, #csci
+                mov f, #dsdi
+                sub f
+                jmr nz, :pre_same_no
+                inc csci
+                inc dsdi
+                xor a
+                jmr z, :pre_same_char
+                pre_same_yes:
+                mov cs, 0x00
+                mov ci, 0x01
+                ret
+                pre_same_no:
+                mov cs, 0x00
+                mov ci, 0x00
+                ret

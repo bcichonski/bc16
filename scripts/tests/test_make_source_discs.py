@@ -69,6 +69,15 @@ class SourceChoiceTests(unittest.TestCase):
 
 
 class SourceDiscPatternTests(unittest.TestCase):
+    def test_pre_assembly_module_is_on_both_toolchain_discs(self):
+        from unittest.mock import patch
+
+        path = os.path.join(msd.SRC, "bcc64", "prea.basm")
+        self.assertIsNone(msd.text_error(path))
+        with patch.object(msd, "tracked_files", return_value=["prea.basm"]):
+            for disc in ("srcbasm", "srcbcc"):
+                self.assertIn((path, "PREA.BAS"), msd.disc_sources(disc), disc)
+
     def test_srcbcc_takes_the_split_compiler_and_linker_files(self):
         names = {name for _, name in msd.disc_sources("srcbcc")}
         for want in ("BCC2.B", "BCC2.H", "BCC3.B", "BCC3.H", "BLINK.B", "BLINKLAY.B", "BCC2EXPR.B", "BCC3CODE.B"):

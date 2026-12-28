@@ -36,12 +36,12 @@
 // Memory (G2): the code is at 0x6000 and must end below #heap 0xc800 (the build
 // asserts it), the PRG is at most
 // 32,640 bytes. The B variable stack grows up from the end of the code, below
-// 0xcc00. The data is above it, up to the
+// 0xca00. The data is above it, up to the
 // CPU stack that grows down from 0xfffe:
-//   BCC_PRE     0xcc00  PRE context (PRE_CTX_LEN, its RDR context is the first
+//   BCC_PRE     0xca00  PRE context (PRE_CTX_LEN, its RDR context is the first
 //   part)
-//   BCC_TABLE   0xcf00  the PRE define table, BCC_TABLELEN bytes (5,120; the
-//   corpus needs 4,152, texted)
+//   BCC_TABLE   0xcd00  the PRE define table, BCC_TABLELEN bytes (5,632; the
+//   corpus needs 4,636, texted)
 //   BCC_IDS     0xe300  the identifier table, BCC_IDSLEN bytes (5,120: 256
 //   names of 15 characters; the corpus
 //                       needs 160 identifiers, 1,696 bytes of names)
@@ -71,9 +71,9 @@
 #define BCC_OK 0x00
 #define BCC_ERR 0x03
 
-#define BCC_PRE 0xcc00
-#define BCC_TABLE 0xcf00
-#define BCC_TABLELEN 0x1400
+#define BCC_PRE 0xca00
+#define BCC_TABLE 0xcd00
+#define BCC_TABLELEN 0x1600
 #define BCC_IDS 0xe300
 #define BCC_IDSLEN 0x1400
 #define BCC_HASH 0xf700
