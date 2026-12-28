@@ -40,7 +40,6 @@ byte bdio_getfree_fdesc_internal(word Pfcat, word Pfdesc, byte maxfd, byte mode)
         byte fcattrack;
         byte fcatsector;
         byte fdescMode;
-        word tracksector;
 
         fcatEntryNo <- peek8(Pfcat + BDIO_FCAT_ENTRYOFF_NUMBER);
         fcattrack <- peek8(BDIO_VAR_FCAT_SCAN_TRACK);
@@ -67,8 +66,7 @@ byte bdio_getfree_fdesc_internal(word Pfcat, word Pfdesc, byte maxfd, byte mode)
         poke8(Pfdesc + BDIO_FDESCRIPTOROFF_FCATTRACK, fcattrack);
         poke8(Pfdesc + BDIO_FDESCRIPTOROFF_FCATSECT, fcatsector);
         poke8(Pfdesc + BDIO_FDESCRIPTOROFF_ACCESSMODE, mode);
-        fdescNumber <- bdio_new_fdesc(Pfdesc, fdescNo, fdescMode);
-        fdescNo <- fdescNumber;
+        fdescNo <- bdio_new_fdesc(Pfdesc, fdescNo, fdescMode);
     }
     else
     {
@@ -348,7 +346,7 @@ byte bdio_fclose(byte fhandle)
                     Pbuf <- bdio_fbinbuf_getbufaddr(fhandle);
                     mzero(Pbuf + bufcounter, BDIO_SECTBUF_LEN - bufcounter);
 
-                    result <- bdio_fbin_internal(fhandle, Pbuf, 1,
+                    bdio_fbin_internal(fhandle, Pbuf, 1,
                         BDIO_FDESCRIPTOR_NUMBERWRITE);
                 }
             } 

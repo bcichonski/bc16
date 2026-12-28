@@ -136,10 +136,13 @@ the assembler takes no char immediates.
 
 1. bcOS finds the drive, loads **track 0 sector 0** to `0x0e00` and jumps there (see
    [04-bcos.md](04-bcos.md)).
-2. The boot loader prints `lding`. It reads sectors `0x20`…`0xbf` (track 2 sector 0 to
-   track 11 sector 15, 160 sectors = 20 KB) sector by sector through DMA into `0x0f00…`,
-   then jumps to `0x0f00`. On error it prints `err.` and halts. The boot sector ends with
-   the disc signature `BD 05 01 01`.
+2. The boot loader prints `lding`. It reads sectors `0x20` up to the last sector of `BDOS.SYS`,
+   sector by sector through DMA into `0x0f00…`, then jumps to `0x0f00`. On error it prints `err.`
+   and halts. The boot sector ends with the disc signature `BD 05 01 01`.
+   The last sector is one byte of the boot sector, at offset `0x3d`. `ftool mkdisc` sets it to
+   `0x20` + (sectors of `BDOS.SYS`) − 1 (D22). The current `BDOS.SYS` (13,838 bytes, 109 sectors)
+   gives `0x8c` (track 8 sector 12), so the loader reads 109 sectors, not 160. The plain
+   `src/bdos/boot.sector` keeps `0xbf` and reads the whole slot (160 sectors = 20 KB).
 3. bdos start-up:
    1. **ROM check** (first, before `bdio_install()`): bdos reads the word at `0x0074` (slot `0x34`). `0x0000` means a ROM without the version
       call (bcOS 1.2): it is refused and the slot is not called. Otherwise bdos calls `os_version`; a version below 1.3 (`0x0103`) prints
@@ -148,6 +151,11 @@ the assembler takes no char immediates.
       can call bdio through `os_metacall`, and `bdio_fatal` into `os_metatab[0x14]` (`0x0034`, D19);
    3. prints `bDOS 1.1 shell`, `<free> bytes free`, `reading disc...`;
    4. selects drive A and reads its catalog.
+
+A new `BDOS.SYS` written over the slot raw, with `ftool importsector`, must be followed by an import of
+`bdos/boot.sector` too, whose `0xbf` reads the whole slot. Otherwise the disc's boot sector keeps the old
+last sector and a larger file is cut short. Rebuilding the disc with `mkdisc` does both. No script or tool
+in the repo writes a raw replacement (D22).
 
 ## Memory map (BC64, bdos 1.1)
 
@@ -158,7 +166,7 @@ the assembler takes no char immediates.
 | `0x0dd2–0x0dfe` | shell command-line buffer (45 bytes). **Programs read their arguments from here** |
 | `0x0e00–0x0e7f` | temporary sector buffer (the boot sector is loaded here at boot) |
 | `0x0e80–0x0eff` | catalog scan sector buffer |
-| `0x0f00–0x4528` | `BDOS.SYS`: shell + bdio code (`0x3629` bytes; the end is `0x4529` in `bdos.map`), followed by its B variable stack |
+| `0x0f00–0x450d` | `BDOS.SYS`: shell + bdio code (`0x360e` bytes, 13,838; the end is `0x450e` in `bdos.map`), followed by its B variable stack. 5,874 bytes are free up to `0x5c00` |
 | `0x5c00–0x5dff` | per-handle 128-byte buffers for buffered I/O (write handle, then 3 read handles) |
 | `0x5e00–0x5eff` | used-sector map built by `fcreate`, 256 bytes, one bit per sector (see Allocation) |
 | `0x5f00–0x5fcf` | unused |
@@ -275,7 +283,7 @@ the rest is the allocatable area:
 |---|---|---|
 | `0/0` | boot sector | `BDIO_DISC_BOOTSECT` (`0x00`) |
 | `0/1`–`1/15` | catalog (31 sectors, 248 entries) | `BDIO_DISC_FCATFIRSTSECT`–`BDIO_DISC_FCATLASTSECT` (`0x01`–`0x1f`) |
-| `2/0`–`11/15` | BDOS.SYS range that `boot.basm` loads | `BDIO_DISC_BDOSFIRSTSECT`–`BDIO_DISC_BDOSLASTSECT` (`0x20`–`0xbf`) |
+| `2/0`–`11/15` | BDOS range: `boot.basm` loads only the part that `BDOS.SYS` uses (see Boot) | `BDIO_DISC_BDOSFIRSTSECT`–`BDIO_DISC_BDOSLASTSECT` (`0x20`–`0xbf`) |
 | `12/0`–`127/15` | allocatable: 1,856 sectors | `BDIO_DISC_ALLOCFIRSTSECT` (`0xc0`) up to the disc end `BDIO_DISC_SECTORS` (`0x0800`, exclusive) |
 
 The reserved sectors count as used whatever the catalog says: if `BOOTSECT.BIN`, `DISC.CAT` or `BDOS.SYS` was
@@ -998,6 +1006,8 @@ generated `.sectors` file is involved. `makedisc` only converts the boot loader 
 | `importtext DISC.bdd host.txt NAME.EXT` | add a host text file to an existing disc as the TextEd file `NAME.EXT` (line numbers 10, 20, 30 …). See "Host text files" |
 | `exporttext DISC.bdd NAME.EXT host.txt [--numbers]` | write the text of the TextEd file `NAME.EXT` to a host file, without line numbers; `--numbers` keeps the `<number> ` prefix of each record |
 
+**Warning:** `importsector` writes raw bytes and does not patch the boot sector. A larger `BDOS.SYS` written over the slot this way is cut short unless `bdos/boot.sector` is imported too. See Boot (D22).
+
 ### Disc manifest
 
 `src/disc.bddmanifest` lists the files of `os.bdd`, and it states the layout requirements of the system
@@ -1030,9 +1040,10 @@ NAME.EXT  SOURCE  ATTRIBS  [OPTIONS]
 
 The roles keep their hardware rules:
 
-- `role=boot` needs `at=0/0 max=1`, and a 128-byte file ending with the signature `BD 05 01 01`.
+- `role=boot` needs `at=0/0 max=1`, and a 128-byte file ending with the signature `BD 05 01 01`. If the file has `11 bf` at offset `0x3c`, `mkdisc` patches the boot entry's last-sector byte (offset `0x3d`) when it places `BDOS.SYS` (see `role=system`). Any other boot file is copied unchanged.
 - `role=catalog` needs source `-`, `at=0/1 max=31` (catalog v1).
 - `role=system` needs `at=2/0` and `max` up to 160 (the boot loader range). Its catalog length is `max`, and the file is zero-padded.
+  `mkdisc` sets the last sector in the boot entry from the unpadded size of this file: `0x20` + sectors − 1, where sectors = size / 128 rounded up. The patch happens only when the boot file has `11 bf` at offset `0x3c` (see Boot, D22).
 
 Files without `at=` follow back to back after the previous slot.
 

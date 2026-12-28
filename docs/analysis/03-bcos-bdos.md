@@ -15,7 +15,7 @@ Part of the [bc64-2 analysis](README.md). The machine underneath is [01-machine.
 
 **bdos 1.1** (`src/bdos/`, reference [05-bdos.md](../05-bdos.md)):
 
-- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (13.5 KB, `0x0f00–0x4528`), all B except the loader and
+- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (13.5 KB, `0x0f00–0x450d`), all B except the loader and
   the entry stub (D1, D13);
 - BFS: a flat catalog of 16-byte entries (8 per sector, at most 248 files), contiguous files of at most 255 sectors
   (32,640 B), attributes `SRWX`, no dates; a new file goes into the largest free gap (D12);
@@ -34,7 +34,7 @@ What users and the toolchain hit:
 | no load address in the catalog | every program runs at `0x6000`; no relocation | #42 |
 | 1 write handle | a tool that writes two files (a linker map, a listing) cannot | |
 | output goes only to the printer | no redirection to a file, no pager | |
-| `BDOS.SYS` has limited room before its buffers | about 5.8 KB free: little room for new kernel features | #45 |
+| `BDOS.SYS` has limited room before its buffers | about 5.9 KB free after #45 (D22): little room for new kernel features | #45 |
 | no rename | `cp` + `rm` | |
 | debug leftovers and no convention | noise in output | #46 |
 | bcOS prints cryptic `error XX` | users need the docs | |
@@ -140,9 +140,11 @@ Designed once (#39, #40, #42 together), as the old analysis recommended:
   and booting v1 discs are separate, smaller promises. A full v1 disc does not always fit a v2 layout in place, so the
   converter writes a **new image** (`ftool` on the host first, a utility on the machine later) and never converts in place.
   `ftool mkdisc` writes either (by manifest), so the release can ship both during the transition.
-- **Boot.** The boot loader is 128 of 128 bytes and loads a fixed sector range (`0x20`–`0xbf`). It cannot also parse a
-  catalog to find an exact length; the design needs a **bounded boot descriptor** (a few bytes at a fixed place: first
-  sector and count of `BDOS.SYS`) or a second-stage loader, and load ranges are validated against the memory map.
+- **Boot.** The boot loader is 128 of 128 bytes. It reads from sector `0x20` up to a last sector that `mkdisc` writes
+  into the boot sector (D22). A tight loader that reads the catalog length fits in the 124 usable bytes, but leaves no
+  room for anything more (validation, a second catalog format), and a disc stops booting after `rm -f bdos.sys`. So the
+  v2 design needs a **bounded boot descriptor** (a few bytes at a fixed place: first sector and count of `BDOS.SYS`) or
+  a second-stage loader, and load ranges are validated against the memory map.
 - **Linear sectors** in the boot loader and bdio (#40): only the floppy call converts to track/sector.
 - A **load address** places a linked image; it is not relocation, which stays a separate feature (as in the earlier
   decision on #42).
@@ -159,7 +161,7 @@ areas with the hard disc; directories only if the owner wants them.
 
 ### 5. Kernel diet and memory
 
-- #45: the boot loader reads `BDOS.SYS`'s real length instead of 160 sectors; `BDOS.SYS` gets smaller with the bc8186
+- #45 ✅ (D22): the boot loader reads `BDOS.SYS`'s real length instead of 160 sectors (`mkdisc` sets the last sector). The kernel diet took 27 bytes (13,865 → 13,838); `BDOS.SYS` gets smaller with the bc8186
   (frame-relative code is 0–2 bytes shorter per variable access).
 - On BC128, bdos moves into bank 7 and runs in slot 0 for each call; its buffers, descriptor tables and the command
   line move to a common area at the top of bank 3, and bdos keeps its own copies of the ~0.5 KB of bcOS routines it

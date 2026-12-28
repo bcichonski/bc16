@@ -34,8 +34,9 @@
 // Disc layout, as linear sectors (track * 16 + sector); positions compared
 //   as track << 8 | sector words.
 // Reserved, never allocated (whatever the catalog says): boot sector 0/0,
-//   catalog 0/1..1/15,
-// the BDOS range 2/0..11/15 that boot.basm loads (sectors 0x20..0xbf).
+//   catalog 0/1..1/15, and the whole BDOS range 2/0..11/15
+//   (sectors 0x20..0xbf). boot.basm loads only the part of that range
+//   that BDOS.SYS uses.
 // Allocatable area: 12/0..127/15 (linear 0xc0..0x7ff, 0x740 sectors).
 #define BDIO_DISC_BOOTSECT 0x00
 #define BDIO_DISC_FCATFIRSTSECT 0x01
@@ -146,6 +147,7 @@
 // word: free sectors of the allocatable area (computed by fcat_read,
 //   lowered by every written sector)
 #define BDIO_VAR_FCAT_TOTALFREE 0x0d8c
+// word: 0x0d90 is reserved and no longer written; the value is kept
 #define BDIO_VAR_FCAT_NEWENTRYADDR 0x0d90
 #define BDIO_VAR_PMEMBUF_LEN 0x0d92
 #define BDIO_VAR_FDESCTAB_WRITE 0x0d94

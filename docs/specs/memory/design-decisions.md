@@ -148,7 +148,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     (`6304761`), `bc64-v*` for the current machine. The zips are built by `scripts/make_release.py`
     and the owner publishes them; there is no `release/` folder, and a published release is never edited;
   - the version strings carry a date: `bc … v1.3.1 (240927)`, `bc81asmc … v1.3 (240914)`,
-    `bcOS 1.3.20261228`, boot loader `1.1.20240923`, CPU `version 1.2 (20240814)`;
+    `bcOS 1.3.20261228`, boot loader `1.1.20261228`, CPU `version 1.2 (20240814)`;
   - bump them when the behaviour changes;
   - the README keeps a roadmap and notes per generation.
 - **Trade-offs:** fixes are not backported; the legacy zips can't be rebuilt without the git history.
@@ -2002,7 +2002,8 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Rationale:** the hand-made binary catalog drifted from the builds (`CP.PRG` was truncated, so `cp` failed). The tool places files back to back and checks every limit before it writes anything.
 - **Usage:**
   - the manifest is `src/disc.bddmanifest`: one file per line, `NAME.EXT SOURCE ATTRIBS [OPTIONS]`, where the options are `role=boot|catalog|system` (the first three lines, in order), `at=T/S` (exact start) and `max=N` (a fixed slot of at most N sectors). The layout requirements of the system disc are stated there;
-  - `BDOS.SYS` covers the whole boot loader range, 160 sectors, zero after the bdos build;
+  - `BDOS.SYS` has a catalogued slot of 160 sectors, zero after the bdos build; the boot loader reads only up to
+    the last sector of the file, which `mkdisc` sets in the boot sector (D22);
   - all 248 catalog entries are numbered, as `format` does; at most 247 are used, so the catalog is never full;
   - all checks run before the output is written; a failed build writes no output file.
 - **Trade-offs:** a file that grows moves the files after it. Old discs copied before #37 number only entries 0–15, so a 17th file would overwrite `BOOTSECT.BIN`'s entry: re-make them (see `docs/05-bdos.md`).
@@ -2241,6 +2242,25 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
     delete may have moved. This is documented, not guarded, and no caller does it;
   - a catalog that already has a hole (from an older build) is not repaired. The delete still works on it, but only the files
     before the hole can be found.
+
+### D22. `mkdisc` sets the last sector that the boot loader reads, in the boot sector (#45)
+- **Purpose:** the boot loader reads `BDOS.SYS` by its real length, not the 160-sector slot, without loader code that finds the length and without a catalog read.
+- **Rationale:** `mkdisc` is the only step that has the final boot file and the kernel together, and it costs no loader bytes. The loader has 0 free bytes (124 usable), so a length read in the loader must be tightened to fit. Two such options fit, and they were rejected for the reasons below.
+- **Options compared** (measured for #45 on bc64 and bc64+, with every loader read counted; byte counts are of the 124 usable loader bytes):
+  - patch the last sector in `mkdisc` (chosen): built and booted on both profiles; loader code unchanged (124 bytes, 0 free), 109 reads (160 before); a larger `BDOS.SYS` written raw over the slot (116 sectors) does not boot; no existing test changes;
+  - count the sectors before the loader is assembled, with a generated header: built and assembled, not booted separately, because its bytes equal the chosen option's (124 bytes, 109 reads). Rejected: `boot.basm` no longer assembles from a clean clone, and 5 assembler tests and 1 layout test fail;
+  - read the length from the catalog entry: built and booted. The first version was 130 bytes, which does not fit; tightened, it is 124 bytes and fits, with 109 reads and one extra catalog sector. Rejected for a regression, not for lack of room: after `rm -f bdos.sys` the disc is left unbootable, because `rm` moves the last entry into row 2. A raw larger `BDOS.SYS` does not boot either, because the catalog keeps the old length;
+  - a length byte in the head of `BDOS.SYS`: built and booted, 114 bytes (10 free), 109 reads. Not tried with a raw replacement. Rejected: the byte sits in the compiler's entry head, so either `mkdisc` changes the kernel's bytes or both linkers learn a special case;
+  - read `__end` from the kernel's entry stub: built and booted, 122 bytes (2 free), 109 reads, and a larger `BDOS.SYS` written raw boots and reads 116 sectors. Rejected: the loader then depends on the operand bytes of one compiler-generated instruction, and #301 has already changed that encoding;
+  - an end marker: not built. Rejected on the sector count: a marker reads at least one sector too many. A zero byte is no marker either, because 12 of the 109 sectors start with `00` (one starts with `00 00`).
+- **Usage:**
+  - the last sector is `0x20` + (sectors of the file) − 1, where sectors = file size divided by 128, rounded up. A file that fills the slot gives `0xbf`;
+  - the value is the operand of `mov a, 0xbf` at offset `0x3c` of the boot sector (`bd_dend`, `0x0e3c`), so it is written at offset `0x3d`. `boot.basm` keeps `0xbf`, so `src/bdos/boot.sector` still reads the whole slot;
+  - `mkdisc` replaces the byte only when offset `0x3c` holds `11 bf`. Any other boot file that passes the checks is copied unchanged; rejecting it broke 92 of the 154 `ftool` tests, whose synthetic boot sectors are valid input;
+  - the planned entry carries the patched bytes, and the input file is never modified;
+  - three guards against drift: an `.assert` in `boot.basm` fixes the address of the instruction, a unit test assembles the real `boot.basm` through `mkdisc`, and the e2e test counts the reads on the built disc;
+  - someone who writes a new `BDOS.SYS` over the slot with `ftool importsector` must also import `bdos/boot.sector`, or rebuild the disc with `mkdisc`.
+- **Trade-offs:** the catalog still shows the 160-sector slot for `BDOS.SYS` (D8), so `ls -a` does not show the real length. The kernel must end below `0x5c00`; it ends at `0x450e`, which leaves 5,874 bytes. The kernel diet of #45 removed 27 bytes (13,865 → 13,838): the unused write to `0x0d90` in `bdio_new_fcat` (nothing reads it), an unused local, a needless copy and a result that is overwritten. The define `BDIO_VAR_FCAT_NEWENTRYADDR` stays, and `0x0d90` is reserved.
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).
