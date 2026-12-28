@@ -9,7 +9,7 @@ import e2e_harness as h
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BC64_PY = os.path.join(SRC, "bc64.py")
-ROM = os.path.join(SRC, "bc81asmc", "bcOS", "bcos_v1_2_0.b81")
+ROM = os.path.join(SRC, "bc81asmc", "bcOS", "bcos_v1_3_0.b81")
 LAUNCH = ("import sys; sys.path.insert(0, %r); import bc64_toolchain; sys.argv = ['cmd'] + sys.argv[1:]; "
           "sys.exit(bc64_toolchain.%s())")
 

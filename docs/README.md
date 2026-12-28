@@ -8,7 +8,7 @@ software stack, all in this repository. The pages below describe the current `ma
 | [01-emulator.md](01-emulator.md) | the Python emulator, the bc8186 and bc8183 CPUs (registers, flags, stack frames) and the emulated devices: keyboard, printer, tape recorder, clock, random generator, floppy drives |
 | [02-assembler.md](02-assembler.md) | `bc81asmc`: assembly syntax, directives, full instruction set with encodings, `.btap` output |
 | [03-compiler.md](03-compiler.md) | `bc`: the B language (types, operators, statements, functions), preprocessor, code generation model, libraries |
-| [04-bcos.md](04-bcos.md) | bcOS 1.2 ROM monitor: boot, command line, tape format, `os_metacall` system call table |
+| [04-bcos.md](04-bcos.md) | bcOS 1.3 ROM monitor: boot, command line, tape format, `os_metacall` system call table |
 | [05-bdos.md](05-bdos.md) | bdos 1.1: boot loader, memory map, BFS disk format, bdio API, shell, disc utilities, building `os.bdd` |
 | [06-bcc64.md](06-bcc64.md) | the BC64 toolchain written in B (`src/bcc64/`): the shared modules RDR, PRE and BOFW, BASM, BLINK and the compiler passes BCC, BCC2 and BCC3 |
 | [07-toolchain-design.md](07-toolchain-design.md) | why the toolchain on the BC64 is built as it is: discs, memory and speed budgets, `.TOK` and `.IR`, mixing B and assembly, the object format, the linker algorithm, programs bigger than memory |
@@ -39,6 +39,6 @@ Quick start (needs Python >= 3.10; in a venv run `pip install -e .` once from th
 `os.bdd` are build outputs: build first (`./buildos && ./buildtools && ./buildapps && ./makedisc`) or use the bc64 Release zip:
 
 ```bash
-bc64 bc81asmc/bcOS/bcos_v1_2_0.b81              # at the "Disk A name:" prompt enter: os.bdd
-python bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81    # the same without installing the commands (needs parsy)
+bc64 bc81asmc/bcOS/bcos_v1_3_0.b81              # at the "Disk A name:" prompt enter: os.bdd
+python bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81    # the same without installing the commands (needs parsy)
 ```

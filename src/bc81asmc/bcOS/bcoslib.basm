@@ -45,7 +45,7 @@
 ;
 ; data
 ;
-data_os:          .db 'bcOS 1.2', 0x0a, 0x0d, 0x00
+data_os:          .db 'bcOS 1.3', 0x0a, 0x0d, 0x00
 data_free:        .db 'free ', 0x00
 data_from:        .db ' from ', 0x00
 data_to:          .db ' to ', 0x00

@@ -148,7 +148,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     (`6304761`), `bc64-v*` for the current machine. The zips are built by `scripts/make_release.py`
     and the owner publishes them; there is no `release/` folder, and a published release is never edited;
   - the version strings carry a date: `bc … v1.3.1 (240927)`, `bc81asmc … v1.3 (240914)`,
-    `bcOS 1.2.20241102`, boot loader `1.1.20240923`, CPU `version 1.2 (20240814)`;
+    `bcOS 1.3.20261228`, boot loader `1.1.20240923`, CPU `version 1.2 (20240814)`;
   - bump them when the behaviour changes;
   - the README keeps a roadmap and notes per generation.
 - **Trade-offs:** fixes are not backported; the legacy zips can't be rebuilt without the git history.
@@ -239,7 +239,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ### G18. The bcOS ROM is linked from an `.org` main object and relocatable modules (#252)
 - **Purpose:** keep every bcOS source small enough for a TextEd file (255 sectors, aim 200; D16), so the ROM sources can go to
-  a source disc, while the ROM `bcos_v1_2_0.b81` stays byte-identical.
+  a source disc, while the ROM `bcos_v1_3_0.b81` stays byte-identical.
 - **Rationale:** the owner chose `.o` modules for bcOS (#252 A5) over pasted parts. `bcos.basm` is the main source: an absolute
   `.org 0x0000` file holding the contract (`os_start`, `os_metacall`, `os_metatab`, `os_bdiocall_slot`, `os_vartab`, the
   `.def bdos_bootaddr` and the contract `.assert`s), and it names the modules by `#link`. The modules are relocatable and keep
@@ -252,7 +252,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     file is `.global` in its own file and `.extern` in the user; the contract labels of `bcos.basm` are `.global` so the map
     and the link-time asserts see them;
   - **build:** `./buildos` runs `python3 bcos_rom.py` (`src/bcos_rom.py`, the one ROM helper for the build and the tests):
-    `bc81asmc --obj` for every source, then `blink.py --rom bcos --out bcos_v1_2_0.b81 --map bcos.map --assert-file bcos.basm`
+    `bc81asmc --obj` for every source, then `blink.py --rom bcos --out bcos_v1_3_0.b81 --map bcos.map --assert-file bcos.basm`
     (ROM link mode: no `RUNTIME`, no dead-code elimination, the image from the main object's `.org` section, then every module
     section in module order; host only, BLINK has no ROM mode, #252 D-13);
   - **contract checks:** the asserts that name only `bcos.basm`'s labels are checked by `--obj` already; one that names a
@@ -1831,7 +1831,7 @@ saved only 29 byte comparisons on `ls` (813 → 784), added 19 code bytes and co
 overall. PRE stores names as written. See the [final measurements](../../06-bcc64.md#pre-lookup-measurements-249).
 
 ### O1. The ROM stays minimal; features go to libraries or bdos
-- **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
+- **Purpose:** keep bcOS under its fixed ceiling (it ends (exclusive) at `0x0d3e`, last byte `0x0d3d`, and bdos
   variables start at `0x0d80`).
 - **Rationale:** the ROM can't be updated by programs, and its size directly limits RAM
   for bdos and apps.
@@ -1891,6 +1891,18 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   `var_promptbuf` with `nextword` + `parsehex*`, and are listed in `data_help`, `bcos.md`
   and `docs/04-bcos.md`.
 - **Trade-offs:** cryptic for users; no decimal input; a 32-character line limit.
+
+### O6. A program reads the bcOS version from slot 0x34, and reads the slot before it calls (#35)
+- **Purpose:** a program or bdos can tell that the ROM is too old for it, and stop with a clear message.
+- **Rationale:** an empty slot holds `0x0000`, and `os_call` jumps to whatever the table holds. Calling an empty slot on an old ROM
+  jumps to the reset entry, which boots again, so the caller must look first.
+- **Usage:**
+  - `os_version` (`0x34`) returns the version in `csci`: major in `cs`, minor in `ci`. As a word it is major × 256 + minor, so an
+    unsigned compare orders versions;
+  - a caller that may meet an older ROM reads the word at `0x0074` first and calls the slot only when it is not `0x0000`;
+  - a version bump changes the banner, the header, the ROM file name and `os_version` together (extends G9 and G12).
+- **Trade-offs:** discs built with a bdos that needs the new version do not boot on the ROM of an older release. Old discs still
+  boot on the new ROM. Slots `0x35`–`0x36` stay free.
 
 ---
 
@@ -2235,7 +2247,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Rationale:** compiler output churned every PR that touched the compiler, and the ignore list had drifted from what was tracked (37 tracked-but-ignored files).
 - **Usage:**
   - a `.basm` with a `.b` of the same name in the same folder is a build output; ignored, never committed;
-  - ignored: `.genb`, `.btap`, `.lst`, `.map` (the assembler listing and symbol map, #9), `.sector(s)`, `.b81`, `.bdd`, including the ROM `bcos_v1_2_0.b81` and `src/os.bdd`. Committed exceptions: `bdos/testb.sectors` (the only tracked binary), hand-written `.basm` (`bcos.basm`, `boot.basm`, `examples/*.basm`);
+  - ignored: `.genb`, `.btap`, `.lst`, `.map` (the assembler listing and symbol map, #9), `.sector(s)`, `.b81`, `.bdd`, including the ROM `bcos_v1_3_0.b81` and `src/os.bdd`. Committed exceptions: `bdos/testb.sectors` (the only tracked binary), hand-written `.basm` (`bcos.basm`, `boot.basm`, `examples/*.basm`);
   - every `.basm` written by `bc` starts with `; generated by bc from <name>.b - do not edit`;
   - CI guards it: `git ls-files -i -c --exclude-standard` must print nothing, no tracked `X.basm` may sit beside a tracked `X.b`, and the e2e job runs `run_tests.py --group e2e` (which builds) and fails if `git status` is not clean afterwards; nothing is restored;
   - `run_tests.py` (all and e2e) builds `buildos`, `buildtools`, `buildapps`, `makedisc` first; `--no-build` skips it, `--group unit` never builds; every e2e test boots a temp copy of the fresh `os.bdd`; the real-ROM tests are in `test_e2e_rom.py`;

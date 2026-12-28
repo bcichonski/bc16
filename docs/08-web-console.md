@@ -377,7 +377,7 @@ the repo settings is the owner's step, as publishing releases is.
 ┌─ BC64 · web console ─────────────────────────────────── bc64-v0.2 · a1b2c3d · [?] ┐
 │ ⏻ Reset   ⏸ Pause        ● waiting for input                     210k instr/s      │
 ├────────────────────────────────────────────────────────────────────────────────────┤
-│ bcOS 1.2                                                                           │
+│ bcOS 1.3                                                                           │
 │ booting from FDD...                                                                │
 │ bDOS 1.1 shell                                                                     │
 │ 9FF5 bytes free                                                                    │

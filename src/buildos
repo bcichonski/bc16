@@ -20,7 +20,7 @@ check_exit_code()
     fi
 }
 
-# the ROM (G18): bcos.basm and its #link modules -> bc81asmc --obj -> blink.py --rom (bcos_v1_2_0.b81, bcos.map,
+# the ROM (G18): bcos.basm and its #link modules -> bc81asmc --obj -> blink.py --rom (bcos_v1_3_0.b81, bcos.map,
 # the .asserts of bcos.basm checked at link); bcos.lst lists the joined flat text, whose bytes must equal the ROM
 echo building bcos...
 $PY ./bcos_rom.py

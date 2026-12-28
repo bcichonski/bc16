@@ -1,8 +1,11 @@
 """End-to-end bdos shell scenarios on the headless emulator (built os.bdd, temp copy only)."""
 import os
+import re
 import tempfile
 import unittest
+from pathlib import Path
 
+import bcos_rom
 import e2e_harness as h
 
 # ~10x the measured need (about 2M instructions for a handful of commands).
@@ -17,6 +20,43 @@ def run(scenario, inspect=None):
     """Run the scenario script on a temp copy of the built os.bdd; return the printer bytes."""
     return h.run_session(scenario, h.golden_path(scenario, "in"), disks={"a": h.OS_DISK},
                          max_instructions=LIMIT, inspect=inspect)
+
+
+class BdosRomVersionTests(unittest.TestCase):
+    VERSION_SLOT = 0x000c + 2 * 0x34
+
+    def check_rejected(self, rom):
+        out = h.run_session(self.id(), os.devnull, rom=rom,
+                            disks={"a": h.OS_DISK}, max_instructions=1000000)
+        self.assertEqual(out.count(b"booting from FDD"), 1)
+        self.assertIn(b"\n\rbDOS needs bcOS 1.3 or newer, this ROM is older\n",
+                      out)
+        self.assertNotIn(b"bDOS 1.1 shell", out)
+        self.assertNotIn(b"A>", out)
+
+    def test_empty_version_slot_does_not_reboot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rom = Path(tmp, "empty.b81")
+            image = bytearray(h.read_bytes(h.ROM))
+            slot = self.VERSION_SLOT
+            image[slot:slot + 2] = bytes(2)
+            rom.write_bytes(image)
+            self.check_rejected(rom)
+
+    def test_version_call_reports_1_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bcos_rom.copy_sources(tmp)
+            source = Path(tmp, "bcosmon.basm")
+            edited, count = re.subn(
+                rb"(os_version:\s+mov cs, )0x\w+(\s+mov ci, )0x\w+",
+                rb"\g<1>0x01\g<2>0x02", source.read_bytes())
+            self.assertEqual(count, 1)
+            source.write_bytes(edited)
+            build = bcos_rom.build(tmp)
+            self.assertTrue(build.ok, build.text)
+            slot = self.VERSION_SLOT
+            self.assertNotEqual(build.image[slot:slot + 2], bytes(2))
+            self.check_rejected(Path(tmp, bcos_rom.ROM_NAME))
 
 
 class BdosShellTests(unittest.TestCase):

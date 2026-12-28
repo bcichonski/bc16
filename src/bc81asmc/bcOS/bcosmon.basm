@@ -10,6 +10,7 @@
                    .global os_prompt
                    .global os_parse
                    .global os_end
+                   .global os_version
                    .global var_param16
                    .global var_user_mem
                    .global var_top_mem
@@ -266,6 +267,14 @@ os_goto_parse: xor a
 ; #30: OS_END
 os_end:        mov a, 0xff
                cal :fatal
+;
+;=============
+; #34: OS_VERSION() - return the ROM version
+; IN:  none
+; OUT: cs - major, ci - minor, a and dsdi preserved
+os_version:    mov cs, 0x01
+               mov ci, 0x03
+               ret
 ;
 ; os variables
 ;

@@ -19,7 +19,7 @@ from bc64.bc64_machine import DEFAULT_MACHINE
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BC64_PY = os.path.join(SRC, "bc64.py")
-ROM = os.path.join(SRC, "bc81asmc", "bcOS", "bcos_v1_2_0.b81")
+ROM = os.path.join(SRC, "bc81asmc", "bcOS", "bcos_v1_3_0.b81")
 OS_DISK = os.path.join(SRC, "os.bdd")
 MANIFEST = os.path.join(SRC, "disc.bddmanifest")
 UTILS_DISK = os.path.join(SRC, "utils.bdd")

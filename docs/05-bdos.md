@@ -80,7 +80,7 @@ one `.sect F_name` with `.global F_name`. A program gets them through `#link NAM
 | `stdmema.basm` | `mhead`, `mseeknode`, `mstackptr` | `mhead`: `stdmem.h`; the two helpers: `stdmem.b` |
 | `bdosha.basm` | `bdio_call` (the program-side wrapper; loads `BCOSMETA_BDOSCALLNO`) | `bdosh.h` |
 | `bdioa.basm` | `bdio_getstate` (loads `FDD_PORT`), `bdio_rngbyte` (loads `BDIO_RNG_PORT`), `bdio_get_procstackhead`, `bdio_get_sysstackhead`, `bdio_fddout` (writes a byte to `FDD_PORT`), `bdio_run` (calls a program address), `bdio_install` (writes the slot `0x37`; the `bdio_call` entry stub is in the same section) | `bdio.b` |
-| `bdosa.basm` | `eject`, `bdos_halt` (`kil`) | `bdos.b` |
+| `bdosa.basm` | `eject`, `bdos_romver` (`os_version` through `os_metacall`, function `0x34`), `bdos_halt` (`kil`) | `bdos.b` |
 | `basma.basm` | `basm_scan`, `basm_strip` (`src/bcc64`, BASM) | `basm.h` |
 | `basm2a.basm` | `basm2_look` (`src/bcc64`, BASM2) | `basm2.h` |
 | `prea.basm` | `pre_bucket`, `pre_find`, `pre_same` (`src/bcc64`, PRE for BCC and BASM, #249) | `pre.h` |
@@ -141,21 +141,24 @@ the assembler takes no char immediates.
    then jumps to `0x0f00`. On error it prints `err.` and halts. The boot sector ends with
    the disc signature `BD 05 01 01`.
 3. bdos start-up:
-   1. `bdio_install()` writes the address of the `bdio_call` stub into bcOS `os_metatab[0x37]` (`0x007a`), so programs
+   1. **ROM check** (first, before `bdio_install()`): bdos reads the word at `0x0074` (slot `0x34`). `0x0000` means a ROM without the version
+      call (bcOS 1.2): it is refused and the slot is not called. Otherwise bdos calls `os_version`; a version below 1.3 (`0x0103`) prints
+      `bDOS needs bcOS 1.3 or newer, this ROM is older` on a new line and halts the CPU (`kil`). Nothing else runs then;
+   2. `bdio_install()` writes the address of the `bdio_call` stub into bcOS `os_metatab[0x37]` (`0x007a`), so programs
       can call bdio through `os_metacall`, and `bdio_fatal` into `os_metatab[0x14]` (`0x0034`, D19);
-   2. prints `bDOS 1.1 shell`, `<free> bytes free`, `reading disc...`;
-   3. selects drive A and reads its catalog.
+   3. prints `bDOS 1.1 shell`, `<free> bytes free`, `reading disc...`;
+   4. selects drive A and reads its catalog.
 
 ## Memory map (BC64, bdos 1.1)
 
 | Address | Contents |
 |---|---|
-| `0x0000–0x0d39` | bcOS 1.2 |
+| `0x0000–0x0d3d` | bcOS 1.3 |
 | `0x0d80–0x0dd1` | bdio variables: last error, active drive, catalog scan state, free entry/track/sector (`0x0d84`–`0x0d86`), disc-full flag (`0x0d87`), gap end (`0x0d8a`, word), free sectors for `ls` (`0x0d8c`, word), `PMEMBUF_LEN` (`0x0d92`), file descriptor tables (write `0x0d94`, read `0x0da4`), fatal-escape state (stack pointer `0x0dcc`, stack head `0x0dce`, original bcOS slot `0x14` `0x0dd0`, D19) |
 | `0x0dd2–0x0dfe` | shell command-line buffer (45 bytes). **Programs read their arguments from here** |
 | `0x0e00–0x0e7f` | temporary sector buffer (the boot sector is loaded here at boot) |
 | `0x0e80–0x0eff` | catalog scan sector buffer |
-| `0x0f00–0x5b4c` | `BDOS.SYS`: shell + bdio code (`0x4c4d` bytes), followed by its B variable stack |
+| `0x0f00–0x4528` | `BDOS.SYS`: shell + bdio code (`0x3629` bytes; the end is `0x4529` in `bdos.map`), followed by its B variable stack |
 | `0x5c00–0x5dff` | per-handle 128-byte buffers for buffered I/O (write handle, then 3 read handles) |
 | `0x5e00–0x5eff` | used-sector map built by `fcreate`, 256 bytes, one bit per sector (see Allocation) |
 | `0x5f00–0x5fcf` | unused |
@@ -976,7 +979,7 @@ with `./bcc` (the flat build, for example `./bcc bdos/debug`).
 
 A single disc program is built with `./bcl bdos/ls` (it needs the objects `./buildos` makes: `runtime.o` and the library objects). The
 console command `bcc bdos/ls` (after `pip install -e .`) is the flat build, not what goes on the disc. The emulator starts with
-`bc64 bc81asmc/bcOS/bcos_v1_2_0.b81`.
+`bc64 bc81asmc/bcOS/bcos_v1_3_0.b81`.
 
 How a program gets on a disc: `./bcl` writes `bdos/NAME.prg` (blink's raw image loaded at `#code`, no header) and the manifest line names
 it (`LS.PRG  bdos/ls.prg  SRX`); `BDOS.SYS` is `bdos/bdos.prg`, and `BASM.PRG`/`BASM2.PRG` are `build/asm/basm.prg`/`basm2.prg`. No

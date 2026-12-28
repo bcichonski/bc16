@@ -1,5 +1,5 @@
-bcOS 1.2
-free F2C6 from 0D38 to FFFE
+bcOS 1.3
+free F2C1 from 0D3D to FFFE
 type h for help
 > z
 

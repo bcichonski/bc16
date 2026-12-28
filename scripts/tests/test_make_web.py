@@ -177,7 +177,7 @@ class ManifestTests(MakeWebCase):
         self.assertRegex(manifest["commit"], r"^[0-9a-f]{40}$")
         self.assertRegex(manifest["build_date"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertRegex(manifest["rom"]["version"], r"^\d+\.\d+\.\d+$")
-        self.assertEqual(manifest["rom"]["version"], "1.2.0")
+        self.assertEqual(manifest["rom"]["version"], "1.3.0")
         self.assertTrue(os.path.isfile(os.path.join(self.out, *manifest["rom"]["path"].split("/"))))
 
     def test_default_build_date_and_commit_are_well_formed(self):

@@ -1,4 +1,4 @@
-; bc16 Operation System version 1.2.20241102
+; bc16 Operation System version 1.3.20261228
 ;
                    .org 0x0000
                    .def bdos_bootaddr, 0x0e00
@@ -23,8 +23,8 @@ os_metatab:      .db :print_newline, :print_space, :printstr, :printhex4
                  .db :exec_dump, :exec_write, :exec_xwrite, :exec_save
                  .db :exec_load, :exec_run, :exec_exe, :os_boot
                  .db :os_init, :os_hello_nxt, :os_prompt, :os_parse, :os_end
-                 .db :mfill, :mem_xcpy, :strncpy, 0x00, 0x00, 0x00, 0x00, 0x00 
-                 .db 0x00
+                 .db :mfill, :mem_xcpy, :strncpy, :os_version
+                 .db 0x00, 0x00, 0x00, 0x00
 os_bdiocall_slot: .db 0x00, 0x00
 ;                     ^^^^^^^^^^
 ; slot 0x37: injected by bdos for address of its bdos_call
@@ -94,6 +94,7 @@ os_vartab:       .db :var_param16, 0x00, 0x00, :var_user_mem, :var_top_mem
                    .extern mfill
                    .extern mem_xcpy
                    .extern strncpy
+                   .extern os_version
                    .extern var_param16
                    .extern var_user_mem
                    .extern var_top_mem
