@@ -402,12 +402,19 @@ exec_l_preamb: mov dsdi, :var_promptbuf
                mov a, #dsdi
                sub 0x05
                jmr nz, :exec_l_error
+; Always consume the saved address so both forms of l read the same length.
+               inc dsdi
+               cal :peek16
                inc dsdi
                psh ds
                psh di
+               psh cs
+               psh ci
                mov dsdi, :var_param16
                cal :peek16
-               inc dsdi
+; dsdi holds the saved address, csci the optional destination.
+               pop di
+               pop ds
                mov a, cs
                or ci
                jmr nz, :exec_l_addrset
@@ -415,12 +422,8 @@ exec_l_preamb: mov dsdi, :var_promptbuf
 exec_l_error:  mov dsdi, :data_load_prbad1
                cal :printstr
 exec_load_end: ret
-exec_l_addrget:pop di
-               pop ds
-               cal :peek16
-               inc dsdi
-               psh ds
-               psh di
+exec_l_addrget:mov cs, ds
+               mov ci, di
 exec_l_addrset:psh cs
                psh ci
                mov dsdi, :data_load_prinf1
@@ -433,8 +436,8 @@ exec_l_addrset:psh cs
                psh cs
                psh ci
                cal :peek16
-               inc dsdi
-               inc dsdi
+; Skip the low byte of the length and the zero before the file name.
+               add dsdi, 0x0002
                psh ds
                psh di
                psh cs

@@ -85,7 +85,8 @@ FF 00 FF 00   BC 05   addr-hi addr-lo   len-hi len-lo   00   file name (13 bytes
 
 `l` checks the preamble (`load error bad preamble`) and the data (`load error bad data`).
 A tape that ends early stops the load with one of these errors instead of crashing the emulator.
-`l <addr>` (with an address) reads the saved address as the length: bcOS bug #239.
+`l` uses the saved address. A nonzero `addr` overrides only the destination. Both forms
+read the length and file name from the same header fields.
 The assembler's `.btap` output has the same format, so assembled programs can be loaded
 with `l`.
 
