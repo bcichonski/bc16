@@ -31,7 +31,9 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
 - `basmi.b` and `basmi.h`: the `.BAI` format, the only code the two passes share. Its `BAI_*` defines are the record kinds and
   the form ids of `bc818x_isa.FORMS`.
 - `basmtab.b` (pass 1) and `basm2tab.b` (pass 2): the generated tables of the promoted bc8186 forms (#300, C32), pasted
-  by `basm.b` and `basm2.b`. Do not edit them: `src/basmtab.py` writes them from `bc818x_isa.py` (`PROMOTED_FORM_KEYS`).
+  by `basm.b` and `basm2.b`. They cover short frame loads and stores, `mov xsxi, pp` and the block forms
+  `cpl esei`, `cpr esei`, `fil esei` (#302, G24). The block mnemonics have no hand-table group. Pass 1 must
+  skip the hand table for them. Do not edit the generated parts: `src/basmtab.py` writes them from `bc818x_isa.py` (`PROMOTED_FORM_KEYS`).
   Regenerate from `src/` with `python3 basmtab.py`; `python3 basmtab.py --check` must exit 0 (`src/tests/test_basmtab.py`).
 - Each program's memory map is in its header as `#define`s. Keep the header comment and the addresses together, and the code
   must end below `#heap 0xe000`.
@@ -76,8 +78,8 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   `src/bc/code_size.csv`).
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
   Measure before adding.
-- **BASM.PRG has 6,625 bytes of room and BASM2.PRG has 10,057** (#301, linked sizes 26,015 and 22,583).
-  BCC3.PRG uses 18,657 of its 30,640-byte budget. See `docs/06-bcc64.md`, "Linked images and room".
+- **BASM.PRG has 6,587 bytes of room and BASM2.PRG has 10,062** (#302, linked sizes 26,053 and 22,578).
+  BCC3.PRG uses 18,616 of its 30,640-byte budget. See `docs/06-bcc64.md`, "Linked images and room".
   Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
 - `blink.b` and `blink.h`: BLINK.PRG (#105, C19). Includes only the bdos libraries (no RDR, PRE or BOFW). `src/blink.py` is its spec. The memory map
   is in `blink.h`; the code must end below `#heap 0xb400`. A change must be measured with `scripts/code_size.py` (row `bcc64/blink`).

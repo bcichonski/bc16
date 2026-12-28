@@ -75,7 +75,7 @@ Use `--machine bc64` for bc64 release binaries. Both profiles execute the bc8183
 With current discs, `bc64` stops at the first bc8186 instruction in `BDOS.SYS` (stderr diagnostic, exit 0, `bc64.dmp`).
 
 The two profiles differ only in the CPU. The bc8186 has the registers and frame instructions of experiment A
-(#215, [The bc8186 additions](#the-bc8186-additions-215)). A
+(#215, [The bc8186 additions](#the-bc8186-additions-215)) and [block copy and fill](#block-copy-and-fill-302). A
 program that runs on `bc64` runs on `bc64+` with byte-identical output and memory. `--machine` does not change I/O:
 it is not a headless option, so `python3 bc64.py ROM --machine bc64+` on a terminal is the console. What each
 CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [The bc8183 CPU](#feature-sets-and-the-guard).
@@ -137,7 +137,7 @@ CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [The b
 
 | Code | Meaning |
 |---|---|
-| 0 | the CPU halted (`KIL`, a stack access outside memory, a memory access refused by the bus (an address outside memory or a non-byte value), an unknown `EXT` sub-opcode, an unknown 16-bit ALU code, a form the machine's CPU lacks, a bc8186 register or pair on a bc8183, or a bc8186 frame instruction with a bad operand byte; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
+| 0 | the CPU halted (`KIL`, a stack access outside memory, a memory access refused by the bus (an address outside memory or a non-byte value), an unknown `EXT` sub-opcode, an unknown 16-bit ALU code, a form the machine's CPU lacks, a bc8186 register or pair on a bc8183, or a bc8186 frame or block instruction with a bad operand byte; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
 | 1 | an exception in the emulator (the CPU prints the address and stack, Python the traceback) |
 | 2 | usage error (argparse message, e.g. `--max-instructions 0` or an unknown `--machine` name) |
 | 3 | `--max-instructions` reached without a halt (message on stderr, no dump) |
@@ -338,7 +338,7 @@ When a fix lands, the test reports an unexpected success: remove its decorator t
 - The bus (`MemBus`, `src/bc64/bc64_mem.py`) never wraps or masks. A read or write at an address outside
   `0 … size-1` (a negative address included), or a write of a value outside `0x00–0xff`, raises `MemoryAccessError`
   (attributes `kind`, `addr`, `value`), and the address is reported when both are bad. The CPU's own wraps (PC,
-  register pairs, frame forms, the DMA above) are unchanged.
+  register pairs, frame and block forms, the DMA above) are unchanged.
 - A refused access inside an instruction is a memory stop (#63, [E20](specs/memory/design-decisions.md)): one line on
   stderr, `MEM at XXXX: <message>, CPU stopped`, where `XXXX` is the PC at the fault (not rewound). The exit code is 0
   and `bc64.dmp` is written. Partial effects of that instruction are not undone: on the 64 KB machine `psh pc` with
@@ -367,12 +367,12 @@ stopped`), the PC stays on the instruction, then the machine halts with exit 0 a
 ### Feature sets and the guard
 
 Every form of `FORMS` in `src/bc818x_isa.py` carries the CPU that has it (`cpu`). The 67 bc8183 forms keep their
-indexes; the frame forms of #215 come after them, tagged `bc8186`.
+indexes; the frame forms of #215 and the block forms of #302 follow, both tagged `bc8186`.
 `bc8186` is a superset of `bc8183`: a CPU of a given name runs the forms tagged with its own name and the names
 below it.
 
 The CPU of a profile is built with the forms it lacks computed once. When it lacks none (the bc8186 CPU, which has every form),
-decode is unchanged and costs nothing extra. When it lacks some (the bc8183 CPU lacks the frame forms), an instruction whose first byte can start one of
+decode is unchanged and costs nothing extra. When it lacks some (the bc8183 CPU lacks the frame and block forms), an instruction whose first byte can start one of
 them is checked before it runs. On a match the CPU does not execute it: one line on stderr and in the trace,
 `<syntax> at XXXX is a bc8186 instruction; bc8183 CPU stopped`, then the machine halts with exit 0 and `bc64.dmp`,
 as with the unknown `EXT` sub-opcode. The `bc64` profile runs the bc8183 CPU, so this is how a bc8186 form stops there.
@@ -395,8 +395,8 @@ The assembler checks the same tags, see [02-assembler.md](02-assembler.md#usage)
 
 ### The bc8186 additions (#215)
 
-CPU version 1.4 (20261221). This is experiment A of the bc64-2 analysis ([analysis/01-machine.md](analysis/01-machine.md#frame-instructions)):
-the frame pointer and the frame instructions. Nothing of it is in the ROM, `BDOS.SYS` or any shipped program.
+CPU version 1.6 (20261228). Since #301, compiled B programs including `BDOS.SYS` use the frame pointer
+and frame instructions from [experiment A](analysis/01-machine.md#frame-instructions). The ROM and boot loader stay bc8183 code.
 
 - **Registers** (M13): `ei` = `2`, `xi` = `3`, `es` = `6`, `xs` = `7`. Pairs, encoded by the segment register's
   number: `esei` = `6` (general purpose) and `xsxi` = `7` (the frame pointer). Number `0` stays reserved, `A` and
@@ -425,6 +425,32 @@ at 64 K. A word moves big-endian (G6). The encodings are in [02-assembler.md](02
 - **A bc8183** stops on `E3`-`E6` with the message above (`<syntax> at XXXX is a bc8186 instruction; bc8183 CPU
   stopped`) and on a bc8186 register or pair. The frame instructions run off the `jrx` path, so a bc8183 program is
   not slower.
+
+### Block copy and fill (#302)
+
+On the bc8186, `esei` holds the number of bytes left. Each execution with a nonzero count transfers one byte
+and reduces the count by one. Addresses wrap modulo 64 K. All flags and `a` stay unchanged.
+
+| Instruction | Bytes | Transfer and pointer updates |
+|---|---|---|
+| `cpl esei` | `E8 60` | Copy from `csci` to `dsdi`, then increment both pointers. |
+| `cpr esei` | `E9 60` | Copy the last remaining byte, at offset `esei - 1` from both bases. Keep `csci` and `dsdi` fixed. |
+| `fil esei` | `EA 60` | Write `a` at `dsdi`, then increment `dsdi`. |
+
+PC stays on the instruction while bytes remain. The CPU fetches it again each time, so overwriting the
+instruction changes the next fetch. The last transfer advances PC by two. An initial count of zero takes
+one execution and only advances PC. A positive count of *n* takes exactly *n* guest instructions.
+
+An instruction limit or web slice can end between bytes. Another `Bc64.run` on the same machine or the
+next `WebMachine.step` continues with the remaining count and pointers. The CLI exits with code 3 at
+`--max-instructions`. The CPU updates the pairs only after a successful write, so a bus refusal stops
+with the pairs still describing the failed byte and the work left.
+
+The bc8186 accepts only operand byte `60`. For example, `E8 20` stops with
+`EXT at XXXX: block sub-opcode 0x8 does not accept the operand byte 20, CPU stopped`.
+On `bc64` the bc8183 stops before executing any of the three valid forms, for example
+`cpl esei at XXXX is a bc8186 instruction; bc8183 CPU stopped`. Both stops leave PC on the
+instruction and the CLI writes `bc64.dmp` and exits with code 0.
 
 ### 8-bit ALU encoding
 
@@ -779,17 +805,21 @@ count and of the `A>` prompt in the link session was added after the recorded ru
 (2026-12-28, CPython 3.14.4). The three compile passes and the link exclude a matching boot-and-exit
 session. BLINK produced the host's BDOS.SYS bytes and sector count.
 
-| Workload | #299 bc64 | #301 bc64+ | Δ instructions | Δ % |
+**Block copy and fill (#302).** The #302 column gives guest instructions on the freshly built `bc64+` working
+tree based on `9f516f1` (2026-12-28, CPython 3.14.4). The same script and session subtraction apply.
+Boot to `A>` copies no blocks, so its count stays unchanged. The last column isolates the change since #301.
+
+| Workload | #299 bc64 | #301 bc64+ | #302 bc64+ | Δ vs #301 |
 |---|---:|---:|---:|---:|
-| Boot to `A>` | 52,742 | 24,349 | -28,393 | -53.83 % |
-| `texted.b` compile, BCC | 247,721,574 | 92,627,816 | -155,093,758 | -62.61 % |
-| `texted.b` compile, BCC2 | 43,615,176 | 19,808,311 | -23,806,865 | -54.58 % |
-| `texted.b` compile, BCC3 | 77,529,000 | 23,035,275 | -54,493,725 | -70.29 % |
-| `texted.b` compile, total | 368,865,750 | 135,471,402 | -233,394,348 | -63.27 % |
-| `BDOS.SYS` link with BLINK | 42,028,346 | 12,102,977 | -29,925,369 | -71.20 % |
+| Boot to `A>` | 52,742 | 24,349 | 24,349 | 0.00 % |
+| `texted.b` compile, BCC | 247,721,574 | 92,627,816 | 89,103,435 | -3.80 % |
+| `texted.b` compile, BCC2 | 43,615,176 | 19,808,311 | 19,147,480 | -3.34 % |
+| `texted.b` compile, BCC3 | 77,529,000 | 23,035,275 | 21,526,385 | -6.55 % |
+| `texted.b` compile, total | 368,865,750 | 135,471,402 | 129,777,300 | -4.20 % |
+| `BDOS.SYS` link with BLINK | 42,028,346 | 12,102,977 | 8,106,787 | -33.02 % |
 
 To reproduce #299 use its bc8183 build with `python3 scripts/measurements/baseline.py --machine bc64`.
-For #301 rebuild with `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`, then run
+For #301 or #302 rebuild the corresponding tree with `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`, then run
 `python3 scripts/measurements/baseline.py` from the repository root on the default `bc64+` profile.
 The method is in [07-toolchain-design.md](07-toolchain-design.md#appendix-measurements).
 

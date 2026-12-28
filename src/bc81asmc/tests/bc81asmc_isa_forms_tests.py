@@ -114,6 +114,9 @@ def specs():
         'clr.pair': jump('mCLR', 'clr csci', {'csci': lambda lb, st, n: lb[TGT] - st - 2}),
     }
     s.update(frame_specs())
+    for name in ('cpl', 'cpr', 'fil'):
+        s[name] = Spec('m' + upper(name), [name + ' esei'],
+                       regs={'esei': 1, 'csci': 0x2000, 'dsdi': 0x2100}, cpu=isa.CPU_BC8186)
     for form in isa.FORMS:
         if not form.emitted or form.key in s:
             continue

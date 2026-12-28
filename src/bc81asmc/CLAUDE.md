@@ -85,6 +85,9 @@ and the `--lst`/`--map` flags as subprocesses).
 
 ## Rules
 
+- The bc8186 block instructions (`cpl esei`, `cpr esei`, `fil esei`, #302, G24) share `block_instruction` in the
+  grammar and the `BLOCK` node. Require exactly `esei`. Keep the form guard for `--cpu bc8183` and the same
+  two fixed bytes in flat and object mode (no fixup). See `tests/bc81asmc_block_tests.py`.
 - The bc8186 frame forms (`mov r, #[xsxi+o]` and friends, #215, G21) are `FRAME*` nodes in `bc81asmc_ast.py` with the grammar
   in `bc81asmc_grammar.py` (placed after `mMOVrm` and before `mMOVmr`). Frame constants are literal hex only (D-18); a
   `#dsdi` base has its own error. The names `ei xi es xs esei xsxi` are reserved on both CPUs (grammar and pre-pass), and

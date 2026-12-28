@@ -1,7 +1,9 @@
 ; stda.basm - assembly routines of std.h (peek/poke/mfill/memcpy: memory
 ;   access primitives of std.b), one .sect per routine.
-; Written from the compiled bodies of the former B functions with asm text, so
-;   the bytes are the same.
+; bc8186 ABI v2: mfill clobbers a, dsdi, esei and flags. memcpy clobbers csci,
+;   dsdi, esei and flags. Both preserve xsxi and return an unspecified word.
+; memcpy copies backwards if (target - source) modulo 64 K is less than
+;   length (unsigned), forwards otherwise. Overlap at both ends is undefined.
 ; bc (flat build) pastes the sections a program uses (#link stda); bc --obj +
 ;   blink links STDA.o.
 ; The B side keeps only the prototype. No blank lines: the assembler rejects
@@ -12,8 +14,6 @@
 .global F_poke16
 .global F_mfill
 .global F_memcpy
-.extern mem_cpy
-.extern mfill
 .extern peek16
 .extern poke16
 .extern stackvar8gt16
@@ -59,35 +59,25 @@ F_poke16:
                 ret
 .sect F_mfill
 F_mfill:
-                mov a, 0x00
-                cal :stackvar8gt16
-                psh cs
-                psh ci
-                mov a, 0x04
-                cal :stackvar8gt8
-                psh a
-                mov a, 0x02
-                cal :stackvar8gt16
-                pop a
-                pop di
-                pop ds
-                cal :mfill
+                mov dsdi, #[xsxi+0x00]
+                mov esei, #[xsxi+0x02]
+                mov a, #[xsxi+0x04]
+                fil esei
                 ret
 .sect F_memcpy
 F_memcpy:
-                mov a, 0x04
-                cal :stackvar8gt16
-                psh cs
-                psh ci
-                mov a, 0x00
-                cal :stackvar8gt16
-                psh cs
-                psh ci
-                mov a, 0x02
-                cal :stackvar8gt16
-                pop di
-                pop ds
-                pop f
-                pop a
-                cal :mem_cpy
+                mov csci, #[xsxi+0x02]
+                mov dsdi, #[xsxi+0x00]
+                sub csci, dsdi
+                mov dsdi, #[xsxi+0x04]
+                sub csci, dsdi
+; Frame loads preserve the borrow from the unsigned comparison.
+                mov csci, #[xsxi+0x00]
+                mov dsdi, #[xsxi+0x02]
+                mov esei, #[xsxi+0x04]
+                jmr c, :F_memcpy_back
+                cpl esei
+                ret
+F_memcpy_back:
+                cpr esei
                 ret

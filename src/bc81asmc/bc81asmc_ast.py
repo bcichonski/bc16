@@ -967,6 +967,19 @@ class FRAMEXSXI(Instruction):
         context.emit_4bit(isa.FRAME_XSXI_GET if self.get else isa.FRAME_XSXI_SET)
         context.emit_4bit(FRAME_PAIR_NUMBER[self.pair])
 
+@dataclass
+class BLOCK(Instruction):
+    """bc8186 block copy or fill with the fixed count pair esei (#302)."""
+    mnemonic : str
+    subop : int
+    def __str__(self):
+        return self.mnemonic.upper() + ' ' + isa.BLOCK_COUNT_PAIR_NAME
+    def emit(self, context):
+        super().emit(context)
+        context.emit_4bit(ASMCODES.EXT)
+        context.emit_4bit(self.subop)
+        context.emit_byte(isa.BLOCK_OPERAND)
+
 def foreign_names_in(node, cpu):
     """The bc8186 register and pair names that the instruction `node` names and the CPU `cpu` lacks (#215, D-7),
     in field order. A label reference and a defined name are no register."""

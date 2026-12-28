@@ -91,8 +91,9 @@ class FrameFormTableTests(unittest.TestCase):
         self.assertEqual(isa.FORMS.index(isa.FORMS_BY_KEY['jrx.label']), 55)
 
     def test_every_frame_form_is_bc8186_emitted_and_on_ext(self):
-        self.assertTrue(BC8186_FORMS)
-        for form in BC8186_FORMS:
+        frame_forms = [form for form in BC8186_FORMS if int(form.nibbles[1], 16) not in isa.EXT_BLOCK_SUBOPS]
+        self.assertTrue(frame_forms)
+        for form in frame_forms:
             with self.subTest(form=form.key):
                 self.assertTrue(form.emitted)
                 self.assertEqual(form.mnemonic, 'mov')

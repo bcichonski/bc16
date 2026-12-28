@@ -18,6 +18,9 @@ SHAPES = {
     'mov.frame_store8.short': 'IG',
     'mov.frame_store16.short': 'IK',
     'mov.xsxi_set': 'UF',
+    'cpl': 'k',
+    'cpr': 'k',
+    'fil': 'k',
 }
 
 
@@ -114,7 +117,7 @@ class BasmTabTests(unittest.TestCase):
         self.assertLessEqual(len(joined_literal(self.outputs[basmtab.PASS2_FILE])), basmtab.MAX_STRING)
 
     def test_many_promoted_forms_wrap_within_the_source_rules(self):
-        keys = list(isa.PROMOTED_FORM_KEYS) * 3
+        keys = list(isa.PROMOTED_FORM_KEYS) * 2
         chosen = [(index, form) for index, form in basmtab.promoted(keys=keys)]
         self.assertGreater(len(chosen), 12)
         outputs = basmtab.render(keys=keys)

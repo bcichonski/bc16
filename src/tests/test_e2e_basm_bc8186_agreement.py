@@ -58,6 +58,8 @@ def operand_names(kind, key):
 def promoted_lines(form):
     """The source lines of one promoted form: each register or pair, each offset."""
     lines = []
+    if form.operands == ("esei",):
+        return [form.mnemonic + " esei"]
     if form.key == "mov.xsxi_set":
         return ["mov xsxi, " + name for name in SET_PAIRS]
     for offset in OFFSETS:
@@ -116,6 +118,30 @@ class Bc8186AgreementTests(BasmObjMixin, unittest.TestCase):
             sources.append(("BL%d" % count, lines_source(["back:"] + pad(count) + ["mov dsdi, :back", "mov af, :fwd"]
                                                          + pad(2) + ["fwd:", "nop"])))
         self.assert_agree(sources)
+
+    def test_bad_block_operands_are_rejected_without_a_bai(self):
+        lines = ("cpl csci", "cpr a", "fil", "cpl esei, dsdi", "fil #[dsdi+0x02]")
+        found = []
+
+        def inspect(paths):
+            found.extend(e.name for e in h.read_catalog(paths["b"]) if e.ext == "BAI")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            disk_b = os.path.join(tmp, "b.bdd")
+            shutil.copyfile(h.UTILS_DISK, disk_b)
+            commands, markers = [], []
+            for number, line in enumerate(lines):
+                name = "B%d" % number
+                h.disc_put(disk_b, name + ".BAS", lines_source(["nop", line]))
+                commands.append("basm b:" + name.lower())
+                markers.append(("%s.BAS:2: error: bad operand: %s" % (name, line)).encode())
+            path = os.path.join(tmp, "session.txt")
+            with open(path, "wb") as handle:
+                handle.write(lines_source(commands + ["exit"]))
+            out = h.run_session("basm_block_rej", path, disks={"a": ASM_DISK, "b": disk_b},
+                                max_instructions=MAX_INSTRUCTIONS, inspect=inspect)
+        h.assert_markers(out, markers)
+        self.assertEqual([], found)
 
     def test_unpromoted_and_malformed_forms_are_rejected_without_a_bai(self):
         base, bad = "only xsxi is a base: ", "bad operand: "

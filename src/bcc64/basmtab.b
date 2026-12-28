@@ -7,5 +7,6 @@
 word basm_ptab()
 {
     //the promoted forms, see the top of the file
-    return "mov43GI mov47KI mov4BIG mov4FIK mov5FUF ";
+    return "mov43GI mov47KI mov4BIG mov4FIK mov5FUF cpl61k  "
+           "cpr62k  fil63k  ";
 }

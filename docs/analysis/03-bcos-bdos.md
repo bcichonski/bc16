@@ -49,9 +49,9 @@ that run without bdos, and staying the stable system-call ABI (G1) for everythin
 Only what fits in 71 bytes, or what frees bytes first:
 
 - the **version call** in slot `0x34` (#35): `csci` = version; programs and bdos check for bc64-2 features with it;
-- **free bytes** only by tidying: the ROM stays bc8183 code (one ROM for every machine), so the bc8186's frame
-  instructions and `cpl`/`cpr`/`fil` shrink the runtime, `std` and bdos (its own copies of `mfill` and `mem_xcpy` on
-  BC128), not bcOS;
+- **free bytes** only by tidying. The ROM stays bc8183 code and keeps its copy and fill loops. Since #302 bdos
+  gets `cpl`/`cpr`/`fil` through `std`'s `memcpy`, `mfill` and `mzero`. Its `strncpy` calls still use the ROM.
+  Private copies of the bcOS routines for BC128 belong to [step 2.2](08-roadmap.md) (#306).
 - nothing else. The terminal library and the keyboard-status call live in a B library (`term.h`, below) until bcOS 2.0.
 
 ### bcOS 2.0 on BC128: growing into bank 0

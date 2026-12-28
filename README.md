@@ -251,7 +251,7 @@ and the build scripts. Building from source needs `pip install -e .` (it install
 
 | Part | What it is |
 |---|---|
-| CPU | **bc8183** v1.4 (20261221): 8-bit accumulator `A` and flags `F`; register pairs `CS:CI`, `DS:DI` and the stack `SS:SI`; 16-bit add, sub, mul, div, mod, and, or, xor, shifts, not, inc, dec on the pairs; relative jumps `jmr` (7-bit) and `jrx` (15-bit) and the relative call `clr`; a tagged CPU stack; no interrupts. The default `bc64+` profile runs the **bc8186**: a superset with the registers `ei xi es xs`, the pairs `esei xsxi` and the frame `mov` forms `#[xsxi+o]` (short loads and stores in compiled B since #301). Reference: [docs/01-emulator.md](docs/01-emulator.md#the-bc8183-cpu), instruction set: [docs/02-assembler.md](docs/02-assembler.md#instruction-set) |
+| CPU | **bc8183** v1.6 (20261228): 8-bit accumulator `A` and flags `F`; register pairs `CS:CI`, `DS:DI` and the stack `SS:SI`; 16-bit add, sub, mul, div, mod, and, or, xor, shifts, not, inc, dec on the pairs; relative jumps `jmr` (7-bit) and `jrx` (15-bit) and the relative call `clr`; a tagged CPU stack; no interrupts. The default `bc64+` profile runs the **bc8186**: a superset with the registers `ei xi es xs`, the pairs `esei xsxi`, the frame `mov` forms `#[xsxi+o]` (short loads and stores in compiled B since #301) and the block instructions `cpl esei`, `cpr esei` and `fil esei` (#302). Reference: [docs/01-emulator.md](docs/01-emulator.md#the-bc8183-cpu), instruction set: [docs/02-assembler.md](docs/02-assembler.md#instruction-set) |
 | Memory | 64 KB: bcOS `0x0000–0x0d39`, bdos `0x0d80–0x5fff` (with its file buffers), user programs from `0x6000` (40,958 bytes, shared with the stacks) |
 | Devices | terminal keyboard `0x0`, terminal printer `0x1`, tape recorder `0x2`, real-time clock `0x3`, random generator `0x5`, two floppy drives `0x8` (256 KB discs: 128 tracks × 16 sectors × 128 bytes, DMA) |
 | ROM | bcOS 1.2: the monitor, tape routines and the `os_metacall` system-call table ([docs/04-bcos.md](docs/04-bcos.md)) |
@@ -282,12 +282,12 @@ The BC64 roadmap is complete:
 ## what's next: bc64-2
 
 The next generation is analysed in [docs/analysis/](docs/analysis/README.md): first **bc64+**, a **bc8186** CPU with
-frame-relative addressing, then **BC128** with banked memory, a pollable keyboard, a terminal screen and later a video card, a
+frame-relative addressing and block copy and fill, then **BC128** with banked memory, a pollable keyboard, a terminal screen and later a video card, a
 timer, a serial port for machine-to-machine links, bdos 2.0, faster assemblers and compilers, B 1.6–2.0, a BASIC for
 easy use, full-screen tools and games. The recommended route is in
 [docs/analysis/08-roadmap.md](docs/analysis/08-roadmap.md). It is a proposal: the owner's decisions so far are in its
 [decision table](docs/analysis/README.md#decisions-for-the-owner); the bc64+ and BC128 steps are filed as issues
-(#299–#311). Steps 1.1–1.4 cover the current build.
+(#299–#311). Steps 1.1–1.5 cover the current build.
 
 # BC32
 ## roadmap
@@ -496,7 +496,7 @@ bc8181 instruction set B0H:
 ```
 full and current reference: [docs/02-assembler.md](docs/02-assembler.md)
 ### software
-external assembler bc81asmc up to 1.1 (240317) - currently v1.5 (261221) for bc8183 and bc8186
+external assembler bc81asmc up to 1.1 (240317) - currently v1.6 (261228) for bc8183 and bc8186
 external compiler bc of b language for bc8181-bc8182 cpu v 1.0.0 (240317) - currently v1.7 (261228) for bc8186
 calc - basic calculator (v1.1, a bdos app on `utils.bdd`, so run `b:` first)
 texted - basic line editor (on `utils.bdd`)

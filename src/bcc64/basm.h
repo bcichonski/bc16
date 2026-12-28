@@ -48,7 +48,9 @@
 // The promoted bc8186 forms (M5) are the generated entries of basm_ptab
 // (basmtab.b, written by src/basmtab.py from bc818x_isa.py, do not edit):
 // entries of 8 characters, the mnemonic, the form id (its FORMS index) in
-// two hex digits and at most two shape codes, tried after the hand group:
+// two hex digits and at most two shape codes, tried after any hand group.
+// The block forms cpl, cpr and fil follow .assert and have no hand group.
+//   k esei (the count pair of all three block forms)
 //   G a ci cs di ds ei es  K csci dsdi esei  F csci dsdi esei sssi  U xsxi
 //   I #[xsxi+0xHH] / #[xsxi-0xHH] (two hex digits, up to 0x7f)
 // Only these forms and mov pp (esei xsxi) take the bc8186 names ei es esei

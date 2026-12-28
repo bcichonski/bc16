@@ -300,14 +300,14 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   sub-opcode stopped cleanly. The profile names the machine, and the tags name the CPU that has each form.
 - **Usage:**
   - **tags on the forms:** each `InstructionForm` in `FORMS` (`src/bc818x_isa.py`) has a `cpu` tag, `bc8183` by
-    default. The bc8183 forms keep their indexes; the frame forms of G21 are `bc8186`. The CPU, the assembler and BASM filter the same table by the same tags;
+    default. The bc8183 forms keep their indexes; the frame forms of G21 and block forms of G24 are `bc8186`. The CPU, the assembler and BASM filter the same table by the same tags;
   - **superset rule:** `bc8186` is a superset of `bc8183`. A CPU runs the forms tagged with its own name and the names
     below it (`cpu_features`). So a form the CPU lacks is one whose tag is above its own name;
   - **profiles:** `MACHINES` in `src/bc64/bc64_machine.py` maps a name to its CPU: `bc64` → bc8183,
     `bc64+` → bc8186 (default since #301 for the CLI, `./run`, web console, e2e and measurements). `--machine` takes its choices from that table. Memory and devices are the same on both profiles;
   - **stop semantics:** a form the CPU lacks, and an unknown `5F` 16-bit ALU code, stop the CPU like an unknown `EXT`
-    sub-opcode: one line on stderr and in the trace, `kill`, exit 0, `bc64.dmp`. A bc8183 lacks the forms `E3`-`E6`
-    (G21); the guard does not wrap `EXT` for them (#215, D-4), so the `jrx` path of a bc8183 stays as fast as before and
+    sub-opcode: one line on stderr and in the trace, `kill`, exit 0, `bc64.dmp`. A bc8183 lacks `E3`–`E6` (G21)
+    and `E8`–`EA` (G24); the guard does not wrap `EXT` for them (#215, D-4), so the `jrx` path of a bc8183 stays as fast as before and
     only the unknown-sub-opcode stop meets them. A real table without a lacking form has no per-instruction cost;
   - **assembler:** `bc81asmc --cpu` takes `bc8186` (CLI and API default since #301) or `bc8183`. A line that emits a form the CPU lacks is
     a positioned error, and no output is written. The ROM (`src/bcos_rom.py`) and boot sector (`src/buildos`) use `--cpu bc8183`
@@ -321,7 +321,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ### G21. The bc8186 frame instructions from experiment A to the shipped runtime (#215, #301)
 - **Purpose:** measure whether a CPU with a frame pointer and frame-relative `mov` pays, before BASM, BCC3 or any
-  shipped program uses it (roadmap step 1.2). **M5, decided (owner, 2026-12-22, PR #314):** the promoted forms are the
+  shipped program uses it (roadmap step 1.2). **M5, decided (owner, 2026-12-22, PR #314):** the promoted frame forms are the
   short-offset frame load and store (`E3`) and `mov xsxi, pp` (`E6`), the ones the templates use; BASM and BCC3
   (#300, #301) take those. The other frame forms stay in the ISA and the CPU as built, not promoted, until measured.
 - **Rationale:** the bc8183 runtime took about 30 guest instructions per variable access. Experiment A measured
@@ -345,7 +345,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - **one compiler target (G23):** both compilers emit bc8186 code. The proposed CPU record and mixed-link
     check were dropped. BOF v1 is unchanged.
   - **the register-register 16-bit form** `5F k8 pq` stays bc8183's on both CPUs (D-9).
-  - **BASM (#300):** BASM takes the promoted forms (M5) from the generated table of C32; `mov pp, :label` and `mov pp, 0xHHHH` (A18) are its `.BAI` kind 0x82.
+  - **BASM (#300):** BASM takes the promoted frame forms (M5) and block forms (G24) from the generated table of C32. `mov pp, :label` and `mov pp, 0xHHHH` (A18) are its `.BAI` kind 0x82.
 - **Trade-offs:** ABI v2 keeps BCC2 and the IR unchanged. The aggregate results do not isolate the cost of frame
   moves or establish the benefit of unpromoted forms.
 
@@ -395,6 +395,23 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Goldens (D-12).** Regenerate only affected modules and inspect each diff. For #301 alone the owner
   authorised whole golden modules (D-13, 2026-12-28), including the slow shared-module cases outside quick.
   This leaves the normal G22 selection policy unchanged.
+
+### G24. Block copy and fill on the bc8186 (#302, M16)
+- **Purpose.** Reduce copy and fill to one guest instruction per byte while keeping instruction limits and
+  web slices effective in the middle of a transfer.
+- **Encoding.** `cpl esei` (`E8 60`), `cpr esei` (`E9 60`) and `fil esei` (`EA 60`) are promoted bc8186 forms
+  with ids `0x61`–`0x63` (G14, C32). Only `esei` is a count pair. Any other operand byte stops the bc8186.
+  A bc8183 stops on the valid forms under G20. Reserve `E7` and `5F D_` for signed support and keep `5F C_` free.
+- **Iteration.** Each execution with a nonzero count transfers one byte and decrements `esei`. `cpl` copies from
+  `csci` to `dsdi` and advances both. `cpr` uses the decremented count as an offset from both unchanged bases.
+  `fil` writes `a` at `dsdi` and advances `dsdi`. Addresses wrap at 64 KiB. Flags stay unchanged. Commit the
+  pairs only after the write succeeds. Fetch again at the same PC while bytes remain, else advance by two.
+  A zero count on entry costs one execution and changes only PC.
+- **Library.** `memcpy` uses `cpr` if unsigned `(target - source) mod 65536 < length`, otherwise `cpl`. The
+  result is unspecified for overlap at both ends around the ring (only possible above 32 KiB), since either
+  direction overwrites unread input. `mfill` uses `fil` and `mzero` calls `mfill`. All three return an
+  unspecified word. The runtime wrappers `mem_cpy` and `mfill` still reach the bc8183 ROM loops. bdos uses
+  `std` today. Its own copies of the bcOS routines belong to #306.
 
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
@@ -1745,14 +1762,14 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   split source builds byte-identical objects (the preprocessed text equals the one file).
 - **Related:** C13 (object-mode include rule), C25 (token stream), C26 (BCC identity), D16 (TextEd sources).
 
-### C32. BASM for the bc8186: a generated table for the promoted frame forms, `mov pp` in place of `.mv` (#300)
-- **Purpose:** BASM (pass 1 and pass 2) must assemble the promoted bc8186 frame forms (M5, G21) so that the compiler's
-  bc8186 output can be assembled on the machine, with the same bytes as `bc81asmc --obj --cpu bc8186`.
+### C32. BASM for the bc8186: a generated table for the promoted forms, `mov pp` in place of `.mv` (#300)
+- **Purpose:** BASM (pass 1 and pass 2) must assemble the promoted frame forms (M5, G21) and block forms
+  (#302, G24) used by compiled B and library modules with the same bytes as `bc81asmc --obj --cpu bc8186`.
 - **Decision (D-1, D-3, D-5, D-6, D-7, D-10 of #300):**
-  - **D-1 (flagged deviation):** the promoted forms are the M5 set only: `E3` short-offset load and store (byte and word)
+  - **D-1 (flagged deviation):** the promoted frame forms are the M5 set only: `E3` short-offset load and store (byte and word)
     and `mov xsxi, pp`. The issue body was filed before M5 and named more; the rest (`E3` pair offset, the constant
     stores `E5`, the address form `E4`, and `mov pp, xsxi`) are not promoted. The PR states this deviation; the owner had them filed as #318 (roadmap step 1.9).
-  - **D-3 (follow-up):** only the promoted family goes into a generated table. The 67 bc8183 forms of BASM stay
+  - **D-3 (follow-up):** only promoted forms go into a generated table. The 67 bc8183 forms of BASM stay
     hand-written; moving them is a follow-up, to be decided on the measurements recorded in `docs/06-bcc64.md`.
   - **Generated tables (C32, G12):** `src/bcc64/basmtab.b` (pass 1) and `basm2tab.b` (pass 2) are written by
     `src/basmtab.py` from `bc818x_isa.py` (`PROMOTED_FORM_KEYS`), with `--check` as the currency test. They are B parts
@@ -1767,8 +1784,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     `bc81asmc --obj --cpu bc8186` for the promoted forms and for `mov pp` over `csci dsdi sssi af esei xsxi`, and it rejects the unpromoted frame forms (D-1, D-6). BASM may accept more: a `#define`d frame
     offset is its literal (a test pins it), and a `#define` whose name is a bc8186 register name is accepted, because PRE
     expands it first.
-- **Rationale:** a generated table keeps BASM's frame entries in step with `bc818x_isa.py` (G14) without a second
-  hand copy. The promoted family is the one the templates use, so the whole encoder need not move for this story. A
+- **Rationale:** a generated table keeps BASM's frame and block entries in step with `bc818x_isa.py` (G14) without a second
+  hand copy. The compiler uses the frame forms and `stda.basm` uses both families. A
   statement with an unknown form id is an explicit pass 2 error, not 0 bytes.
 - **Usage:** see [06-bcc64.md](../../06-bcc64.md), "bc8186 forms and the generated table", for the forms, the regenerate
   command (`cd src && python3 basmtab.py`, `--check`) and the `.BAI` layout; [02-assembler.md](../../02-assembler.md) for
@@ -1776,7 +1793,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Trade-offs:** BASM.PRG grows by the table (the measured size is recorded in `docs/06-bcc64.md`); the table is code
   that must stay in step with the ISA (guarded by `--check`); the bc8183 forms keep two sources (the hand table and the
   ISA) until D-3's follow-up.
-- **Related:** G12, G14, G21, C13, C31, A17, A18.
+- **Related:** G12, G14, G21, G24, C13, C31, A17, A18.
 
 ### O1. The ROM stays minimal; features go to libraries or bdos
 - **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos

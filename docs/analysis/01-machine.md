@@ -131,7 +131,7 @@ and keeps the third for a later pair:
 | 4 | ~~**16-bit load/store through a pair**~~ (`#dsdi` as the base): **dropped** (owner, 2026-12-14): a new instruction never uses a general-purpose pair as its base, only `xsxi` | — | `peek16` / `poke16` stay | — |
 | 5 | **non-destructive compare**: `cmp csci, dsdi` and `cmp csci, imm16` setting `Z C N O` like `sub` | `5F C_` group, kept free | `eq16`/`gt16` helpers or `psh`/`sub`/`pop` sequences | **not in bc64+** (2026-12-15): since C22 conditions are one `sub` and one `jrx` and the compiler reloads its operands, so compiled code gains little |
 | 6 | **signed support**: `sar` (arithmetic shift right) on `A` and on pairs, `sxt csci` (sign-extend `ci` into `cs`), and signed branches `lt`/`ge`/`le`/`gt` (from `N xor O` and `Z`) as a **new branch form**: the condition field of `jmp`/`jmr`/`jrx` is full (eight conditions and the mode bit) | `5F D_`, `E7` + condition + offset: **reserved** | nothing today: B has no signed numbers (#25) | **not in bc64+** (owner, 2026-12-15): B 2.0's signed `int` uses runtime routines; the encodings stay reserved so a later CPU can add these forms |
-| 7 | **block copy and fill** (owner, 2026-12-15): `cpl` and `cpr` copy from `csci` to `dsdi` (`cpl` moves a block left, first byte first; `cpr` moves it right, last byte first), `fil` writes `a` from `dsdi`; the count is in `esei`, named in the instruction; each byte is one iteration of the instruction; see [Block copy and fill](#block-copy-and-fill) | `E8`, `E9`, `EA` + `p0` | `mfill` (10 instructions per byte), `mem_cpy`/`mem_xcpy` (about 28 per byte) in bcOS and `memcpy` in `std` | one instruction per byte instead of 10–28: bdos's sector-buffer copies, the toolchain's buffers, inserting into a line or a buffer, screen scrolling |
+| 7 | **block copy and fill** (owner, 2026-12-15): `cpl` and `cpr` copy from `csci` to `dsdi` (`cpl` moves a block left, first byte first; `cpr` moves it right, last byte first), `fil` writes `a` from `dsdi`; the count is in `esei`, named in the instruction; each byte is one iteration of the instruction; see [Block copy and fill](#block-copy-and-fill) | `E8 60`, `E9 60`, `EA 60` | `mfill` (10 instructions per byte), `mem_cpy`/`mem_xcpy` (about 28 per byte) in bcOS and `memcpy` in `std` | one instruction per byte instead of 10–28: bdos's sector-buffer copies, the toolchain's buffers, inserting into a line or a buffer, screen scrolling |
 | 8 | **`brk`**: a one-byte trap that calls a vector in a fixed cell (like a `cal` through RAM) | `E0` | `KIL` for breakpoints (the machine stops) | **not planned** (owner, 2026-12-15): no debugger is built, so `brk` has no user; `E0` stays free for it |
 | 9 | **`bank` helpers** (only with banking): none needed; banking is a port (below) | — | — | — |
 
@@ -185,7 +185,7 @@ wraps at 64 K, as every pair address does. Which registers each form accepts:
 
 ### Block copy and fill
 
-**Decided (owner, 2026-12-15):** two copies, so that both directions of an overlapping move are right, and a fill.
+**Implemented on bc8186 (#302, M16).** Both assemblers support the two copy directions and the fill.
 
 | Instruction | Each iteration | After the last iteration |
 |---|---|---|
@@ -193,23 +193,16 @@ wraps at 64 K, as every pair address does. Which registers each form accepts:
 | `cpr esei` | `dec esei`, `#(dsdi + esei) ← #(csci + esei)` | `csci`, `dsdi` unchanged (the block starts); `esei` = 0 |
 | `fil esei` | `#dsdi ← a`, `inc dsdi`, `dec esei` | `dsdi` just past the block; `a` unchanged; `esei` = 0 |
 
-- **Which copy.** Moving a block to a lower address (deleting, scrolling up) is `cpl`; moving it to a higher address
-  (inserting, scrolling down) is `cpr`. When the blocks do not overlap, either is right. Both take the same operands:
-  the source start in `csci`, the target start in `dsdi`. `cpl` = the block goes *left* and is copied from its left
-  end; `cpr` = it goes *right* and is copied from its right end. Getting it wrong smears the block, as `memcpy` does
-  today when it moves a block right.
-- **It iterates like a loop.** Each byte is one execution of the instruction: while `esei` ≠ 0 the CPU does one
-  iteration and leaves `PC` on the instruction, as the Z80's `LDIR`/`LDDR` did. So the instruction counter, the emulated
-  speed (E6), `--max-instructions` and the web console's time slices see one instruction per byte, a long copy never
-  freezes a slice, and a stop in the middle leaves the registers consistent (the rest of the copy is still described by
-  `csci`, `dsdi` and `esei`). A count of 0 is one execution that does nothing.
-- **The count is in a register, not an immediate**, because the iterations count it down: `esei` is named in the
-  instruction (the pair nibble of `p0`), and the assemblers accept only `esei` for now (`csci`, `dsdi` are the
-  pointers, `af` holds the fill byte, `xsxi` the frame, `sssi` the stack).
-- Addresses wrap modulo 64 K, as `inc`/`dec` on a pair do. The flags are not changed.
-- **Gain:** 1 executed instruction per byte instead of 10 (`mfill`) or about 28 (`mem_cpy`'s loop), so in guest
-  instructions a copy is 10–28× faster; `std`'s `memcpy` and bdos's own copies of the bcOS routines (BC128) shrink too. The bcOS ROM keeps its loops: it
-  stays bc8183 code, one ROM for every machine.
+- **Which copy.** Both take the source start in `csci` and the target start in `dsdi`. Copying in the wrong
+  direction can overwrite bytes before they are read. `std`'s `memcpy` uses `cpr` (last byte first) when the
+  unsigned distance `(target - source) mod 65536` is below the length, otherwise `cpl` (first byte first).
+  Neither direction suffices for blocks that overlap at both ends of the ring, possible only above 32 KiB.
+- **Counting.** Each byte costs one execution. PC stays on the instruction while bytes remain and advances by
+  two on the last byte. An initial count of zero takes one execution and only advances PC. Instruction limits
+  and web slices can interrupt a transfer between bytes. The pairs describe the work left.
+- **Operand.** The count pair is always `esei` (operand byte `60`). Addresses wrap modulo 64 K. Flags stay unchanged.
+- **Gain.** `std`'s `mfill` (also used by `mzero`) and `memcpy` now take one instruction per byte plus fixed overhead.
+  The bc8183 ROM retains its loops. See the [workload measurements](../01-emulator.md#performance).
 
 ### Moving `xsxi`
 
@@ -243,9 +236,9 @@ E3 rm [offset]        mov  register <-> #[xsxi+o]  (byte or word)
 E4 pk [offset]        mov pp, [xsxi+o]   (the address): p = the destination pair, k = the offset kind
 E5 wk [offset] imm    mov  #[xsxi+o], constant: w = 0 byte + ii, 1 word + hh ll
 E6 dp                 mov xsxi, pp (d = 0) / mov pp, xsxi (d = 1)
-E8 p0                 cpl pp   (pp = esei: E8 60)
-E9 p0                 cpr pp   (E9 60)
-EA p0                 fil pp   (EA 60)
+E8 60                 cpl esei
+E9 60                 cpr esei
+EA 60                 fil esei
 ```
 
 Examples: `mov csci, #[xsxi-0x02]` = `E3 84 82`; `mov #[xsxi+0x05], a` = `E3 18 05`; `mov a, #[xsxi+ci]` = `E3 12 40`;
@@ -264,7 +257,9 @@ example).
 | `E5` | `mov` of a byte or word constant into `#[xsxi+o]` (#2) | implemented in experiment A (#215), host only |
 | `E6` | `mov xsxi, pp` / `mov pp, xsxi` | implemented in experiment A (#215), host only |
 | `E7` | signed branches (#6) | **reserved** for signed support (owner, 2026-12-15) |
-| `E8`, `E9`, `EA` | `cpl`, `cpr`, `fil` (#7) | decided (owner, 2026-12-15) |
+| `E8` | `cpl esei` | implemented on bc8186 (#302) |
+| `E9` | `cpr esei` | implemented on bc8186 (#302) |
+| `EA` | `fil esei` | implemented on bc8186 (#302) |
 | `EB` | — | free |
 | `EC`, `ED` | `ent`, `lev` (#3) | only with ABI v3 |
 | `EE` | — | free |

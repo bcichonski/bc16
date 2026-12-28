@@ -87,6 +87,17 @@ one `.sect F_name` with `.global F_name`. A program gets them through `#link NAM
 
 `bdos.b` and `fddtest.b` have no header, so their prototypes stay in the `.b`. `bdio.h` (#126) holds the prototypes of `bdio.b`.
 
+**Block operations in `std` (#302).** `memcpy(source, target, length)` copies backwards with `cpr esei`
+when `(target - source) mod 65536` is less than `length` (unsigned), forwards with `cpl esei` otherwise.
+For example, copying four bytes from `0xfffe` to `0x0000` goes backwards because the distance is two.
+Overlap is safe except when the blocks overlap at both ends around the 64 KiB ring. That requires more
+than 32 KiB and leaves the result unspecified because neither direction protects all source bytes.
+
+`mfill(address, length, value)` writes the byte with `fil esei`. `mzero(address, length)` calls `mfill`
+with zero. All three functions write nothing for length zero and return an **unspecified word**.
+bdos uses these library routines. It has no private copies of the bcOS block routines yet (#306).
+The ROM keeps its bc8183 loops, including the string routines used by `strncpy` and `strcpy`.
+
 The allocator is B only since #124 (decision [C15](specs/memory/design-decisions.md#c15-library-b-code-never-reads-registers-left-by-a-b-expression-assembly-helpers-return-one-value-124)). Its two helpers
 `mseeknode` and `mstackptr` are internal to `stdmem`, not library API, so their prototypes stay in `stdmem.b`. `malloc`
 gets the node from `mseeknode(size + 4)` and reads its next field itself: next = 0 means the node is the terminal node,

@@ -350,7 +350,7 @@ class RealSourceTests(unittest.TestCase):
         os.path.join('bdos', name) for name in sorted(os.listdir(os.path.join(SRC_DIR, 'bdos')))
         if name.endswith('a.basm')]
     XSXI_SOURCES = (os.path.join('bc', 'runtime.basm'), os.path.join('bdos', 'bdioa.basm'),
-                    os.path.join('bdos', 'bdosha.basm'))
+                    os.path.join('bdos', 'bdosha.basm'), os.path.join('bdos', 'stda.basm'))
 
     def test_runtime_and_the_bdos_modules_are_identical_under_both_cpus(self):
         for relative in self.SOURCES:
