@@ -14,7 +14,8 @@ upper-case hex digits so that it stays printable ASCII (ids go above '0' + 79).
 basmtab.b, `word basm_ptab()` (pass 1): a string of entries of 8 characters, in FORMS order:
     the mnemonic (3 characters), the form id (2 hex digits), then one shape code per operand
     (up to 3), padded with blanks. One shape code per operand of the FORMS form, in order.
-    Shape codes (new ones, they clash with no shape code or class of src/bcc64/basm.h):
+    Shape codes (see src/bcc64/basm.h):
+        k  the count pair esei of cpl, cpr and fil               (BLOCK_COUNT_PAIR_NAME)
         G  a frame data register: a ci cs di ds ei es            (FRAME_REGISTER_NAMES)
         K  a frame data pair: csci dsdi esei                     (FRAME_PAIR_NAMES)
         F  the source pair of `mov xsxi, pp`: csci dsdi esei sssi (FRAME_XSXI_PAIR_NAMES)
@@ -78,6 +79,8 @@ def shape_code(form, position):
     """The pass 1 shape code of operand `position` of the form."""
     operand = form.operands[position]
     frame = form.key.startswith('mov.frame_')
+    if operand == isa.BLOCK_COUNT_PAIR_NAME:
+        return 'k'
     if operand == FRAME_MEMORY_OPERAND:
         return 'I'
     if operand == 'reg' and frame:

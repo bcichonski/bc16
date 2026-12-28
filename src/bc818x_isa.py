@@ -11,8 +11,8 @@ opcode nibble, length and nibble layout, so a disassembler can decode with it (#
 
 The bc8186 (#215, G21) is a superset of the bc8183 (G20): the bc8183 tables below are frozen, and
 the bc8186 additions are separate tables tagged with their CPU (the registers `ei`, `xi`, `es`,
-`xs`, the pairs `esei` and `xsxi`, and the frame forms `E3`-`E6`, appended after the bc8183 forms
-in `FORMS` so that every bc8183 form keeps its index). `registers_of` and `pairs_of` give the
+`xs`, the pairs `esei` and `xsxi`, the frame forms `E3`-`E6` and the block forms `E8`-`EA`, appended
+after the bc8183 forms in `FORMS` so that every form keeps its index). `registers_of` and `pairs_of` give the
 registers and pairs of a CPU.
 
 The module is plain data: it imports nothing from the tools and has no side effects.
@@ -180,7 +180,9 @@ EXT_JRX_ADDR = 0x1          # E1 t0 hh ll
 EXT_JRX_REG = 0x2           # E2 (t+8)p
 EXT_SUBOPS = (EXT_JRX_ADDR, EXT_JRX_REG)
 
-# bc8186 frame instructions (#215): sub-opcodes of EXT. E0 and E7-EF are no instruction.
+# The other sub-opcodes of EXT are bc8186 instructions: E3-E6 (frame) and E8-EA (block). E7 is
+# reserved for signed support; E0 and EB-EF are no instruction.
+# bc8186 frame instructions (#215).
 EXT_FRAME_MOV = 0x3         # E3 rm [offset]: mov r|pp <-> #[xsxi+o] (byte or word)
 EXT_FRAME_ADDR = 0x4        # E4 pk [offset]: mov pp, [xsxi+o] (the address)
 EXT_FRAME_CONST = 0x5       # E5 wk [offset] imm: mov #[xsxi+o], 0xHH|0xHHHH
@@ -212,6 +214,16 @@ FRAME_BASE_PAIR_NAME = 'xsxi'
 FRAME_REGISTER_NAMES = ('a', 'ci', 'cs', 'di', 'ds', 'ei', 'es')     # byte data, register offset
 FRAME_PAIR_NAMES = ('csci', 'dsdi', 'esei')                          # word data, pair offset
 FRAME_XSXI_PAIR_NAMES = ('csci', 'dsdi', 'esei', 'sssi')             # mov xsxi, pp / mov pp, xsxi
+
+# bc8186 block instructions (#302): one byte per execution, PC stays on the instruction until the
+# count pair is 0. The second byte names the count pair like every pair; only `esei` is accepted,
+# any other byte stops the CPU.
+EXT_BLOCK_CPL = 0x8         # E8 60: cpl esei, copy csci -> dsdi upwards
+EXT_BLOCK_CPR = 0x9         # E9 60: cpr esei, copy csci+esei -> dsdi+esei downwards
+EXT_BLOCK_FIL = 0xA         # EA 60: fil esei, fill at dsdi with a
+EXT_BLOCK_SUBOPS = (EXT_BLOCK_CPL, EXT_BLOCK_CPR, EXT_BLOCK_FIL)
+BLOCK_COUNT_PAIR_NAME = 'esei'
+BLOCK_OPERAND = BC8186_PAIRS[BLOCK_COUNT_PAIR_NAME][0] << 4     # the second byte, 60
 
 # ---------------------------------------------------------------------------------------
 # 8-bit ALU: operation numbers (CLC low nibble, or the low nibble of byte 2 in 58 ro)
@@ -249,6 +261,7 @@ ALU8_SHORT_ALIAS_OP_NAMES = ('sub', 'and', 'or', 'xor')
 # ---------------------------------------------------------------------------------------
 # 16-bit ALU (5F kk ...): group nibble + operation nibble
 # ---------------------------------------------------------------------------------------
+# Group D (5F D_) is reserved for signed support; group C (5F C_) is free.
 ALU16_GROUP_ARITH = 0xA
 ALU16_GROUP_BINARY = 0xB
 ALU16_REGISTER_FORM = 0x8   # set in the operation nibble: 5F k8 pq
@@ -321,7 +334,8 @@ LAYOUT_FIELDS = 'rspqwtTuxihldomn'
 LAYOUT_FIXED_BITS = {'t': (0x8, 0x0), 'T': (0x8, 0x8), 'u': (0x8, 0x0)}
 
 # Operand forms: 'a' (the accumulator), 'reg', 'pair', '#pair', '#reg', '#imm4', 'imm8',
-# 'imm16', 'cond', 'label'.
+# 'imm16', 'cond', 'label'. The bc8186 forms add '#[xsxi+...]', '[xsxi+...]' and the literal
+# pairs 'xsxi' (E6) and 'esei' (the block forms).
 
 
 # CPU names and feature sets (#299). A CPU executes the forms whose `cpu` tag is in its feature
@@ -478,6 +492,16 @@ def _build_frame_forms():
     return forms
 
 
+def _build_block_forms():
+    """The bc8186 block forms E8-EA (#302), in a fixed order after the frame forms."""
+    forms = []
+    for name, subop in (('cpl', EXT_BLOCK_CPL), ('cpr', EXT_BLOCK_CPR), ('fil', EXT_BLOCK_FIL)):
+        encoding = '{0:X}{1:X} {2:02X}'.format(OP_EXT, subop, BLOCK_OPERAND)
+        forms.append(_form(name, name, (BLOCK_COUNT_PAIR_NAME,), name + ' ' + BLOCK_COUNT_PAIR_NAME,
+                           OP_EXT, encoding, encoding, cpu=CPU_BC8186))
+    return forms
+
+
 def _build_forms():
     clc = _hex(OP_CLC)
     ext = _hex(CLC_EXT)
@@ -565,6 +589,8 @@ def _build_forms():
     ]
     # bc8186: after every bc8183 form, so the bc8183 forms keep their indexes (BASM ids).
     forms += _build_frame_forms()
+    # The block forms come last, so the frame forms keep their indexes too.
+    forms += _build_block_forms()
     return tuple(forms)
 
 
@@ -572,15 +598,17 @@ FORMS = _build_forms()
 FORMS_BY_KEY = {form.key: form for form in FORMS}
 
 # The bc8186 forms BASM promotes (#300, M5 of G21): the short-offset frame loads and stores (E3,
-# byte and word) and `mov xsxi, pp` (E6). Keys of FORMS, in FORMS order; the BASM table generator
-# (src/basmtab.py) writes BASM's tables for exactly these forms, and the BCC3 story (#301) can use
-# the same list.
+# byte and word), `mov xsxi, pp` (E6) and the block forms (E8-EA, #302). The BASM table generator
+# (src/basmtab.py) writes both tables from these keys in FORMS order.
 PROMOTED_FORM_KEYS = (
     'mov.frame_load8.short',
     'mov.frame_load16.short',
     'mov.frame_store8.short',
     'mov.frame_store16.short',
     'mov.xsxi_set',
+    'cpl',
+    'cpr',
+    'fil',
 )
 
 

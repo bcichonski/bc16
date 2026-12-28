@@ -7,5 +7,6 @@
 word basm2_ptab()
 {
     //the promoted layouts, see the top of the file
-    return "43E3a0db    47E3c4db    4BE3b8ca    4FE3dCca    5FE60d      ";
+    return "43E3a0db    47E3c4db    4BE3b8ca    4FE3dCca    5FE60d      "
+           "61E860      62E960      63EA60      ";
 }

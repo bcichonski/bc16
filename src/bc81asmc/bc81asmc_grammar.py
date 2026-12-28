@@ -505,6 +505,17 @@ mKIL = lexeme(string('kil'))\
         .map(KIL)\
         .desc('kil instruction')
 
+def block_instruction(name, subop):
+  pair = isa.BLOCK_COUNT_PAIR_NAME
+  # Check the end here so an extra operand also gets a diagnostic naming the count pair.
+  space = regex(r'[ \t]+').desc('space and ' + pair)
+  end = regex(r'(?=[;\r\n]|$)').desc('end of instruction after ' + pair)
+  return (string(name) << space << lexeme(string(pair)) << end).map(lambda op: BLOCK(op, subop))
+
+mCPL = block_instruction('cpl', isa.EXT_BLOCK_CPL)
+mCPR = block_instruction('cpr', isa.EXT_BLOCK_CPR)
+mFIL = block_instruction('fil', isa.EXT_BLOCK_FIL)
+
 mCLC = mADD16r | mADD16i16 | mSUB16r | mSUB16i16 | mMUL16r | mMUL16i16 | mDIV16r | mDIV16i16 | mMOD16r | mMOD16i16 | \
        mAND16i16 | mAND16r | mOR16i16 | mOR16r | \
        mXOR16i16 | mXOR16r | mSHL16i8 | mSHL16r | mSHR16i8 | mSHR16r | \
@@ -567,7 +578,7 @@ dSECT = (lexeme(string('.sect')) >> dnamed).map(SECT).desc('.sect directive')
 # store before the register store; `mov xsxi, pp` before `mov pp, xsxi`
 mnemonic = mNOP | mINC16 | mDEC16 | mINC | mDEC | mNOT16 | mNOT | mMOVri8 | mMOVrr | mMOVrm | \
            mMOVrf | mMOVfi | mMOVfr | mMOVra | mMOVxp | mMOVpx | pMovLabel | pMovImm16 | mMOVmr | \
-           mCLC | mJMP | mJMR | mKIL | mCAL | mCLR | mRET | mIN | mOUT | mPSH | mPOP | mJRX
+           mCLC | mJMP | mJMR | mKIL | mCAL | mCLR | mRET | mIN | mOUT | mPSH | mPOP | mJRX | mCPL | mCPR | mFIL
 directive = dORG | dDB | dDEF | dASSERT | dGLOBAL | dEXTERN | dSECT
 label = lexeme(seq(pos, ident << colon).combine(sourcename))
 instruction = mnemonic | directive

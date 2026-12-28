@@ -52,6 +52,10 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
   (`stdio.b`, incl. `printf`), `stringsa.basm` (`strings.b`), `stdmema.basm` (`stdmem.b`), `bdosha.basm` (`bdosh.b`), `bdioa.basm`
   (`bdio.b`: FDD port output, program start, slot install and the `bdio_call` stub), `bdosa.basm` (`bdos.b`, incl. `bdos_halt`), `fddtesta.basm` (`fddtest.b`). The `.b` keeps a prototype and one `#link NAME`
   line. The routine list is in `docs/05-bdos.md` ("Library modules"). `./buildos` builds each module to `*.o`.
+- **Block operations (#302, G24).** `stda.basm` uses bc8186 frame loads and block instructions. `F_memcpy`
+  copies backwards (`cpr esei`) when unsigned `(target - source) mod 65536 < length`, forwards (`cpl esei`)
+  otherwise. Overlap at both ends of the ring is unsupported. `F_mfill` uses `fil esei`. `mzero` calls `mfill`.
+  Discard all three return words. The raw assembly wrappers still call the ROM loops.
 - **Programs:** `ls`, `cp`, `rm`, `cat`, `cha`, `format` and `helloworld` are on `os.bdd` (`helloworld` is on `utils.bdd` too).
   `texted`, `theodore` and `calc` are on `utils.bdd` (run `b:` first). `calc` is a bdos program (`#code 0x6000`, a heap,
   `bdosh.b`, like `theodore`). `fddtest.b` and `debug.b` aren't built onto the disc.

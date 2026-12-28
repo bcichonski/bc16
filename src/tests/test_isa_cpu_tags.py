@@ -6,9 +6,9 @@ import bc818x_isa as isa
 
 
 def is_frame_form(form):
-    """True for a form on an EXT frame sub-opcode (E3-E6)."""
+    """True for a form on an EXT frame (E3-E6) or block (E8-EA) sub-opcode."""
     return (form.opcode == isa.OP_EXT
-            and int(form.nibbles[1], 16) in isa.EXT_FRAME_SUBOPS)
+            and int(form.nibbles[1], 16) in isa.EXT_FRAME_SUBOPS + isa.EXT_BLOCK_SUBOPS)
 
 
 class CpuTagTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class CpuTagTests(unittest.TestCase):
             self.assertIn(form.cpu, isa.CPU_NAMES, form.key)
 
     def test_every_current_form_is_bc8183(self):
-        # Every form outside the bc8186 frame sub-opcodes (E3-E6) is a bc8183 form.
+        # Every form outside the bc8186 frame (E3-E6) and block (E8-EA) sub-opcodes is a bc8183 form.
         for form in isa.FORMS:
             if not is_frame_form(form):
                 self.assertEqual(form.cpu, 'bc8183', form.key)

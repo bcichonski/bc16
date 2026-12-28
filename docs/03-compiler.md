@@ -880,6 +880,14 @@ The table below lists the routines:
 | `bdostls.b` | `bdio_fnormalize`: `name.ext` → the space-padded 8+3 catalog form |
 | `random.b` | `random(max)`: random number via `BDIO_RANDOM`; include after `bdosh.b` |
 
+**Block operations (#302).** `memcpy(source, target, length)` handles overlap by copying backwards
+when the unsigned distance `(target - source) mod 65536` is less than `length`, forwards otherwise.
+The result is unspecified if the blocks overlap at both ends around the 64 KiB ring, possible only
+for lengths over 32 KiB. `mfill(address, length, value)` repeats a byte and `mzero(address, length)`
+calls it with zero. A zero length writes nothing. All three return an **unspecified word**.
+The B library uses the bc8186 block instructions in `stda.basm`. The assembly wrappers `mem_cpy`
+and `mfill` above still call the bcOS ROM loops.
+
 `printf` is a routine of the module `stdioa.basm` (#123), not of `stdio.b`. Its format codes are in
 [05-bdos.md](05-bdos.md#printf): `%s` string, `%w` hex word, `%x` hex byte, `%n` newline.
 

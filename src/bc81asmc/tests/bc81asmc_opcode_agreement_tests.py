@@ -402,6 +402,13 @@ def bc8186_cases():
         prog, idx = FWD_TEMPLATE(f'jrx z, {pair}')
         add(f'jrx {pair} z taken', 'mJRX', prog, 2, idx=idx, flags={'z': 1},
             regs={pair: lambda lb, s, n: lb['tgt'] - s - 1}, pc=TARGET)
+    block = {'esei': 1, 'csci': 0x2000, 'dsdi': 0x2100}
+    add('cpl esei', 'mCPL', ['cpl esei'], 2, regs=block, mem={0x2000: 0x35},
+        out_mem={0x2100: 0x35}, out_regs={'esei': 0, 'csci': 0x2001, 'dsdi': 0x2101})
+    add('cpr esei', 'mCPR', ['cpr esei'], 2, regs=block, mem={0x2000: 0x35},
+        out_mem={0x2100: 0x35}, out_regs={'esei': 0, 'csci': 0x2000, 'dsdi': 0x2100})
+    add('fil esei', 'mFIL', ['fil esei'], 2, regs=dict(block, a=0x5a),
+        out_mem={0x2100: 0x5a}, out_regs={'esei': 0, 'dsdi': 0x2101, 'a': 0x5a})
     add('psh es', 'mPSH', ['psh es'], 1, regs={'es': 0x6e},
         out_mem={STACK_TOP: 0x6e}, out_regs={'sssi': STACK_TOP - 2})
     add('pop xi', 'mPOP', ['pop xi'], 1, regs={'sssi': STACK_TOP - 2},

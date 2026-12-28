@@ -391,7 +391,7 @@ def dump_object(fname):
     return 0
 
 def main():
-    parser = argparse.ArgumentParser(description='bc81asmc - an assembler for bc8183 and bc8186 cpus v1.5 (261221)')
+    parser = argparse.ArgumentParser(description='bc81asmc - an assembler for bc8183 and bc8186 cpus v1.6 (261228)')
     parser.add_argument('infile', type=str,
         help='input file name')
     parser.add_argument('--verbose', action='store_true',

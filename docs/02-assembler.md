@@ -2,7 +2,7 @@
 
 `src/bc81asmc/` is a two-pass assembler written with the
 [parsy](https://pypi.org/project/parsy/) parser-combinator library. The current version is
-**v1.5 (261221)**, for the bc8186 (default) and bc8183 CPUs, both described in
+**v1.6 (261228)**, for the bc8186 (default) and bc8183 CPUs, both described in
 [01-emulator.md](01-emulator.md).
 
 | File | Contents |
@@ -51,7 +51,7 @@ bc81asmc --cpu bc8183 path/to/file.basm           # check for compatibility with
   a form the chosen CPU does not have is an error, reported at the line's position (see [Errors](#errors)): the line emits
   no bytes, and no output is written. The bcOS ROM (`src/bcos_rom.py`) and boot sector (`src/buildos`) explicitly
   use `--cpu bc8183` so both profiles can load them. The bc8186 adds the registers `ei xi es xs`,
-  the pairs `esei xsxi` and the frame forms ([below](#the-bc8186-frame-forms)). On `--cpu bc8183` a line that names
+  the pairs `esei xsxi`, [frame forms](#the-bc8186-frame-forms) and [block forms](#the-bc8186-block-forms). On `--cpu bc8183` a line that names
   one of those registers or pairs is an error too, one diagnostic per line.
 - To get a raw binary (ROM image or disk sectors), run `./ftool btap2bin file.btap file.bin`.
 
@@ -364,11 +364,12 @@ cal :nowhere
 | other 16-bit ALU op on `af` | `cannot encode 'add af, csci': add af is not allowed: the 16-bit result would overwrite the flags in f (use a pair csci or dsdi)` | the first non-blank character of the line | an unencodable line, for `add sub mul div mod and or xor shl shr not` (the mnemonic as written, immediate or register form). No bytes are emitted. See [A8](specs/memory/design-decisions.md#a8-every-16-bit-alu-op-on-af-is-rejected-the-assembler-says-why) |
 | implied pair | `cannot encode 'line': second operand must be dsdi when the first is csci`, or `cannot encode 'line': 'sssi' is not a 16-bit pair (use csci or dsdi)` | the first non-blank character of the line | 16-bit ops only (`add`, `sub`, `mul`, `div`, `mod`, `and`, `or`, `xor`, `shl`, `shr` in register form, and `inc`, `dec`, `not`). The second operand of the register form must be the implied pair. No bytes are emitted |
 | assertion failed | `assertion failed: <left> <op> <right> (0xLLLL <op> 0xRRRR)`, e.g. `assertion failed: :os_metacall = 0x0008 (0x0009 = 0x0008)` | the first non-blank character of the `.assert` line | the operands as written, then their resolved values. Every failed assert is reported. An undefined operand gives `undefined label` at its `:` instead, and that assert is not evaluated |
-
 | pre-pass: malformed directive | `malformed #define (expected: #define NAME value)`, `malformed #include (expected: #include NAME)`, `malformed #link (expected: #link NAME)` | the `#` of the directive line | pre-pass errors are all reported, then the run stops before parsing, like a syntax error |
 | pre-pass: register name | `'ci' is a register name and cannot be #defined` | the name in the `#define` line | see the register rule above |
 | bc8186 name on a bc8183 | `'esei' is a bc8186 register pair, not available on the bc8183; assembling with --cpu bc8183` (`register` for `ei xi es xs`) | the first non-blank character of the line | one diagnostic per line; the line emits no bytes |
 | frame form on a bc8183 | `'mov r, #[xsxi+0xHH]' is not available on the bc8183 (it needs the bc8186); assembling with --cpu bc8183` | the first non-blank character of the line | the form guard, as for every tagged form |
+| block form on a bc8183 | `'cpl esei' is not available on the bc8183 (it needs the bc8186); assembling with --cpu bc8183` | the first non-blank character of the line | also for `cpr` and `fil` |
+| missing, wrong or extra block operand | `syntax error: expected esei`, `expected space and esei` or `expected end of instruction after esei` | where the operand was expected or the extra text starts | all three require exactly `esei` |
 | frame base | `'#dsdi' is not a frame operand: only xsxi is a base, written #[xsxi+o]` | the line | `mov csci, #dsdi` and the other pairs |
 | frame constant name | `a defined name is not allowed in a frame constant 'NAME': write the constant as 0xHH or 0xHHHH` | the line | D-18 |
 | frame offset range | `frame offset +0x80 is out of range (-0x7f..+0x7f)` | the line | the short form takes `0xHH` up to `0x7f`, the long `0xHHHH` up to `0x7fff` (the limits are written with 2 or 4 digits) |
@@ -467,6 +468,26 @@ stores one byte and leaves the other byte of a word variable as it was.
 `mov csci, #dsdi` has its own error (only `xsxi` is a base). The store direction `mov #dsdi, csci` is a plain syntax
 error, because only the load direction looked like a natural 16-bit load. `mov a, #csci` (8-bit) is unchanged. The
 bc8183 register and pair stop of the CPU is in [01-emulator.md](01-emulator.md#feature-sets-and-the-guard).
+
+### The bc8186 block forms
+
+Both assemblers take exactly one operand, the count pair `esei` (#302). Flat and object output use
+the same two bytes with no fixup. Put the source start in `csci` for either copy and the target start
+in `dsdi` for all three forms.
+
+| Syntax | Encoding | Bytes | One execution with `esei` nonzero |
+|---|---|---|---|
+| `cpl esei` | `E8 60` | 2 | Copy the byte at `csci` to `dsdi`, increment both pointers and decrement `esei`. |
+| `cpr esei` | `E9 60` | 2 | Decrement `esei`, then copy `#(csci + esei)` to `#(dsdi + esei)`. Both pointers stay fixed. |
+| `fil esei` | `EA 60` | 2 | Store `a` at `dsdi`, increment `dsdi` and decrement `esei`. |
+
+`cpl` copies first byte first and `cpr` last byte first. For overlap, choose the direction that reads each
+source byte before overwriting it (see [the library rule](05-bdos.md#library-modules)). Addresses wrap at
+64 K. Flags and `a` are unchanged. PC stays on the instruction until the count reaches zero, then advances
+by two. A zero count on entry only advances PC. See [execution and stops](01-emulator.md#block-copy-and-fill-302).
+
+`E7` and the `5F D_` group are reserved for signed operations. The `5F C_` group remains free.
+None of these encodings has an instruction on either CPU.
 
 ### 8-bit ALU (always on `A`)
 

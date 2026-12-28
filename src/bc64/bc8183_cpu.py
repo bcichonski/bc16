@@ -1,6 +1,7 @@
 import sys
 import bc818x_isa
 from bc64 import bc64_mem
+# 8183 cpu version 1.6 (20261228): bc8186 block instructions cpl, cpr and fil (#302)
 # 8183 cpu version 1.5 (20261222): a bus refusal (MemoryAccessError) stops the CPU cleanly (#63)
 # 8183 cpu version 1.4 (20261221): bc8186 registers, pairs and frame instructions; a bc8183 stops cleanly on a
 # bc8186 register or pair (#215)
@@ -42,7 +43,7 @@ class ForeignRegisterError(Exception):
 
 
 class FrameOperandError(Exception):
-    """A bc8186 frame instruction names a register, pair or nibble it does not accept (#215)."""
+    """A bc8186 frame (#215) or block (#302) instruction has an operand byte it does not accept."""
 
     def __init__(self, byte):
         super().__init__(byte)
@@ -612,10 +613,14 @@ class Bc8183:
     def op_EXT(self):
         opcode = lo(self.nextbyte)
         if opcode not in bc818x_isa.EXT_SUBOPS:
-            # The bc8186 frame instructions run here, off the jrx path (D-4); a bc8183 has none.
+            # The bc8186 frame and block instructions run here, off the jrx path (D-4); a bc8183 has none.
             frame = self.frame_ops.get(opcode)
             if frame is not None:
                 self.run_frame(frame, opcode)
+                return
+            block = self.block_ops.get(opcode)
+            if block is not None:
+                self.run_frame(block, opcode, 'block')
                 return
             # A bc8186 sub-opcode on a CPU that lacks it gets the #299 message (D-4: no wrapper
             # on EXT, the check runs only on this miss path).
@@ -656,14 +661,14 @@ class Bc8183:
             self.pc.set(addr)
             self.inc_pc(0)
 
-    def run_frame(self, frame, subop):
-        """Run the frame instruction at PC; a rejected operand stops the CPU cleanly (PC kept)."""
+    def run_frame(self, frame, subop, group='frame'):
+        """Run the frame or block instruction at PC; a rejected operand stops the CPU cleanly (PC kept)."""
         start = self.pc.get()
         try:
             frame(start)
         except FrameOperandError as error:
-            mesg = 'EXT at {0:04x}: frame sub-opcode 0x{1:x} does not accept the operand byte {2:02x}, ' \
-                   'CPU stopped'.format(start, subop, error.byte)
+            mesg = 'EXT at {0:04x}: {1} sub-opcode 0x{2:x} does not accept the operand byte {3:02x}, ' \
+                   'CPU stopped'.format(start, group, subop, error.byte)
             print(mesg, file=sys.stderr)
             self.print_debug(mesg)
             self.kill = True
@@ -783,6 +788,60 @@ class Bc8183:
             raise FrameOperandError(byte)
         self.frame_end(start + 2)
 
+    def block_count(self, start):
+        """The count (esei) of the block instruction at `start`, after the check of its operand byte."""
+        byte = self.membus.read_byte((start + 1) & 0xffff)
+        if byte != bc818x_isa.BLOCK_OPERAND:
+            raise FrameOperandError(byte)
+        return (self.es.get() << 8) | self.ei.get()
+
+    def block_end(self, start, count):
+        """Store the new count. PC stays on the instruction, which is fetched again, until it is 0."""
+        self.es.set(count >> 8)
+        self.ei.set(count & 0xff)
+        self.frame_end(start if count else start + 2)
+
+    @staticmethod
+    def step_pair(high, low):
+        """Add 1 to a register pair, modulo 64 K; no flags."""
+        value = ((high.get() << 8) | low.get()) + 1
+        high.set(value >> 8)
+        low.set(value & 0xff)
+
+    # The block instructions (#302) move one byte per execution and change no flag. The pairs change
+    # only after the byte is written, so after a refused access they describe the rest of the block.
+    def block_cpl(self, start):
+        """E8 60: cpl esei, one byte from csci to dsdi, both pairs go up."""
+        count = self.block_count(start)
+        if count:
+            mem = self.membus
+            mem.write_byte((self.ds.get() << 8) | self.di.get(),
+                           mem.read_byte((self.cs.get() << 8) | self.ci.get()))
+            self.step_pair(self.cs, self.ci)
+            self.step_pair(self.ds, self.di)
+            count -= 1
+        self.block_end(start, count)
+
+    def block_cpr(self, start):
+        """E9 60: cpr esei, the last byte of the block from csci+esei-1 to dsdi+esei-1; csci and dsdi stay."""
+        count = self.block_count(start)
+        if count:
+            count -= 1
+            mem = self.membus
+            source = (self.cs.get() << 8) | self.ci.get()
+            target = (self.ds.get() << 8) | self.di.get()
+            mem.write_byte((target + count) & 0xffff, mem.read_byte((source + count) & 0xffff))
+        self.block_end(start, count)
+
+    def block_fil(self, start):
+        """EA 60: fil esei, one byte `a` to dsdi, dsdi goes up."""
+        count = self.block_count(start)
+        if count:
+            self.membus.write_byte((self.ds.get() << 8) | self.di.get(), self.a.get())
+            self.step_pair(self.ds, self.di)
+            count -= 1
+        self.block_end(start, count)
+
     def create_instructions(self):
         self.instructions = {
             nibble: getattr(self, 'op_' + name)
@@ -798,7 +857,7 @@ class Bc8183:
         against the table and a lacking form stops the CPU instead of running.
 
         A lacking form on an EXT sub-opcode that `op_EXT` does not execute (the bc8186 frame
-        forms on a bc8183, #215) needs no wrapper: it reaches the unknown-sub-opcode branch,
+        and block forms on a bc8183, #215, #302) needs no wrapper: it reaches the unknown-sub-opcode branch,
         which stops it with the same message. So the shipped table installs no wrapper and the
         bc8183's valid path costs nothing (D-4)."""
         self.guard_length = max((form.length for form in self.forms), default=0)
@@ -892,7 +951,8 @@ class Bc8183:
         `foreign_pairs`: number -> (name, CPU[, index]) of a register or pair only a later CPU
         has; meeting one stops the CPU cleanly. A pair is listed by either of its numbers, as either
         selects it on the CPU that has it; `index` is True for the index register's number. `frame_ops`, `frame_registers`, `frame_pairs`, `xsxi_pairs`: the
-        bc8186 frame instructions and the operands they accept (empty on a bc8183)."""
+        bc8186 frame instructions and the operands they accept; `block_ops`: its block instructions
+        (all empty on a bc8183)."""
         own_registers = bc818x_isa.registers_of(self.cpu_name)
         own_pairs = bc818x_isa.pairs_of(self.cpu_name)
         self.foreign_registers = {}
@@ -918,12 +978,18 @@ class Bc8183:
         self.frame_registers = {}
         self.frame_pairs = {}
         self.xsxi_pairs = {}
+        self.block_ops = {}
         if bc818x_isa.CPU_BC8186 in bc818x_isa.cpu_features(self.cpu_name):
             self.frame_ops = {
                 bc818x_isa.EXT_FRAME_MOV: self.frame_mov,
                 bc818x_isa.EXT_FRAME_ADDR: self.frame_addr,
                 bc818x_isa.EXT_FRAME_CONST: self.frame_const,
                 bc818x_isa.EXT_FRAME_XSXI: self.frame_xsxi,
+            }
+            self.block_ops = {
+                bc818x_isa.EXT_BLOCK_CPL: self.block_cpl,
+                bc818x_isa.EXT_BLOCK_CPR: self.block_cpr,
+                bc818x_isa.EXT_BLOCK_FIL: self.block_fil,
             }
             self.frame_registers = {own_registers[name]: self.regs[own_registers[name]]
                                     for name in bc818x_isa.FRAME_REGISTER_NAMES}

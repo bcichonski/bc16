@@ -69,6 +69,9 @@ see `docs/01-emulator.md`.
   instructions `E3`-`E6` (`run_frame`, `frame_*` in `bc8183_cpu.py`, off the `jrx` path; the tables of the miss paths are
   built in `create_register_tables`). A bc8183 stops cleanly on them (`foreign_register_stop`). Keep a bc8183 program's
   hot path free of any new check; the frame tests are `tests/test_cpu_frame.py` and `tests/test_cpu_bc8186_registers.py`.
+- bc8186 block instructions (`E8`–`EA`, #302, G24) use `block_ops` off the same `jrx` path. Execute one byte
+  per step, updating the pairs only after the write. Fetch again at the same PC while `esei` is nonzero.
+  Count zero only advances PC. See `tests/test_cpu_block.py` for stops, resumption and web slices.
 - The registers are 8-bit and addressed by number (`A=1, CI=4, DI=5, CS=8, DS=9, F=B,
   SI=C, SS=D, PC=F`). Memory is reached only through pairs (`get_addr`). 16-bit ALU results
   are written back via `alu_setval16`.

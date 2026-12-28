@@ -478,31 +478,35 @@ byte basm_match(word Pmn, byte mn, byte nops)
     //:label and mov pp, 0xHHHH (Bu) are that statement.
     //The literals are at most 254 characters long, the second one holds
     //the entries from 63 on
-    index <- peek8("01789=AEIMQUWY[]_acegiklmoqrstuv" + mn) - '0';
-    if(index < 63)
+    //Only the mnemonics before .assert have a hand table group.
+    if(mn < BASM_MN_ASSERT)
     {
-        P <- "A0  B1RBB2RRB3RMB4MRBuYLBuYWC5R D6R E7B E8R ELPWEMPQF9B "
-             "F:R FNPWFOPQG;B G<R GVPWGWPQH=B H>R HXPWHYPQI?B I@R IZPW"
-             "I[PQJAB JBR J\PBJ]PQKCB KDR K^PBK_PQLEA LbP MFA M`P NGA "
-             "NaP OPPWOQPQPRPWPSPQQTPWQUPQRcTCRdTLSeTLSfTRTgTLThTJUiL "
-             "UjC VkL VlC Wm  Xn  YoRNYpRH" + (index * 4);
-    }
-    else
-    {
-        P <- "ZqHRZrOB[sW \tV ]vDW^wD _xD `yD " + ((index - 63) * 4);
-    }
-    while(peek8(P) = (mn + 'A'))
-    {
-        if(basm_shapes(P + 2, mn, nops))
+        index <- peek8("01789=AEIMQUWY[]_acegiklmoqrstuv" + mn) - '0';
+        if(index < 63)
         {
-            index <- peek8(P + 1) - '0';
-            if(index >= BAI_FORMS)
-            {
-                return index + BAI_D_ORG - BAI_FORMS;
-            }
-            return index;
+            P <- "A0  B1RBB2RRB3RMB4MRBuYLBuYWC5R D6R E7B E8R ELPWEMPQF9B "
+                 "F:R FNPWFOPQG;B G<R GVPWGWPQH=B H>R HXPWHYPQI?B I@R IZPW"
+                 "I[PQJAB JBR J\PBJ]PQKCB KDR K^PBK_PQLEA LbP MFA M`P NGA "
+                 "NaP OPPWOQPQPRPWPSPQQTPWQUPQRcTCRdTLSeTLSfTRTgTLThTJUiL "
+                 "UjC VkL VlC Wm  Xn  YoRNYpRH" + (index * 4);
         }
-        P <- P + 4;
+        else
+        {
+            P <- "ZqHRZrOB[sW \tV ]vDW^wD _xD `yD " + ((index - 63) * 4);
+        }
+        while(peek8(P) = (mn + 'A'))
+        {
+            if(basm_shapes(P + 2, mn, nops))
+            {
+                index <- peek8(P + 1) - '0';
+                if(index >= BAI_FORMS)
+                {
+                    return index + BAI_D_ORG - BAI_FORMS;
+                }
+                return index;
+            }
+            P <- P + 4;
+        }
     }
     //the generated entries of the promoted bc8186 forms (basmtab.b): the
     //mnemonic, the form id in two hex digits, the shape codes
@@ -526,7 +530,7 @@ byte basm_base(byte mn, byte nops)
     byte bad;
     byte i;
 
-    if(nops = 0xff)
+    if((nops = 0xff) || (mn > BASM_MN_ASSERT))
     {
         return 0;
     }
@@ -619,7 +623,8 @@ byte basm_line(word Ppre)
         P <- pre_wordend(P);
         mn <- basm_find("nop mov psh pop add sub and or xor shl shr not inc "
                         "dec mul div mod jmp jmr jrx cal clr ret kil in out "
-                        ".org .db .def .global .extern .sect .assert",
+                        ".org .db .def .global .extern .sect .assert "
+                        "cpl cpr fil",
                         Pmn, P - Pmn);
         if(mn = 0xff)
         {
