@@ -162,10 +162,8 @@ word bcc3_rtname(byte id)
     word Pd;
 
     P <- "__end __heap sys_stackhead sys_heaphead poke16 stackheadrll8 "
-         "stackheadroll stackvar8gt8 stackvar8gt16 stackvar8st8 "
-         "stackvar8st16 stackvarget8 stackvarget16 stackvarset8 "
-         "stackvarset16 vg8_m1 vg16_m2 vs8_0 vs8_1 vs8_2 vs16_0 vs16_1 "
-         "vs16_2";
+         "stackheadroll stackvarget8 stackvarget16 stackvarset8 "
+         "stackvarset16";
     if(id >= BCC3_RT_GT16)
     {
         P <- "gt16 gteq16 eq16 divc modc peek16";

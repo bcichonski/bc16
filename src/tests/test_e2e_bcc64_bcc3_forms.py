@@ -111,6 +111,38 @@ class Bcc3FormsTests(unittest.TestCase):
                         name, bof.dump(expected[name]), bof.dump(o)))
                 self.assertEqual(bytes(len(o) - len(expected[name])), o[len(expected[name]):])
 
+    def test_frame_limit_offsets_equal_the_host_expansion(self):
+        """#301 T4: byte and word loads and stores at 0, +-1, +-127 (frame forms) and +-128, +-129 (long form)."""
+        offsets = (0, 1, -1, 127, -127, 128, -128, 129, -129)
+        ops = [("SYM", ("main",)), ("FUNC", (0, 1))]
+        ops += [(name, (offset,)) for name in ("LDVB", "LDVW", "STVB", "STVW") for offset in offsets]
+        ops += [("RET", ()), ("ENDF", ())]
+        ir = bc_ir.encode(ops)
+        found = {}
+
+        def inspect(paths):
+            found["names"] = ["%s.%s" % (e.name, e.ext) for e in h.read_catalog(paths["b"])]
+            if "LIMITS.O" in found["names"]:
+                found["o"] = h.read_file(paths["b"], "LIMITS.O")[1]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            expected = host_object(tmp, "limits", ir)
+            disk_b = os.path.join(tmp, "b.bdd")
+            shutil.copyfile(lib.WORK_DISK, disk_b)
+            h.disc_put(disk_b, "LIMITS.IR", ir, attributes=lib.ATTR_RW)
+            session = os.path.join(tmp, "session.txt")
+            with open(session, "wb") as handle:
+                handle.write(b"bcc3 b:limits\nexit\n")
+            out = h.run_session("bcc3_forms_limits", session, disks={"a": lib.BCC_DISK, "b": disk_b},
+                                max_instructions=lib.SESSION_MAX_INSTRUCTIONS, inspect=inspect)
+        self.assertNotIn(b"error", out)
+        o = found.get("o")
+        self.assertIsNotNone(o, "LIMITS.O missing")
+        if expected != o[:len(expected)]:
+            self.fail("LIMITS.O differs from the host expansion:\n--- host\n%s--- bcc3\n%s" % (
+                bof.dump(expected), bof.dump(o)))
+        self.assertEqual(bytes(len(o) - len(expected)), o[len(expected):])
+
 
 if __name__ == "__main__":
     unittest.main()

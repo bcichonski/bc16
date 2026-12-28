@@ -8,6 +8,12 @@ This folder holds the review of every test suite of bc16 (issue #319, Part A) an
 *   [timings-after.md](timings-after.md): the "after" tables, measured on the final tree (T16): unit 170.8 s (146 modules, all pass), e2e quick tier 2115.1 s (87 run units + build, all pass). The comparison is under [Timing after](#timing-after).
 *   One file per review task, `<topic>.md` (listed in the review index below).
 
+## Reading the historical timings
+
+The tables preserve the module names measured in #319. #301 retired the separate experiment A build
+and its measurement tests. Current coverage uses `bc_target8186_tests`, `test_xsxi_abi` and
+`test_e2e_bc8186_exec` on the normal build. The old timings do not apply to these modules.
+
 ## Purpose
 
 The suite had grown bigger and slower than what it protects, and the e2e selection mapped a change to whole areas. The

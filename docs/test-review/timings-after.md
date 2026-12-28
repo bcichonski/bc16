@@ -1,5 +1,8 @@
 # Timings after (#319)
 
+Module names are historical. See [the #301 changes](README.md#reading-the-historical-timings)
+for the replacement coverage of experiment A.
+
 Measured locally on the final tree of the story (the working tree of the story worktree on top of `5308883`, every
 task T1 to T15 applied, not yet committed, so the header shows the base commit), `--jobs 1`, 12 CPUs, with the
 story's own `run_tests.py`. The quick-tier run built the pipeline outputs first. The machine was shared with other

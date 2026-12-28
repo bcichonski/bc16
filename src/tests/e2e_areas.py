@@ -44,7 +44,7 @@ MODULE_AREA = {
     "test_e2e_toolchain": "compiler",
     "test_e2e_return": "compiler",
     "test_e2e_frame": "compiler",
-    "test_e2e_bc8186_frame": "compiler",
+    "test_e2e_bc8186_exec": "compiler",
     "test_e2e_div_zero": "compiler",
     "test_e2e_blocks": "compiler",
     "test_e2e_conditions": "compiler",
@@ -359,8 +359,7 @@ MODULE_USES = {
     "test_e2e_toolchain": _uses(programs=("ls",), builds=(_E2E_DATA + "toolchain_prog.b",)),
     "test_e2e_return": _uses(builds=(_E2E_DATA + "return_prog.b",)),
     "test_e2e_frame": _uses(builds=_SHELL_LIBS),
-    # builds BDOS.SYS, the libraries and the BC64 tools for the bc8186 itself (bc8186_build_lib)
-    "test_e2e_bc8186_frame": _uses(every=True),
+    "test_e2e_bc8186_exec": _uses(builds=_SHELL_LIBS),
     "test_e2e_div_zero": _uses(programs=("ls",), builds=_SHELL_LIBS),
     "test_e2e_blocks": _uses(builds=_SHELL_LIBS),
     "test_e2e_conditions": _uses(builds=_SHELL_LIBS),

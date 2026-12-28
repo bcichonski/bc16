@@ -1,8 +1,8 @@
-# bc81asmc: assembler for the bc8183 CPU
+# bc81asmc: assembler for the bc8186 and bc8183 CPUs
 
 `src/bc81asmc/` is a two-pass assembler written with the
 [parsy](https://pypi.org/project/parsy/) parser-combinator library. The current version is
-**v1.5 (261221)**, for the bc8183 CPU and, with `--cpu bc8186`, the bc8186 of experiment A (#215), both described in
+**v1.5 (261221)**, for the bc8186 (default) and bc8183 CPUs, both described in
 [01-emulator.md](01-emulator.md).
 
 | File | Contents |
@@ -27,7 +27,7 @@ bc81asmc [--verbose] path/to/file.basm           # from any directory
 python bc81asmc/bc81asmc.py [--verbose] path/to/file.basm   # the same, from src/
 bc81asmc --obj path/to/file.basm                  # write path/to/file.o (BOF v1) instead of the .btap
 bc81asmc --dump path/to/file.o                    # print the records of an object file
-bc81asmc --cpu bc8186 path/to/file.basm           # assemble for another CPU (default bc8183)
+bc81asmc --cpu bc8183 path/to/file.basm           # check for compatibility with the bc8183
 ```
 
 - The output is always `path/to/file.btap`, a tape image. The `--btap` flag is accepted but
@@ -46,12 +46,11 @@ bc81asmc --cpu bc8186 path/to/file.basm           # assemble for another CPU (de
 - `--dump FILE.o` reads an object file and prints one line per record on stdout (exit `0`). It takes the `.o` as
   the one input file and cannot be combined with `--obj`, `--lst` or `--map` (usage error, exit status 2). A file
   that is not valid BOF v1 gives one error line on stderr and exit status `1`. See [the dump format](#the-dump-format).
-- `--cpu NAME` (`bc8183`, the default, or `bc8186`) is the CPU to assemble for. Each instruction form of the table
+- `--cpu NAME` (`bc8186`, the CLI and API default, or `bc8183`) is the CPU to assemble for. Each instruction form of the table
   in `src/bc818x_isa.py` is tagged with the CPU that has it, and `bc8186` is a superset of `bc8183`. A line that emits
   a form the chosen CPU does not have is an error, reported at the line's position (see [Errors](#errors)): the line emits
-  no bytes, and no output is written. Every program today is bc8183 code, so the default changes nothing, and every
-  existing source assembles to the same bytes with either `--cpu`. The bcOS ROM build (`src/bcos_rom.py`) passes
-  `--cpu bc8183` explicitly, so a bc8186 form can never get into the ROM. The bc8186 adds the registers `ei xi es xs`,
+  no bytes, and no output is written. The bcOS ROM (`src/bcos_rom.py`) and boot sector (`src/buildos`) explicitly
+  use `--cpu bc8183` so both profiles can load them. The bc8186 adds the registers `ei xi es xs`,
   the pairs `esei xsxi` and the frame forms ([below](#the-bc8186-frame-forms)). On `--cpu bc8183` a line that names
   one of those registers or pairs is an error too, one diagnostic per line.
 - To get a raw binary (ROM image or disk sectors), run `./ftool btap2bin file.btap file.bin`.
@@ -440,7 +439,7 @@ assembler no longer accepts (removed in #300; `.mv` now gives the ordinary parse
 
 ### The bc8186 frame forms
 
-Only with `--cpu bc8186` (#215). `xsxi` is the only base, written `#[xsxi+o]` or `#[xsxi-o]` with the offset inside
+Available on the default target `bc8186` (#215, #301). `xsxi` is the only base, written `#[xsxi+o]` or `#[xsxi-o]` with the offset inside
 the brackets. `#` marks memory, as in the forms above. The width comes from the operands: an 8-bit register or `0xHH`
 moves a byte, a pair or `0xHHHH` moves a word (big-endian). `r` is a byte register of `a ci cs di ds ei es`, `pp` a
 pair of `csci dsdi esei` (and `sssi` for `mov xsxi, pp`).

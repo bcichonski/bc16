@@ -9,7 +9,7 @@ holds its whole stack, and each component has its own `CLAUDE.md` with its speci
 
 | Component | Path | Reference doc |
 |---|---|---|
-| emulator: bc8183 CPU + devices | `src/bc64.py`, `src/bc64/` (tests: `src/bc64/tests/`) | `docs/01-emulator.md` |
+| emulator: bc8186 and bc8183 CPUs + devices | `src/bc64.py`, `src/bc64/` (tests: `src/bc64/tests/`) | `docs/01-emulator.md` |
 | assembler `bc81asmc` | `src/bc81asmc/` | `docs/02-assembler.md` |
 | compiler `bc` (C-like B language) | `src/bc/` | `docs/03-compiler.md` |
 | bcOS ROM monitor | `src/bc81asmc/bcOS/` | `docs/04-bcos.md` |
@@ -20,8 +20,8 @@ holds its whole stack, and each component has its own `CLAUDE.md` with its speci
 `docs/0X-*.md` are the detailed reference. Read the relevant page before changing a
 component, and update it in the same change when behaviour changes. `docs/07-toolchain-design.md` and
 `docs/08-web-console.md` explain the design behind the toolchain and the web console. `docs/analysis/` holds the
-bc64-2 analysis (the next machine generation): a proposal, not a plan of record. The measurement scripts that the
-docs cite are in `scripts/measurements/` (run after a build; not part of any test suite): `baseline.py` (the bc64 numbers, #299) and `experiment_a.py` (the bc8186 frame-instruction experiment, #215).
+bc64-2 analysis (the next machine generation): a proposal, not a plan of record. Run `python3 scripts/measurements/baseline.py` after a build for the bc64+ workloads (#301).
+The #299 bc64 baseline and the comparison are in `docs/01-emulator.md`.
 
 **Standing design decisions** (the ABI, memory map, register convention, error codes, and
 per-component conventions) are recorded in `docs/specs/memory/design-decisions.md`. Follow
@@ -37,6 +37,10 @@ branch. Earlier machine generations are frozen as tagged GitHub Releases with zi
 compiler's grammar notes.
 
 ## Build pipeline and global conventions
+
+The host `bc` CLI and BCC3 target bc8186 only. The assembler defaults to bc8186. The ROM and boot
+loader explicitly use `--cpu bc8183`. Run the built discs on the default `bc64+` profile (CLI, `./run`,
+web console, CI and e2e goldens). Use `--machine bc64` for bc64 release binaries (G20, G23).
 
 ```
 disc programs and BDOS.SYS (./bcl):  .b ──bc --obj──► .o ──blink.py──► .prg ──ftool mkdisc──► src/os.bdd, src/utils.bdd, src/bcc.bdd, src/basm.bdd (and src/work.bdd, the system files only)
@@ -120,7 +124,7 @@ python3 src/tests/e2e_areas.py modules --paths src/bdos/random.b     # which e2e
 scripts/verify.sh --repo . --scope build|impacted                    # the grind gate: build check, or unit + --changed origin/master --tier quick
 python3 run_tests.py --group e2e --area bdos < /dev/null    # e2e of one area: emulator, assembler, compiler, bcos, bdos, bcc64 (repeatable)
 python3 run_tests.py --group e2e --jobs 4 < /dev/null       # e2e modules in parallel (default: CPU count; --jobs 1 = one process)
-python3 run_tests.py --group e2e --machine bc64+ < /dev/null  # e2e on another machine profile (bc64 is the default; goldens stay bc64's)
+python3 run_tests.py --group e2e --machine bc64+ < /dev/null  # e2e on the default profile, which owns the goldens
 
 cd src && python3 -m unittest discover -s bc64/tests -t . -p "test_*.py"    # emulator package tests (the emulator suite also has src/tests/)
 cd src && python3 -m unittest discover -s tests -t . -p "test_*.py"         # src/tests: ftool, toolchain, run_tests, e2e (system tests)

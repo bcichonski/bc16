@@ -303,31 +303,29 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     default. The bc8183 forms keep their indexes; the frame forms of G21 are `bc8186`. The CPU, the assembler and BASM filter the same table by the same tags;
   - **superset rule:** `bc8186` is a superset of `bc8183`. A CPU runs the forms tagged with its own name and the names
     below it (`cpu_features`). So a form the CPU lacks is one whose tag is above its own name;
-  - **profiles:** `MACHINES` in `src/bc64/bc64_machine.py` maps a name to its CPU: `bc64` → bc8183 (the default),
-    `bc64+` → bc8186. `--machine` takes its choices from that table. Memory and devices are the same on both profiles;
+  - **profiles:** `MACHINES` in `src/bc64/bc64_machine.py` maps a name to its CPU: `bc64` → bc8183,
+    `bc64+` → bc8186 (default since #301 for the CLI, `./run`, web console, e2e and measurements). `--machine` takes its choices from that table. Memory and devices are the same on both profiles;
   - **stop semantics:** a form the CPU lacks, and an unknown `5F` 16-bit ALU code, stop the CPU like an unknown `EXT`
     sub-opcode: one line on stderr and in the trace, `kill`, exit 0, `bc64.dmp`. A bc8183 lacks the forms `E3`-`E6`
     (G21); the guard does not wrap `EXT` for them (#215, D-4), so the `jrx` path of a bc8183 stays as fast as before and
     only the unknown-sub-opcode stop meets them. A real table without a lacking form has no per-instruction cost;
-  - **assembler:** `bc81asmc --cpu` takes `bc8183` (the default) or `bc8186`. A line that emits a form the CPU lacks is
-    a positioned error, and no output is written. The bcOS ROM build (`src/bcos_rom.py`) passes `--cpu bc8183`
+  - **assembler:** `bc81asmc --cpu` takes `bc8186` (CLI and API default since #301) or `bc8183`. A line that emits a form the CPU lacks is
+    a positioned error, and no output is written. The ROM (`src/bcos_rom.py`) and boot sector (`src/buildos`) use `--cpu bc8183`
     explicitly, so there is one bc8183 ROM for every machine (owner, 2026-12-15);
-  - **e2e:** `run_tests.py --machine NAME` sets `BC64_E2E_MACHINE` for the e2e suite only. Goldens are bc64's: an update on
-    another profile is refused (exit 2), and the golden writers refuse as well. The profile-identity module checks
-    both profiles in the happy tier;
-  - **measurement:** the bc64 baseline is `scripts/measurements/baseline.py`; its table is in `docs/01-emulator.md`.
-- **Trade-offs:** the guard is tested with an injected table (the real bc8186 forms came with #215, G21); the whole e2e
-  set is not run on bc64+ in the normal runs, only the happy tier and the profile-identity module; a form tagged for a
-  later CPU is a clean stop, not a decode error, which keeps an old machine from running new code silently.
+  - **e2e:** `run_tests.py --machine NAME` sets `BC64_E2E_MACHINE` for the e2e suite only. Goldens follow the default
+    profile. The runner refuses updates elsewhere (exit 2) and the writers enforce the same rule. CI uses the default.
+    The profile tests compare the monitor on both machines and exercise the system disc on each.
+  - **measurement:** `scripts/measurements/baseline.py` measures bc64+ by default. See `docs/01-emulator.md` for the #299 bc64 comparison.
+- **Trade-offs:** `bc64` remains available for bc64 release binaries. With current discs it executes the ROM and boot
+  sector, then stops cleanly at the first bc8186 instruction of `BDOS.SYS`.
 
-### G21. Experiment A: the bc8186 frame instructions, `xsxi` mirrors the stack head, a host-only prototype (#215)
+### G21. The bc8186 frame instructions from experiment A to the shipped runtime (#215, #301)
 - **Purpose:** measure whether a CPU with a frame pointer and frame-relative `mov` pays, before BASM, BCC3 or any
   shipped program uses it (roadmap step 1.2). **M5, decided (owner, 2026-12-22, PR #314):** the promoted forms are the
   short-offset frame load and store (`E3`) and `mov xsxi, pp` (`E6`), the ones the templates use; BASM and BCC3
   (#300, #301) take those. The other frame forms stay in the ISA and the CPU as built, not promoted, until measured.
-- **Rationale:** a B variable access costs about 30 executed instructions through the runtime (G16); the owner's
-  bc64-2 analysis proposes the bc8186. The experiment adds the instructions to the ISA, the CPU, `bc81asmc` and the
-  host `bc` only, under the existing ABI v2, so no shipped binary, ROM, disc or golden changes (AC-0).
+- **Rationale:** the bc8183 runtime took about 30 guest instructions per variable access. Experiment A measured
+  the new forms in isolation from the normal build. Its results remain in `docs/analysis/01-machine.md`.
 - **Usage:**
   - **registers (M13):** `ei` = `2`, `xi` = `3`, `es` = `6`, `xs` = `7`; pairs `esei` = `6` and `xsxi` = `7` (the
     segment register's number). Number `0` stays reserved. The six names are reserved on both CPUs. The bc8186 tables
@@ -341,26 +339,15 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     `bc64.dmp`. The alias numbers `2` and `3` in a pair field stop it too, as they select `esei`/`xsxi` on a bc8186;
     the one exception is a `jmp t, r` that is not taken, which falls through (a bc8183 program may hold any nibble
     there);
-  - **the `xsxi` rules (ABI v2 prototype):** `xsxi` mirrors `sys_stackhead`, which stays the authoritative cell.
-    `xsxi` is **callee-saved** (code that moves the head restores it); `esei` is **caller-saved** like the other pairs
-    (G16). The program entry sets `xsxi` with `sys_stackhead` and pushes nothing; the bdio stub saves the caller's
-    `xsxi`, sets it from the kernel's head and restores it; `bdio_run` and the fatal escape set it from the kernel's
-    head. The routines `fhrll8` / `fhroll` of `RT8186` are `stackheadrll8` / `stackheadroll` that also set `xsxi`;
-  - **the host compiler:** `bc --obj --cpu bc8186` (the IR is recorded the same for both CPUs; only the templates of
-    `LDVW`, `LDVB`, `STVW`, `STVB`, `ENTER`, `LEAVE` and the entry stub differ). `--cpu bc8186` works only with `--obj`. **No mixed
-    link:** all B objects of a bc8186 program are built with `--cpu bc8186`; it is not enforced (#301 adds the CPU
-    record). Constant stores, the address form and register and pair offsets are in the ISA, CPU and assembler with
-    tests, but no template emits them (D-12);
-  - **the experiment build:** `src/tests/bc8186_build_lib.py` builds `BDOS.SYS`, the libraries and the toolchain as
-    bc8186 code out of tree, with `src/bc/bc8186/bdioa.basm` (a variant of `src/bdos/bdioa.basm`, which stays
-    bc8183 and is also assembled on the machine). The result is measured by `scripts/measurements/experiment_a.py`
-    and recorded in `docs/analysis/01-machine.md`;
+  - **shipped ABI v2 (#301):** `xsxi` mirrors each program's head (G16). The shared runtime and bdos modules
+    replace the prototype's separate `RT8186` and bdio variant. The program wrapper reloads the mirror after a
+    metacall, so the kernel needs no unpromoted read of `xsxi`.
+  - **one compiler target (G23):** both compilers emit bc8186 code. The proposed CPU record and mixed-link
+    check were dropped. BOF v1 is unchanged.
   - **the register-register 16-bit form** `5F k8 pq` stays bc8183's on both CPUs (D-9).
   - **BASM (#300):** BASM takes the promoted forms (M5) from the generated table of C32; `mov pp, :label` and `mov pp, 0xHHHH` (A18) are its `.BAI` kind 0x82.
-- **Trade-offs:** a prototype under ABI v2 keeps the IR and BCC2 unchanged but needs `fhrll8` / `fhroll` calls on
-  every frame move and a per-program `xsxi`; the bdio variant must be kept in step with `src/bdos/bdioa.basm` (a test
-  compares them section by section). The bc8186 `BDOS.SYS` cannot boot on a `bc64` profile. The numbers are the
-  aggregate of the template set; the unmeasured forms and the prologue/epilogue share are named in the results.
+- **Trade-offs:** ABI v2 keeps BCC2 and the IR unchanged. The aggregate results do not isolate the cost of frame
+  moves or establish the benefit of unpromoted forms.
 
 ### G22. One impacted test run per delivery; module-level selection; test slots; timing capture (#319)
 - **Purpose:** the suite had grown slow and was run again at every wave and rework step; a delivery now runs the tests once and runs only what a change can reach.
@@ -386,6 +373,28 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Trade-offs:** a module declaration can go stale (a program it starts but did not declare is not selected); the conservative default (undeclared = every source), the unit
   tests and the master full tiers are the backstop. CI keeps each selected area whole. The slots cap total test processes, so a run can wait for another session's.
 - **Related:** G11, G13.
+
+### G23. One bc8186 target for host B and BCC3 (#301)
+- **Purpose.** Ship the M5 subset under ABI v2 with byte-identical objects from the host and the machine.
+- **Templates (D-1, D-2).** `LDVB`, `LDVW`, `STVB` and `STVW` use short `E3` for −127 through +127
+  (`LDVB` also clears `cs`). Larger magnitudes use the old long runtime calls. **Scope deviation** (owner,
+  2026-12-26) moves the constant-store (`E5`) and `&x` (`E4`) templates to #318. Their sequences stay unchanged.
+  Pair offsets, long frame offsets and `mov pp, xsxi` still need measurements.
+- **Runtime (D-3, D-4, D-8).** The existing head helpers set `xsxi` with `E6`. This avoids a second runtime
+  module, extra LINK records and separate frame-move templates. BASM cannot assemble a read of `xsxi`, so
+  `F_bdio_call` reloads the caller's head (G16). ABI v3 and dedicated `enter`/`leave` instructions await measurements.
+- **Targets (D-5, D-6, D-7).** G20 sets the machine and assembler defaults. The `bc.py` CLI (flat and object),
+  `bc_ir.expand` and BCC3 always target bc8186. There is no compiler `--cpu`. Only the host Python API
+  (`compile`, `Context`, `render`, `object_entry_text`) retains the bc8183 default as a frozen test reference.
+  Both compiler pipelines now have one target, so neither BOF v1 nor the linkers need a CPU field or mixed-link check.
+- **Verification (D-9, D-10).** The old comparison build cannot link a bc8183 system with the new runtime.
+  Its harness is retired. `test_e2e_bc8186_exec.py` checks expected output on the normal build.
+- **Measurements (D-11).** Rebuild, append changed flat and linked rows with `scripts/code_size.py --record`
+  and compare guest instructions from `scripts/measurements/baseline.py` with #299. See `docs/01-emulator.md`
+  and `docs/06-bcc64.md` for the deltas, image budgets and the 80 % per-table limit on the BDOS.SYS link.
+- **Goldens (D-12).** Regenerate only affected modules and inspect each diff. For #301 alone the owner
+  authorised whole golden modules (D-13, 2026-12-28), including the slow shared-module cases outside quick.
+  This leaves the normal G22 selection policy unchanged.
 
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
@@ -2307,8 +2316,16 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   (`EXPRESSION_CALL`, `FUNCTION_DECLARATION.add_func_params`, `STATEMENT_RETURN`, `Context.push_scope`/`emit_stackhead_down`).
 - **ABI version 2 (#211).** G16 was amended in place; the callee now moves the frame. History: version 1 (#113) had the caller move
   `sys_stackhead` forward past its own locals before `cal` and back after it, and the callee never moved it. Version 2 keeps the
-  argument layout, the result, the registers and the symbol names, and changes who moves `sys_stackhead` (the rules below). Experiment A (#215) adds a host-only bc8186 prototype that also keeps `xsxi` = `sys_stackhead`; its rules are in G21.
-- **Short access (#214, C21).** An access in the set of C21 may be `cal :<entry>` (3 B, for example `cal :vg16_m3`) instead of the
+  argument layout, the result, the registers and the symbol names, and changes who moves `sys_stackhead` (the rules below).
+- **Frame pointer (#301).** `sys_stackhead` is authoritative and `xsxi` mirrors it. Both flat and object entry
+  load `xsxi` from the initial head without pushing. After writing the cell, `stackheadrll8` and `stackheadroll`
+  set `xsxi` to the new head, including around nested arguments. The first preserves `csci`, the second returns
+  the head in it.
+- **Kernel crossings (#301).** In `bdioa.basm`, `bdio_call` sets `xsxi` from the kernel head before dispatch,
+  `bdio_run` reloads it when the program returns and `bdio_fatal` reloads it after restoring the kernel head (D19).
+  The stub leaves the kernel mirror in place. The frameless `F_bdio_call` in `bdosha.basm` saves the result
+  on the CPU stack across `peek16` of its own program's head, sets `xsxi` and restores the result in `csci`.
+- **Short access (bc8183 reference only, #214, C21).** An access in the set of C21 may be `cal :<entry>` (3 B, for example `cal :vg16_m2`) instead of the
   5-byte `mov a, k` + `cal :stackvar8*`. The entry loads the same encoded offset and behaves the same; the ABI and the
   `stackvar8*` routines are unchanged.
 - **Usage:**
@@ -2319,13 +2336,13 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     preserves `csci`. A function with F = 0 has no prologue and no epilogue. While a function runs, `sys_stackhead` points at the end
     of its frame, which is where the next callee's frame starts. Recursion works because every activation moves by its own F;
   - **arguments:** the caller stores them at `sys_stackhead` +0, +1 or +2, …, which is past its own frame, and `cal`s, with no move
-    (`stackvar*` helpers, as in generated code). An argument's offset is the sum of the sizes of the arguments before it (byte 1,
+    (short frame stores or long runtime calls). An argument's offset is the sum of the sizes of the arguments before it (byte 1,
     word 2): in `poke8(word Paddr, byte value)`, `Paddr` is at 0 and `value` at 2. On entry the callee finds them at +n, and its
-    prologue then moves past them (they are its first F bytes). Assembly reads them the same way: `mov a, 0x02` +
+    prologue then moves past them (they are its first F bytes). Assembly can also use the runtime: `mov a, 0x02` +
     `cal :stackvar8gt8`;
   - **own variables:** the frame layout is still "arguments first, then the locals, each at the sum of the sizes before it,
     counted from the frame base". The encoded offset of an own variable is negative, `offset - F` (the short form `0x80 | n` for
-    n below 127, `stackvarget/set*` with `a = 0x01` for longer ones). The layout is positive from the frame base, but the code
+    n through 127 on bc8186, `stackvarget/set*` with `a = 0x01` for longer ones). The layout is positive from the frame base, but the code
     cannot encode it that way: a callee does not know how big its caller's frame was, so the only fixed point it has is the end of
     its own frame, where `sys_stackhead` points after the prologue. (The Proposal of #211 said "positive offsets"; the AC and the
     single `sys_stackhead` pointer need the negative encoding, so the story deviates from that wording only, not from any AC.);
@@ -2338,7 +2355,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     at 2, the extra arguments at 4, 6, …;
   - **return value:** in `csci`, which callers use whole (C3). A routine whose prototype says `byte` must return it with `cs` = 0, so
     a caller can treat the result as a word. A `return e` leaves `e` in `csci`, and the unwinding `STACKHEAD -=` preserves `csci`;
-  - **registers:** the callee may change all of them, `A` and `F` included. A caller keeps live values on the CPU stack, as generated
+  - **registers:** `xsxi` is callee-saved. `esei`, `A`, `F` and the other working registers are caller-saved. A caller keeps live values on the CPU stack, as generated
     code does. The CPU stack is balanced on return;
   - **calling B from assembly:** store the arguments at +n past the routine's own frame and `cal`, with no move. A routine that
     keeps its own software-stack frame moves past it first (`stackheadrll8`, as in generated code) and back after. A leaf routine
@@ -2346,7 +2363,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     reading its arguments at +n;
   - **entry from outside B:** code entered by something other than a B call is an assembly stub that stores the arguments and calls
     B: bcOS calling `bdio_call` through slot `0x37` (D13), which stores them at +0, +1 and +3 of the current `sys_stackhead`
-    (free space past the running function's frame), and the program entry in `runtime.basm`, which sets `sys_stackhead` to the
+    (free space past the running function's frame), and the compiler-generated program entry, which sets `sys_stackhead` to the
     end of the image and calls `F_main` (whose prologue then moves it);
   - **symbol names:** a B function `name` is the global symbol `F_name` (one namespace, so the prefix keeps B's `peek16` apart from
     the runtime's `peek16`). `G_name` is reserved for B globals. Every other label (jump and string labels of a B function, assembly
@@ -2362,7 +2379,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   in registers needs a new ABI version (as the move from caller to callee was version 2), not a quiet change (roadmap item 5b,
   inline variable access, only changes how generated code reads variables, so it stays compatible). Version 2 moves the frame
   once per function instead of once per call site, which saves code (#211), but a function that is called from few places and
-  has a large frame gains little. Nested calls still need a wrap. All registers being caller-saved costs extra pushes in callers.
+  has a large frame gains little. Nested calls still need a wrap. Saving live working registers costs extra pushes in callers.
 
 ### A16. cal, jmp and jrx take no a:f target
 - **Purpose:** `cal pair`, `jmp t, pair` and `jrx t, reg` read an address or offset from a pair. The assembler rejects `a:f` there, and any other operand that is not one of the pairs `csci`, `dsdi`, `sssi`, with a positioned `cannot encode` error that says why, like `clr` (A9).

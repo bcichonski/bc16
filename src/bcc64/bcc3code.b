@@ -245,47 +245,31 @@ byte bcc3_aflag(byte neg)
 
 byte bcc3_var(byte i, word off)
 {
-    //LDVB LDVW STVB STVW (i = code - BCC3_I_LDVB) at offset off, as
-    //bc_ir._var_text (C21): the runtime entry when the
-    //offset has one, else the short form (|off| < 127: mov a, offset8 + cal
-    //:stackvar8*), else the long form
-    byte id;
+    //LDVB LDVW STVB STVW (i = code - BCC3_I_LDVB) at offset off, as the
+    //bc8186 templates of bc_ir: |off| <= 127 is one frame line e3 m oo (m:
+    //0x40 ci, 0x84 csci, +0x08 a store; oo sign-magnitude), LDVB adds the line
+    //mov cs, 0x00; from 128 on the long form (mov ds/di, flag, cal :stackvar*)
     byte neg;
 
-    id <- 0;
-    if((i = 0) && (off = 0xffff))
-    {
-        id <- BCC3_RT_VG8M1;
-    }
-    if((i = 1) && (off = 0xfffe))
-    {
-        id <- BCC3_RT_VG16M2;
-    }
-    if((i = 2) && (off < 3))
-    {
-        id <- BCC3_RT_VS8 + off;
-    }
-    if((i = 3) && (off < 3))
-    {
-        id <- BCC3_RT_VS16 + off;
-    }
-    if(id)
-    {
-        return bcc3_cal(BCC3_R_RT | id);
-    }
     neg <- off > 0x7fff;
     if(neg)
     {
         off <- 0 - off;
     }
-    if(off < 127)
+    if(off < 128)
     {
         if(neg)
         {
             off <- off | 0x80;
         }
-        bcc3_l2(BCC3_X_MOVA, off);
-        return bcc3_cal(BCC3_R_RT | (BCC3_RT_SHORT + i));
+        bcc3_lb(BCC3_X_FRAME);
+        bcc3_lb(0x40 + ((i & 1) * 0x44) + ((i & 2) << 2));
+        bcc3_l1(off);
+        if(i = 0)
+        {
+            return bcc3_l2(BCC3_X_MOVCS, 0);
+        }
+        return BCC3_OK;
     }
     bcc3_ld(BCC3_X_MOVDS, off);
     bcc3_aflag(neg);
@@ -428,8 +412,9 @@ byte bcc3_func()
     }
     if(ismain)
     {
-        //bc_ast.object_entry_text
+        //bc_ast.object_entry_text (bc8186: mov xsxi, csci after the head)
         bcc3_mv(BCC3_X_MOVCS, BCC3_R_RT | BCC3_RT_END);
+        bcc3_l2(BCC3_X_XSXI, BCC3_X_XSXICS);
         bcc3_mv(BCC3_X_MOVDS, BCC3_R_RT | BCC3_RT_STACKHEAD);
         bcc3_cal(BCC3_R_RT | BCC3_RT_POKE16);
         bcc3_mv(BCC3_X_MOVCS, BCC3_R_RT | BCC3_RT_HEAP);

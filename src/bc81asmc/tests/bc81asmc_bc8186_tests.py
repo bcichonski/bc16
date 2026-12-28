@@ -77,6 +77,17 @@ def errors(source, cpu, obj=False):
 
 
 class ReferenceBytesTests(unittest.TestCase):
+    def test_default_cpu_accepts_frame_moves_in_flat_and_object_mode(self):
+        line = 'mov csci, #[xsxi-0x02]'
+        source = '.global main\n.sect main\nmain: ' + line + '\n'
+        with contextlib.redirect_stdout(io.StringIO()):
+            flat = bc81asmc.assemble_text(line + '\n', 'prog.basm')
+            obj = bc81asmc.assemble_text(source, 'prog.basm', obj=True)
+            direct = bc81asmc.compile_object(bc81asmc.program.parse(source), False, 'PROG')
+        self.assertEqual(bytes(flat.bytes).hex(' '), REFERENCE[line])
+        self.assertIn(bytes(flat.bytes), bytes(obj.object_bytes))
+        self.assertEqual(direct.object_bytes, obj.object_bytes)
+
     def test_every_reference_line_assembles_to_its_bytes(self):
         for line, want in REFERENCE.items():
             with self.subTest(line):
@@ -332,10 +343,14 @@ class MixedSpellingTests(unittest.TestCase):
 
 
 class RealSourceTests(unittest.TestCase):
-    """Every real assembly source gives the same object with either --cpu."""
+    """The runtime and the bdos modules that keep xsxi (ABI v2, #301) are bc8186 code: they assemble for
+    the default CPU and the bc8183 rejects them. Every other real assembly source gives the same object
+    with either --cpu."""
     SOURCES = [os.path.join('bc', 'runtime.basm')] + [
         os.path.join('bdos', name) for name in sorted(os.listdir(os.path.join(SRC_DIR, 'bdos')))
         if name.endswith('a.basm')]
+    XSXI_SOURCES = (os.path.join('bc', 'runtime.basm'), os.path.join('bdos', 'bdioa.basm'),
+                    os.path.join('bdos', 'bdosha.basm'))
 
     def test_runtime_and_the_bdos_modules_are_identical_under_both_cpus(self):
         for relative in self.SOURCES:
@@ -343,6 +358,12 @@ class RealSourceTests(unittest.TestCase):
             with open(path, encoding='utf8') as handle:
                 text = handle.read()
             with self.subTest(relative):
+                if relative in self.XSXI_SOURCES:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        bc81asmc.assemble_text(text, path, obj=True)
+                        with self.assertRaises(AssemblerError):
+                            bc81asmc.assemble_text(text, path, obj=True, cpu=BC8183)
+                    continue
                 objects = []
                 for cpu in CPUS:
                     with contextlib.redirect_stdout(io.StringIO()):
@@ -362,12 +383,17 @@ class CliTests(unittest.TestCase):
 
     def test_bc8183_writes_no_output_and_reports_every_line(self):
         source = '.global main\n.sect main\nmain: psh es\n  mov a, #[xsxi+0x01]\n  ret\n'
-        for flags in (('--cpu', 'bc8183'), ('--cpu', 'bc8183', '--obj'), ()):
+        for flags in (('--cpu', 'bc8183'), ('--cpu', 'bc8183', '--obj')):
             with self.subTest(flags):
                 result, files = self.run_asm(source if '--obj' in flags else source.split('\n', 2)[2], *flags)
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(files, ['p.basm'])
                 self.assertEqual(result.stderr.count(': error: '), 2, result.stderr)
+
+    def test_default_assembles_bc8186(self):
+        result, files = self.run_asm('main: psh es\n  mov a, #[xsxi+0x01]\n  ret\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(files, ['p.basm', 'p.btap'])
 
     def test_bc8186_assembles(self):
         result, files = self.run_asm('psh es\nmov a, #[xsxi+0x01]\n', '--cpu', 'bc8186')

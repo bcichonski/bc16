@@ -1,7 +1,7 @@
-"""E2E: the bc64 and bc64+ profiles are byte-identical on the real ROM and discs (decision D-7 of #299).
+"""E2E: both profiles run the same bcOS monitor, but only bc64+ runs the bc8186 system disc.
 
-Each scenario boots the emulator once per profile (explicit --machine, whatever BC64_E2E_MACHINE says) and
-compares the printer output and the bc64.dmp memory dump. Needs the built ROM and src/os.bdd.
+Each scenario boots both profiles explicitly, whatever BC64_E2E_MACHINE says.
+Needs the built ROM and src/os.bdd.
 """
 import os
 import shutil
@@ -43,8 +43,27 @@ class ProfileIdentityTests(unittest.TestCase):
         self.assertEqual(runs["bc64"][0], runs["bc64+"][0], "printer output differs between the profiles")
         self.assertEqual(runs["bc64"][1], runs["bc64+"][1], "bc64.dmp differs between the profiles")
 
-    def test_smoke_session_on_os_disc_is_identical(self):
-        self.assert_identical(False, SESSION, b"bDOS 1.1 shell")
+    def test_smoke_session_on_os_disc_runs_on_bc64_plus_and_stops_on_bc64(self):
+        printer, _ = self.boot("bc64+", False, SESSION)
+        for marker in (b"bDOS 1.1 shell", b"Hello world!", b"A>exit", b"bye!"):
+            self.assertIn(marker, printer)
+
+        # Capture stderr too: the bc8183 must stop at BDOS.SYS's entry stub.
+        with tempfile.TemporaryDirectory() as tmp:
+            disk_a = os.path.join(tmp, "a.bdd")
+            disk_b = os.path.join(tmp, "b.bdd")
+            output = os.path.join(tmp, "out.txt")
+            shutil.copyfile(h.OS_DISK, disk_a)
+            h.write_blank_disc(disk_b)
+            cmd = [sys.executable, h.BC64_PY, h.ROM, "--machine", "bc64", "--input", SESSION,
+                   "--output", output, "--disk-a", disk_a, "--disk-b", disk_b,
+                   "--max-instructions", str(h.DEFAULT_MAX_INSTRUCTIONS)]
+            result = subprocess.run(cmd, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertRegex(result.stderr, rb"^mov xsxi, pair at 0f[0-9a-f]{2} is a bc8186 instruction; "
+                                            rb"bc8183 CPU stopped\r?\n\Z")
+            self.assertEqual(os.path.getsize(os.path.join(tmp, "bc64.dmp")), 0x10000)
+            self.assertNotIn(b"bDOS 1.1 shell", h.read_bytes(output))
 
     def test_no_floppy_monitor_session_is_identical(self):
         with tempfile.TemporaryDirectory() as tmp:

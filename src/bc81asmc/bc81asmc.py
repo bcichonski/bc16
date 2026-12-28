@@ -13,6 +13,8 @@ from bc81asmc_obj import compile_object, module_name
 import bof
 import bc818x_isa as isa
 
+DEFAULT_CPU = isa.CPU_BC8186
+
 def read_input_file(fname):
     with open(fname, 'r', encoding='utf8') as file_handle:
         return file_handle.read()
@@ -58,7 +60,7 @@ def unavailable_forms_in(data, unavailable, forms):
     return found
 
 
-def first_pass(ast, verbose, context, cpu=isa.CPU_BC8183, forms=isa.FORMS):
+def first_pass(ast, verbose, context, cpu=DEFAULT_CPU, forms=isa.FORMS):
     """Pass 1: emit every line with `0xfa` placeholders for label references. Shared by the flat and
     the object mode (--obj). A line that emits an instruction not available on the CPU `cpu` (by the
     `cpu` tag of its form in the table `forms`) is a diagnostic at the line's position and emits no bytes, and
@@ -242,7 +244,7 @@ def evaluate_asserts(asserts, context, labeladdresses, diagnostics):
 
 
 def compile(ast, verbose, defines=None, link_names=None, link_occurrences=None, line_map=None,
-            cpu=isa.CPU_BC8183, forms=isa.FORMS):
+            cpu=DEFAULT_CPU, forms=isa.FORMS):
     """Two-pass compile of a parsed program. `defines` (a DefineTable), `link_names` and `line_map` (parser line
     -> file and line, None without a part) come from the pre-pass."""
     context = CodeContext()
@@ -289,7 +291,7 @@ def compile(ast, verbose, defines=None, link_names=None, link_occurrences=None, 
     
     return context
 
-def assemble_text(text, path, verbose=False, obj=False, cpu=isa.CPU_BC8183, forms=isa.FORMS):
+def assemble_text(text, path, verbose=False, obj=False, cpu=DEFAULT_CPU, forms=isa.FORMS):
     """Pre-pass, parse and compile `text` (read from `path`). Returns the CodeContext, with the non-fatal
     warnings in `context.warnings` and the listing source (the main file with its parts pasted in, A17) in
     `context.source_text`. Raises AssemblerError (warnings included, in reading order) on any error; every
@@ -404,8 +406,8 @@ def main():
         help='Write a BOF v1 object file FILE.o instead of the .btap')
     parser.add_argument('--dump', action='store_true',
         help='Print the records of the BOF v1 object file given as infile')
-    parser.add_argument('--cpu', choices=isa.CPU_NAMES, default=isa.CPU_BC8183,
-        help='The CPU to assemble for (default bc8183): a form it does not execute is an error')
+    parser.add_argument('--cpu', choices=isa.CPU_NAMES, default=DEFAULT_CPU,
+        help='The CPU to assemble for (default %(default)s): a form it does not execute is an error')
     args = parser.parse_args()
     if args.obj and (args.lst or args.map):
         parser.error('--obj cannot be combined with --lst or --map')

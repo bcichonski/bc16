@@ -32,8 +32,9 @@ import bc818x_isa as isa
 CPU_BC8183 = isa.CPU_BC8183
 CPU_BC8186 = isa.CPU_BC8186
 CPU_NAMES = isa.CPU_NAMES
-# the bc8186 runtime module (#215, D-8): fhrll8 / fhroll, linked into every bc8186 object (a #link line)
-RT8186 = 'rt8186'
+# the CPU of every `bc.py` build (flat and object) and of `expand` (#301, D-5); the Python API (`render`,
+# `bc.compile`, `Context`) keeps its `cpu` keyword with the bc8183 default, the frozen reference set (D-6)
+TARGET_CPU = CPU_BC8186
 
 # Short variable access (#214, C21): the one table of the runtime entries in runtime.basm. Per shared
 # routine: (entry prefix, lowest offset, highest offset). An access whose offset is in the range is
@@ -106,12 +107,17 @@ def short_var_text(routine, offset):
     return _lines(load_a(offset8(offset)), 'cal :' + routine)
 
 
+def _long_var_text(long_routine, offset):
+    '''The long form of a variable access: the 16-bit offset magnitude in dsdi, the sign in a, `cal :stackvar*`.'''
+    oper = 'mov a, 0x01' if offset < 0 else 'xor a'
+    return _lines(load_dsdi(abs(offset)), oper, 'cal :' + long_routine, indent=12)
+
+
 def _var_text(short_routine, long_routine, offset):
     '''A variable access by its offset (C21): entry / short 5-byte form / long stackvar*(16-bit offset) form.'''
     if abs(offset) < SHORT_OFFSET_LIMIT:
         return short_var_text(short_routine, offset)
-    oper = 'mov a, 0x01' if offset < 0 else 'xor a'
-    return _lines(load_dsdi(abs(offset)), oper, 'cal :' + long_routine, indent=12)
+    return _long_var_text(long_routine, offset)
 
 
 def _move_text(n, down):
@@ -124,18 +130,25 @@ def _move_text(n, down):
                   'pop ci', 'pop cs', indent=20)
 
 
-# bc8186 (#215, D-5): |offset| up to this is the short frame form `#[xsxi+0xHH]`, beyond it the long `#[xsxi+0xHHHH]`
+# bc8186 (#301, M5): |offset| up to this is the short frame form `#[xsxi+0xHH]` (E3); from 128 on an access keeps
+# the bc8183 long runtime form (D-2: the long frame offset is not promoted)
 FRAME_SHORT_LIMIT = isa.FRAME_OFFSET_SHORT_MAX
 
 
+def is_long_offset(offset, cpu = CPU_BC8183):
+    '''True when a variable access at `offset` takes the long runtime form (`stackvar*` with a 16-bit offset)
+    on `cpu`: from 127 on the bc8183 (C21), from 128 on the bc8186.'''
+    if cpu == CPU_BC8186:
+        return abs(offset) > FRAME_SHORT_LIMIT
+    return abs(offset) >= SHORT_OFFSET_LIMIT
+
+
 def frame_operand(offset):
-    '''The bc8186 frame operand of a variable at `offset` from the stack head, which `xsxi` mirrors (#215):
-    `#[xsxi+0x05]`, `#[xsxi-0x02]` (short, |offset| <= 127) or `#[xsxi+0x0140]` (long). The hex digits give the width.'''
-    magnitude = abs(offset)
-    if magnitude > isa.FRAME_OFFSET_LONG_MAX:
-        raise ValueError('variable offset {0} does not fit a frame instruction'.format(offset))
-    text = '0x{0:02x}' if magnitude <= FRAME_SHORT_LIMIT else '0x{0:04x}'
-    return '#[xsxi{0}{1}]'.format('-' if offset < 0 else '+', text.format(magnitude))
+    '''The bc8186 short frame operand of a variable at `offset` from the stack head, which `xsxi` mirrors (ABI v2):
+    `#[xsxi+0x05]`, `#[xsxi-0x02]`. ValueError when |offset| > 127 (that access keeps the long runtime form).'''
+    if abs(offset) > FRAME_SHORT_LIMIT:
+        raise ValueError('variable offset {0} does not fit a short frame operand'.format(offset))
+    return '#[xsxi{0}0x{1:02x}]'.format('-' if offset < 0 else '+', abs(offset))
 
 
 def _frame_load_byte(offset):
@@ -155,16 +168,14 @@ def _frame_store_word(offset):
     return _lines('mov {0}, csci'.format(frame_operand(offset)))
 
 
-def _frame_move_text(n, down):
-    '''bc8186 STACKHEAD += n (ENTER) or -= n (LEAVE): the bc8183 shape of `_move_text`, but through RT8186, whose
-    routines also leave xsxi = the new head (#215, rule 1). fhrll8 keeps csci; fhroll returns the head in csci,
-    so the long form keeps its caller-side save and restore of csci.'''
-    if n <= 0:
-        return ''
-    if n < SHORT_MOVE_LIMIT:
-        return _lines(load_a(n | 0x80 if down else n & 0x7f), 'cal :fhrll8', indent=20)
-    return _lines('psh cs', 'psh ci', load_csci(n), 'mov a, 0x01' if down else 'xor a', 'cal :fhroll',
-                  'pop ci', 'pop cs', indent=20)
+def _frame_var(frame_text, long_routine):
+    '''The bc8186 template of a variable access: one frame instruction up to |offset| 127, else the long form.'''
+    def template(payload, ref, indent):
+        offset = payload[0]
+        if is_long_offset(offset, CPU_BC8186):
+            return _long_var_text(long_routine, offset)
+        return frame_text(offset)
+    return template
 
 
 def _asm_item(item):
@@ -279,15 +290,14 @@ _OPS = [
     Op(0x90, 'ASMB', ('items',), lambda p, ref, indent: _lines('.db ' + ', '.join(_asm_item(i) for i in p[0]))),
 ]
 
-# bc8186 (#215, D-12): the ops whose code text differs on the bc8186; every other op keeps its template, and
-# the recorded ops and payloads are the same for both CPUs
+# bc8186 (#301): the ops whose code text differs on the bc8186. ENTER/LEAVE keep the one template: the runtime's
+# stackheadrll8 / stackheadroll also set xsxi to the new head (D-3). The recorded ops and payloads are the same
+# for both CPUs
 BC8186_TEMPLATES = {
-    'LDVB': lambda p, ref, indent: _frame_load_byte(p[0]),
-    'LDVW': lambda p, ref, indent: _frame_load_word(p[0]),
-    'STVB': lambda p, ref, indent: _frame_store_byte(p[0]),
-    'STVW': lambda p, ref, indent: _frame_store_word(p[0]),
-    'ENTER': lambda p, ref, indent: _frame_move_text(p[0], False),
-    'LEAVE': lambda p, ref, indent: _frame_move_text(p[0], True),
+    'LDVB': _frame_var(_frame_load_byte, 'stackvarget8'),
+    'LDVW': _frame_var(_frame_load_word, 'stackvarget16'),
+    'STVB': _frame_var(_frame_store_byte, 'stackvarset8'),
+    'STVW': _frame_var(_frame_store_word, 'stackvarset16'),
 }
 
 # ADDR kinds, as in .TOK
@@ -559,8 +569,8 @@ def expand(data, source = None):
     '''The object-mode `.basm` text of `.IR` bytes (#131, AC1): assembled with `bc81asmc --obj` under the
     module name of the source stem, it gives the same `.o` as `bc --obj`. Mirrors `Context.object_basm`:
     declarations (`object_declarations`), then one `.sect F_name` per FUNC with the op templates of this
-    module, the `main` entry stub + cells at the head of F_main's section and the function's strings after
-    its code. Labels are spelled `__irL<n>` (jumps) and `__irS<n>` (strings); they are local, so the spelling
+    module for the bc8186 (`TARGET_CPU`, the CPU of `bc --obj`, #301), the `main` entry stub + cells at the
+    head of F_main's section and the function's strings after its code. Labels are spelled `__irL<n>` (jumps) and `__irS<n>` (strings); they are local, so the spelling
     does not reach the object. IrFormatError for bytes that are not a valid file or ops out of place.'''
     import bc_ast  # lazy: bc_ast imports this module
     ops = decode(data)
@@ -606,14 +616,14 @@ def expand(data, source = None):
                 raise IrFormatError('function {0} defined twice'.format(fname))
             defined_functions.add(fname)
             label = symbol(payload[0])
-            function = (fname, label, payload[1] & 1, [render('FUNC', payload, label)], [])
+            function = (fname, label, payload[1] & 1, [render('FUNC', payload, label, cpu=TARGET_CPU)], [])
         elif function is None:
             raise IrFormatError('{0} outside a function'.format(name))
         elif name == 'ENDF':
             fname, label, global_, code, strings_text = function
             head = ''
             if fname == 'main':
-                head = bc_ast.object_entry_text(label)
+                head = bc_ast.object_entry_text(label, TARGET_CPU)
                 globals_ += [label, bc_ast.STACKHEAD, bc_ast.HEAPHEAD]
             elif global_:
                 globals_.append(label)
@@ -631,7 +641,7 @@ def expand(data, source = None):
                 ref = '__irL{0}'.format(payload[0])
             elif name == 'ASMB':
                 payload = (tuple((kind, value if kind == 0 else symbol(value)) for kind, value in payload[0]),)
-            function[3].append(render(name, payload, ref))
+            function[3].append(render(name, payload, ref, cpu=TARGET_CPU))
     if function is not None:
         raise IrFormatError('function {0} has no ENDF'.format(function[0]))
     text = ''.join(sections)

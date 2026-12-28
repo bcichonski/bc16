@@ -254,7 +254,7 @@ class CliRegisterStopTests(unittest.TestCase):
         rom = os.path.join(self.tmp, "test.rom")
         with open(rom, "wb") as f:
             f.write(bytes([0x14, 0x07, 0x12, 0x01, KIL]))      # mov ci, 0x07 ; mov ei, 0x01 ; kil
-        result = subprocess.run([sys.executable, BC64_PY, rom], input=b"", cwd=self.tmp,
+        result = subprocess.run([sys.executable, BC64_PY, rom, "--machine", "bc64"], input=b"", cwd=self.tmp,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"MOV at 0002 names the bc8186 register ei; bc8183 CPU stopped", result.stderr)

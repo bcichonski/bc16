@@ -1,5 +1,8 @@
 # Timings before (#319)
 
+Module names are historical. See [the #301 changes](README.md#reading-the-historical-timings)
+for the replacement coverage of experiment A.
+
 Measured locally on the base commit `5308883` in a detached worktree with full history, T1's `run_tests.py`
 copied over it, `--jobs 1`, 12 CPUs. The machine was shared with other sessions: read each time next to its
 load columns (1-minute `/proc/loadavg` at the start and end of the unit). Method and sources: [README](README.md).

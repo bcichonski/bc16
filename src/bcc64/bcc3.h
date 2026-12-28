@@ -188,14 +188,9 @@
 #define BCC3_RT_POKE16 4
 #define BCC3_RT_SHRLL8 5
 #define BCC3_RT_SHROLL 6
-#define BCC3_RT_SHORT 7
-#define BCC3_RT_LONG 11
-#define BCC3_RT_VG8M1 15
-#define BCC3_RT_VG16M2 16
-#define BCC3_RT_VS8 17
-#define BCC3_RT_VS16 20
-#define BCC3_RT_GT16 23
-#define BCC3_RT_COUNT 29
+#define BCC3_RT_LONG 7
+#define BCC3_RT_GT16 11
+#define BCC3_RT_COUNT 17
 
 // machine code of the template lines (bc818x_isa)
 #define BCC3_X_MOVA 0x11
@@ -213,6 +208,9 @@
 #define BCC3_X_SUB 0x5f
 #define BCC3_X_SUBK 0xa1
 #define BCC3_X_IMM16 0x80
+#define BCC3_X_FRAME 0xe3
+#define BCC3_X_XSXI 0xe6
+#define BCC3_X_XSXICS 0x08
 #define BCC3_METACALL 0x0008
 
 // .IR op codes (C27)

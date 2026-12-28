@@ -10,11 +10,13 @@ cd src && python3 bc81asmc/bc81asmc.py --verbose path/file.basm   # -> path/file
 cd src && python3 bc81asmc/bc81asmc.py --lst path/file.lst --map path/file.map path/file.basm   # also the listing and the symbol map (both optional)
 cd src && python3 bc81asmc/bc81asmc.py --obj path/file.basm       # -> path/file.o (BOF v1) instead of the .btap; not with --lst/--map
 cd src && python3 bc81asmc/bc81asmc.py --dump path/file.o         # print the records of an object file, one per line
-cd src && python3 bc81asmc/bc81asmc.py --cpu bc8183 path/file.basm   # the CPU to assemble for (default bc8183); a bc8186 form, register or pair is an error on it
+cd src && python3 bc81asmc/bc81asmc.py --cpu bc8183 path/file.basm   # ROM and boot loader target, rejects bc8186 forms and registers
 bc81asmc --verbose path/file.basm                                 # same via the console command (`pip install -e .`), any directory
 cd src/bc81asmc && python3 -m unittest discover -s tests -t . -p "*_tests.py"   # grammar and emit tests (silent)
 cd src/bc81asmc && python3 -m unittest tests.bc81asmc_tests.TestGrammar.test_hex_imm8
 ```
+
+The CLI and Python API default to `bc8186` (#301, G20).
 
 The diagnostics tests are `tests/bc81asmc_diag_tests.py` (records, formatter, parse-error conversion),
 `tests/bc81asmc_compile_diag_tests.py` (errors raised by `compile()`) and `tests/bc81asmc_cli_tests.py`

@@ -15,7 +15,6 @@ python3 scripts/code_size.py                      # code size of every program: 
 python3 scripts/code_size.py --check              # optional, local: exit 1 if a program differs from its latest CSV row
 python3 scripts/code_size.py --record             # after an intended codegen change: append the changed rows to the CSV
 cd src && python3 bc/bc.py --obj bdos/helloworld.b   # object mode (#121, C13): -> bdos/helloworld.obj.basm, then bdos/helloworld.o
-cd src && python3 bc/bc.py --obj --cpu bc8186 bdos/ls.b  # experiment A (#215, G21): frame templates + RT8186, only with --obj, host only
 cd src && python3 bc/bc.py --tok bdos/ls.b        # token mode (#130, C25): -> bdos/ls.tok (the .TOK stream), lexing only
 cd src && python3 bc/bc.py --ir bdos/ls.b         # IR mode (#131, C27): object-mode compile that writes only bdos/ls.ir (the .IR stream)
 cd src && python3 bc/bc_ir.py --dump bdos/ls.ir      # print the .IR, one op per line
@@ -92,11 +91,8 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   - an expression's result is in `csci`, and a binary operator's right operand in `dsdi`;
   - intermediate values go on the CPU stack;
   - variables live on a software stack at `sys_stackhead` (placed after the program image),
-    accessed through the `stackvar*` runtime helpers at offsets relative to it;
-  - short form (#214, C21): the 8 offsets in `SHORT_VAR_ENTRIES` (`bc_ast.py`: `vg16_m2`, `vg8_m1`, `vs16_0..2`, `vs8_0..2`) are
-    `cal :vg16_m2`-style (3 B), not `mov a, k` + `cal :stackvar8*` (5 B). The entries are in `runtime.basm`, each with an
-    inlined copy of the routine body, so the speed is the same. The set is capped by BLINK's tables (C21, #220 widens it). Retune
-    with `scripts/measurements/varaccess.py` (table and runtime together; a unit test checks them);
+    mirrored in callee-saved `xsxi` (G16). Use short frame moves through ±127 and long runtime calls beyond.
+    The eight C21 entries in `runtime.basm` serve the frozen bc8183 reference templates only.
   - `Scope` tracks those offsets;
   - the callee owns its frame (ABI version 2, G16, #211): a prologue `STACKHEAD += F` when F > 0 (long form from F >= 127), and
     `STACKHEAD -= F` before every `ret`, `csci` preserved; F is computed before the body is emitted;
@@ -128,9 +124,12 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
 
 ## Rules
 
-- `--cpu bc8186` (#215) changes only the code text of `LDVW`, `LDVB`, `STVW`, `STVB`, the stack-head moves and the entry
-  stub (`bc_ir.BC8186_TEMPLATES`, `src/bc/bc8186/rt8186.basm`); the IR stays the same and the default output must stay
-  byte-identical. A bc8186 program links only bc8186-built B objects (no mixed link, not enforced).
+- `bc.py` (flat and `--obj`) and `bc_ir.expand` always target the bc8186 (`bc_ir.TARGET_CPU`, #301; there is no
+  `--cpu`). The bc8186 set changes only `LDVW`, `LDVB`, `STVW`, `STVB` (one `#[xsxi±0xHH]` frame instruction up to
+  offset 127, the bc8183 long runtime form from 128, `bc_ir.BC8186_TEMPLATES`) and the entry stubs (`mov xsxi, csci`);
+  `ENTER`/`LEAVE` are shared (the runtime's head moves set `xsxi`). The IR is the same for both CPUs. The Python API
+  (`bc.compile`, `Context`, `bc_ir.render`) keeps `cpu` with the bc8183 default: the frozen reference set the unit
+  tests pin; no build reaches it.
 - Generated assembly must follow bc81asmc syntax: lowercase, fixed-width hex (`0x{:02x}` /
   `0x{:04x}`), one instruction per line.
 - The `runtime.basm` routines call bcOS through `os_metacall` table indices. Those indices must

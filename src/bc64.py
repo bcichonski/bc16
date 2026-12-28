@@ -48,7 +48,7 @@ def build_parser():
     parser.add_argument('--random-seed', metavar='N', type=seed_int,
                         help='seed the port 0x05 random generator (decimal or 0x-hex, at least 0) for a reproducible run')
     parser.add_argument('--machine', choices=list(MACHINES), default=DEFAULT_MACHINE,
-                        help='machine profile: bc64 (bc8183 CPU, the default) or bc64+ (bc8186 CPU)')
+                        help='machine profile: bc64 (bc8183 CPU) or bc64+ (bc8186 CPU), default %(default)s')
     return parser
 
 def parse_args(argv):

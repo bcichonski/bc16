@@ -67,14 +67,14 @@ A faster emulator also pays back immediately: the e2e tiers get shorter, and the
 G9 freezes each generation as a release. bc64-2 is a superset (see [01-machine.md](01-machine.md#principles-for-bc64-2)),
 so one emulator should run both:
 
-- `--machine bc64` (the default), `--machine bc64+` (the bc8186) and later `--machine bc128` (the memory bus chip). A profile is a small table:
+- `--machine bc64` (bc64 releases), `--machine bc64+` (bc8186, default since #301) and later `--machine bc128` (the memory bus chip). A profile is a small table:
   CPU features (which ISA extensions decode; on a bc64 profile the new encodings stop the CPU like an unknown `EXT` does
   today), memory pages, the devices on each port, the ROM to load.
 - The ISA module gains feature tags per instruction form (`bc8183`, `bc8186`), so the CPU's decode table, the assembler
   (`--cpu bc8186`) and BASM's encoder table all filter by the same tags.
 - The web console gets a machine selector (or one site per generation).
-- The bc64 e2e goldens keep running on `--machine bc64` for as long as the bc64 line is maintained, and a smaller
-  bc64-2 set runs on the new profile. That keeps the existing safety net intact.
+- Since #301 the web console and e2e suite follow the default profile, which owns the goldens.
+  Both profiles run the ROM and boot loader. The current system disc needs `bc64+`.
 
 ### 3. Host side of the new devices
 
