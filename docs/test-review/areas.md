@@ -20,8 +20,9 @@ modules it selects. A global path, an unknown path and an unmapped e2e module st
 
 Conservative readings in the declarations: a bdos shell module declares the system and utilities discs it mounts as
 inspected, because `ls`, free counts and catalog checks read them. The BLINK modules declare `bcc.bdd`, whose objects
-they link. `test_e2e_bc8186_frame` declares "every source": it builds `BDOS.SYS`, the libraries and the BC64 tools
-itself (`bc8186_build_lib`).
+they link. In #319 the experiment A module declared every source. #301 retired the separate build.
+Its successor `test_e2e_bc8186_exec` runs on the normal discs and declares `builds=_SHELL_LIBS`.
+The selection counts and examples below describe the #319 snapshot.
 
 ## Area review (`MODULE_AREA`)
 
@@ -34,7 +35,7 @@ The area of a module is the doc page of what it exercises.
 
 Kept on purpose: `test_e2e_bcc_disc` and `test_e2e_bcc_work` stay in `bdos` (D-17: the compiler disc is a
 `docs/05-bdos.md` topic). They are declared as `bcc.bdd` inspectors, so a `src/bcc64` tool source selects them too. Its
-areas are `bcc64` and `bdos`, plus `compiler` through `test_e2e_bc8186_frame`, which builds the tools itself. They are
+areas are `bcc64` and `bdos`, plus `compiler` through the former experiment A build. They are
 never the global set. The fixture modules of D-18 keep their areas.
 
 ## Sample changes (D-7): before and after
@@ -50,9 +51,9 @@ this task. 116 e2e modules in total.
 
 *   `random.b` selects the theodore and random modules, `test_e2e_bdos_fatal` (its bdio-service program includes it), the BCC, BCC2 and BCC3 corpus modules that compile it, the
     inspectors of `bcc.bdd` (BLINK modules, `test_e2e_bcc_disc`, `test_e2e_bcc_work`) and of `utils.bdd` (THEODORE.PRG is
-    on it), and `test_e2e_bc8186_frame`. It does not select `test_e2e_bcos`, `test_e2e_basm_lib_1` or `test_e2e_bdos`.
+    on it), and the former experiment A build. It does not select `test_e2e_bcos`, `test_e2e_basm_lib_1` or `test_e2e_bdos`.
 *   `blink.b` selects the BLINK modules, the BC64 link modules (`test_e2e_bcc64_bcc3_link_*`, `_session`), the
-    `bcc.bdd` inspectors and `test_e2e_bc8186_frame`. It does not select the BCC corpus, the BASM modules (also not
+    `bcc.bdd` inspectors and the former experiment A build. It does not select the BCC corpus, the BASM modules (also not
     `test_e2e_basm_workflow`, which links with the host `src/blink.py`) or the bdos shell modules.
 *   `e2e_basm_lib.py` selects `test_e2e_basm_lib_1` … `_6` and `test_e2e_basm_disc_headers`, nothing else.
 

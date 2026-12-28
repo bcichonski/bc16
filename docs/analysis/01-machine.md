@@ -118,8 +118,8 @@ and keeps the third for a later pair:
 - **`out #r, 0xHH`** has a 3-bit register field, so it could now name `ei`, `xi`, `es` or `xs`; A11 keeps the port
   register to `a`, `ci` or `di`.
 - **Compatibility**: a bc64 program cannot use `2`, `3`, `6` or `7` today (the bc8183 has no register there), so the new
-  numbers change no existing program. The names `es`, `ei`, `xs`, `xi` and the pairs become register names (they cannot
-  be `#define`d) only in a source assembled for the bc8186 (`--cpu bc8186`, [04-basm.md](04-basm.md)).
+  numbers change no existing program. The host assembler reserves `es`, `ei`, `xs`, `xi`, `esei` and `xsxi` on both
+  targets. Its default is bc8186. It rejects use of the new registers under `--cpu bc8183`.
 
 ### Proposed instructions, by measured payoff
 
@@ -300,20 +300,14 @@ list is wrapped in `ENTER k` / `LEAVE k`). Three facts limit what a new CPU can 
 - `ENTER`/`LEAVE` in the IR mean two things: the function's frame and the temporary space around a nested call;
 - the stack-head cell is **per program**: the program's entry stub sets up its own, the bdio stub (D13) marshals arguments
   into the kernel's, and the fatal escape (D19) restores the kernel's cell and the CPU stack pointer;
-- callers may lose every register across a call (G16).
+- the caller must save live working registers, including `esei`. The callee preserves `xsxi` (G16).
 
-So the first step is a **prototype under the existing ABI**: `xsxi` **mirrors** the current stack head. The runtime routine
-that moves the stack head (`stackheadrll8` and its entries) also loads `xsxi`; a variable access becomes
-`mov csci, #[xsxi+d]` with the offset BCC2 already emits; nothing in BCC2 or the IR changes. Rules the prototype must state and
-test together (recursion, nested arguments, bdio calls, fatal recovery, long offsets beyond ±127, which use the
-16-bit constant form):
-
-- `esei` follows G16 like the other pairs: a caller loses it across a call;
-- `xsxi` is **preserved** across calls (a new callee-saved rule): code that moves the stack head restores `xsxi` with it;
-  assembly modules that never touch `XS`/`XI` comply automatically;
-- the bdio stub sets `xsxi` for the kernel's cell on entry and restores the caller's on return; the fatal escape restores
-  it with the kernel cell;
-- the return value in `csci` is untouched by any of it.
+Experiment A tried a mirror of the current stack head in `xsxi`. #301 ships that design under **ABI v2**.
+The entry and the runtime head moves set `xsxi`, so BCC2's existing offsets work for a single
+`mov csci, #[xsxi-0x02]` or another short access. Beyond ±127 the compiler retains a long runtime call.
+The kernel loads its own mirror before dispatch, on program return and after fatal recovery.
+The caller's wrapper reloads its program's mirror while preserving `csci`. This avoids the prototype's
+read of `xsxi`, which BASM does not support. See [the ABI steps](../03-compiler.md#bc8186-code-generation-301).
 
 Only if the measurements after the prototype show that the prologues, epilogues and argument stores still matter does an
 **ABI v3** follow (a frame base distinct from the stack head, `enter`/`leave`, separate IR ops for frame entry and for
@@ -335,13 +329,13 @@ against it, below.
 
 Experiment A built the frame instructions as a **host-only prototype** under ABI v2: the ISA, the CPU on `bc64+`,
 `bc81asmc --cpu bc8186` and `bc --obj --cpu bc8186` with templates for the variable loads and stores (`LDVW`, `LDVB`,
-`STVW`, `STVB`); `xsxi` mirrors the stack head ([03-compiler.md](../03-compiler.md#experiment-a-bc---obj---cpu-bc8186-215)).
+`STVW`, `STVB`); `xsxi` mirrors the stack head ([03-compiler.md](../03-compiler.md#bc8186-code-generation-301)).
 `BDOS.SYS`, the libraries and the toolchain programs were built as bc8186 code in a temp folder, and the same three
-workloads as the baseline ran on the normal bc64 discs and on the bc8186 discs. Nothing shipped changed: the ROM,
-`BDOS.SYS` and the discs are as before.
+workloads as the baseline ran on the normal bc64 discs and on the bc8186 discs. These results describe #215. Since #301 the normal build uses the promoted forms.
+See the [shipped measurements](../01-emulator.md#performance) for the comparison with #299.
 
 **Conditions.** Measured 2026-12-21 on commit `dda7729` plus the #215 changes (not yet committed), Python 3.14.4, with
-`python3 scripts/measurements/experiment_a.py` (4 jobs, about 23 minutes; `--jobs 1` about 60 minutes), run from a
+the experiment harness (retired in #301), run from a
 tree built with `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`. Guest instructions are the counted
 run loop of the emulator; seconds are the wall time of the session (jobs ran in parallel), so only the instruction counts are
 a result. Configuration bc64 is profile `bc64` with the normal discs; experiment A is profile `bc64+` with the bc8186
@@ -384,8 +378,8 @@ Static counts of the bc8186 generated code (sites, not executed instructions):
 Checks the run makes: `TEXTED.TOK`, `TEXTED.IR` and `TEXTED.O` are byte-identical between the two configurations (the
 compiled program is the same; only the instructions differ), the bc8186 `BDOS.PRG` equals the built
 `src/bdos/bdos.prg`, and every session finished its work. All programs linked within their limits and the bc8186
-`BDOS.SYS` fits the loader. The experiment's own e2e tests (recursion, nested arguments, bdio calls, fatal recovery,
-long offsets on `bc64+`) are in `src/tests/test_e2e_bc8186_frame.py`; the bc8186 `BDOS.SYS` cannot boot on `bc64`.
+`BDOS.SYS` fits the loader. The normal build now runs the recursion, nested argument, bdio, fatal recovery and
+long-offset cases in `src/tests/test_e2e_bc8186_exec.py`. The bc8186 `BDOS.SYS` cannot boot on `bc64`.
 
 **What the numbers show.** The two template families together (variable loads and stores with the `RT8186` moves)
 cut the guest instructions of the `texted.b` compile by 61.36 % (2.6 times fewer; the page's earlier estimate was
@@ -408,7 +402,7 @@ the IR or the output of the compilers. Two limits of that claim:
   those moves was not measured separately. Whether ABI v3 pays has to be measured on the promoted forms first.
 
 The numbers do not decide the encodings of the unmeasured forms: they stay in the ISA and the CPU as built (with
-tests) and BASM and BCC3 (#300, #301) can take the forms that the templates use first.
+tests) and BASM and BCC3 (#300, #301) use the promoted subset.
 
 ## Memory: BC128
 

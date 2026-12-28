@@ -1,4 +1,4 @@
-# Emulator (bc64 / bc8183 CPU)
+# Emulator (bc64+ / bc8186 and bc64 / bc8183)
 
 Reference: `docs/01-emulator.md`. The entry point is `src/bc64.py`, the console front end: it parses
 the options, runs the machine and dumps memory to `bc64.dmp` on exit. The machine is in
@@ -13,9 +13,12 @@ python3 -m unittest discover -s bc64/tests -t . -p "test_*.py"     # emulator pa
 python3 -m unittest bc64.tests.test_cpu.CpuTests.test_CLC16_opcodes   # a single test
 python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 [d]                # run; "d" (any 2nd arg) = per-instruction trace
 bc64 bc81asmc/bcOS/bcos_v1_2_0.b81 [d]                           # same via the console command (`pip install -e .`), any directory
-python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --machine bc64+    # another machine profile (bc64 is the default; bc8186 CPU); --machine is not headless
+python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --machine bc64     # bc64 release discs only
 printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --disk-a os.bdd --output out.txt   # headless (keys from stdin); use a copy of os.bdd; ROM and os.bdd come from the build
 ```
+
+The default `bc64+` runs the built discs and owns the e2e goldens. Both profiles run the ROM and boot loader.
+On `bc64`, the first bc8186 instruction of the built BDOS.SYS stops the CPU (G20).
 
 The trace costs time: the per-instruction debug context is built only with the trace on (the `d` argument), and a run without it is about 2.7× faster.
 

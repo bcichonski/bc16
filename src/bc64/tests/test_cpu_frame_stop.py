@@ -129,7 +129,7 @@ class CliFrameStopTests(unittest.TestCase):
         rom = os.path.join(self.tmp, "test.rom")
         with open(rom, "wb") as f:
             f.write(bytes(PRELUDE + [0xE3, 0x84, 0x82, KIL]))
-        result = subprocess.run([sys.executable, BC64_PY, rom], input=b"", cwd=self.tmp,
+        result = subprocess.run([sys.executable, BC64_PY, rom, "--machine", "bc64"], input=b"", cwd=self.tmp,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"mov pair, #[xsxi+0xHH] at 0002 is a bc8186 instruction; bc8183 CPU stopped",

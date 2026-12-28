@@ -17,8 +17,8 @@ def result(instructions=1000, end=baseline.END_HALT, output=b'A>ok', names=(), s
 
 
 class ArgumentTests(unittest.TestCase):
-    def test_default_machine_is_bc64(self):
-        self.assertEqual('bc64', baseline.parse_args([]).machine)
+    def test_default_machine_is_bc64_plus(self):
+        self.assertEqual('bc64+', baseline.parse_args([]).machine)
 
     def test_machine_and_commit(self):
         args = baseline.parse_args(['--machine', 'bc64+', '--commit', 'abc'])

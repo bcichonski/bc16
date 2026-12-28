@@ -1,7 +1,7 @@
 # BC64 emulator
 
 The BC64 is a made-up 8-bit computer that exists only as a Python emulator. It has the
-**bc8183** CPU, 64 KB of RAM and a few peripherals on 16 I/O ports. The emulator is in
+**bc8186** CPU by default, 64 KB of RAM and a few peripherals on 16 I/O ports. The emulator is in
 `src/bc64.py` (the console front end) and `src/bc64/`, where the machine is in `bc64_machine.py`:
 
 | File | Contents |
@@ -9,7 +9,7 @@ The BC64 is a made-up 8-bit computer that exists only as a Python emulator. It h
 | `bc64.py` | console front end: options, `main`, dumps memory on exit (`bc64.dmp`) |
 | `bc64/bc64_machine.py` | the machine: builds it (bus, devices, CPU), loads the ROM image, runs the CPU; importable as `from bc64.bc64_machine import Bc64, import_rom` |
 | `bc64/bc8183_cpu.py` | the CPU: registers, flags, instruction decoder, ALU, call stack, debug trace |
-| `bc818x_isa.py` (in `src/`) | the bc8183 instruction set as plain data: the single source of the encoding, shared with the assembler (G14) |
+| `bc818x_isa.py` (in `src/`) | the bc818x instruction set as plain data: the single source of the encoding, shared with the assembler (G14) |
 | `bc64/bc64_mem.py` | `MemBus`, a flat `bytearray` memory |
 | `bc64/bc64_io.py` | `IOBus` and the devices: keyboard, printer, tape recorder, clock, random generator, floppy drive |
 | `bc64/bc64_env.py` | host abstraction: console I/O (raw `getch`), files, debug log |
@@ -55,7 +55,7 @@ python bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 d      # any 2nd argument turns on 
 | `--output FILE` | file that receives a copy of every printer byte |
 | `--max-instructions N` | stop with exit code 3 after `N` instructions (at least 1) without a halt |
 | `--random-seed N` | seed the port `0x5` random generator with `N` (decimal or `0x` hex, at least 0; a bad value is exit 2), so a run is reproducible. Without it the generator is seeded from the system |
-| `--machine NAME` | the machine profile, `bc64` (the default) or `bc64+`; see [Machine profiles](#machine-profiles). An unknown name is a usage error (exit 2) |
+| `--machine NAME` | the machine profile, `bc64+` (the default) or `bc64`; see [Machine profiles](#machine-profiles). An unknown name is a usage error (exit 2) |
 | `-h`, `--help` | list the options |
 
 All options are optional and can be combined.
@@ -67,10 +67,14 @@ All options are optional and can be combined.
 
 | Profile | CPU | Memory and devices |
 |---|---|---|
-| `bc64` (default) | bc8183 | 64 KB and the devices described above |
-| `bc64+` | bc8186 | the same as `bc64` |
+| `bc64` | bc8183 | 64 KB and the devices described above |
+| `bc64+` (default) | bc8186 | the same as `bc64` |
 
-Today the two profiles differ only in the CPU. The bc8186 has the registers and frame instructions of experiment A
+Since #301 the CLI, `./run`, web console, e2e suite and measurement script share `DEFAULT_MACHINE` (`bc64+`).
+Use `--machine bc64` for bc64 release binaries. Both profiles execute the bc8183 ROM and boot loader.
+With current discs, `bc64` stops at the first bc8186 instruction in `BDOS.SYS` (stderr diagnostic, exit 0, `bc64.dmp`).
+
+The two profiles differ only in the CPU. The bc8186 has the registers and frame instructions of experiment A
 (#215, [The bc8186 additions](#the-bc8186-additions-215)). A
 program that runs on `bc64` runs on `bc64+` with byte-identical output and memory. `--machine` does not change I/O:
 it is not a headless option, so `python3 bc64.py ROM --machine bc64+` on a terminal is the console. What each
@@ -196,7 +200,8 @@ printer output with a golden file. They are the `test_e2e_*.py` modules in `src/
 | `test_e2e_theodore.py` | theodore on `utils.bdd`, on the default A/B setup: `b:` then `theodore`. The game and quit paths, and `theodore` not found when only `os.bdd` is booted |
 | `test_e2e_toolchain.py` | a B program compiled, assembled, put on a disc and run |
 | `test_e2e_harness.py` | self-tests of the harness |
-| `test_e2e_machine_profiles.py` | profile identity: the smoke session and the `--no-floppy` monitor session, each on `bc64` and on `bc64+`, with byte-identical printer output and `bc64.dmp` |
+| `test_e2e_machine_profiles.py` | identical monitor session on both profiles, normal boot on `bc64+` and clean stop on `bc64` |
+| `test_e2e_bc8186_exec.py` | compiled B on the normal build, including recursion, nested calls and bdio boundaries |
 | `test_e2e_layout_shift.py` | the bdos scenarios and the smoke session on a disc with a grown `HELLOWRD.PRG`; proves layout changes need no golden edit |
 | `test_e2e_web.py` | the web machine ([`bc64_web.py`](#web-machine-bc64_webpy)) on the built system: sliced equals scripted runs, prompt states, a disc hot swap without reset, and the rewind guard |
 
@@ -215,7 +220,7 @@ Nothing is written into `src/`, and the built `src/os.bdd` is never changed (eac
 
 ```bash
 python3 run_tests.py < /dev/null              # from the repo root: all suites; builds first, then e2e
-python3 run_tests.py --group e2e --machine bc64+ < /dev/null  # the e2e suite on another machine profile (the default is bc64)
+python3 run_tests.py --group e2e --machine bc64+ < /dev/null  # explicit default profile
 python3 run_tests.py --group e2e --no-build < /dev/null   # e2e only, no build (outputs must exist)
 python3 run_tests.py --group e2e --tier happy < /dev/null # only the happy-path tests (main flows; what a pull request runs)
 python3 run_tests.py --group e2e --changed origin/master < /dev/null # only the e2e areas affected since origin/master (none: nothing runs)
@@ -227,11 +232,8 @@ cd src && python3 -m unittest tests.test_e2e_bdos   # one module
 The area of each module, the happy-path list and the rules that decide which areas CI runs for a change are in
 `src/tests/e2e_areas.py`; the test pyramid and the two tiers are described in `README.md`, "Testing".
 
-`--machine NAME` runs the e2e suite on another profile. Every emulator launch then gets `--machine NAME`, and the
-goldens stay bc64's: an update (`--update-golden`) on any other profile is refused with exit 2. The pull request runs
-the happy-path tier on `bc64`, and the profile-identity module (`test_e2e_machine_profiles.py`) checks both profiles.
-The whole e2e set on `bc64+` is not part of the normal runs; the owner or CI runs it with
-`python3 run_tests.py --group e2e --machine bc64+`.
+`--machine NAME` sets `BC64_E2E_MACHINE` for e2e launches. CI uses the default profile, which owns the goldens.
+On another profile `--update-golden` exits 2 and the writers also refuse updates.
 
 The wall time of one emulator session is limited by its instruction budget (`max_instructions`, the test limit); the harness derives the wall ceiling
 from the budget at a low floor rate, never below the call's own `timeout`, so a wall stop means a hung host process, and the error names the limit that
@@ -756,9 +758,7 @@ slow 8-bit machine. This section keeps what is known for the day speed matters; 
 | native CPython 3.14, 2026-12-10 | about 0.51 M | boot and `ls` in the spike #263 slice loop |
 | Pyodide 314 in Chromium, 2026-12-10 | about 0.25–0.27 M (0.5 × native) | spike #263, see [08-web-console.md](08-web-console.md) |
 
-What that means in use: a boot to `A>` is about 53k instructions, `ls` about 240k; compiling `helloworld` on the machine
-has a budget of 30 M instructions (about a minute), compiling `texted.b` takes 362 M (about 15 minutes, see
-[07-toolchain-design.md](07-toolchain-design.md#speed)).
+The [original workload estimates](07-toolchain-design.md#speed) predate the bc8186 rebuild.
 
 **bc64 baseline (#299).** The reference numbers for the later bc64+ steps. Measured on profile `bc64` (bc8183 CPU) on
 2026-12-21, CPython 3.14.4, on the #299 working tree before the commit (the bc8183 profile code of T1-T4 included; the
@@ -778,31 +778,43 @@ count and of the `A>` prompt in the link session was added after the recorded ru
 | `texted.b` compile, total | 368,865,750 | 1,252.0 |
 | `BDOS.SYS` link with BLINK | 42,028,346 | 104.2 |
 
-Reproduce (on a built tree, about 35 minutes; `--machine bc64+` measures the other profile):
-`python3 scripts/measurements/baseline.py --machine bc64`. The seconds depend on the host, the instruction counts do not.
+**bc64+ rebuild (#301).** Guest instructions from `python3 scripts/measurements/baseline.py` on the #301 working tree
+(2026-12-28, CPython 3.14.4). The three compile passes and the link exclude a matching boot-and-exit
+session. BLINK produced the host's BDOS.SYS bytes and sector count.
+
+| Workload | #299 bc64 | #301 bc64+ | Δ instructions | Δ % |
+|---|---:|---:|---:|---:|
+| Boot to `A>` | 52,742 | 24,349 | -28,393 | -53.83 % |
+| `texted.b` compile, BCC | 247,721,574 | 92,627,816 | -155,093,758 | -62.61 % |
+| `texted.b` compile, BCC2 | 43,615,176 | 19,808,311 | -23,806,865 | -54.58 % |
+| `texted.b` compile, BCC3 | 77,529,000 | 23,035,275 | -54,493,725 | -70.29 % |
+| `texted.b` compile, total | 368,865,750 | 135,471,402 | -233,394,348 | -63.27 % |
+| `BDOS.SYS` link with BLINK | 42,028,346 | 12,102,977 | -29,925,369 | -71.20 % |
+
+To reproduce #299 use its bc8183 build with `python3 scripts/measurements/baseline.py --machine bc64`.
+For #301 rebuild with `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`, then run
+`python3 scripts/measurements/baseline.py` from the repository root on the default `bc64+` profile.
 The method is in [07-toolchain-design.md](07-toolchain-design.md#appendix-measurements).
 
-Code sizes, not measured by the script run above: the first column is the latest row of each program in
-`src/bc/code_size.csv`, with its date (`code_size.py` was not run for this table). The log measures the `prg/` ids as
-linked images (#126) and the `bcc64/` ids as flat builds, so the kind differs by row. The linked column is copied by hand
-from [06-bcc64.md](06-bcc64.md) (the linked `.PRG` of that page, with its date); the compiler programs have no `prg/` row
-in the log. In the first column "not recorded" would mean a program with no row in `code_size.csv` (D-11; all rows below
-have one). In the last column "not recorded" only means that `06-bcc64.md` has no linked figure for the program; its size
-is the `code_size.csv` value of the first column.
+**Code sizes against #299.** Each delta compares the same CSV id. `prg/` measures linked files and
+`bcc64/` measures flat builds. The #299 columns preserve the CSV snapshot and the separate linked
+figures from doc 06 available at the time. BASM is 409 bytes above the old CSV entry,
+but 437 bytes below the linked reference. Both predate the #300 encoder tables.
+For the effect of #301 alone see [linked sizes against master](06-bcc64.md#linked-images-and-room-301).
 
-| Program | `code_size.csv` latest row (kind, row date) | Linked, `06-bcc64.md` |
-| :--- | ---: | ---: |
-| `BDOS.SYS` (`prg/bdos`) | 15,238 (linked, 2026-12-07) | not recorded |
-| `BCC` (`bcc64/bcc`) | 21,399 (flat, 2026-12-09) | 21,393 (after #260, 2026-12-09) |
-| `BCC2` (`bcc64/bcc2`) | 20,101 (flat, 2026-12-07) | 20,095 |
-| `BCC3` (`bcc64/bcc3`) | 20,396 (flat, 2026-12-08) | 20,390 |
-| `BLINK` (`bcc64/blink`) | 19,990 (flat, 2026-12-05) | 20,026 (`0x6000`-`0xae39`) |
-| `BASM` (`prg/basm`) | 25,606 (linked, 2026-12-05) | 26,452 (since #252) |
-| `BASM2` (`prg/basm2`) | 23,790 (linked, 2026-12-05) | 23,916 (2026-12-08) |
-| `TEXTED` (`prg/texted`) | 10,280 (linked, 2026-12-05) | not recorded |
-| `CAT` / `CHA` / `CP` (`prg/`) | 5,020 / 4,442 / 4,659 (linked, 2026-12-05) | not recorded |
-| `FORMAT` / `LS` / `RM` (`prg/`) | 7,994 / 4,246 / 4,067 (linked, 2026-12-05 / 2026-12-07 for `rm`) | not recorded |
-| `CALC` / `HELLOWORLD` / `THEODORE` (`prg/`) | 3,177 / 524 / 2,003 (linked, 2026-12-05) | not recorded |
+| Program | #299 CSV bytes (kind, row date) | #299 linked reference | #301 CSV bytes | Δ bytes vs #299 CSV |
+| :--- | ---: | ---: | ---: | ---: |
+| `BDOS.SYS` (`prg/bdos`) | 15,238 (linked, 2026-12-07) | not recorded | 13,788 | -1,450 |
+| `BCC` (`bcc64/bcc`) | 21,399 (flat, 2026-12-09) | 21,393 (after #260, 2026-12-09) | 19,805 | -1,594 |
+| `BCC2` (`bcc64/bcc2`) | 20,101 (flat, 2026-12-07) | 20,095 | 18,874 | -1,227 |
+| `BCC3` (`bcc64/bcc3`) | 20,396 (flat, 2026-12-08) | 20,390 | 18,663 | -1,733 |
+| `BLINK` (`bcc64/blink`) | 19,990 (flat, 2026-12-05) | 20,026 (`0x6000`-`0xae39`) | 18,498 | -1,492 |
+| `BASM` (`prg/basm`) | 25,606 (linked, 2026-12-05) | 26,452 (since #252) | 26,015 | +409 |
+| `BASM2` (`prg/basm2`) | 23,790 (linked, 2026-12-05) | 23,916 (2026-12-08) | 22,583 | -1,207 |
+| `TEXTED` (`prg/texted`) | 10,280 (linked, 2026-12-05) | not recorded | 9,558 | -722 |
+| `CAT` / `CHA` / `CP` (`prg/`) | 5,020 / 4,442 / 4,659 (linked, 2026-12-05) | not recorded | 4,574 / 4,068 / 4,301 | -446 / -374 / -358 |
+| `FORMAT` / `LS` / `RM` (`prg/`) | 7,994 / 4,246 / 4,067 (linked, 2026-12-05 / 2026-12-07 for `rm`) | not recorded | 7,418 / 3,940 / 3,704 | -576 / -306 / -363 |
+| `CALC` / `HELLOWORLD` / `THEODORE` (`prg/`) | 3,177 / 524 / 2,003 (linked, 2026-12-05) | not recorded | 2,963 / 469 / 1,850 | -214 / -55 / -153 |
 
 **Where the time goes.** #200 made `F` a value computed from the flag bits and `set_flag` change one bit. What is left is
 general interpretation overhead:

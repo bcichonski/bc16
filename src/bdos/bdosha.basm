@@ -6,10 +6,17 @@
 ;   + blink links BDOSHA.o.
 ; The B side keeps only the prototype. No blank lines: the assembler rejects
 ;   them.
+; bc8186 code (ABI v2, #301): the bdio_call stub of BDOS.SYS sets xsxi from
+;   bdos's own head and does not restore it, so F_bdio_call reloads xsxi from
+;   this program's sys_stackhead after the call (no frame: it is the caller's
+;   head). The result stays in csci (kept on the CPU stack); dsdi and a are
+;   rubbish.
 #include bdosh.h
 .global F_bdio_call
 .extern stackvar8gt16
 .extern stackvar8gt8
+.extern sys_stackhead
+.extern peek16
 .def os_metacall, 0x0008
 .sect F_bdio_call
 F_bdio_call:
@@ -30,4 +37,11 @@ F_bdio_call:
                 pop a
                 pop f
                 cal :os_metacall
+                psh cs
+                psh ci
+                mov dsdi, :sys_stackhead
+                cal :peek16
+                mov xsxi, csci
+                pop ci
+                pop cs
                 ret

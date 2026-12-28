@@ -144,8 +144,10 @@ class ObjTests(unittest.TestCase):
     def test_referenced_runtime_labels_are_extern(self):
         self.build_main()
         externs = self.names('prog', bof.TAG_EXTRN)
-        for name in ('poke16', 'stackvar8st16', '__end', '__heap'):
+        for name in ('poke16', 'stackheadrll8', '__end', '__heap'):
             self.assertIn(name, externs)
+        # a short-offset store is one frame instruction on the bc8186 (#301): no runtime access routine
+        self.assertNotIn('stackvar8st16', externs)
         self.assertNotIn('.org', self.basm('prog'))
         self.assertNotIn('.sect runtime_entry', self.basm('prog'))
 
@@ -177,9 +179,9 @@ class ObjTests(unittest.TestCase):
         self.build_main()
         main = self.section_text(self.basm('prog'), 'F_main')
         lines = [l.strip() for l in main.splitlines() if l.strip() and not l.strip().startswith(';')]
-        self.assertEqual(lines[:12], [
+        self.assertEqual(lines[:13], [
             '.sect F_main',
-            'mov csci, :__end', 'mov dsdi, :sys_stackhead', 'cal :poke16',
+            'mov csci, :__end', 'mov xsxi, csci', 'mov dsdi, :sys_stackhead', 'cal :poke16',
             'mov csci, :__heap', 'mov dsdi, :sys_heaphead', 'cal :poke16',
             'cal :F_main', 'ret',
             'sys_stackhead: .db 0x00, 0x00', 'sys_heaphead: .db 0x00, 0x00', 'F_main:'])

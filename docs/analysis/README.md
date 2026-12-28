@@ -11,6 +11,10 @@ roadmap) is retired. What is still true of it moved into the reference pages
 ([01-emulator.md](../01-emulator.md#performance), [07-toolchain-design.md](../07-toolchain-design.md),
 [08-web-console.md](../08-web-console.md)); the rest is in git history (the last commit with it is `9ce749e`).
 
+The machine and workload figures below describe the starting point of the analysis. Since #301
+the default is `bc64+` (bc8186). See the [current measurements](../01-emulator.md#performance)
+and [compiler changes](05-bcc.md#2-code-generation-for-the-bc8186).
+
 ## Pages
 
 | Page | Covers |

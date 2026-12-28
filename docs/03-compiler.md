@@ -1,7 +1,7 @@
 # bc: compiler for the B language
 
 `src/bc/` compiles **B**, a small C-like language, into bc81asmc assembly (`.basm`) for the
-bc8183 CPU (with `--cpu bc8186`, [for the bc8186](#experiment-a-bc---obj---cpu-bc8186-215) of experiment A). The current version is **v 1.6 (261221)** (language **B 1.5**). It is written in Python with
+[bc8186 CPU](#bc8186-code-generation-301). The current version is **v 1.7 (261228)** (language **B 1.5**). It is written in Python with
 [parsy](https://pypi.org/project/parsy/). bdos, all of its utilities and the user apps are
 written in B.
 
@@ -277,7 +277,7 @@ host. `bc --obj` ([Object mode](#object-mode-bc---obj)) writes objects that foll
   The library routine `printf` is a module routine that reads them by offset ([05-bdos.md](05-bdos.md#printf)).
 - **Result:** in `csci`. A `byte` routine returns it with `cs` = 0; the host compiler doesn't enforce this yet
   (`byte f() { return 300; }` returns 300).
-- **Registers:** all of them, `A` and `F` included, may change in a call. The CPU stack is balanced on return.
+- **Registers:** `xsxi` is callee-saved. The caller saves live values in other registers, including `esei`, `A` and `F`. The CPU stack is balanced on return.
 - **Symbols:** a B function `name` is `F_name`; `G_name` is reserved for globals; other labels are local to their module.
   Assembly callable from B defines and `.global`-exports `F_name` and is declared by a prototype.
 
@@ -341,38 +341,40 @@ To link a program: `python3 blink.py NAME [--lib DIR] [--map FILE]`, where `NAME
 (its libraries) are searched in its folder, then in `DIR` (default `src/bc/`, where `runtime.o` is; see
 [Command line](#command-line)). `./bcl path/name` runs the compile and the link, with `--map path/name.map`.
 
-### Experiment A: `bc --obj --cpu bc8186` (#215)
+### bc8186 code generation (#301)
 
-`--cpu bc8183` (the default) or `--cpu bc8186` picks the CPU of the generated code. `bc8186` works **only with
-`--obj`**: with `--tok`, `--ir`, `--btap` or a flat build it is a usage error (exit 2). It is a host-only experiment
-([analysis/01-machine.md](analysis/01-machine.md#experiment-a-results-215)): nothing shipped is built this way, the
-ROM, `BDOS.SYS` and the discs are as before, and the default output is byte-identical to the compiler without the
-option.
+The `bc.py` CLI targets bc8186 in flat builds (`.basm` and `--btap`) and object builds (`--obj`). It has
+no `--cpu` option. `--tok` and `--ir` stay CPU-independent. Both `bc_ir.expand` and BCC3 expand the same
+IR to the bc8186 templates, producing byte-identical objects after assembly. BOF v1 has no CPU record
+or mixed-link check. Rebuild B objects and the runtime together.
 
-- **Same IR.** A bc8186 compile records exactly the same IR ops and payloads as a bc8183 compile; only the code text
-  of some ops differs. BCC3 and the IR expander are untouched.
-- **Templates.** A variable access is one frame instruction with the offset BCC2 and the host already emit (from the
-  current stack head, which `xsxi` mirrors): `LDVW o` is `mov csci, #[xsxi±o]`, `LDVB o` is `mov ci, #[xsxi±o]` and
-  `cs` = 0, `STVW o` is `mov #[xsxi±o], csci`, `STVB o` is `mov #[xsxi±o], ci`. A short offset (|o| up to 127) uses the
-  short form, a larger one the long form. `ENTER n` / `LEAVE n` keep their bc8183 shape but call `fhrll8` / `fhroll` of
-  `RT8186` (below) instead of `stackheadrll8` / `stackheadroll`, so that `xsxi` follows the head. Every other op keeps
-  its bc8183 template. Constant stores, the address
-  form, register and pair offsets and `esei` are not used (D-12).
-- **`RT8186`** (`src/bc/bc8186/rt8186.basm`, module `RT8186`; the object declares `#link rt8186`): `fhrll8` is
-  `stackheadrll8` and `fhroll` is `stackheadroll` plus `xsxi` = the new head. `fhrll8` keeps `csci`; `fhroll` returns
-  the new head in `csci`, so the long template keeps its caller-side save and restore.
-- **Entry stub.** It sets `sys_stackhead` to `__end` as before and `xsxi` to the same value, then calls `F_main`. It
-  pushes nothing, so the CPU stack use and the shell's `bytes free` figure are the same as in the bc8183 build.
-- **The `xsxi` rules** (ABI v2, G16 and G21): `xsxi` mirrors `sys_stackhead` and is preserved across calls (code that
-  moves the head restores it); `esei` is caller-saved like the other pairs. The bc8186 variant of the bdio module
-  (`src/bc/bc8186/bdioa.basm`) sets `xsxi` from the kernel's stack head on entry and restores the caller's on return,
-  and sets it again in `bdio_run` and in the fatal escape.
-- **No mixed link (D-11).** All B objects of a bc8186 program must be built with `--cpu bc8186`: a bc8183 B function
-  between two bc8186 frames leaves `xsxi` stale. `runtime.o` and the bc8183 assembly modules are fine, they never
-  touch `xsxi`. No tool checks this yet; the CPU record of #301 will.
-- **Building it.** `src/tests/bc8186_build_lib.py` builds `BDOS.SYS`, the libraries and the toolchain programs as bc8186
-  code in a temp folder and makes the discs, never in the tree. `scripts/measurements/experiment_a.py` uses it for the
-  measurement.
+The offset is relative to the current head, including any temporary move for nested arguments.
+For offsets from −127 through +127 each access uses one short `E3` instruction. Byte loads also clear `cs`.
+
+| IR | Short template | Runtime call for larger magnitudes |
+|---|---|---|
+| `LDVW` | `mov csci, #[xsxi±0xHH]` | `stackvarget16` |
+| `LDVB` | `mov ci, #[xsxi±0xHH]` then `mov cs, 0x00` | `stackvarget8` |
+| `STVW` | `mov #[xsxi±0xHH], csci` | `stackvarset16` |
+| `STVB` | `mov #[xsxi±0xHH], ci` | `stackvarset8` |
+
+The long path passes the magnitude in a pair and the sign separately. Constant stores and `&x` keep
+their existing sequences pending #318. The Python API (`bc.compile`, `Context`, `bc_ir.render` and
+`object_entry_text`) retains the default `cpu='bc8183'` for tests of the frozen reference templates,
+including C21 short entries. No build uses that default.
+
+**Keeping the frame pointer current (ABI v2, G16).** Each program owns a `sys_stackhead` cell.
+It is authoritative. The callee restores its mirror `xsxi` before returning to B.
+
+- Both entry stubs set `xsxi` from the initial head with `mov xsxi, csci` (`E6`), without a push.
+- `ENTER` and `LEAVE` still use `runtime.basm`. After writing the head, `stackheadrll8` and
+  `stackheadroll` copy it to `xsxi`. The former preserves `csci`, the latter returns the head in it.
+- In `bdioa.basm`, the `bdio_call` stub loads the kernel head before `bdio_dispatch`.
+  `bdio_run` reloads it when a program returns. The fatal escape `bdio_fatal` restores the saved
+  kernel head and then its mirror.
+- On return from slot `0x37`, the frameless `F_bdio_call` in `bdosha.basm` saves the result
+  on the CPU stack, reads its own program's head with `peek16`, sets `xsxi` and restores `csci`.
+  The stub needs no `mov pp, xsxi`, which BASM does not assemble.
 
 ## Token stream: `bc --tok`
 
@@ -525,8 +527,8 @@ string a two-byte length, so a string may exceed 255 bytes.
 | `12` | `RET` | – | `ret` |
 | `20` / `21` | `LDC` / `LDCD` | `value(2)` | constant into `csci` / `dsdi`: `mov cs, hi` `mov ci, lo` |
 | `22` / `23` | `LDS` / `LDSD` | `len(2) bytes` | `mov csci, :string` / `mov dsdi, :string`; the bytes go to the string pool |
-| `24` / `25` | `LDVB` / `LDVW` | `offset(2)` | load a byte / word variable into `csci`: the C21 entry (`cal :vg8_m1`, `cal :vg16_m2`) when the offset has one, else `mov a, k` `cal :stackvar8gt8` / `…gt16`, or the long `stackvarget8` / `…16` form from ±127 |
-| `26` / `27` | `STVB` / `STVW` | `offset(2)` | store `csci` into a byte / word variable: the `vs8_k` / `vs16_k` entry, else `stackvar8st*`, or the long `stackvarset*` form |
+| `24` / `25` | `LDVB` / `LDVW` | `offset(2)` | load relative to `xsxi` through ±127 (clear `cs` for a byte), else `stackvarget8/16` |
+| `26` / `27` | `STVB` / `STVW` | `offset(2)` | store `ci` / `csci` relative to `xsxi` through ±127, else `stackvarset8/16` |
 | `30` | `PUSH` | – | `psh cs` `psh ci` |
 | `31` | `POPD` | – | `pop di` `pop ds` |
 | `32` | `SWAP` | – | `mov ds, cs` `mov di, ci` `pop ci` `pop cs` |
@@ -554,7 +556,7 @@ string a two-byte length, so a string may exceed 255 bytes.
 - **No jump on a value.** The condition of an `if` or `while` is `TEST` (or a comparison op) and then `JZ` / `JNZ` / `JC` /
   `JNC`; there is no op that tests and jumps.
 - **The compiler chooses the template** (zero forms, constant into `dsdi`, checked divide, comparison shape). Only what the payload
-  decides is left to the reader of the IR: the form of a variable access (C21 entry, 5-byte short form, long form) and of
+  decides is left to the reader of the IR: the form of a variable access (short frame move or long runtime call) and of
   `ENTER` / `LEAVE` (short below 127, long otherwise).
 - **Symbols.** `SYM` is written for every declared function in declaration order, so a prototype without a body is a symbol too
   (an `.extern` in the object). It is not the order of first use of doc 07's sketch. `SYMA` is written at the first use of a label
@@ -788,17 +790,8 @@ $ echo $?
   upwards. A function moves `sys_stackhead` forward by its own frame size in its prologue
   and back before it returns; a call stores the arguments at `sys_stackhead` +n and `cal`s
   the function (G16). A function's own variables are at negative offsets from
-  `sys_stackhead`, and its arguments are its first locals. Variables are read and written relative to `sys_stackhead` through runtime helpers
-  (`stackvar8gt8/16`, `stackvar8st8/16` for offsets up to 127, `stackvarget/set8/16` for
-  larger ones). The most common offsets have a **short form** (#214, C21): `cal :vg16_m2` (3 bytes)
-  instead of `mov a, 0x82` + `cal :stackvar8gt16` (5 bytes). There are 8 entries: `vg16_m2` and `vg8_m1` (read a word at -2,
-  a byte at -1), `vs16_0`, `vs16_1`, `vs16_2` and `vs8_0`, `vs8_1`, `vs8_2` (store a word, a byte, at +0..+2). The
-  name is the variant plus the offset, `m` for a minus sign. Each is a runtime entry: it loads its own offset and holds a copy
-  of the shared routine, so it runs the same instructions as the 5-byte form. The set is small because BLINK keeps every runtime
-  section in its tables (C21); #220 widens it. The offsets that have an entry are the table `SHORT_VAR_ENTRIES` in
-  `src/bc/bc_ast.py`; every other offset keeps the 5-byte form. To retune the table, run
-  `scripts/measurements/varaccess.py` after a full build, then change the table and `runtime.basm`
-  together (a unit test checks they agree). The CPU stack (from the top of memory downwards) holds only return addresses
+  `sys_stackhead`, and its arguments are its first locals. For the frame moves and long runtime calls see
+  [bc8186 code generation](#bc8186-code-generation-301). The CPU stack (from the top of memory downwards) holds only return addresses
   and temporaries.
 - **Heap:** `sys_heaphead` is set to the `#heap` address at start-up. `stdmem.b`
   implements `malloc`/`mfree` on top of it.

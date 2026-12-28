@@ -88,8 +88,8 @@ Builds on: #299
 - **ISA** (`src/bc818x_isa.py`): register `xs`, the pairs `esei` and `xsxi`, and the bc8186 frame forms `E3`–`E6` (frame load/store, address, constant store, `mov xsxi, pp`), tagged `cpu: bc8186`.
 - **CPU** (`src/bc64/bc8183_cpu.py`): executes the new registers and frame forms on `--machine bc64+`, with clean stops at the frame edges. Tests `test_cpu_frame.py`, `test_cpu_frame_stop.py`, `test_cpu_bc8186_registers.py`, `test_cpu_bc8186_stop_gaps.py`.
 - **Assembler:** `bc81asmc --cpu bc8186` parses and encodes the forms (`bc81asmc_grammar.py`, `bc81asmc_ast.py`); tests `bc81asmc_bc8186_tests.py` and extended opcode agreement tests.
-- **Compiler:** host `bc --obj --cpu bc8186` (`bc.py`, `bc_ir.py`, `bc_ast.py`) emits frame templates and links the new runtime `src/bc/bc8186/rt8186.basm` and `bdioa.basm`; `xsxi` mirrors the stack head under ABI v2. Tests `bc_cpu8186_tests.py`, `test_bc8186_build.py`, `test_e2e_bc8186_frame.py`.
-- **Measurement:** `scripts/measurements/experiment_a.py` against the #299 baseline: boot −53.8 %, `texted.b` compile −61.4 %, `BDOS.SYS` link −60.7 % guest instructions; linked images 6–9 % smaller. Results in `docs/analysis/01-machine.md`.
+- **Compiler:** the host-only prototype emitted frame templates with a separate runtime and bdio variant under ABI v2. #301 retired the experimental build, measurement script and tests. The normal build now uses `src/bc/runtime.basm` and `src/bdos/bdioa.basm`, with coverage in `bc_target8186_tests.py`, `test_xsxi_abi.py` and `test_e2e_bc8186_exec.py`.
+- **Measurement:** experiment A against the #299 baseline: boot −53.8 %, `texted.b` compile −61.4 %, `BDOS.SYS` link −60.7 % guest instructions; linked images 6–9 % smaller. Results in `docs/analysis/01-machine.md`.
 - Decision **G21**; M5 decided by the owner (promote `E3` and `E6`, `docs/analysis/README.md`).
 
 ### Key decisions reflected in the diff

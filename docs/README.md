@@ -5,7 +5,7 @@ software stack, all in this repository. The pages below describe the current `ma
 
 | Page | Covers |
 |---|---|
-| [01-emulator.md](01-emulator.md) | the Python emulator, the bc8183 CPU (registers, flags, stack frames) and the emulated devices: keyboard, printer, tape recorder, clock, random generator, floppy drives |
+| [01-emulator.md](01-emulator.md) | the Python emulator, the bc8186 and bc8183 CPUs (registers, flags, stack frames) and the emulated devices: keyboard, printer, tape recorder, clock, random generator, floppy drives |
 | [02-assembler.md](02-assembler.md) | `bc81asmc`: assembly syntax, directives, full instruction set with encodings, `.btap` output |
 | [03-compiler.md](03-compiler.md) | `bc`: the B language (types, operators, statements, functions), preprocessor, code generation model, libraries |
 | [04-bcos.md](04-bcos.md) | bcOS 1.2 ROM monitor: boot, command line, tape format, `os_metacall` system call table |

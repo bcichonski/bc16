@@ -69,30 +69,31 @@ class RunTestsMachineTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertIn("bc65", err)
 
-    def test_golden_update_on_a_non_bc64_machine_exits_2(self):
-        code, calls, _err = self.run_main(["--no-build", "--update-golden", "--machine", "bc64+"])
+    def test_golden_update_on_a_non_default_machine_exits_2(self):
+        code, calls, err = self.run_main(["--no-build", "--update-golden", "--machine", "bc64"])
         self.assertEqual(code, 2)
+        self.assertIn("bc64+", err)
         self.assertEqual(calls, [])
 
     def test_inherited_variables_are_checked_too(self):
         for argv, environ in (
-                (["--no-build", "--update-golden"], {"BC64_E2E_MACHINE": "bc64+"}),
-                (["--no-build", "--machine", "bc64+"], {"BC64_UPDATE_GOLDEN": "1"}),
-                (["--no-build"], {"BC64_E2E_MACHINE": "bc64+", "BC64_UPDATE_GOLDEN": "1"})):
+                (["--no-build", "--update-golden"], {"BC64_E2E_MACHINE": "bc64"}),
+                (["--no-build", "--machine", "bc64"], {"BC64_UPDATE_GOLDEN": "1"}),
+                (["--no-build"], {"BC64_E2E_MACHINE": "bc64", "BC64_UPDATE_GOLDEN": "1"})):
             code, calls, _err = self.run_main(argv, environ)
             self.assertEqual(code, 2, (argv, environ))
             self.assertEqual(calls, [])
 
-    def test_golden_update_on_a_non_bc64_machine_is_ignored_for_unit_only_runs(self):
-        code, calls, _err = self.run_main(["--no-build", "--group", "unit", "--update-golden", "--machine", "bc64+"])
+    def test_golden_update_on_a_non_default_machine_is_ignored_for_unit_only_runs(self):
+        code, calls, _err = self.run_main(["--no-build", "--group", "unit", "--update-golden", "--machine", "bc64"])
         self.assertEqual(code, 0)
         self.assertNotIn("e2e", dict(calls))
 
-    def test_golden_update_on_bc64_is_allowed(self):
-        code, calls, _err = self.run_main(["--no-build", "--update-golden", "--machine", "bc64"])
+    def test_golden_update_on_bc64_plus_is_allowed(self):
+        code, calls, _err = self.run_main(["--no-build", "--update-golden", "--machine", "bc64+"])
         self.assertEqual(code, 0)
         env = dict(calls)["e2e"]
-        self.assertEqual((env["BC64_UPDATE_GOLDEN"], env["BC64_E2E_MACHINE"]), ("1", "bc64"))
+        self.assertEqual((env["BC64_UPDATE_GOLDEN"], env["BC64_E2E_MACHINE"]), ("1", "bc64+"))
 
 
 class HarnessMachineTests(unittest.TestCase):
@@ -122,16 +123,17 @@ class HarnessMachineTests(unittest.TestCase):
             if expected:
                 self.assertEqual(seen[-1][seen[-1].index("--machine") + 1], value)
 
-    def test_golden_writer_refuses_on_a_non_bc64_profile(self):
+    def test_golden_writer_refuses_on_a_non_default_profile(self):
         with tempfile.TemporaryDirectory() as tmp:
             golden = os.path.join(tmp, "g.txt")
-            env = {"BC64_UPDATE_GOLDEN": "1", "BC64_E2E_MACHINE": "bc64+"}
+            env = {"BC64_UPDATE_GOLDEN": "1", "BC64_E2E_MACHINE": "bc64"}
             with mock.patch.dict(os.environ, env):
                 with self.assertRaises(AssertionError) as caught:
                     h.check_golden(golden, b"x")
             self.assertIn("bc64+", str(caught.exception))
             self.assertFalse(os.path.exists(golden))
-            with mock.patch.dict(os.environ, {"BC64_UPDATE_GOLDEN": "1", "BC64_E2E_MACHINE": "bc64"}):
+            env["BC64_E2E_MACHINE"] = "bc64+"
+            with mock.patch.dict(os.environ, env), contextlib.redirect_stderr(io.StringIO()):
                 h.check_golden(golden, b"x")
             self.assertTrue(os.path.exists(golden))
 
@@ -141,8 +143,9 @@ class WebMachineProfileTests(unittest.TestCase):
         machine = bc64_web.WebMachine(None, 0x100, 0x200, **kwargs)
         return machine.computer
 
-    def test_default_is_bc64_and_bc64_plus_is_accepted(self):
-        self.assertEqual(self.build().cpu.cpu_name, "bc8183")
+    def test_default_is_bc64_plus_and_bc64_is_accepted(self):
+        self.assertEqual(self.build().cpu.cpu_name, "bc8186")
+        self.assertEqual(self.build(machine="bc64").cpu.cpu_name, "bc8183")
         self.assertEqual(self.build(machine="bc64+").cpu.cpu_name, "bc8186")
 
 

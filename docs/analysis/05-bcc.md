@@ -10,10 +10,10 @@ of the toolchain on the machine is [07-toolchain-design.md](../07-toolchain-desi
 |---|---|---|
 | `bc` (Python, parsy) | host | the reference compiler for B 1.5: flat (`.basm`), object (`--obj`), `--tok`, `--ir`; dead-code elimination; the oracle every BC64 tool is tested against ([03-compiler.md](../03-compiler.md)) |
 | `blink.py` | host | the reference linker; links every disc program, `BDOS.SYS` and (with `--rom`) the bcOS ROM |
-| BCC, BCC2, BCC3 | BC64 | `.B` → `.TOK` → `.IR` → `.O`, each 20–21 KB of a 30,640-byte budget, output byte-identical to the host's ([06-bcc64.md](../06-bcc64.md)) |
+| BCC, BCC2, BCC3 | BC64 | `.B` → `.TOK` → `.IR` → `.O`, each under 20 KB after #301, output byte-identical to the host's ([06-bcc64.md](../06-bcc64.md)) |
 | BLINK | BC64 | one program, two passes, dead-code elimination by section; at most 254 sections per link (#236) |
 
-Measured costs on the machine (natively, about 0.5 M instructions/s):
+Earlier bc64 measurements, before the [bc64+ rebuild](#2-code-generation-for-the-bc8186):
 
 | Job | Instructions | Note |
 |---|---|---|
@@ -35,7 +35,7 @@ bc64-2:
 
 | Option | How | Cost | Verdict |
 |---|---|---|---|
-| A. Keep both, byte-identical (today) | every change in `bc` first, then BCC*; identity tests over the corpus (IR and objects) | ×2 implementation plus the coordination across three passes and the formats; in return the strongest regression test the project has | **keep through the bc8186 experiment and B 1.6/1.7**; add execution tests (the program runs and prints the right thing) and tests that a mixed-target link is refused |
+| A. Keep both, byte-identical (today) | every change in `bc` first, then BCC*; identity tests over the corpus (IR and objects) | ×2 implementation plus the coordination across three passes and the formats; in return the strongest regression test the project has | **keep through the bc8186 experiment and B 1.6/1.7**; add execution tests (the program runs and prints the right thing) on the normal build (#301) |
 | B. BCC becomes the reference; `bc` is retired to a bootstrap | the host runs BCC under the emulator to build everything | host builds get slower; needs a reproducible clean rebuild from a pinned bootstrap | revisit only after a clean rebuild with a pinned bootstrap works and its turnaround is measured ([02-emulator.md](02-emulator.md)) |
 | C. Host-only features | `bc` gains features BCC never sees (like `--asm-extensions`, C18) | ×1, but the BC64 cannot build that code | only for host conveniences, never for the language |
 
@@ -63,38 +63,37 @@ the errors, BLINK sections and runtime checks are bc64+ step 1.7.*
 
 ### 2. Code generation for the bc8186
 
-The big change, after the CPU exists. It starts as a **prototype under ABI v2** in which `xsxi` mirrors the current stack
-head, so BCC2's offsets and the IR stay as they are; ABI v3 follows only if the measurements ask for it
-([01-machine.md](01-machine.md#the-abi-a-prototype-under-abi-v2-first-abi-v3-only-if-it-pays)):
+**Shipped in #301.** The host `bc` CLI and BCC3 emit only bc8186 code. BCC2 already expresses
+variable offsets relative to the current head, including temporary moves around nested calls. The IR
+therefore stays unchanged. The host expander and BCC3 use the [same templates](../03-compiler.md#bc8186-code-generation-301)
+and produce byte-identical objects. BOF v1 has no CPU record or mixed-link check.
 
-| Today (ABI v2) | With the bc8186 |
-|---|---|
-| variable read: `cal :vg16_m2` (3 B, short entry, C21) or `mov a, off` + `cal :stackvar8gt16` (5 B); about 30 instructions executed | `mov csci, #[xsxi-0x02]` (3 B), one instruction |
-| variable write: `cal :vs16_*` or `mov a, off` + `cal :stackvar8st16` | `mov #[xsxi-0x02], csci` (3 B) |
-| prologue / epilogue: `mov a, F` + `cal :stackheadrll8` and the reverse | unchanged in the prototype (the runtime routine also loads `xsxi`); `enter`/`leave` only with ABI v3, as separate IR ops for a frame and for the temporary space around nested arguments, since `ENTER`/`LEAVE` mean both today |
-| compares through `eq16`/`gt16` or `sub` + flags | `cmp csci, dsdi` / `cmp csci, imm16` and a flag branch (C22) |
-| `memcpy`, `memset`, string copies | `cpl` / `cpr`, `fil` (the library picks `cpr` when the target is above an overlapping source) |
+| Operation | bc8183 reference | bc8186 build |
+|---|---|---|
+| Word read at −2 | `cal :vg16_m2` | `mov csci, #[xsxi-0x02]` |
+| Byte store at +1 | `cal :vs8_1` | `mov #[xsxi+0x01], ci` |
+| Variable offset magnitude ≥128 | long runtime call | same call |
+| Frame adjustment | move `sys_stackhead` | same helper also sets `xsxi` |
 
-- **Where it lands:** `bc_ast.py`'s templates (host), BCC3's templates (B) and the runtime. In the prototype BCC2 and
-  the `.IR` do not change: the IR ops (`LDVB`, `LDVW`, `STVB`, `STVW`, `DEREF`, …) already say *what* to do and carry
-  offsets from the current stack head, which `xsxi` mirrors; BCC3 picks the bytes. Offsets beyond the 8-bit displacement
-  use the 16-bit constant form (4 bytes). This is
-  the payoff of the IR design: one pass changes, the oracle (`bc --ir`) stays as it is.
-- **Selected by a flag** (`bc --cpu bc8186`, a `CPU` record from the IR into the object) so bc64 builds stay possible.
-- **The runtime** (`runtime.basm`) gets a bc8186 variant (with `.if`, [04-basm.md](04-basm.md#3-conditional-assembly-and-macros)),
-  much smaller: most of the variable-access entries disappear.
-- **C21's 8-entry table** in BLINK and #220 (linker-provided short entries) become unnecessary for bc8186 code; keep
-  them for bc64 code.
-- **Measure:** `scripts/code_size.py` rows per program, and the instructions of the `texted.b` compile, before and after.
-  The size gain may be small (variable access is 3 B either way for short offsets); the speed gain is the point.
-- **What the prototype measured (experiment A, #215, 2026-12-21):** the host `bc --obj --cpu bc8186` templates for the
-  four variable ops, with `xsxi` mirroring the stack head, cut the guest instructions of the `texted.b` compile by
-  61.36 %, the `BDOS.SYS` link by 60.70 % and a boot by 53.83 %, and made the linked images 6-9 % smaller (`BDOS.SYS`
-  -9.05 %). The speed gain is the point, as expected; the size gain turned out not to be negligible. All 8,851
-  generated frame accesses use the short offset; 1,024 `fhrll8` call sites remain. Constant stores, the address form,
-  register offsets and the prologue/epilogue share were not measured. The numbers and the M5 decision (owner, 2026-12-22: promote `E3` and `E6`) are in
-  [01-machine.md](01-machine.md#experiment-a-results-215). The IR and BCC2 did not change, and the recorded IR is
-  identical for both CPUs.
+Short loads and stores cover −127 through +127. A byte load also clears `cs`. The shared runtime,
+entry stubs and bdio boundaries preserve the mirror under ABI v2. Constant stores and `&x` keep
+their existing sequences pending #318. The [prototype measurements](01-machine.md#experiment-a-results-215)
+covered 8,851 short accesses and no long ones. They did not isolate the cost of frame adjustment.
+
+**Guest instructions.** The [baseline run](../01-emulator.md#performance) compares the shipped
+bc64+ build with #299 on bc64. The total is the sum of the three compile passes.
+
+| Workload | #299 bc64 | #301 bc64+ | Δ instructions | Δ % |
+|---|---:|---:|---:|---:|
+| Boot to `A>` | 52,742 | 24,349 | -28,393 | -53.83 % |
+| `texted.b` compile, BCC | 247,721,574 | 92,627,816 | -155,093,758 | -62.61 % |
+| `texted.b` compile, BCC2 | 43,615,176 | 19,808,311 | -23,806,865 | -54.58 % |
+| `texted.b` compile, BCC3 | 77,529,000 | 23,035,275 | -54,493,725 | -70.29 % |
+| `texted.b` compile, total | 368,865,750 | 135,471,402 | -233,394,348 | -63.27 % |
+| `BDOS.SYS` link with BLINK | 42,028,346 | 12,102,977 | -29,925,369 | -71.20 % |
+
+**Linked sizes.** Against master `6f8767e`, BCC3 fell from 20,390 to 18,657 bytes and BDOS.SYS from
+15,168 to 13,788 bytes. All 17 [linked images](../06-bcc64.md#linked-images-and-room-301) shrank.
 
 ### 3. Optimisation on top of the templates
 
@@ -126,9 +125,8 @@ machine becomes an evening, not a week. Proof: the tools built on the BC64 are b
 
 ## Order
 
-1. Record the three passes' total instructions on `texted.b` (the baseline; no profiler).
-2. bc8186 code generation in `bc`, then BCC3: the new versions emit bc8186 code only (owner, 2026-12-15); the runtime
-   for the bc8186; measure.
+1. Record the three passes' total instructions on `texted.b` (done in #299).
+2. Ship bc8186 code generation in `bc` and BCC3 and measure the new runtime (#301, above).
 3. The PRE hash (#249), #236, #28, #230 (bc64+ step 1.7).
 4. Peephole rules; `#optimize` (#172).
 5. Overlays and archives in BLINK and `blink.py` when a program needs them (the BASIC interpreter is the likely first).

@@ -177,8 +177,8 @@ replaced by the real one. What changed against the sketch, and why:
   prologue and the epilogue and `ENDF` writes no `ret`: a separate `RET` does.
 - **Blocks (#212):** declarations leave nothing in the IR; scopes are only offsets.
 - **`dsdi` loads:** `LDCD` and `LDSD` load a constant or a string into `dsdi` (constant right operand of a commutative operator).
-- **Short variable access (C21, #214):** `LDVB` `LDVW` `STVB` `STVW` are still one op each; the template picks the C21 entry
-  (`vg16_m2`, `vs16_0`, …), the 5-byte short form or the long form from the offset.
+- **Variable access (#301):** `LDVB`, `LDVW`, `STVB` and `STVW` keep their offsets. Both compilers select a
+  short `E3` frame move through ±127 and a long runtime call beyond it. C21 survives in the host reference set.
 - **Compare with zero (C22, #213):** the sketch's `BINZ` (`50`–`5f`) is gone. The zero forms are separate ops: `GEZ`, `NEZ`,
   `GTZ`, and `TEST` / `CMP` / `CMPR` / `CMPK` for conditions.
 - **Checked divide (C23, #136):** `DIVC` and `MODC` call `:divc` / `:modc` (divisor 0 allowed); the inline `/` and `%` are `BIN`.
@@ -546,7 +546,7 @@ frozen ABI. It is recorded as design decision [G16](specs/memory/design-decision
 - **Arguments.** The caller stores them at `sys_stackhead` +n (past its own frame) and `cal`s,
   with no move. An argument's offset is the sum of the sizes of the arguments before it (byte 1,
   word 2): `poke8(word Paddr, byte value)` finds `Paddr` at 0 and `value` at 2. An assembly
-  routine reads them as the compiler does: `mov a, 0x02` + `cal :stackvar8gt8`. A call nested
+  routine can still read them with the runtime: `mov a, 0x02` + `cal :stackvar8gt8`. A call nested
   in an argument list is wrapped in `STACKHEAD += k` / `-= k` for the k bytes already stored.
 - **Variadic functions** (`printf(word PformatStr)***`): a hidden word with the number of
   arguments comes first (offset 0), then the fixed arguments, then the extra ones as
@@ -554,7 +554,7 @@ frozen ABI. It is recorded as design decision [G16](specs/memory/design-decision
 - **Return value** in `csci`, which callers use whole (C3). A routine declared `byte` must return it with `cs` = 0,
   so a caller can treat the result as a word. The host compiler doesn't truncate today (`byte f() { return 300; }`
   returns 300): a known quirk, recorded in G16, and outside the rule.
-- **Registers:** the callee may change all of them, `A` and `F` included. Callers keep live
+- **Registers:** the callee restores `xsxi`, the mirror of `sys_stackhead` (#301). Other registers, including `esei`, may change. Callers keep live
   values on the CPU stack, as generated code already does. The CPU stack is balanced on
   return.
 - **Calling B from assembly:** store the arguments at +n past the routine's own frame and
@@ -563,7 +563,7 @@ frozen ABI. It is recorded as design decision [G16](specs/memory/design-decision
   stack doesn't touch `sys_stackhead`.
 - **Entry from outside B.** Code entered by something other than a B call is an assembly
   stub that stores the arguments and calls B. Examples: bcOS calling `bdio_call` through slot
-  `0x37`, and the program entry point in `runtime.basm`.
+  `0x37`, and the compiler-generated program entry point.
 
 Roadmap item 5b (#17, inline variable access) changes how generated code *reads*
 variables, not where they are, so it stays compatible with this ABI.
@@ -1081,9 +1081,10 @@ phase 3.1 (steps 48g-48j) and are listed with their estimates on BLINK's own cod
 | 48j | #214 | short variable access through runtime entries with the offset built in (3 B instead of 5) | -12 % |
 | | | **together** | **-30 to -35 % of the generated code** |
 
-#215 (a frame-relative load and store, 3 or 4 bytes for a byte or word `mov` with a constant, register or pair offset) was tried as experiment A on the host (2026-12-21, bc8186 `bc --obj --cpu bc8186`; the results are in [analysis/01-machine.md](analysis/01-machine.md#experiment-a-results-215)): it is not part of the shipped toolchain. #17 (48b)
-stays the decision on an inline register code model; #214 is the runtime-call answer to its size question. Byte
-constants for byte stores are not done (owner decision).
+[Experiment A](analysis/01-machine.md#experiment-a-results-215) measured frame-relative access on the host.
+Since #301 BCC3 and host `bc` use short frame loads and stores and `mov xsxi, pp` under ABI v2.
+The [templates and bdio boundary rules](03-compiler.md#bc8186-code-generation-301) keep BCC2, the IR
+and BOF v1 unchanged. Compiler templates for constant stores and `&x` belong to #318.
 
 ## Appendix: measurements
 
@@ -1121,16 +1122,11 @@ All on the `bc64` branch at `c433c1e`, 2026-11-09, from `src/`:
 - **Emulator speed (2026-12-02):** a headless run of `basm.bdd` with `--max-instructions`
   5,000,000 and 20,000,000, timed on the host: 9.95 s and 40.9 s, so about 0.49 million instructions
   per second. The BLINK link time is the wall time of its e2e test (boot, link, run a HELLO).
-- **bc64 baseline (#299):** `scripts/measurements/baseline.py` (`--machine`, default `bc64`) runs three workloads in one
+- **Workloads (#299, #301):** `scripts/measurements/baseline.py` (default `bc64+` since #301) runs three workloads in one
   process on temp copies of the discs: a boot to `A>`, the `texted.b` compile as three chained passes (BCC, BCC2, BCC3)
   and the `BDOS.SYS` link with BLINK. Each share is its session minus a boot-and-`exit` session on the same discs (the
   D6 difference method); the guest instructions come from the counted run loop, the seconds are the wall time of the
   session. A session that did not finish its work gives no number. The recorded table is in
   [01-emulator.md](01-emulator.md#performance).
-- **Experiment A (#215):** `scripts/measurements/experiment_a.py` (run from a built tree, `--jobs N`, default 4) builds
-  `BDOS.SYS`, the libraries and the toolchain programs as bc8186 code in a temp folder (`src/tests/bc8186_build_lib.py`),
-  runs the three `baseline.py` workloads on the normal bc64 discs and on the bc8186 discs under `--machine bc64+`, and
-  prints the workload table, the linked sizes and the static counts of the frame forms. It takes about 23 minutes with
-  4 jobs and about 60 minutes with 1. It checks that `TEXTED.TOK`, `TEXTED.IR` and `TEXTED.O` are byte-identical
-  between the two configurations and that the bc8186 `BDOS.PRG` equals `src/bdos/bdos.prg`. The recorded tables are in
-  [analysis/01-machine.md](analysis/01-machine.md#experiment-a-results-215).
+- **Experiment A (#215)** used a separate build, retired when the runtime became bc8186 code.
+  Its [original measurements](analysis/01-machine.md#experiment-a-results-215) remain available.

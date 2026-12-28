@@ -15,7 +15,7 @@ class MachineProfile:
         self.cpu = cpu
 
 
-DEFAULT_MACHINE = 'bc64'
+DEFAULT_MACHINE = 'bc64+'
 MACHINES = {
     'bc64': MachineProfile('bc64', bc818x_isa.CPU_BC8183),
     'bc64+': MachineProfile('bc64+', bc818x_isa.CPU_BC8186),

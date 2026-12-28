@@ -15,6 +15,7 @@ from collections import namedtuple
 
 import ftool_mkdisc
 from bc64 import bc64_io
+from bc64.bc64_machine import DEFAULT_MACHINE
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BC64_PY = os.path.join(SRC, "bc64.py")
@@ -61,11 +62,11 @@ def machine_args():
 
 
 def golden_update_refusal():
-    """The failure text when a golden write is asked for on a non-bc64 profile, else None."""
+    """The failure text when a golden write is asked for on a non-default profile, else None."""
     name = selected_machine()
-    if os.environ.get(UPDATE_ENV) == "1" and name not in (None, "bc64"):
-        return ("refusing to write a golden on machine %s: the goldens are bc64's (unset %s or use bc64)"
-                % (name, MACHINE_ENV))
+    if os.environ.get(UPDATE_ENV) == "1" and name not in (None, DEFAULT_MACHINE):
+        return (f"refusing to write a golden on machine {name}: unset {MACHINE_ENV} "
+                f"or use the default profile {DEFAULT_MACHINE}")
     return None
 
 

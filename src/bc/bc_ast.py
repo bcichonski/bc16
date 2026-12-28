@@ -41,7 +41,7 @@ def _runtime_defs():
 
 def object_entry_text(main_label, cpu = bc_ir.CPU_BC8183):
     '''Object mode (C13, D4/D5): the text of the entry stub and the program cells at the head of F_main's
-    section (shared by Context.object_entry and the .IR expander, #131). On the bc8186 (#215, rule 2) the stub
+    section (shared by Context.object_entry and the .IR expander, #131). On the bc8186 (ABI v2, #301) the stub
     also sets xsxi to the new stack head; it pushes nothing.'''
     heap, heap_text = 'mov csci, :{0}'.format(HEAP_SYMBOL), HEAP_SYMBOL
     xsxi = '\n                mov xsxi, csci' if cpu == bc_ir.CPU_BC8186 else ''
@@ -59,6 +59,9 @@ def object_entry_text(main_label, cpu = bc_ir.CPU_BC8183):
 {1}: .db 0x00, 0x00
 {2}: .db 0x00, 0x00
 """.format(END_SYMBOL, STACKHEAD, HEAPHEAD, heap_text, heap, main_label, xsxi)
+
+# the flat main entry on the bc8186 (ABI v2, #301): xsxi <- the new stack head, right after it is computed
+FLAT_ENTRY_XSXI = '\n                mov xsxi, csci'
 
 def object_section(label, head, code, data):
     '''Object mode: one function's section: the entry head (main only), its code, then its strings.'''
@@ -231,8 +234,9 @@ class Scope:
 class Context:
     def __init__(self, codeaddr = 0x0000, heapaddr = 0x3000, hardkill = True, codelimit = None, obj = False, asm_extensions = False,
                  cpu = bc_ir.CPU_BC8183):
-        # cpu: the target CPU (`bc --cpu`, #215); bc8186 only in object mode: frame templates (bc_ir.BC8186_TEMPLATES),
-        # the entry stub sets xsxi, the object links RT8186. The recorded ops are the same for both CPUs
+        # cpu: the target CPU (bc.py always passes bc_ir.TARGET_CPU, the bc8186, #301; the API default bc8183 is the
+        # frozen reference set, D-6). On the bc8186 the variable accesses use the frame templates
+        # (bc_ir.BC8186_TEMPLATES) and the entry stubs set xsxi. The recorded ops are the same for both CPUs
         self.cpu = cpu
         # obj: object mode (`bc --obj`, C13): F_name labels, one section per function, no link step,
         # no runtime paste; see object_basm()
@@ -619,10 +623,7 @@ class Context:
             sections.append(object_section(label, head, code, data))
         text = ''.join(sections)
         externs = [data['label'] for data in self.function_dict.values() if not data['code']]
-        link_names = list(self.link_names)
-        if self.cpu == bc_ir.CPU_BC8186 and bc_ir.RT8186 not in link_names:
-            link_names.append(bc_ir.RT8186)  # the frame moves fhrll8 / fhroll (#215, D-8)
-        return object_declarations(text, self.addr_directives, link_names, globals_, externs) + text
+        return object_declarations(text, self.addr_directives, self.link_names, globals_, externs) + text
 
 class Instruction:
     def __str__(self):
@@ -1009,7 +1010,7 @@ class VARIABLE_ASSIGNEMENT(Instruction):
         finally:
             if funcCall: context.get_variable_all()
 
-        if abs(offset) >= bc_ir.SHORT_OFFSET_LIMIT and context.cpu == bc_ir.CPU_BC8183:
+        if bc_ir.is_long_offset(offset, context.cpu):
             # the long form's comment line (not an op); the template picks the form from the offset (C21)
             context.emit("""
 ;{0} offset {1} OPER {2}""".format(variable_def['name'], abs(offset), 'mov a, 0x01' if offset < 0 else 'xor a'))
@@ -1370,7 +1371,7 @@ class PROGRAM(Instruction):
                 mov dsdi, :{1}
                 mov cs, 0x00
                 mov ci, 0x02
-                add csci, dsdi
+                add csci, dsdi{6}
                 mov dsdi, :{1}
                 cal :poke16
 ;&HEAPHEAD <- {5}
@@ -1379,7 +1380,8 @@ class PROGRAM(Instruction):
                 cal :poke16
                 cal :{0}
                 {3}
-;FUNCTIONS""".format(function_data['label'], STACKHEAD, HEAPHEAD, last_command, context.load_csci(context.heap_segment_addr), context.heap_segment_addr))
+;FUNCTIONS""".format(function_data['label'], STACKHEAD, HEAPHEAD, last_command, context.load_csci(context.heap_segment_addr), context.heap_segment_addr,
+           FLAT_ENTRY_XSXI if context.cpu == bc_ir.CPU_BC8186 else ''))
         context.link_functions(entry)
         context.prepend(entry)
 

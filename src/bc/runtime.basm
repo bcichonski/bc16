@@ -7,6 +7,10 @@
 ; Edit routines here, not in Python. No blank lines: the assembler rejects them.
 ; Names fixed by G16: sys_stackhead / sys_heaphead are defined per program (the
 ;   tail that bc generates).
+; bc8186 code (ABI v2, #301): xsxi mirrors sys_stackhead inside a program, and
+;   sys_stackhead stays the authoritative cell. The head moves (stackheadrll8,
+;   stackheadroll) set xsxi to the new head after writing it. Assembled for
+;   the bc8186 (the assembler default); the bc8183 rejects it.
 .extern sys_stackhead
 .extern sys_heaphead
 .global fatal
@@ -408,24 +412,28 @@ stoffcl8_end:  mov dsdi, :sys_stackhead
 ;            0x01 - sub
 ; OUT:csci - value of SYS_STACKHEAD
 ;     dsdi - address of SYS_STACKHEAD
+;     xsxi - value of SYS_STACKHEAD (ABI v2 mirror)
 ;        a - rubbish
 stackheadroll: clr :stackoffscalc
                clr :poke16
+               mov xsxi, csci
                mov dsdi, :sys_stackhead
                ret
 .sect stackheadrll8
 ;=============
-; STACKHEADRLL8(a) - modifies SYS_STACKHEAD by csci and saves new value
+; STACKHEADRLL8(a) - modifies SYS_STACKHEAD by a and saves new value
 ; IN:    a - value to increase
 ;        a - 0x00 - add
 ;            0x80 - sub
-; OUT:csci - value of SYS_STACKHEAD
+; OUT:csci - preserved
 ;     dsdi - address of SYS_STACKHEAD
+;     xsxi - value of SYS_STACKHEAD (ABI v2 mirror)
 ;        a - rubbish
 stackheadrll8: psh cs
                psh ci
                clr :stackoffsclc8
                clr :poke16
+               mov xsxi, csci
                mov dsdi, :sys_stackhead
                pop ci
                pop cs
