@@ -22,8 +22,9 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81     # (or `bc64 ...`) boot; enter 
 
 ## Structure
 
-- **Boot:** `boot.basm` (`.org 0x0e00`) reads sectors `0x20..0xbf` to `0x0f00` and jumps
-  there.
+- **Boot:** `boot.basm` (`.org 0x0e00`) reads sectors from `0x20` up to the last sector of
+  BDOS.SYS to `0x0f00` and jumps there. `mkdisc` sets that last sector (D22); the plain
+  `boot.sector` reads up to `0xbf`.
 - **`bdos.b`:** the shell `main`. It calls `bdio_install()`, which writes the `bdio_call` stub into bcOS slot `0x37`, then reads a
   command line into `0x0dd2` and runs `NAME.PRG` at `0x6000`, from the active drive, else from the other
   drive (from X for `X:NAME`). It `#include`s

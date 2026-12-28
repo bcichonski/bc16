@@ -1,13 +1,11 @@
-; bDOS Disk Operation System Boot Loader version 1.1.20240923
+; bDOS Disk Operation System Boot Loader version 1.1.20261228
 ;
 ; assuming bcos bootstrap did fdd initial configuration
-; reads sectors starting from 1 (sector 0 is this booloader)
-; can read up to 255 sectors
+; reads BDOS.SYS from linear sector 0x20 through the last sector below
                    .org 0x0e00
                    .def bd_shell, 0x0f00
                    .def bd_sectsize, 0x0080
                    .def os_metacall, 0x0008
-;bd_dstart 0x0001
 bd_bootstrap:      mov a, 0x02
                    mov dsdi, :bd_boot_loadmsg
                    cal :bd_boot_oscall
@@ -36,8 +34,10 @@ bd_readsect:       mov a, 0xf2
                    and 0xe0
                    jmr nz, :bd_boot_error
                    psh ci
-;bd_dend here is the number of sectors to read + 0x20 for cat!
-                   mov a, 0xbf
+; The default reads the whole slot. In the disc image, mkdisc replaces
+; the operand at offset 0x3d with the last sector holding BDOS.SYS data.
+bd_dend:           mov a, 0xbf
+                   .assert :bd_dend = 0x0e3c
                    pop ci
                    sub ci
                    jmr z, :bd_boot_run

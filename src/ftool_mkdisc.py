@@ -27,6 +27,9 @@ order (catalog entries 0, 1, 2); no other line has a role. The roles keep their 
 rules, and a manifest that contradicts them is refused:
 
 * boot    - at=0/0 max=1, a 128-byte file ending with the signature BD 05 01 01.
+            If offset 0x3c holds 11 BF (mov a, 0xbf), mkdisc replaces the operand
+            in the image with the last linear sector of the unpadded system file.
+            Other boot files are copied unchanged.
 * catalog - DISC.CAT, source `-`, at=0/1 max=31 (catalog v1, see bdos/bdio.b); the tool
             writes its content itself.
 * system  - at=2/0 and max <= 160 (the boot loader range); catalogued with length max
@@ -66,8 +69,9 @@ MAX_FILE_SECTORS = 255                           # 1-byte length field
 NAME_LEN = 8
 EXT_LEN = 3
 
-# Boot loader (bdos/boot.basm): reads linear sectors 0x20..0xbf (2/0..11/15).
+# Boot loader (bdos/boot.basm): loads from within linear sectors 0x20..0xbf (2/0..11/15).
 BOOT_SECTOR = 0
+BOOT_DEND_OFFSET = 0x3c                          # bd_dend at 0x0e3c
 BOOT_SIGNATURE = bytes([0xbd, 0x05, 0x01, 0x01])
 SYSTEM_START = 2 * SECTORS                       # 32
 SYSTEM_SECTORS = 160                             # whole loader range
@@ -296,6 +300,15 @@ def _sectors(size):
     return (size + SECTOR_SIZE - 1) // SECTOR_SIZE
 
 
+def _patch_boot(boot, system_sectors):
+    """Set the inclusive end of the read loop only for the stock mov a, 0xbf."""
+    if not boot.startswith(b'\x11\xbf', BOOT_DEND_OFFSET):
+        return boot
+    data = bytearray(boot)
+    data[BOOT_DEND_OFFSET + 1] = SYSTEM_START + system_sectors - 1
+    return bytes(data)
+
+
 def plan_disc(manifest_path):
     """Parse, size and place everything; return the list of CatalogEntry (entry order).
 
@@ -335,6 +348,7 @@ def plan_disc(manifest_path):
         if line.role in (ROLE_BOOT, ROLE_CATALOG):
             length = slot
         elif line.role == ROLE_SYSTEM:
+            entries[0].data = _patch_boot(entries[0].data, size)
             length = line.max_sectors  # catalogued as the whole slot (zero-padded)
         else:
             length = size
