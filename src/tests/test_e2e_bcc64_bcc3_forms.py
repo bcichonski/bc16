@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 
+import e2e_bcc3_lib as bcc3
 import e2e_bcc_corpus_lib as lib
 import e2e_harness as h
 
@@ -79,6 +80,21 @@ def host_object(tmp, name, ir):
 
 
 class Bcc3FormsTests(unittest.TestCase):
+    def test_constant_stores_and_jumps_equal_the_host_expansion(self):
+        ops = [("SYM", ("main",)), ("FUNC", (0, 1)), ("LABEL", (0,)), ("JMP", (1,))]
+        for store in ("STVB", "STVW"):
+            for offset in (0, 1, -1, 127, -127, 128, -128):
+                ops += [("LDC", (0xabcd,)), (store, (offset,))]
+        ops += [("LABEL", (1,)), ("JMP", (0,)),
+                ("LDC", (0x1234,)), ("LABEL", (2,)), ("STVW", (1,)),
+                ("LDC", (0x5678,)), ("LDC", (0x9abc,)), ("STVB", (-1,)),
+                ("LDC", (0xdef0,)), ("RET", ()), ("ENDF", ())]
+        ir = bc_ir.encode(ops)
+        with tempfile.TemporaryDirectory() as tmp:
+            expected = host_object(tmp, "stores", ir)
+        _, obj, names, out, _ = bcc3.run_bcc3("bcc3_forms_stores", "stores", ir)
+        bcc3.check_object(self, expected, obj, names, out, "stores")
+
     def test_every_op_form_equals_the_host_expansion(self):
         cases = {"forms": bc_ir.encode(forms_ops()), "formlib": bc_ir.encode(library_ops())}
         found = {}

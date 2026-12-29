@@ -14,6 +14,7 @@ import bc818x_isa as isa
 
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bcc64", "basm2.b")
 WIDTH = 10
+GENERATED_WIDTH = 14    # an entry of basm2tab.b: the form id (2 hex digits) and 12 characters of layout
 MV_LAYOUT = "1cq1a00"
 MV_CONST_LAYOUT = "1chf1adb"
 # BASM2 is a bc8183 tool (BASM is #300): its table covers the bc8183 forms, the first part of FORMS.
@@ -113,17 +114,21 @@ class Basm2FormsTests(unittest.TestCase):
         path = os.path.join(os.path.dirname(SOURCE), "basm2tab.b")
         with open(path, encoding="latin-1") as handle:
             text = handle.read()
-        pieces = re.search(r'return ((?:"[^"]*"\s*)+);', text)
-        entries = "".join(re.findall(r'"([^"]*)"', pieces.group(1)))
+        # the table comes in parts, one return each; the last one is empty
+        parts = ["".join(re.findall(r'"([^"]*)"', run)) for run in re.findall(r'return ((?:"[^"]*"\s*)+);', text)]
+        self.assertEqual("", parts[-1])
+        for part in parts:
+            self.assertLessEqual(len(part), 254)
+            self.assertEqual(0, len(part) % GENERATED_WIDTH)
+        entries = "".join(parts)
         self.assertTrue(entries)
-        self.assertEqual(0, len(entries) % 12)
-        for at in range(0, len(entries), 12):
-            entry = entries[at:at + 12]
+        for at in range(0, len(entries), GENERATED_WIDTH):
+            entry = entries[at:at + GENERATED_WIDTH]
             form_id = int(entry[:2], 16)
             with self.subTest(entry=entry):
                 self.assertGreaterEqual(form_id, len(BC8183_FORMS))
                 self.assertLess(form_id, 0x80)
-                self.assertLessEqual(len(entry[2:].rstrip()), WIDTH)
+                self.assertRegex(entry[2:], r"^[0-9A-Fa-h]+ *$")
 
 
 if __name__ == "__main__":

@@ -243,7 +243,7 @@ byte bcc3_aflag(byte neg)
     return bcc3_l2(BCC3_X_XOR, BCC3_X_XORA);
 }
 
-byte bcc3_var(byte i, word off)
+byte bcc3_var(byte i, word off, byte ldc, word value)
 {
     //LDVB LDVW STVB STVW (i = code - BCC3_I_LDVB) at offset off, as the
     //bc8186 templates of bc_ir: |off| <= 127 is one frame line e3 m oo (m:
@@ -262,6 +262,18 @@ byte bcc3_var(byte i, word off)
         {
             off <- off | 0x80;
         }
+        if(ldc)
+        {
+            //E5: width in the high nibble, short offset, then the constant
+            bcc3_lb(BCC3_X_CONST);
+            bcc3_lb((i & 1) << 4);
+            bcc3_lb(off);
+            if(i & 1)
+            {
+                bcc3_lb(value >> 8);
+            }
+            return bcc3_l1(value & 0xff);
+        }
         bcc3_lb(BCC3_X_FRAME);
         bcc3_lb(0x40 + ((i & 1) * 0x44) + ((i & 2) << 2));
         bcc3_l1(off);
@@ -270,6 +282,10 @@ byte bcc3_var(byte i, word off)
             return bcc3_l2(BCC3_X_MOVCS, 0);
         }
         return BCC3_OK;
+    }
+    if(ldc)
+    {
+        bcc3_ld(BCC3_X_MOVCS, value);
     }
     bcc3_ld(BCC3_X_MOVDS, off);
     bcc3_aflag(neg);
@@ -591,7 +607,19 @@ byte bcc3_op(byte code)
     }
     if(code = BCC3_I_LDC)
     {
-        return bcc3_ld(BCC3_X_MOVCS, bcc3_get16());
+        v <- bcc3_get16();
+        k <- bcc3_get();
+        if((k = BCC3_I_STVB) || (k = BCC3_I_STVW))
+        {
+            return bcc3_var(k - BCC3_I_LDVB, bcc3_get16(), 1, v);
+        }
+        //Put back the opcode, including END. Even after a buffer refill
+        //a successful bcc3_get leaves INPOS just past that byte.
+        if(peek8(BCC3_FAILED) = 0)
+        {
+            poke8(BCC3_INPOS, peek8(BCC3_INPOS) - 1);
+        }
+        return bcc3_ld(BCC3_X_MOVCS, v);
     }
     if(code = BCC3_I_LDCD)
     {
@@ -607,7 +635,7 @@ byte bcc3_op(byte code)
     }
     if((code >= BCC3_I_LDVB) && (code <= BCC3_I_STVW))
     {
-        return bcc3_var(code - BCC3_I_LDVB, bcc3_get16());
+        return bcc3_var(code - BCC3_I_LDVB, bcc3_get16(), 0, 0);
     }
     if(code = BCC3_I_ENTER)
     {

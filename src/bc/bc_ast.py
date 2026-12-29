@@ -276,6 +276,8 @@ class Context:
         self.ir_directives = []  # LINK / ADDR ops of the source, in source order (set by bc.py --ir)
         self.text_asm = []       # asm "..." texts (host-only, no IR form)
         self._ir_function = None
+        self._previous_op = None
+        self._previous_span = None  # range of its template in basm, for a two-op constant store
 
     def emit(self, code):
         '''Appends text that is not an op: comments (and, unless strict_ops, anything a caller writes directly).'''
@@ -291,12 +293,24 @@ class Context:
         '''Emits one IR op (#131): records (name, payload) in the current function and appends its
         template text. ref is the text name the op refers to (label, called function, string label);
         indent is host layout only (the same instructions are indented differently at some sites).'''
-        text = bc_ir.render(name, payload, ref, indent, self.cpu)
         if name == 'FUNC':
             self._ir_function = {'name': payload[0], 'label': ref, 'global': bool(payload[1] & 1), 'ops': []}
             self.ir_functions.append(self._ir_function)
         ops = self._ir_function['ops'] if self._ir_function is not None else self.ir_loose
-        ops.append((name, tuple(payload)))
+        text = bc_ir.constant_store(self._previous_op, name, payload, self.cpu)
+        if text is not None:
+            # Keep intervening comments, but never combine across host-only assembly.
+            start, end = self._previous_span
+            between = self.basm[end:]
+            if bc_ir.is_code_text(between):
+                text = None
+            else:
+                self.basm = self.basm[:start] + between
+        if text is None:
+            text = bc_ir.render(name, payload, ref, indent, self.cpu)
+        self._previous_op = (name, payload)
+        self._previous_span = (len(self.basm), len(self.basm) + len(text))
+        ops.append(self._previous_op)
         if name == 'ENDF':
             self._ir_function = None
         self.basm += text

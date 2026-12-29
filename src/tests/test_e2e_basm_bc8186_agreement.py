@@ -29,7 +29,26 @@ MOV_PP_PAIRS = ("csci", "dsdi", "sssi", "af", "esei", "xsxi")
 # bc81asmc_bc8186_tests.py::test_plus_zero_and_plus_0x2a_offsets_of_every_agreement_register_and_pair, and
 # test_e2e_basm_frame.py stays the BASM sign-magnitude pin (-0x00, +0x7f, -0x7f, a defined name)
 OFFSETS = ("-0x00", "+0x7f", "-0x7f")
+# the other offset kinds (#318): the written limits, every offset register and pair
+FRAME_OFFSETS = {
+    "imm8": OFFSETS + ("+0x00",),
+    "imm16": ("+0x0000", "-0x0000", "+0x7fff", "-0x7fff", "+0x0005"),
+    "reg": tuple("+" + name for name in DATA_REGISTERS),
+    "pair": tuple("+" + name for name in FRAME_PAIRS),
+}
+# a word constant below 0x100 stays a word: the digits decide
+CONSTANTS = {"imm8": ("0x00", "0x12", "0xff"), "imm16": ("0x0000", "0x0005", "0x1234", "0xffff")}
 BOUNDARY = (252, 253)
+RECORD = 255                # the bytes a CODE record holds
+# the units of 3 to 6 bytes of the frame forms: (length, line)
+UNITS = (
+    (3, "mov #[xsxi+dsdi], esei"),
+    (4, "mov dsdi, [xsxi-0x1234]"),
+    (4, "mov #[xsxi-0x05], 0x12"),
+    (5, "mov #[xsxi+ci], 0xffdd"),
+    (5, "mov #[xsxi+0x0102], 0x34"),
+    (6, "mov #[xsxi-0x0102], 0x3456"),
+)
 
 
 def oracle8186(name, source):
@@ -51,20 +70,26 @@ def operand_names(kind, key):
     if kind == "reg":
         return DATA_REGISTERS
     if kind == "pair":
-        return SET_PAIRS if key == "mov.xsxi_set" else FRAME_PAIRS
+        return SET_PAIRS if key in ("mov.xsxi_set", "mov.xsxi_get") else FRAME_PAIRS
+    if kind in CONSTANTS:
+        return CONSTANTS[kind]
     raise AssertionError("no sample names for operand %r of %s" % (kind, key))
 
 
 def promoted_lines(form):
-    """The source lines of one promoted form: each register or pair, each offset."""
+    """The source lines of one promoted form: each register, pair or constant with each offset of its kind."""
     lines = []
     if form.operands == ("esei",):
         return [form.mnemonic + " esei"]
     if form.key == "mov.xsxi_set":
         return ["mov xsxi, " + name for name in SET_PAIRS]
-    for offset in OFFSETS:
-        frame = "#[xsxi%s]" % offset
-        if form.operands[0].startswith("#[xsxi"):
+    if form.key == "mov.xsxi_get":
+        return ["mov %s, xsxi" % name for name in SET_PAIRS]
+    place = 0 if "[xsxi+" in form.operands[0] else 1
+    head, kind = form.operands[place].rstrip("]").split("+")
+    for offset in FRAME_OFFSETS[kind]:
+        frame = head + offset + "]"
+        if place == 0:
             names = operand_names(form.operands[1], form.key)
             lines += ["mov %s, %s" % (frame, name) for name in names]
         else:
@@ -119,6 +144,19 @@ class Bc8186AgreementTests(BasmObjMixin, unittest.TestCase):
                                                          + pad(2) + ["fwd:", "nop"])))
         self.assert_agree(sources)
 
+    def test_frame_units_at_the_record_boundary_are_identical_to_bc81asmc(self):
+        # the unit fills the open record to its last byte, then is one byte too long for it
+        sources = []
+        for number, (length, line) in enumerate(UNITS):
+            for over in (0, 1):
+                source = lines_source(pad(RECORD - length + over) + [line] + pad(2))
+                name = "BU%d%d" % (number, over)
+                code = [r for r in bof.read_records(oracle8186(name, source)) if r.tag == bof.TAG_CODE]
+                full = RECORD - length + 1 if over else RECORD
+                self.assertEqual([full, len(b"".join(r.content for r in code)) - full], [len(r.content) for r in code])
+                sources.append((name, source))
+        self.assert_agree(sources)
+
     def test_bad_block_operands_are_rejected_without_a_bai(self):
         lines = ("cpl csci", "cpr a", "fil", "cpl esei, dsdi", "fil #[dsdi+0x02]")
         found = []
@@ -148,12 +186,13 @@ class Bc8186AgreementTests(BasmObjMixin, unittest.TestCase):
         errors = (
             ("mov csci, #dsdi", base),
             ("mov a, #[dsdi+0x02]", base),
-            ("mov #[xsxi+0x0005], a", bad),
-            ("mov a, #[xsxi+dsdi]", bad),
-            ("mov a, #[xsxi+ci]", bad),
+            ("mov csci, [dsdi+0x02]", base),
+            ("mov #[xsxi+0x8000], a", bad),
+            ("mov a, #[xsxi-dsdi]", bad),
+            ("mov a, #[xsxi+si]", bad),
             ("mov a, [xsxi+0x05]", bad),
-            ("mov #[xsxi+0x05], 0x12", bad),
-            ("mov csci, xsxi", bad),
+            ("mov #[xsxi+0x05], 0x123", bad),
+            ("mov af, xsxi", bad),
             ("mov a, #[xsxi+0x80]", bad),
             ("mov #[xsxi-0x80], csci", bad),
         )

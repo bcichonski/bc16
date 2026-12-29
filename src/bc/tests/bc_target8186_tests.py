@@ -193,6 +193,83 @@ class TemplateTests(unittest.TestCase):
             bc_ir.render('RET', cpu='bc9999')
 
 
+CONSTANT_PROGRAM = """#code 0x6000
+#heap 0xf000
+word v(word fmt) *** { return fmt; }
+word main()
+{
+    byte b;
+    word w;
+    w <- 0x1234;
+    b <- 0xabcd;
+    v(7, 0x1234);
+    return w + b;
+}
+"""
+
+
+class ConstantStoreTests(unittest.TestCase):
+    def assert_templates(self, ops, expected):
+        context = bc.Context(cpu=BC8186)
+        for name, payload in ops:
+            context.op(name, *payload, ref='__irL0' if name == 'LABEL' else None)
+        self.assertEqual(context.ir_loose, ops)
+        self.assertEqual(code_lines(context.basm), expected)
+        data = bc_ir.encode([('SYM', ('x',)), ('FUNC', (0, 1))] + ops + [('ENDF', ())])
+        self.assertEqual(section(bc_ir.expand(data), 'F_x'), ['F_x:'] + expected)
+
+    def test_short_constant_stores_select_width_by_store_op(self):
+        for offset, operand in ((0, '+0x00'), (1, '+0x01'), (-1, '-0x01'), (127, '+0x7f'), (-127, '-0x7f')):
+            for name, value, immediate in (('STVB', 0xabcd, '0xcd'), ('STVW', 7, '0x0007')):
+                with self.subTest(offset=offset, op=name):
+                    self.assert_templates([('LDC', (value,)), (name, (offset,))],
+                                          ['mov #[xsxi{0}], {1}'.format(operand, immediate)])
+
+    def test_far_constant_stores_keep_the_load_and_runtime_call(self):
+        for offset in (-128, 128):
+            for name, routine in (('STVB', 'stackvarset8'), ('STVW', 'stackvarset16')):
+                with self.subTest(offset=offset, op=name):
+                    self.assert_templates([('LDC', (0x1234,)), (name, (offset,))],
+                                          ['mov cs, 0x12', 'mov ci, 0x34', 'mov ds, 0x00', 'mov di, 0x80',
+                                           'mov a, 0x01' if offset < 0 else 'xor a', 'cal :' + routine])
+
+    def test_label_empty_template_and_computation_break_adjacency(self):
+        for op, lines in ((('LABEL', (0,)), ['__irL0:']), (('ENTER', (0,)), []), (('INV', ()), ['not csci'])):
+            with self.subTest(op=op):
+                self.assert_templates([('LDC', (1,)), op, ('STVW', (-2,))],
+                                      ['mov cs, 0x00', 'mov ci, 0x01'] + lines + ['mov #[xsxi-0x02], csci'])
+
+    def test_comments_survive_fusion_but_host_assembly_prevents_it(self):
+        context = bc.Context(cpu=BC8186)
+        context.op('LDC', 1)
+        context.emit('\n; comment')
+        context.op('STVW', 0)
+        self.assertIn('; comment\n', context.basm)
+        context.op('LDC', 2)
+        context.emit_host('\n                not csci')
+        context.op('STVW', 1)
+        self.assertEqual(code_lines(context.basm), [
+            'mov #[xsxi+0x00], 0x0001', 'mov cs, 0x00', 'mov ci, 0x02', 'not csci', 'mov #[xsxi+0x01], csci'])
+
+    def test_assignments_variadic_count_and_arguments_keep_the_reference_ir(self):
+        text, context = quiet_compile(CONSTANT_PROGRAM, BC8186)
+        old, reference = quiet_compile(CONSTANT_PROGRAM, BC8183)
+        self.assertEqual(bc_ir.encode_context(context), bc_ir.encode_context(reference))
+        lines = section(text, 'F_main')
+        call = lines.index('cal :F_v')
+        self.assertEqual(lines[call-5:call], [
+            'mov #[xsxi-0x02], 0x1234', 'mov #[xsxi-0x03], 0xcd',
+            'mov #[xsxi+0x00], 0x0002', 'mov #[xsxi+0x02], 0x0007', 'mov #[xsxi+0x04], 0x1234'])
+        lines = section(old, 'F_main')
+        call = lines.index('cal :F_v')
+        self.assertEqual(lines[call-18:call], [
+            'mov cs, 0x12', 'mov ci, 0x34', 'mov a, 0x82', 'cal :stackvar8st16',
+            'mov cs, 0xab', 'mov ci, 0xcd', 'mov a, 0x83', 'cal :stackvar8st8',
+            'mov cs, 0x00', 'mov ci, 0x02', 'cal :vs16_0',
+            'mov cs, 0x00', 'mov ci, 0x07', 'cal :vs16_2',
+            'mov cs, 0x12', 'mov ci, 0x34', 'mov a, 0x04', 'cal :stackvar8st16'])
+
+
 class ProgramTextTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -333,6 +410,21 @@ class CliTests(unittest.TestCase):
         _, context = quiet_compile(PROGRAM, BC8183)
         self.assertEqual(self.read('prog.ir'), bc_ir.encode_context(context))
 
+    def test_expanded_constant_stores_assemble_to_the_bytes_of_bc_obj(self):
+        with open(os.path.join(self.tmp, 'stores.b'), 'w', encoding='utf8') as handle:
+            handle.write(CONSTANT_PROGRAM)
+        for option in ('--obj', '--ir'):
+            res = self.bc(option, 'stores.b')
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        expanded = bc_ir.expand(self.read('stores.ir'))
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, 'stores.basm'), 'w', encoding='utf8') as handle:
+                handle.write(expanded)
+            res = run_py(tmp, ASMC, '--obj', 'stores.basm')
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            with open(os.path.join(tmp, 'stores.o'), 'rb') as handle:
+                self.assertEqual(handle.read(), self.read('stores.o'))
+
     def test_expand_assembles_to_the_bytes_of_bc_obj(self):
         for args in (('--obj', 'prog.b'), ('--ir', 'prog.b')):
             res = self.bc(*args)
@@ -413,6 +505,25 @@ class RunTests(unittest.TestCase):
         head = mem.read_byte(cell) << 8 | mem.read_byte(cell + 1)
         return self.pair(machine, Bc818x.CS, Bc818x.CI), head, self.pair(machine, Bc818x.XS, Bc818x.XI)
 
+    def test_constant_byte_store_preserves_adjacent_word_in_linked_and_flat_code(self):
+        with open(os.path.join(self.tmp, 'stores.b'), 'w', encoding='utf8') as handle:
+            handle.write(CONSTANT_PROGRAM)
+        for args in (('--obj', 'stores.b'), ('stores.b',)):
+            res = run_py(self.tmp, BC, *args)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        for path in ('stores.basm', 'stores.obj.basm'):
+            with open(os.path.join(self.tmp, path), encoding='utf8') as handle:
+                self.assertIn('mov #[xsxi-0x03], 0xcd', handle.read())
+        flat = self.assemble(os.path.join(self.tmp, 'stores.basm'))
+        self.assertEqual(self.run_image(flat)[0], 0x1234 + 0xcd)
+        res = run_py(self.tmp, BLINK, 'stores', '--lib', self.tmp, '--map', 'stores.map')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        with open(os.path.join(self.tmp, 'stores.prg'), 'rb') as handle:
+            image = handle.read()
+        with open(os.path.join(self.tmp, 'stores.map'), encoding='utf8') as handle:
+            labels = {parts[2]: int(parts[0], 16) for parts in (line.split() for line in handle)
+                      if len(parts) == 3 and not parts[0].startswith(';')}
+        self.assertEqual(self.run_image((CODE, image, labels))[0], 0x1234 + 0xcd)
     def test_the_linked_program_computes_the_expected_value(self):
         result, head, xsxi = self.run_image(self.linked)
         self.assertEqual(result, PROGRAM_RESULT)

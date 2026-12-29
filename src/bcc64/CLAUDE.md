@@ -35,8 +35,10 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
 - `basmi.b` and `basmi.h`: the `.BAI` format, the only code the two passes share. Its `BAI_*` defines are the record kinds and
   the form ids of `bc818x_isa.FORMS`.
 - `basmtab.b` (pass 1) and `basm2tab.b` (pass 2): the generated tables of the promoted bc8186 forms (#300, C32), pasted
-  by `basm.b` and `basm2.b`. They cover short frame loads and stores, `mov xsxi, pp` and the block forms
-  `cpl esei`, `cpr esei`, `fil esei` (#302, G24). The block mnemonics have no hand-table group. Pass 1 must
+  by `basm.b` and `basm2.b`. They cover all 30 bc8186 frame forms (#318, G25) and the block forms
+  `cpl esei`, `cpr esei`, `fil esei` (#302, G24). Read `basm_ptab(part)` and `basm2_ptab(part)` from 0 to the empty string.
+  Entries are 8 and 14 characters respectively. Parts split between entries at the 254-character limit.
+  The block mnemonics have no hand-table group. Pass 1 must
   skip the hand table for them. Do not edit the generated parts: `src/basmtab.py` writes them from `bc818x_isa.py` (`PROMOTED_FORM_KEYS`).
   Regenerate from `src/` with `python3 basmtab.py`; `python3 basmtab.py --check` must exit 0 (`src/tests/test_basmtab.py`).
 - Each program's memory map is in its header as `#define`s. Keep the header comment and the addresses together, and the code
@@ -60,7 +62,10 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
 - `bcc3.b` and `bcc3.h`: BCC3.PRG (#108, C29), pass 3 of the compiler. A bdos program with BOFW (`bofw.b`), no RDR or PRE: reads
   `NAME.IR` twice and writes the object `NAME.O`, byte-identical to `bc --obj`, then deletes `NAME.IR`. Its memory map is in
   `bcc3.h` and the code must end below `#heap 0xd000`. Function names start with `bcc3_`. Its size is `bcc64/bcc3` in `src/bc/code_size.csv`.
-  Its one template set is the bc8186 set of the host (#301): a variable access up to |offset| 127 is one `E3` short frame line (`LDVB` adds `mov cs, 0x00`), from 128 on the long `stackvar*` runtime form; the entry stub sets `xsxi` (`E6`) after the head. No C21 entries or `stackvar8*` short forms (the bc8183 reference set of the host API keeps them).
+  On both reads, `bcc3_op` looks ahead after `LDC`. An adjacent `STVB` or `STVW` through ±127 becomes one
+  `E5` (low byte or full word, G25). Larger offsets keep the load and long store. Put back any other
+  opcode, including `END`. Keep both reads in step with `bc_ir.constant_store`.
+  For individual ops use the bc8186 templates of the host (#301): a variable access up to |offset| 127 is one `E3` short frame line (`LDVB` adds `mov cs, 0x00`), from 128 on the long `stackvar*` runtime form; the entry stub sets `xsxi` (`E6`) after the head. No C21 entries or `stackvar8*` short forms (the bc8183 reference set of the host API keeps them).
 
 ## Source style
 
@@ -83,9 +88,9 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   `src/bc/code_size.csv`).
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
   Measure before adding.
-- **BASM.PRG has 6,366 bytes of room and BASM2.PRG has 10,062** (#249, linked sizes 26,274 and 22,578).
-  BCC.PRG uses 19,979 of its 30,640-byte budget.
-  BCC3.PRG uses 18,616 of its 30,640-byte budget. See `docs/06-bcc64.md`, "Linked images and room".
+- **BASM.PRG has 6,454 bytes of room and BASM2.PRG has 10,383** (#318, linked sizes 26,186 and 22,257).
+  BCC.PRG uses 19,254 of its 30,640-byte budget.
+  BCC3.PRG uses 18,078 of its 30,640-byte budget. See `docs/06-bcc64.md`, "Linked images and room (#318)".
   Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
 - `blink.b` and `blink.h`: BLINK.PRG (#105, C19). Includes only the bdos libraries (no RDR, PRE or BOFW). `src/blink.py` is its spec. The memory map
   is in `blink.h`; the code must end below `#heap 0xb400`. A change must be measured with `scripts/code_size.py` (row `bcc64/blink`).

@@ -55,6 +55,10 @@
 // (BCC3_SF_DEFV: its value 0x0008 in place, as the
 // .def copy of bc_ast.object_declarations).
 //
+// Both reads combine LDC immediately followed by STVB or STVW at offsets
+// -127..+127 into one E5 frame store (low byte or full word). Larger offsets
+// keep the load and long store. Even a LABEL breaks the pair.
+//
 // The op templates of bc_ir (PUSH ... CMPR without a payload) are strings in
 // bcc3_op, one per op separated by '|': a
 // line is hex byte pairs ended by a space; an upper-case letter is the line
@@ -209,6 +213,7 @@
 #define BCC3_X_SUBK 0xa1
 #define BCC3_X_IMM16 0x80
 #define BCC3_X_FRAME 0xe3
+#define BCC3_X_CONST 0xe5
 #define BCC3_X_XSXI 0xe6
 #define BCC3_X_XSXICS 0x08
 #define BCC3_METACALL 0x0008
@@ -227,6 +232,7 @@
 #define BCC3_I_LDS 0x22
 #define BCC3_I_LDSD 0x23
 #define BCC3_I_LDVB 0x24
+#define BCC3_I_STVB 0x26
 #define BCC3_I_STVW 0x27
 #define BCC3_I_PUSH 0x30
 #define BCC3_I_SWAP 0x32
@@ -270,7 +276,7 @@ byte bcc3_cal(word ref)
 byte bcc3_mv(byte reg, word ref)
 byte bcc3_ld(byte reg, word value)
 byte bcc3_aflag(byte neg)
-byte bcc3_var(byte i, word off)
+byte bcc3_var(byte i, word off, byte ldc, word value)
 byte bcc3_move(word n, byte down)
 byte bcc3_cell(byte id)
 byte bcc3_symop(byte syma)

@@ -440,10 +440,11 @@ assembler no longer accepts (removed in #300; `.mv` now gives the ordinary parse
 
 ### The bc8186 frame forms
 
-Available on the default target `bc8186` (#215, #301). `xsxi` is the only base, written `#[xsxi+o]` or `#[xsxi-o]` with the offset inside
+Both `bc81asmc` (default target `bc8186`) and [BASM](06-bcc64.md#bc8186-forms-and-the-generated-table-300) accept
+all 30 frame forms (#318). `xsxi` is the only base, written `#[xsxi+o]` or `#[xsxi-o]` with the offset inside
 the brackets. `#` marks memory, as in the forms above. The width comes from the operands: an 8-bit register or `0xHH`
 moves a byte, a pair or `0xHHHH` moves a word (big-endian). `r` is a byte register of `a ci cs di ds ei es`, `pp` a
-pair of `csci dsdi esei` (and `sssi` for `mov xsxi, pp`).
+pair of `csci dsdi esei` (also `sssi` in either direction of `E6`).
 
 | Syntax | Encoding | Bytes | Effect |
 |---|---|---|---|
@@ -461,11 +462,12 @@ pair of `csci dsdi esei` (and `sssi` for `mov xsxi, pp`).
 | `mov pp, xsxi` | `E6 1p` | 2 | `pp` = `xsxi` |
 
 The offset kind `k` (the low two bits of the low nibble of the second byte of `E3`) is 0 short, 1 long, 2 register, 3 pair. The
-width of a constant offset follows the hex rule: `0xHH` is short, `0xHHHH` long. Frame constants are literal hex
-only (D-18): a `#define`d name is an error there, because its width would hide the form. `mov #[xsxi-0x02], 0x05`
-stores one byte and leaves the other byte of a word variable as it was.
+width of a constant offset follows the hex rule: `0xHH` is short, `0xHHHH` long. Use only `+` for register and pair offsets.
+On the host, constant offsets and stored constants must be literal hex (D-18). A `#define`d name is an error
+there. BASM accepts a superset because PRE expands names first. The expanded digits determine the width in
+both positions. For example, `mov #[xsxi-0x02], 0x05` stores a byte and `mov #[xsxi-0x02], 0x0005` stores a word.
 
-`mov csci, #dsdi` has its own error (only `xsxi` is a base). The store direction `mov #dsdi, csci` is a plain syntax
+`mov csci, #dsdi` has its own error (only `xsxi` is a base). On the host the store direction `mov #dsdi, csci` is a plain syntax
 error, because only the load direction looked like a natural 16-bit load. `mov a, #csci` (8-bit) is unchanged. The
 bc8183 register and pair stop of the CPU is in [01-emulator.md](01-emulator.md#feature-sets-and-the-guard).
 

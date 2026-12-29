@@ -8,13 +8,14 @@ BASM's output stays byte-identical to `bc81asmc --obj` (the test that holds the 
 ## Where they stand
 
 - **Language:** deliberately minimal (A3): lowercase mnemonics, hex immediates of fixed width, `:label` references, `;`
-  comments, `.org .db .mv .def .assert`, the object directives `.global .extern .sect`, `#include`/`#define`/`#link` from
+  comments, `.org .db .def .assert`, the object directives `.global .extern .sect`, `#include`/`#define`/`#link` from
   `.h` files (A13), `hi(:x)`/`lo(:x)` in `.db` (A12), `#include X.basm` parts (A17). No expressions, no macros, no
   conditional assembly.
 - **Output:** `.btap` (flat), `.o` (BOF v1, two-pass since #188, A14), `.lst` and `.map` on the host.
 - **BASM on the BC64:** two programs, because the shared modules (RDR, PRE, BOFW) and the runtime alone are 26.7 KB of the
-  32,640-byte file limit (C16). `BASM.PRG` is 26,274 B (6,366 B of room) after #249, `BASM2.PRG` 22,578 B. Pass 2 holds about
-  150 names; only the first error is reported.
+  32,640-byte file limit (C16). After [#318](../06-bcc64.md#linked-images-and-room-318), `BASM.PRG` is 26,186 B
+  (6,454 B of room) and `BASM2.PRG` is 22,257 B (10,383 B of room). Pass 2 holds about 150 names
+  and reports only the first error.
 - **Earlier bc64 timings:** pass 1 cost **100,000–140,000 instructions per code line** (about 0.25 s natively), pass 2
   about 100,000 per statement, 70 % of it bdos file I/O. Assembling `runtime.basm` (656 lines) took 186 s + 66 s.
 
@@ -34,18 +35,16 @@ BASM's output stays byte-identical to `bc81asmc --obj` (the test that holds the 
 
 ### 1. New instructions without a second encoder
 
-Today the encoding is written once in `src/bc818x_isa.py` (G14) and imported by the CPU and `bc81asmc`. BASM's encoder
-(`ENC`, in B) is the one copy that is written by hand: the agreement is held by the byte-identical e2e tests, not by
-construction.
+**Shipped (#300, #302, #318).** Both assemblers take all 30 bc8186 frame forms, including
+short, long, register and pair offsets for loads and stores (`E3`), addresses (`E4`) and constant
+stores (`E5`), plus both directions of `E6`. PRE expands defined offsets and stored constants before
+BASM sees them. Use literal hex in shared sources.
 
-- **Generate BASM's encoder tables from the ISA module.** A host script writes `basmenc.h` (or a `.basm` data module) with
-  the mnemonic → form → bytes tables, and BASM's code becomes a table interpreter. The ISA forms describe byte layouts;
-  BASM uses its encoder for pass 1's sizes as well as pass 2's bytes, so the table schema must also carry the CPU level
-  of each form, the legal operands (which registers and pairs a form accepts), symbolic operands and the fixup each one
-  needs. Pass 1 has a 6,188-byte margin, so the first step is a compact table for **one** instruction family, with both
-  passes measured (size and speed), before the whole encoder moves. A new instruction is then one row in
-  the ISA module plus the regenerated table; a unit test checks the generated file is current (like the other generated
-  artefacts, it is a build output, or committed and guarded by a test, by G12's rule for each case).
+- **Generated tables.** `src/basmtab.py` reads the explicit `PROMOTED_FORM_KEYS` list and the ISA
+  table in `src/bc818x_isa.py`. It generates `basmtab.b` for operand matching and `basm2tab.b`
+  for byte layouts. Both include the block instructions. The [table format](../06-bcc64.md#bc8186-forms-and-the-generated-table-300)
+  keeps form ids stable and splits literals between entries. The bc8183 tables remain hand-written
+  (C32). Agreement tests compare BASM objects with `bc81asmc --obj --cpu bc8186`.
 - **Feature tags** in the ISA table (`bc8183`, `bc8186`), used by the emulator's machine profiles (the bc64 profile
   stops on a bc8186 form) and by `bc81asmc --cpu bc8183`, which the ROM build passes so bcOS never uses a new form.
   The new BASM, BCC and host `bc` produce bc8186 code only (owner, 2026-12-15), so there is no `.cpu` directive and no
@@ -127,8 +126,7 @@ Everything above lands here first (it is the reference). Host-only extras that c
 ## Order
 
 1. Feature tags in the ISA module and `bc81asmc --cpu bc8183` for the ROM (before any new instruction).
-2. Generated encoder tables for BASM, one family first with both passes measured (the same story as the first new
-   instruction, so the generator is proven on it). This comes before expressions, `.if` and listings.
+2. Generated encoder tables for BASM (done for all bc8186 forms in #300, #302 and #318).
 3. The bc8186 instructions, group by group, in the order of [01-machine.md](01-machine.md#proposed-instructions-by-measured-payoff).
 4. Speed: measured totals, the PRE hash (done in #249, bc64+ step 1.7), precompiled headers.
 5. `.if`, local labels, `.ds`/`.dw`/`.incbin`, all errors.

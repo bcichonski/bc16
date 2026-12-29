@@ -50,9 +50,12 @@
 //     written where the .BAI has them);
 //   - the promoted bc8186 forms (form ids from BAI_FORMS up to 0x7f, #300)
 //     come from the generated table basm2_ptab (basm2tab.b, written by
-//     src/basmtab.py): 12 characters an entry, the form id as 2 hex digits,
-//     then the layout in the notation below. An id that is in neither table is
-//     the error "bad intermediate file: unknown form id". The kind BAI_D_MV is
+//     src/basmtab.py): 14 characters an entry, the form id as 2 hex digits,
+//     then the layout in the notation below (12 characters). A literal holds
+//     at most 254 characters, so basm2_ptab(part) gives the table in parts 0,
+//     1, ... and an empty string after the last one. An id that is in neither
+//     table is the error "bad intermediate file: unknown form id". The
+//     kind BAI_D_MV is
 //     "mov pp, :label" (the entry at BAI_FORMS, a REF operand) or
 //     "mov pp, 0xHHHH" (a
 //     VALUE operand: the entry after it, "1chf1adb", two mov.imm8 as one

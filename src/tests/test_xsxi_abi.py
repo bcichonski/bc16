@@ -281,13 +281,16 @@ class PromotedFormsTests(unittest.TestCase):
                 self.assertEqual(bytes(only.object_bytes), bytes(full.object_bytes))
 
     def test_an_unpromoted_form_is_rejected_by_the_check(self):
+        # every bc8186 form is promoted (#318), so the test demotes one itself
         text = ".global f\n.sect f\nf: mov csci, xsxi\n   ret\n"
+        demoted = tuple(dataclasses.replace(form, cpu="unpromoted") if form.key == "mov.xsxi_get" else form
+                        for form in promoted_only_forms())
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "m.basm")
             with contextlib.redirect_stdout(io.StringIO()):
+                bc81asmc.assemble_text(text, path, obj=True, cpu=isa.CPU_BC8186, forms=promoted_only_forms())
                 with self.assertRaises(bc81asmc.AssemblerError):
-                    bc81asmc.assemble_text(text, path, obj=True, cpu=isa.CPU_BC8186,
-                                           forms=promoted_only_forms())
+                    bc81asmc.assemble_text(text, path, obj=True, cpu=isa.CPU_BC8186, forms=demoted)
 
 
 if __name__ == "__main__":

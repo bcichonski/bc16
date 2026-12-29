@@ -32,6 +32,8 @@ ERRORS = (
     ("nofile", None, rb"NOFILE\.IR: error: file not found"),
     ("badhdr", b"this is not an IR file" * 20, rb"BADHDR\.IR: error: not an IR file of version 1"),
     ("trunc", GOOD[:len(GOOD) - 2], rb"TRUNC\.IR: error: main: no ENDF"),
+    ("ldcend", bc_ir.encode(HEAD + [("FUNC", (0, 1)), ("LDC", (0xabcd,))])[:-1],
+     rb"LDCEND\.IR: error: main: no ENDF"),
     ("cap", TOO_MANY_STRINGS, rb"CAP\.IR: error: main: too many strings"),
     ("lstr", LONG_STRING, rb"LSTR\.IR: error: main: string longer than 254 bytes"),
 )
