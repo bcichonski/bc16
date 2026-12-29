@@ -2,7 +2,7 @@ import unittest
 import bc818x_isa
 import importlib.util
 import os
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 
 
 class _Bus:
@@ -17,7 +17,7 @@ class _Bus:
 
 class CpuIsaTests(unittest.TestCase):
     def setUp(self):
-        self.cpu = bc8183_cpu.Bc8183(_Bus(), None, False)
+        self.cpu = bc818x_cpu.Bc818x(_Bus(), None, False)
 
     def test_decode_table_is_the_isa_opcode_table(self):
         self.assertEqual(set(self.cpu.instructions), set(bc818x_isa.OPCODE_NAMES))
@@ -37,9 +37,9 @@ class CpuIsaTests(unittest.TestCase):
             self.assertEqual(self.cpu.alu16[code].__name__, 'alu_' + name + '16')
 
     def test_compat_attributes_hold_isa_values(self):
-        self.assertEqual(bc8183_cpu.Bc8183.STACKFRAME_TYPE_PUSH, bc818x_isa.STACKFRAME_PUSH)
-        self.assertEqual(bc8183_cpu.Bc8183.STACKFRAME_TYPE_CALL, bc818x_isa.STACKFRAME_CALL)
-        self.assertEqual(bc8183_cpu.FlagsRegister.OVERFLOW, bc818x_isa.FLAG_OVERFLOW)
+        self.assertEqual(bc818x_cpu.Bc818x.STACKFRAME_TYPE_PUSH, bc818x_isa.STACKFRAME_PUSH)
+        self.assertEqual(bc818x_cpu.Bc818x.STACKFRAME_TYPE_CALL, bc818x_isa.STACKFRAME_CALL)
+        self.assertEqual(bc818x_cpu.FlagsRegister.OVERFLOW, bc818x_isa.FLAG_OVERFLOW)
 
     def test_write_top_kil_writes_the_isa_byte(self):
         class Mem:

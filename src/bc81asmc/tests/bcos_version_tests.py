@@ -32,7 +32,7 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(self.rom_name, f'bcos_v{major}_{minor}_0.b81')
 
     def test_metacall_returns_banner_version_and_preserves_registers(self):
-        from bc64 import bc64_env, bc64_mem, bc8183_cpu
+        from bc64 import bc64_env, bc64_mem, bc818x_cpu
 
         slot = self.labels['os_metatab'] + 2 * 0x34 - self.start
         self.assertEqual(int.from_bytes(self.image[slot:slot + 2], 'big'),
@@ -42,7 +42,7 @@ class VersionTests(unittest.TestCase):
         mem = bc64_mem.MemBus(bc64_env.Environment(False), MEMSIZE)
         for i, byte in enumerate(self.image):
             mem.write_byte(self.start + i, byte)
-        cpu = bc8183_cpu.Bc8183(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False)
         cpu.pc.set(self.labels['run_version'])
         cpu.a.set(0xa5)
         cpu.ds.set(0x12)

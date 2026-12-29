@@ -72,7 +72,7 @@ home computer of the period answered this with an interactive language in ROM or
 
 | Language | What it gives | Size and speed (estimates) | Fit |
 |---|---|---|---|
-| **BASIC** (line-numbered, interactive) | immediate mode (`PRINT 2+2`), `LIST`/`RUN`/`LOAD`/`SAVE`, `INPUT`, `FOR`/`NEXT`, `GOSUB`, `IF … THEN`, integer variables and strings; later `LOCATE`, `INKEY$`, `SOUND`, `PLOT` for the bc64-2 devices | a classic integer BASIC is 4–8 KB of 8-bit assembly; written in B a useful one is **an estimate of 15–25 KB** plus the 2.4–3.4 KB runtime and library base every B program carries, leaving 12–23 KB for programs (more with a bank). Early estimates of the toolchain's size missed widely, so a prototype decides (below). Speed: an interpreter on a 0.5 M instructions/s machine runs a few hundred to a few thousand simple statements per second | **best fit**: period-authentic, interactive, the natural home for games and teaching; TextEd's line-numbered records are already BASIC-shaped |
+| **BASIC** (line-numbered, interactive) | immediate mode (`PRINT 2+2`), `LIST`/`RUN`/`LOAD`/`SAVE`, `INPUT`, `FOR`/`NEXT`, `GOSUB`, `IF … THEN`, integer variables and strings; later `LOCATE`, `INKEY$`, `SOUND`, `PLOT` for the bc64-2 devices | a classic integer BASIC is 4–8 KB of 8-bit assembly; written in B a useful one is **an estimate of 15–25 KB** plus the 2.4–3.4 KB runtime and library base every B program carries, leaving 12–23 KB for programs (more with a bank). Early estimates of the toolchain's size missed widely, so a prototype decides (below). Speed: an interpreter on a 0.5 M instructions/s machine (the speed before #303) runs a few hundred to a few thousand simple statements per second | **best fit**: period-authentic, interactive, the natural home for games and teaching; TextEd's line-numbered records are already BASIC-shaped |
 | **Forth** | interactive, extensible, compiles to threaded code, very small (a core in 2–4 KB), fast for an interpreter, easy to self-host | small | elegant and fast, but not "easier" for most people; a good second project or a game-scripting core |
 | **Pascal subset** (compiled to p-code + an interpreter) | structured, typed, readable; the UCSD model | compiler 20–30 KB in passes like BCC; p-code interpreter 4–8 KB | the most "teachable" structured language, but a second full compiler next to BCC: a large project |
 | **Logo** (turtle graphics) | very easy, visual | needs the video card's bitmap mode | a fun extension of BASIC (`DRAW`) rather than its own language |
@@ -96,7 +96,7 @@ home computer of the period answered this with an interactive language in ROM or
   arithmetic loop, line lookup, string operations and `LOAD`/`SAVE`. The numbers decide the assembly split and whether
   overlays or a bank are needed.
 - **Speed check:** within the prototype, the core loop (`FOR I=1 TO 1000: X=X+I: NEXT`) on the emulator decides whether the
-  interpreter is pleasant at 0.5 M instructions/s, and what the bc8186 and the emulator performance pass buy.
+  interpreter is pleasant at 0.5 M instructions/s (the speed before #303), and what the bc8186 and the emulator performance pass buy.
 - **Testing:** BASIC programs as e2e scenarios (type the program, `RUN`, compare the screen); the interpreter's parts as
   B unit programs on the host.
 

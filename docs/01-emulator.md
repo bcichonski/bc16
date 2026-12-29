@@ -8,7 +8,7 @@ The BC64 is a made-up 8-bit computer that exists only as a Python emulator. It h
 |---|---|
 | `bc64.py` | console front end: options, `main`, dumps memory on exit (`bc64.dmp`) |
 | `bc64/bc64_machine.py` | the machine: builds it (bus, devices, CPU), loads the ROM image, runs the CPU; importable as `from bc64.bc64_machine import Bc64, import_rom` |
-| `bc64/bc8183_cpu.py` | the CPU: registers, flags, instruction decoder, ALU, call stack, debug trace |
+| `bc64/bc818x_cpu.py` | the CPU: registers, flags, instruction decoder, ALU, call stack, debug trace |
 | `bc818x_isa.py` (in `src/`) | the bc818x instruction set as plain data: the single source of the encoding, shared with the assembler (G14) |
 | `bc64/bc64_mem.py` | `MemBus`, a flat `bytearray` memory |
 | `bc64/bc64_io.py` | `IOBus` and the devices: keyboard, printer, tape recorder, clock, random generator, floppy drive |
@@ -34,7 +34,7 @@ python bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 d      # any 2nd argument turns on 
 - With trace on, the CPU appends the registers after every instruction to `cpudebug.log` in
   the current directory. This file grows very large very fast.
 - When the CPU halts (`KIL`, a stack access outside memory, a memory access refused by the bus (see Memory), an unknown `EXT`
-  sub-opcode or an unknown 16-bit ALU code, or a form the machine's CPU lacks, see The bc8183 CPU), the whole memory is
+  sub-opcode or an unknown 16-bit ALU code, or a form the machine's CPU lacks, see The CPUs), the whole memory is
   written to `bc64.dmp`, 65,536 bytes.
 - On a terminal, keyboard input reads one character at a time with no echo (`msvcrt.getch` on
   Windows, `termios` raw mode elsewhere). In headless mode the keys come from the input instead
@@ -78,7 +78,7 @@ The two profiles differ only in the CPU. The bc8186 has the registers and frame 
 (#215, [The bc8186 additions](#the-bc8186-additions-215)) and [block copy and fill](#block-copy-and-fill-302). A
 program that runs on `bc64` runs on `bc64+` with byte-identical output and memory. `--machine` does not change I/O:
 it is not a headless option, so `python3 bc64.py ROM --machine bc64+` on a terminal is the console. What each
-CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [The bc8183 CPU](#feature-sets-and-the-guard).
+CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [Feature sets and the guard](#feature-sets-and-the-guard).
 
 ### Console and headless mode
 
@@ -345,7 +345,7 @@ When a fix lands, the test reports an unexpected success: remove its decorator t
   PC above `0xff` writes its push tag and stops with PC on the `PSH`; `mov #pair, pc` with PC above `0xff` stops with
   PC on the next instruction and memory unchanged.
 
-## The bc8183 CPU
+## The CPUs (bc8183 and bc8186)
 
 There are no interrupts. Instructions are 1–5 bytes long. The high nibble of the first byte
 is the opcode. The full instruction set and its encoding are in
@@ -363,6 +363,27 @@ on the instruction.
 An unknown 16-bit ALU code (a `5F` byte whose group or op is not in the CPU's table) stops the CPU in the same
 way on every profile: one line on stderr and in the trace (`CLC at XXXX: unknown 16-bit ALU code 5F NN, CPU
 stopped`), the PC stays on the instruction, then the machine halts with exit 0 and `bc64.dmp`. It no longer raises.
+
+### Nominal clock and speed
+
+The emulator counts instructions, not clock cycles, so the CPUs have no real clock. The clock below is **nominal and
+speculative**: the measured speed times an assumed 10 clocks per instruction, about what a Z80 needs.
+
+| CPU | Emulator | MIPS, native | MIPS, Chrome | Nominal clock |
+| :--- | :--- | ---: | ---: | ---: |
+| bc8181, bc8182 | the older generations | not measured | not measured | 3–4 MHz (taken from the bc8183) |
+| bc8183 | before #303 (the #299 baseline) | 0.29–0.40 | not measured there | 3–4 MHz |
+| bc8186 | since #303 | 1.26–1.28 | 0.59–0.65 | 13 MHz (about 6 MHz in Chrome) |
+
+MIPS is millions of guest instructions per wall second. The first figure of a native range is the `texted.b` compile,
+the second the `BDOS.SYS` link; the Chrome range is the link, then the compile. The instruction counts, seconds and
+dates are under [Performance](#performance).
+
+- **Most of the step from 4 to 13 MHz is the emulator (#303), not the CPU.** A bc8183 program should run at a similar
+  MIPS on today's emulator; that was not measured.
+- **The bc8186 also needs fewer instructions for the same work:** the `BDOS.SYS` link takes 8.1 M instead of 42.0 M,
+  partly through better compiled code and the block instructions, which count as one instruction however many bytes
+  they move.
 
 ### Feature sets and the guard
 
@@ -769,10 +790,36 @@ Actions", and the `github-pages` environment admits the `master` branch and `bc6
 
 ## Performance
 
-The emulator is **intentionally slow** (E6): clear code matters more than throughput, and the BC64 should feel like a
-slow 8-bit machine. This section keeps what is known for the day speed matters; none of it is scheduled.
+The emulator is fast where that keeps the source readable; speed gates nothing
+([E6](specs/memory/design-decisions.md)). The performance pass of #303 (roadmap step 1.6) rebuilt the CPU inside one
+plain Python file, with no new dependency (G10) and no change of what a guest can see. This section describes the design
+and then keeps the measurements.
 
-**Measured speed.**
+**How the CPU is built (#303).** The reasons are in [E3](specs/memory/design-decisions.md).
+
+- **State.** The registers are plain ints in one list, `cells`, indexed by register number, and the flag bits are one
+  int beside them. The objects `cpu.pc`, `cpu.a`, ..., `cpu.regs`, `cpu.f` and `cpu.f.flags` are thin views of those
+  ints, for tests, tools, the web machine and the tape recorder; the CPU code does not go through them.
+- **`F` has two values.** A condition tests the flag bits. A guest write to `F` (`mov f, ...`, `pop f`) changes only the
+  value of `F`, not the bits, and the next flag update replaces `F` with the bits.
+- **Decode.** A table of 256 handlers, indexed by the full first byte, is built per CPU from the names and mode bits of
+  `bc818x_isa.py`. What the first byte says (register, condition, mode, operation) is worked out when the table is
+  built. `cpu.instructions` is the 16-entry view of the active table by high nibble: assigning an entry replaces the
+  handler of all 16 first bytes of that nibble, and the feature guard uses this.
+- **Fetch.** A handler reads its operand bytes straight from the memory `bytearray`, moves PC once and prefetches the
+  next byte into `nextbyte`. A store onto the next instruction keeps its old effect: `mov #pair, r` prefetches before
+  its store, so the old byte still runs; `psh`, `cal`, the frame and block forms and floppy DMA prefetch after their
+  writes. A bus other than the 64 KB `MemBus` is reached by the same handlers through an adapter, so a fetch outside it
+  still stops as before.
+- **Binding.** `membus.mem` and `cells` are bound into the handlers when the CPU is built. **Neither may be replaced
+  afterwards** (change their contents instead).
+- **Loops.** Each run or web slice picks one at its start. The fast loop takes the handlers from the active table, with
+  no `debug` test and no step method. The traced loop, used when the trace is on or `run_next_opcode` is replaced,
+  calls that method once per instruction. Both share the handlers and the path of the clean stops.
+- **Ports.** `IOBus` holds two 16-entry lists of bound methods, one for reading and one for writing. A device with a
+  port outside 0-15 is refused when it is added; an empty or out-of-range port raises `KeyError(port)`.
+
+**Measured speed before #303** (history).
 
 | Where | Instructions per second | Source |
 |---|---|---|
@@ -843,21 +890,143 @@ For the effect of #301 alone see [linked sizes against master](06-bcc64.md#linke
 | `FORMAT` / `LS` / `RM` (`prg/`) | 7,994 / 4,246 / 4,067 (linked, 2026-12-05 / 2026-12-07 for `rm`) | not recorded | 7,418 / 3,940 / 3,704 | -576 / -306 / -363 |
 | `CALC` / `HELLOWORLD` / `THEODORE` (`prg/`) | 3,177 / 524 / 2,003 (linked, 2026-12-05) | not recorded | 2,963 / 469 / 1,850 | -214 / -55 / -153 |
 
-**Where the time goes.** #200 made `F` a value computed from the flag bits and `set_flag` change one bit. What is left is
-general interpretation overhead:
+**Emulator performance pass (#303).** The figures of this story compare the emulator of the reference tree
+(origin/master at `580a1b2`) with the emulator of the change, on the same guest binaries, so the guest instruction
+counts of the two sides must be equal. `python3 scripts/measurements/cpu_digest.py --root TREE` reports the behaviour of
+a tree's emulator, and two reports made with the same options must be identical. Make the reference tree in a scratch directory, outside the repository:
 
-- every register is a `Register` object, and `Register.set` normalises a negative value with a `while val < 0` loop;
-- `run_next_opcode` formats the debug context only when tracing is on, but the call path per instruction is still
-  several Python method calls deep (`nextbyte`, `inc_pc`, the decode table indexed by the high nibble, then the handler);
-- the flags are eight `Register` objects behind `FlagsRegister`.
+```bash
+mkdir /tmp/ref && git archive origin/master | tar -x -C /tmp/ref
+cd /tmp/ref/src && ./buildos && ./buildtools && ./buildapps && ./makedisc
+```
 
-**A performance pass**, if ever needed, could aim at several million instructions per second without changing the
-public class interface (so the tests keep working):
+"Before" is that tree as it is. For "after", copy the tree and put only the changed emulator files
+(`src/bc64/*.py`, `src/bc64.py`) over the copy. Then, from the repository root:
 
-- hold registers as plain ints in an array, and `F` as one bitfield int;
-- inline the `inc_pc`/`nextbyte` handling into the handlers;
-- index the decode table by the full first byte (256 entries) instead of the high nibble;
-- keep tracing out of the hot loop (a separate traced loop).
+```bash
+python3 scripts/measurements/baseline.py --root /tmp/ref --workload boot --workload link --repeat 3
+node scripts/measurements/web_baseline.mjs --root /tmp/ref --workload link --repeat 1
+```
+
+- `baseline.py` options: `--root` (a built tree; default this repository), `--workload boot|compile|link`
+  (repeatable; default all three) and `--repeat N`. With `--repeat` the table holds every value and the median of
+  the seconds and of instructions/s, and the 1-minute load average at the start of each run. Without `--repeat` it
+  has the form shown above.
+- The seconds are those of the whole session and the guest instructions are net of the boot-and-`exit` session, as
+  since #299. Instructions/s is therefore **not** their quotient: it divides the instructions the session
+  *executed* (column "Executed instructions") by its seconds.
+- `web_baseline.mjs` copies `src/` of the tree into Pyodide and runs this repository's `baseline.py` in a module
+  worker in Playwright's Chromium, with the same options (`--timeout MINUTES`, default 60, bounds the run). It
+  needs Playwright (global npm folder or `NODE_PATH`) and network access to jsDelivr. The load column says `n/a`
+  there; the script prints the host load average at the start and at the end.
+- Measure one tree at a time, with no build or test beside it. For a before/after pair, run the two trees in turn
+  (`--repeat 1` each), at least three times.
+
+Per-row results:
+
+| Row | Boot instr/s before | Boot instr/s after | Link instr/s before | Link instr/s after | Link ratio | Chrome link s before | Chrome link s after | Load (1 min) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1. Registers as ints in one list | 359,768 | 335,713 | 253,155 | 316,367 | 1.25 | 59.98 | 48.21 | 0.96–1.27 native, 1.67–2.40 Chrome |
+| 2. Flag bits as one int | 387,522 | 392,671 | 318,549 | 386,017 | 1.21 | 47.45 | 41.32 | 1.39–5.70 native, 1.10–1.14 Chrome |
+| 3. 256-entry decode table | 300,325 | 285,665 | 372,328 | 401,887 | 1.08 | 40.19 | 40.29 | 0.88–3.70 native, 0.94–1.07 Chrome |
+| 4. Fetch inlined into the handlers | 542,179 | 866,522 | 501,075 | 1,066,707 | 2.13 | 32.77 | 15.11 | 1.26–6.60 native, 0.99–1.07 Chrome |
+| 5. Fast loop without the trace test | 1,032,604 | 614,314 | 1,017,844 | 1,299,797 | 1.28 | 15.77 | 12.45 | 1.17–3.34 native, 1.15–1.18 Chrome |
+| 6. Device dispatch by 16-entry lists | 1,073,300 | 796,008 | 1,239,461 | 1,276,878 | 1.03 | 15.91 | 14.16 | 1.39–4.59 native, 1.25–1.28 Chrome |
+
+Row 1: medians of three interleaved native pairs and one Chrome pair (2026-12-28). The boot runs for less than 0.1 s, so its
+figures are noise (310,871–390,344 over the six runs); the link is the figure to read.
+
+Row 2: the same measurement (2026-12-28). The load of 5.70 is the first run's, taken just after the row check; the
+other processes used under 0.2 CPUs during every native run. The boot figures are noise again (207,956–463,949).
+
+Row 3: medians of five interleaved native pairs and two Chrome pairs (2026-12-28). The first three pairs gave 1.20, but the
+runs of one side spread widely, so two pairs were added and all five count. The link ran at 299,377–424,944 before and
+332,271–458,878 after, and the ratio of a single pair lies between 0.89 and 1.34: the gain is small and not
+well resolved. Chrome shows no measurable change (37.09 and 43.28 s before, 41.04 and 39.53 s after). The boot
+figures are noise (222,015–639,427).
+
+Row 4: medians of five interleaved native pairs and one Chrome pair (2026-12-28). The link ran at 465,599–505,960 before and
+1,032,845–1,262,446 after, and the ratio of a single pair lies between 2.04 and 2.71. The load of 6.60 is left over from the row
+check; the other processes used under 0.1 CPUs during every native run. The row also has the inline flag update of the ALU and a
+handler of its own for the frame `mov` with a short offset. The boot figures are noise (330,493–1,362,136).
+
+Row 5: medians of five interleaved native pairs and one Chrome pair (2026-12-28). The link ran at 970,265–1,120,081 before
+and 1,131,764–1,468,554 after, and the ratio of a single pair lies between 1.16 and 1.34. The boot figures are noise
+(423,912–1,217,949). The `pre_lookup.py` figures of `helloworld` are the same on the reference tree and on this one.
+Traced runs did not change measurably: 200,000 instructions of a boot and `ls` session with the trace on ran at a median
+36,117 instructions/s before and 33,723 after (four interleaved pairs, 32,770–36,650 and 33,020–38,485, load 1.08–1.15).
+
+Row 6: medians of five interleaved native pairs and one Chrome pair (2026-12-28). The link ran at 929,256–1,315,541 before and 1,052,987–1,387,825 after, and the ratio of a single pair lies between 0.85 and 1.49: the change is not resolved above the noise, as expected for a row that changes only the port dispatch. The Chrome pair ran at 513,332 before and 576,591 after instructions/s (15.91 s and 14.16 s), a single pair with 1.05 and 1.09 CPUs of foreign load. The boot figures are noise (616,399–1,393,234 before, 599,143–1,517,072 after, under 0.1 s per run). The guest instruction counts are equal on both sides.
+
+Rows 1–4 together, against the reference tree (three interleaved native pairs, 2026-12-28, load 0.76–0.91): the link went from
+307,731 to 1,180,266 instructions/s (medians), 3.84 times as fast (3.68–4.05 for a single pair).
+
+Rows 3 and 6 are within the noise of this host: neither shows a resolved gain or loss. The issue expected a large gain
+for traced runs from row 5; there is **no measurable one** (row 5 above).
+
+**Behaviour.** The final comparison of `cpu_digest.py` reports was run on the final CPU code, on the branch with master
+merged, against `4902d22`: seed 303304, 131,072 random programs and both real sessions (`calc`, and the first 2 M
+instructions of `bcc b:texted`); 0 of 131,074 lines differ.
+
+**Result of the story.**
+
+Median wall seconds of the whole session, measured on 2026-12-28 and 2026-12-29 (before = `580a1b2`, after = the
+emulator of commit `7cf5051`, as first finished). The guest instructions are equal before and after in every run.
+Later review fixes changed `bc818x_cpu.py` (unlimited runs, single reads on foreign buses, a mask on `SS`, inline stack
+checks), and the table was not repeated on the final code. On alternating 200,000-instruction slices of the
+`texted.b` compile, in both orders, the final code ran at 1.05 and 1.02 times the speed of `7cf5051`, while `7cf5051`
+against itself gave 1.05: no measurable difference.
+
+| Workload | Guest instructions | Native s before | Native s after | Native ratio | Chrome s before | Chrome s after | Chrome ratio |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `texted.b` compile, BCC | 43,578,863 | 165.99 | 34.27 | 4.84 | 371.57 | 76.47 | 4.9 |
+| `texted.b` compile, BCC2 | 19,147,480 | 68.71 | 15.04 | 4.57 | 152.01 | 28.80 | 5.3 |
+| `texted.b` compile, BCC3 | 21,526,385 | 81.06 | 17.43 | 4.65 | 164.36 | 24.36 | 6.7 |
+| `texted.b` compile, total | 84,252,728 | 315.76 | 66.75 | 4.73 | 664.27 | 129.62 | 5.1 |
+| `BDOS.SYS` link with BLINK | 8,106,787 | 32.89 | 6.35 | 5.18 | 60.45 | 13.78 | 4.4 |
+| Boot to `A>` | 24,349 | 0.10 | 0.03 | 3.65 | 0.24 | 0.07 | 3.8 |
+
+The boot takes under 0.3 s, so its two ratios (of the median instructions/s) are noise, not results.
+
+**Against the 5–10× stretch goal:** natively the link (5.18×) just reaches the low end and the compile (4.73×) just
+misses it. In Chrome the compile is at 5.1× and the link at 4.4×.
+
+**The Chrome compile figure is much less certain than the native one:** its ratio per pair is 4.8, 4.0 and 9.5
+(pairs 1, 2 and 2b; the link's four pairs give 4.26–4.77). The host was suspended for about 12 hours during the "before"
+run of pair 2 (wall time 42,731 s). The timings taken in the browser do not contain that time. Its compile total, BCC,
+BCC2, link and boot times lie between those of the other "before" runs; its BCC3 time (140.69 s) is the lowest of the
+three (the others: 164.36 and 211.32 s). The run is kept, and an extra pair (2b) was run. Leaving pair 2 out would give a higher compile ratio,
+6.8× (link 4.5×); that is not the result reported here.
+
+**Runs and conditions.** Natively two runs per side of the compile and three of the link and the boot; in Chrome three
+of the compile and four of the link and the boot. One run at a time, before and after interleaved. CPython 3.14.4
+natively; Chromium 153.0.8010.12 with Pyodide 314.0.8 (Python 3.14.2). The 1-minute load average was 1.00–1.10 at the
+native runs except the first "before" boot and compile (5.20), and 1.00–1.78 at the start and end of the Chrome runs.
+Spread (lowest–highest seconds):
+
+| Workload | Native before | Native after | Chrome before | Chrome after |
+| :--- | ---: | ---: | ---: | ---: |
+| `texted.b` compile, BCC | 154.49–177.48 | 33.83–34.72 | 320.70–402.50 | 47.55–90.57 |
+| `texted.b` compile, BCC2 | 64.98–72.44 | 13.07–17.01 | 140.65–262.01 | 21.03–37.73 |
+| `texted.b` compile, BCC3 | 74.88–87.25 | 16.20–18.66 | 140.69–211.32 | 23.42–38.42 |
+| `texted.b` compile, total | 294.35–337.18 | 65.57–67.93 | 625.70–875.84 | 92.00–166.73 |
+| `BDOS.SYS` link with BLINK | 27.52–33.39 | 5.89–6.93 | 43.16–75.69 | 9.05–17.36 |
+| Boot to `A>` | 0.07–0.11 | 0.02–0.05 | 0.13–0.27 | 0.04–0.09 |
+
+**Where the time goes** (profile of `7cf5051`).
+
+`cProfile` of the link and of the compile (12.7 and 126.6 s under the profiler). The profiler adds its cost to
+every call, so it inflates small functions and the loop that calls them: read the shares as a ranking, not as times.
+
+| Own time | Link | Compile |
+| :--- | ---: | ---: |
+| the fast loop itself (`run_fast`: dispatch, the `kill` test) | 30 % | 30 % |
+| the 16-bit ALU on pairs (`clc16`, its operations, `get_addr`) | 21 % | 21 % |
+| `cal`, `ret`, `psh`, `pop` | 19 % | 21 % |
+| the `mov` handlers, the frame `mov` included | 15 % | 15 % |
+| everything else (8-bit ALU, jumps, devices, loading) | 15 % | 12 % |
+
+What is left is one Python call per instruction and, on the 16-bit ALU, several.
 
 **Tracing and debugging ideas** (not scheduled): a ring buffer of the last N instructions dumped on an exception or
 `KIL` instead of the all-or-nothing `cpudebug.log`; trace filters (address range, a `cal` to a label); labels from the
@@ -866,7 +1035,7 @@ form of this); the disassembler #178.
 
 **When to revisit:** when the e2e tiers or the web console become too slow to be practical, or when a next CPU
 generation adds work per instruction (a display device, timers). The bc64-2 analysis
-([analysis/02-emulator.md](analysis/02-emulator.md)) makes this pass a prerequisite of the next machine.
+([analysis/02-emulator.md](analysis/02-emulator.md)) holds the further proposals, among them speed control.
 
 ## Known quirks
 

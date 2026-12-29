@@ -94,7 +94,7 @@ class CheckedDivisionRunTests(unittest.TestCase):
         cls.driver = assemble_image(driver_source())
 
     def run_entry(self, entry, csci, dsdi):
-        from bc64 import bc64_env, bc64_io, bc64_mem, bc8183_cpu
+        from bc64 import bc64_env, bc64_io, bc64_mem, bc818x_cpu
 
         class Capture(bc64_env.Environment):
             def __init__(self):
@@ -111,7 +111,7 @@ class CheckedDivisionRunTests(unittest.TestCase):
                 mem.write_byte(start + i, b)
         iobus = bc64_io.IOBus()
         iobus.add_device(bc64_io.TerminalPrinter(env))
-        cpu = bc8183_cpu.Bc8183(mem, iobus, False)
+        cpu = bc818x_cpu.Bc818x(mem, iobus, False)
         cpu.cs.set(csci >> 8)
         cpu.ci.set(csci & 0xff)
         cpu.ds.set(dsdi >> 8)

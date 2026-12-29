@@ -15,7 +15,7 @@ import tempfile
 import unittest
 
 import bc818x_isa
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_env
 from bc64 import bc64_mem
 
@@ -45,7 +45,7 @@ def make_cpu(code, cpu=BC8183, forms=bc818x_isa.FORMS):
     mem = bc64_mem.MemBus(env, MEMSIZE)
     for i, b in enumerate(code):
         mem.write_byte(i, b)
-    return bc8183_cpu.Bc8183(mem, None, False, cpu=cpu, forms=forms)
+    return bc818x_cpu.Bc818x(mem, None, False, cpu=cpu, forms=forms)
 
 
 def run_cpu(cpu):
@@ -92,7 +92,7 @@ class RealTableTests(unittest.TestCase):
 
 
 class FeatureGuardTests(unittest.TestCase):
-    def test_lacking_form_stops_a_bc8183_cpu_before_it_runs(self):
+    def test_lacking_form_stops_a_bc818x_cpu_before_it_runs(self):
         cpu = make_cpu(ADD16_PROGRAM, forms=retagged('add16.imm16'))
         err = run_cpu(cpu)
         self.assertTrue(cpu.kill)
@@ -118,13 +118,13 @@ class FeatureGuardTests(unittest.TestCase):
         program = [0xe1, 0x00, 0x00, 0x03, 0xf0, 0x00, 0x11, 0x07, 0xf0]
         forms = retagged('jrx.label')
         stopped = make_cpu(program, forms=forms)
-        stopped.f.set_flag(bc8183_cpu.FlagsRegister.ZERO, 1)
+        stopped.f.set_flag(bc818x_cpu.FlagsRegister.ZERO, 1)
         err = run_cpu(stopped)
         self.assertEqual(stopped.pc.get(), 0)
         self.assertIn('jrx t, :label at 0000 is a bc8186 instruction; bc8183 CPU stopped', err)
 
         ran = make_cpu(program, cpu=BC8186, forms=forms)
-        ran.f.set_flag(bc8183_cpu.FlagsRegister.ZERO, 1)
+        ran.f.set_flag(bc818x_cpu.FlagsRegister.ZERO, 1)
         self.assertEqual(run_cpu(ran), '')
         self.assertEqual(ran.a.get(), 0x07)
 

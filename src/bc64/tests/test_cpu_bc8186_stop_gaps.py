@@ -11,12 +11,12 @@ import io
 import unittest
 
 import bc818x_isa
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64.tests import test_cpu_bc8186_registers as regs
 
 BC8183 = bc818x_isa.CPU_BC8183
 BC8186 = bc818x_isa.CPU_BC8186
-FR = bc8183_cpu.FlagsRegister
+FR = bc818x_cpu.FlagsRegister
 KIL = regs.KIL
 HEAD = [0x14, 0x07]          # mov ci, 0x07: the instruction under test is at 0002
 AT = len(HEAD)

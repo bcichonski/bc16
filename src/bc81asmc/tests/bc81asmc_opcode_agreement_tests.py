@@ -33,7 +33,7 @@ import parsy  # noqa: E402
 import bc81asmc_ast as asm_ast  # noqa: E402
 import bc81asmc_diag as asm_diag  # noqa: E402
 import bc81asmc_grammar as asm_grammar  # noqa: E402
-from bc64 import bc8183_cpu  # noqa: E402
+from bc64 import bc818x_cpu  # noqa: E402
 from bc64 import bc64_env  # noqa: E402
 from bc64 import bc64_mem  # noqa: E402
 
@@ -43,10 +43,10 @@ _spec = importlib.util.spec_from_file_location(
 asm_driver = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(asm_driver)
 
-FLAG_BITS = {'z': bc8183_cpu.FlagsRegister.ZERO,
-             'c': bc8183_cpu.FlagsRegister.CARRY,
-             'n': bc8183_cpu.FlagsRegister.NEGATIVE,
-             'o': bc8183_cpu.FlagsRegister.OVERFLOW}
+FLAG_BITS = {'z': bc818x_cpu.FlagsRegister.ZERO,
+             'c': bc818x_cpu.FlagsRegister.CARRY,
+             'n': bc818x_cpu.FlagsRegister.NEGATIVE,
+             'o': bc818x_cpu.FlagsRegister.OVERFLOW}
 PAIRS = {'csci': ('cs', 'ci'), 'dsdi': ('ds', 'di'), 'sssi': ('ss', 'si'), 'af': ('a', 'f'),
          'esei': ('es', 'ei'), 'xsxi': ('xs', 'xi')}     # the last two: bc8186 (#215)
 BC8183 = 'bc8183'
@@ -109,7 +109,7 @@ def execute(code, start, labels, n, regs, flags, mem, inputs, cpu_name=BC8183):
     for addr, val in mem.items():
         membus.write_byte(_value(addr, labels, start, n), _value(val, labels, start, n))
     fake_io = FakeIo(inputs)
-    cpu = bc8183_cpu.Bc8183(membus, fake_io, False, cpu=cpu_name)
+    cpu = bc818x_cpu.Bc818x(membus, fake_io, False, cpu=cpu_name)
     for name, val in regs.items():
         _set_reg(cpu, name, _value(val, labels, start, n))
     for flag, bit in FLAG_BITS.items():
@@ -480,7 +480,7 @@ class GrammarCoverageGuardTests(unittest.TestCase):
         self.assertEqual(sorted(c.__name__ for c in classes - produced), [])
 
     def test_every_cpu_opcode_is_exercised(self):
-        cpu = bc8183_cpu.Bc8183(bc64_mem.MemBus(bc64_env.Environment(debug=False), 0x100), None, False)
+        cpu = bc818x_cpu.Bc818x(bc64_mem.MemBus(bc64_env.Environment(debug=False), 0x100), None, False)
         seen = set()
         for case in ALL_CASES:
             ast, code, _ = AssembledCases.get(case)
@@ -602,7 +602,7 @@ class PinnedFindingsTests(unittest.TestCase):
         membus = bc64_mem.MemBus(env, 0x10000)
         for i, b in enumerate(code):
             membus.write_byte(i, b)
-        cpu = bc8183_cpu.Bc8183(membus, None, False)
+        cpu = bc818x_cpu.Bc818x(membus, None, False)
         with contextlib.redirect_stdout(io.StringIO()):
             cpu.run()
         self.assertEqual(cpu.pc.get(), labels['sub'] - 1)   # the kil after the cal

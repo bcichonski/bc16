@@ -8,14 +8,14 @@ the devices. How the emulator implements it (speed, machine profiles, rendering,
 
 | Part | Today | Reference |
 |---|---|---|
-| CPU | **bc8183**, version 1.2 (20240814; the comment in `src/bc64/bc8183_cpu.py`). 8-bit `A` and `F`; three register pairs `CS:CI`, `DS:DI`, `SS:SI` (the stack); 16-bit ALU on the pairs (`add sub mul div mod and or xor shl shr not inc dec`); relative jumps `jmr` (7-bit) and `jrx` (15-bit), relative call `clr`; a **tagged** CPU stack (3 bytes per push or call); no interrupts | [01-emulator.md](../01-emulator.md#the-bc8183-cpu), [02-assembler.md](../02-assembler.md#instruction-set) |
+| CPU | **bc8183**, version 1.2 (20240814; the comment in `src/bc64/bc818x_cpu.py`). 8-bit `A` and `F`; three register pairs `CS:CI`, `DS:DI`, `SS:SI` (the stack); 16-bit ALU on the pairs (`add sub mul div mod and or xor shl shr not inc dec`); relative jumps `jmr` (7-bit) and `jrx` (15-bit), relative call `clr`; a **tagged** CPU stack (3 bytes per push or call); no interrupts | [01-emulator.md](../01-emulator.md#the-cpus-bc8183-and-bc8186), [02-assembler.md](../02-assembler.md#instruction-set) |
 | Memory | 64 KB flat, all RAM. bcOS `0x0000–0x0d3d` (66 bytes of headroom up to `0x0d80`), bdos `0x0d80–0x5fff` (about 21 KB with its buffers), user programs `0x6000–0xfffe` (40,958 B shared with the CPU stack and the B variable stack) | [05-bdos.md](../05-bdos.md#memory-map-bc64-bdos-11) |
 | Keyboard, port `0x0` | `IN` **blocks** until a key arrives; no status bit, no extended keys | E19 |
 | Printer, port `0x1` | a byte stream to the host terminal; the status is always ready. Control bytes are passed through unchanged | |
 | Tape `0x2`, clock `0x3`, random `0x5` | tape bit-stream device; RTC with seconds resolution (no ticks); 8-bit hardware random numbers | |
 | Floppy `0x8` | two drives, 256 KB discs (128 tracks × 16 sectors × 128 B, logically double-sided), DMA of one 128-byte sector per command | D20 |
 | Ports | 16 (`0x0`–`0xf`); 6 used (`0x0 0x1 0x2 0x3 0x5 0x8`) | G8 |
-| Speed | about 0.5 M instructions/s natively, half that in the browser | [01-emulator.md](../01-emulator.md#performance) |
+| Speed | about 1.3 M instructions/s natively and 0.6–0.65 M in Chrome | [01-emulator.md](../01-emulator.md#performance) |
 
 What the software built on it tells us about the hardware:
 
@@ -38,7 +38,7 @@ What the software built on it tells us about the hardware:
 - **A superset, not a new machine.** Every bc64 program, disc and tape runs unchanged on bc64-2. New instructions use
   free encodings only; new devices use free ports; existing devices keep their behaviour and gain features behind new
   commands or status bits. The bc64 software line (bc64-v1.x) keeps working on the new emulator.
-- **Still an 8-bit machine with 16-bit addresses**, still polled devices (G8), still slow by design (E6). The goal is a
+- **Still an 8-bit machine with 16-bit addresses**, still polled devices (G8); the feel of a slow machine is a speed setting, not slow code (E6). The goal is a
   machine that *feels* like a late-1980s 8-bit home computer: a screen with a cursor, a keyboard you can poll, a
   timer, more memory through banks, and a way to talk to another machine.
 - **Every hardware change pays for itself in software.** A change that no bdos call, tool, compiler template or game

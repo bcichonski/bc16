@@ -5,7 +5,7 @@ import io
 import os
 import unittest
 
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_env
 from bc64 import bc64_mem
 
@@ -16,7 +16,7 @@ MOV_CS_1 = [0x18, 0x01]
 MOV_A_5A = [0x11, 0x5a]
 MOV_PAIR_PC = [0x44, 0xf0]           # mov #cics, pc
 JMP_C_PAIR_2 = [0x61, 0x02]          # carry clear: not taken, names pair number 2 (bc8186 only)
-PSH_TAG = bc8183_cpu.Bc8183.STACKFRAME_TYPE_PUSH
+PSH_TAG = bc818x_cpu.Bc818x.STACKFRAME_TYPE_PUSH
 
 
 def load_bc64_main():
@@ -36,7 +36,7 @@ def small_cpu(placed, size=0x100):
     for start, code in placed.items():
         for i, b in enumerate(code):
             mem.write_byte(start + i, b)
-    return bc8183_cpu.Bc8183(mem, None, False)
+    return bc818x_cpu.Bc818x(mem, None, False)
 
 
 def full_cpu(placed):

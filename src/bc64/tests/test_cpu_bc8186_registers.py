@@ -15,7 +15,7 @@ import tempfile
 import unittest
 
 import bc818x_isa
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_env
 from bc64 import bc64_mem
 
@@ -25,7 +25,7 @@ SRC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 BC64_PY = os.path.join(SRC, "bc64.py")
 BC8183 = bc818x_isa.CPU_BC8183
 BC8186 = bc818x_isa.CPU_BC8186
-FR = bc8183_cpu.FlagsRegister
+FR = bc818x_cpu.FlagsRegister
 KIL = 0xF0
 
 
@@ -34,7 +34,7 @@ def make_cpu(code, cpu):
     mem = bc64_mem.MemBus(env, MEMSIZE)
     for i, b in enumerate(code):
         mem.write_byte(i, b)
-    return bc8183_cpu.Bc8183(mem, None, False, cpu=cpu)
+    return bc818x_cpu.Bc818x(mem, None, False, cpu=cpu)
 
 
 def set_pair(cpu, name, value):

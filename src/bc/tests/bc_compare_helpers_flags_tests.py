@@ -72,20 +72,20 @@ class CompareHelpersFlagsTests(unittest.TestCase):
         cls.driver = assemble_image(wrapper_source())
 
     def run_helper(self, name, csci, dsdi):
-        from bc64 import bc64_env, bc64_mem, bc8183_cpu
+        from bc64 import bc64_env, bc64_mem, bc818x_cpu
         env = bc64_env.Environment(False)
         mem = bc64_mem.MemBus(env, MEMSIZE)
         for start, data, _ in (self.rom, self.driver):
             for i, b in enumerate(data):
                 mem.write_byte(start + i, b)
-        cpu = bc8183_cpu.Bc8183(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False)
         cpu.cs.set(csci >> 8)
         cpu.ci.set(csci & 0xff)
         cpu.ds.set(dsdi >> 8)
         cpu.di.set(dsdi & 0xff)
         cpu.pc.set(self.driver[2]['run_' + name])
         cpu.run()
-        return cpu.a.get(), cpu.f.get_flag(bc8183_cpu.FlagsRegister.ZERO)
+        return cpu.a.get(), cpu.f.get_flag(bc818x_cpu.FlagsRegister.ZERO)
 
     def test_helpers_return_a_and_z_iff_a_is_zero(self):
         for name, expected in HELPERS.items():
