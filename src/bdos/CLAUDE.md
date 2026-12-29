@@ -114,6 +114,8 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81     # (or `bc64 ...`) boot; enter 
   as compiler output, so add an explicit `!src/bdos/NAME.basm` line to the root `.gitignore`; no wildcard.
 - **`#define` in a module:** the flat build pastes define values into the assembly, so write them in a form bc81asmc
   accepts. `BCOSMETA_BDOSCALLNO` is `0x37` in `bdosh.h` (it was `55`, a decimal number the assembler rejects).
+- **Debug output:** no debug prints in committed code, active or commented out (no `DEBUG` define). Debug locally or in
+  a scratch program that is not on the disc, like `debug.b`. Messages for the user are not debug output.
 - B quirks used throughout these sources:
   - comparisons need no parentheses around `&&`/`||` (B 1.5 has C precedence, #18): `a > 0 && b = 1` is `(a > 0) && (b = 1)`;
     parentheses are still fine style, but keep them around a bitwise mask before `=`/`!=` (`(x & 1) = 0`, since `&` binds looser than `=`);

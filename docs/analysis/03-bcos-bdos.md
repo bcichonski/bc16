@@ -36,7 +36,7 @@ What users and the toolchain hit:
 | output goes only to the printer | no redirection to a file, no pager | |
 | `BDOS.SYS` has limited room before its buffers | about 5.9 KB free after #45 (D22): little room for new kernel features | #45 |
 | no rename | `cp` + `rm` | |
-| debug leftovers and no convention | noise in output | #46 |
+| debug leftovers, removed by #46 (no debug prints in committed code) | noise in output | done (#46) |
 | bcOS prints cryptic `error XX` | users need the docs | |
 
 ## bcOS 2.0
@@ -168,7 +168,8 @@ areas with the hard disc; directories only if the owner wants them.
   uses. Programs for that layout get `0x4000` up to the common area, about 45.5 KB. The layout, the room in each bank
   and the open margin (~0.8 KB for bdos's variable stack) are in [01-machine.md](01-machine.md#memory-bc128); bc64+'s
   measurements (roadmap step 1.8) decide whether the shell stays in bank 7.
-- #46: remove the debug leftovers and agree a convention (a `DEBUG` define, output only behind it).
+- #46 (done): the debug leftovers are removed, and the owner's rule is no debug prints in committed code, active or
+  commented out, with no `DEBUG` define (rule in `src/bdos/CLAUDE.md`).
 
 ### 6. Terminal and keyboard for programs
 

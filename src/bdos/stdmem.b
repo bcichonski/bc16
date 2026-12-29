@@ -49,13 +49,6 @@ word malloc(word size)
         PfirstFree <- PlastNode;
     }
 
-    //puts("size: ");
-    //putwnl(size);
-    //puts("PfirstFree: ");
-    //putwnl(PfirstFree);
-    //puts("PlastNode: ");
-    //putwnl(PlastNode);
-
     if(PfirstFree = PlastNode) {
         //end of the heap: the chunk data and the terminal node after it
         //(4 bytes) must end MALLOC_STACKRESERVE below the CPU stack pointer
@@ -77,7 +70,6 @@ word malloc(word size)
 
         if (PcurrNodeLen) 
         {
-            //putsnl("B");
             word PnewNodeAddr;
             PnewNodeAddr <- PlastNode + 4 + PcurrNodeLen;
 
@@ -89,7 +81,6 @@ word malloc(word size)
         }
         else
         {
-            //putsnl("C");
             poke16(PlastNode, size);
             poke16(PlastNode + 2, PfirstFree);
 

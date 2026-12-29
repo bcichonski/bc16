@@ -79,7 +79,7 @@ tight; it may have to move to a shared module or to pass 2.
 ### 3. Conditional assembly and macros
 
 - **`.if` / `.else` / `.endif`** on a constant expression: one source for bc64 and bc64-2 (`.if CPU >= 8184`), debug
-  code behind a define (the convention #46 asks for). Small in both assemblers.
+  code behind a define (#46 rejects debug code in committed sources, so this use is dropped). Small in both assemblers.
 - **Macros: still no.** The compiler is the place for higher-level code (A3's reasoning holds), and a macro processor in
   BASM costs memory it does not have. Repeated sequences go into routines; generated tables come from host scripts.
 
