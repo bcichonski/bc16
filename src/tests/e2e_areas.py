@@ -54,6 +54,7 @@ MODULE_AREA = {
     "test_e2e_bcos": "bcos",
     "test_e2e_rom": "bcos",
     "test_bc64_smoke": "bdos",
+    "test_e2e_boot_reads": "bdos",
     "test_e2e_bdos": "bdos",
     "test_e2e_bdos_args": "bdos",
     "test_e2e_bdos_cmdtable": "bdos",
@@ -374,6 +375,7 @@ MODULE_USES = {
     "test_e2e_upchar_z": _uses(programs=("cp", "cat", "helloworld"), discs=(_OS,)),
     # bdos: the shell, the tools and the apps on the system and utilities discs
     "test_bc64_smoke": _uses(programs=("ls", "cat", "helloworld"), discs=(_OS,), pins=_TESTB),
+    "test_e2e_boot_reads": _uses(pins=(DISC_MANIFESTS[_OS],) + _WORK_DISC),
     "test_e2e_bdos": _uses(programs=("ls", "cp", "rm", "cat", "helloworld"), discs=(_OS,), pins=_TESTB),
     "test_e2e_bdos_args": _uses(programs=("ls", "cp", "rm", "cat", "cha", "helloworld"), discs=(_OS, _UTILS)),
     "test_e2e_bdos_cmdtable": _uses(programs=("ls", "cp", "rm", "cat", "cha", "format"), discs=(_OS, _UTILS)),

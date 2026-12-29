@@ -17,13 +17,14 @@ Everything here is B source except `boot.basm` and the library modules `*a.basm`
 ./buildtools                                      # ls cp format rm cha cat (./bcl each)
 ./buildapps                                       # helloworld texted theodore calc (./bcl each), then buildasm
 ./makedisc                                        # boot.btap -> boot.sector, then ftool mkdisc: fresh os.bdd, utils.bdd, bcc.bdd and basm.bdd from the .prg files, and work.bdd (system files only)
-python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter "os.bdd" for disk A and "utils.bdd" for disk B, then e.g. "ls -a"
+python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81     # (or `bc64 ...`) boot; enter "os.bdd" for disk A and "utils.bdd" for disk B, then e.g. "ls -a"
 ```
 
 ## Structure
 
-- **Boot:** `boot.basm` (`.org 0x0e00`) reads sectors `0x20..0xbf` to `0x0f00` and jumps
-  there.
+- **Boot:** `boot.basm` (`.org 0x0e00`) reads sectors from `0x20` up to the last sector of
+  BDOS.SYS to `0x0f00` and jumps there. `mkdisc` sets that last sector (D22); the plain
+  `boot.sector` reads up to `0xbf`.
 - **`bdos.b`:** the shell `main`. It calls `bdio_install()`, which writes the `bdio_call` stub into bcOS slot `0x37`, then reads a
   command line into `0x0dd2` and runs `NAME.PRG` at `0x6000`, from the active drive, else from the other
   drive (from X for `X:NAME`). It `#include`s
@@ -113,6 +114,8 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81     # (or `bc64 ...`) boot; enter 
   as compiler output, so add an explicit `!src/bdos/NAME.basm` line to the root `.gitignore`; no wildcard.
 - **`#define` in a module:** the flat build pastes define values into the assembly, so write them in a form bc81asmc
   accepts. `BCOSMETA_BDOSCALLNO` is `0x37` in `bdosh.h` (it was `55`, a decimal number the assembler rejects).
+- **Debug output:** no debug prints in committed code, active or commented out (no `DEBUG` define). Debug locally or in
+  a scratch program that is not on the disc, like `debug.b`. Messages for the user are not debug output.
 - B quirks used throughout these sources:
   - comparisons need no parentheses around `&&`/`||` (B 1.5 has C precedence, #18): `a > 0 && b = 1` is `(a > 0) && (b = 1)`;
     parentheses are still fine style, but keep them around a bitwise mask before `=`/`!=` (`(x & 1) = 0`, since `&` binds looser than `=`);

@@ -276,9 +276,6 @@ byte bdio_fcat_scan(byte mark)
         result <- BDIO_RESULT_ENDOFCAT;
     }
 
-    //printf("free %x%x %x%n", peek8(BDIO_VAR_FCAT_FREETRACK),
-    //peek8(BDIO_VAR_FCAT_FREESECT), peek8(BDIO_VAR_FCAT_FREEENTRY));
-
     return result;
 }
 
@@ -425,7 +422,6 @@ byte bdio_new_fcat(word Pfnameext, byte attribs)
 {
     //creates a new entry in fcat table
     //and reads the proper sector of fcat table to BDIO_TMP_SECTBUF
-    //memory address of that entry is BDIO_VAR_FCAT_NEWENTRYADDR
     //track and sector in which this entry resides is taken from
     //BDIO_VAR_FCAT_FREETRACK and BDIO_VAR_FCAT_FREESECT
     //initializes entry with the start track and sector
@@ -474,7 +470,6 @@ byte bdio_new_fcat(word Pfnameext, byte attribs)
             strncpy(Pfnameext, Pentry + BDIO_FCAT_ENTRYOFF_FNAME,
                 BDIO_FCAT_ENTRY_NAMELEN);
 
-            poke16(BDIO_VAR_FCAT_NEWENTRYADDR, Pentry);
             poke8(BDIO_VAR_FCAT_FREEENTRY, entryNo + 1);
             bdio_fcat_var(track, sector);
         }

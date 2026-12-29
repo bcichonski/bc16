@@ -40,7 +40,6 @@ byte bdio_getfree_fdesc_internal(word Pfcat, word Pfdesc, byte maxfd, byte mode)
         byte fcattrack;
         byte fcatsector;
         byte fdescMode;
-        word tracksector;
 
         fcatEntryNo <- peek8(Pfcat + BDIO_FCAT_ENTRYOFF_NUMBER);
         fcattrack <- peek8(BDIO_VAR_FCAT_SCAN_TRACK);
@@ -67,8 +66,7 @@ byte bdio_getfree_fdesc_internal(word Pfcat, word Pfdesc, byte maxfd, byte mode)
         poke8(Pfdesc + BDIO_FDESCRIPTOROFF_FCATTRACK, fcattrack);
         poke8(Pfdesc + BDIO_FDESCRIPTOROFF_FCATSECT, fcatsector);
         poke8(Pfdesc + BDIO_FDESCRIPTOROFF_ACCESSMODE, mode);
-        fdescNumber <- bdio_new_fdesc(Pfdesc, fdescNo, fdescMode);
-        fdescNo <- fdescNumber;
+        fdescNo <- bdio_new_fdesc(Pfdesc, fdescNo, fdescMode);
     }
     else
     {
@@ -234,7 +232,6 @@ byte bdio_fbin_internal(byte fhandle, word Pmembuf, byte sectors, byte descMode)
             {
                 if(((track << 8) | sector) < #(BDIO_VAR_FCAT_GAPEND))
                 {
-                    //printf("iowrite %x %x %w%n", track, sector, Pmembuf);
                     wres <- bdio_iosec(FDD_CMD_WRITE, track, sector, Pmembuf);
                     if(wres = FDD_RESULT_OK)
                     {
@@ -288,27 +285,6 @@ byte bdio_fbin_internal(byte fhandle, word Pmembuf, byte sectors, byte descMode)
     return result;
 }
 
-//word printbins(word Pstart, word len, word Preladdr)
-//{
-//    word curr;
-//    curr <- len;
-//
-//    printf("%w: ", Preladdr);
-//
-//    while(curr)
-//    {
-//        putb(peek8(Pstart));
-//        puts(" ");
-//
-//        Pstart <- Pstart + 1;
-//        curr <- curr - 1;
-//    }
-//
-//    putnl();
-//
-//    return len;
-//}
-
 byte bdio_fclose(byte fhandle)
 {
     word Pfdesc;
@@ -318,8 +294,6 @@ byte bdio_fclose(byte fhandle)
     result <- BDIO_FCLOSE_FDESC_NOTFOUND;
     Pfdesc <- bdio_getfdesc_addr(fhandle);
     fdescNo <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_NUMBER);
-
-    //printf("fclose: %x%n", fhandle);
 
     if(fdescNo != BDIO_FDESCRIPTOR_NUMBERFREE)
     {
@@ -348,7 +322,7 @@ byte bdio_fclose(byte fhandle)
                     Pbuf <- bdio_fbinbuf_getbufaddr(fhandle);
                     mzero(Pbuf + bufcounter, BDIO_SECTBUF_LEN - bufcounter);
 
-                    result <- bdio_fbin_internal(fhandle, Pbuf, 1,
+                    bdio_fbin_internal(fhandle, Pbuf, 1,
                         BDIO_FDESCRIPTOR_NUMBERWRITE);
                 }
             } 

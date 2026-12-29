@@ -2,7 +2,7 @@
 
 bcOS is the "ROM" monitor the BC64 starts from. It is written in assembly
 (`src/bc81asmc/bcOS/bcos.basm` and five modules, about 1.6k lines), is loaded at `0x0000`, and is about
-3.4 KB. The current version is **1.2** (`bcos.basm` header: 1.2.20241102), built for the
+3.4 KB. The current version is **1.3** (`bcos.basm` header: 1.3.20261228), built for the
 bc8183 CPU.
 
 | File | Contents |
@@ -16,12 +16,12 @@ bc8183 CPU.
 | `bcos.o`, `bcos<word>.o` | the objects (`bc81asmc --obj`; build outputs, ignored by git) |
 | `bcos.map` | symbol map of the link (`blink.py --rom --map`: the global labels, `__end`; build output) |
 | `bcos.lst` | listing of the joined flat text (every source in link order; build output) |
-| `bcos_v1_2_0.b81` | raw ROM image used by `./run`; a build output (ignored by git, made by `./buildos`). The older ROMs are gone from the tree (the bc32 ROM, v1.1.1, ships in the `bc32-v1.0` release zip) |
+| `bcos_v1_3_0.b81` | raw ROM image used by `./run`; a build output (ignored by git, made by `./buildos`). The older ROMs are gone from the tree (the bc32 ROM, v1.1.1, ships in the `bc32-v1.0` release zip) |
 | `bcos.md` | short feature notes, command list and error codes |
 
 To build: `./buildos` from `src/` runs `python3 bcos_rom.py` (G18), then builds the bdos boot loader and shell.
 `bcos_rom.py` assembles `bcos.basm` and each module with `bc81asmc --obj`, links the ROM with
-`blink.py --rom bcos --out bcos_v1_2_0.b81 --map bcos.map --assert-file bcos.basm` (module order = the `#link` order,
+`blink.py --rom bcos --out bcos_v1_3_0.b81 --map bcos.map --assert-file bcos.basm` (module order = the `#link` order,
 no dead-code elimination, so the layout is the source order), and flat-assembles the joined text (`bcos.basm`, then the
 modules, `#link` lines as comments) into the listing `bcos.lst`; the build fails if those bytes differ from the linked ROM.
 Each source stays a TextEd file (80 characters per line, at most 255 sectors). A label used by another file is
@@ -34,13 +34,14 @@ Each source stays a TextEd file (80 characters per line, at most 255 sectors). A
 | 1.0 (BC16) | tape-only monitor |
 | 1.1 (BC32) | more library routines (some moved in from the B compiler stdlib); detects the floppy drive at boot and starts bdos from it |
 | 1.2 (BC64) | uses the bc8183 16-bit instructions. The software `inc16/dec16/add16/sub16/mul16/div16` routines are removed; their table slots now point to `os12_comperror` (fatal error `0xce`) |
+| 1.3 (BC64) | new system call `0x34` (`os_version`) returns the ROM version. bdos 1.1 refuses a ROM older than 1.3 at start-up (see [05-bdos.md](05-bdos.md)) |
 
 ## Boot sequence
 
 1. Jump from `0x0000` to `os_init`.
 2. Save `SS:SI` as `var_top_mem` and the end of the bcOS image (`user_mem`) as
    `var_user_mem`. Together these give the free RAM range.
-3. Print `bcOS 1.2`.
+3. Print `bcOS 1.3`.
 4. **Floppy check:** send ping `0xf0` to port `0x08`. If the status has the READY bit
    (`0x10`):
    1. print `booting from FDD`;
@@ -119,7 +120,7 @@ it just before the call.
 | `0x007a` | table entry `0x37`, the `bdio_call` slot that bdos fills in |
 | after the table | `os_vartab`: pointers to `var_param16`, `var_user_mem`, `var_top_mem`, `var_promptbuf`, `var_oscall`, `var_oscalladdr`, `user_mem` |
 | … | strings, routines, variables |
-| `0x0d38` | `user_mem`: end of the image (`0x0d39`), start of free RAM |
+| `0x0d3d` | `user_mem`: last byte of the image (the end is `0x0d3e`), start of free RAM |
 
 `bcos.basm` asserts these addresses at build time (the `--obj` step checks its own labels, the link checks `user_mem`, a module's label): `:os_metacall = 0x0008`, `:os_metatab = 0x000c`, `:os_bdiocall_slot = 0x007a` (the label on table entry `0x37`), `:os_vartab = 0x007c` (guards the table length) and `:user_mem <= 0x0d80`. A moved address, or an image past `0x0d80`, fails the ROM build.
 
@@ -166,8 +167,13 @@ Register notation: `csci`/`dsdi` are 16-bit pairs, and `#dsdi` means "the buffer
 | `31` | `mfill` | fill memory |
 | `32` | `mem_xcpy` | copy memory |
 | `33` | `strncpy` | copy a string with a length limit |
-| `34`–`36` | *(empty)* | |
+| `34` | `os_version` | `csci` = the ROM version: major in `cs`, minor in `ci` (1.3 = `0x0103`); `a` and `dsdi` are unchanged |
+| `35`–`36` | *(empty)* | |
 | `37` | **`bdio_call`** | written here by bdos at start-up (address `0x007a`) so that user programs can reach bdos through the same mechanism |
+
+Slot `0x34` is `os_version`. A program that may run on bcOS 1.2 must read the word at `0x0074` (slot `0x34`, high byte first) before it calls
+it: bcOS 1.2 leaves that slot `0x0000`, and calling `0x0000` jumps to the reset entry, which loads bdos again. Call the slot only when the word is
+not zero. Slots `0x35` and `0x36` are still free.
 
 ### System variables
 

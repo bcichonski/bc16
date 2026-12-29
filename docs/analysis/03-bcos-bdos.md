@@ -4,18 +4,18 @@ Part of the [bc64-2 analysis](README.md). The machine underneath is [01-machine.
 
 ## Where they stand
 
-**bcOS 1.2** (ROM, `src/bc81asmc/bcOS/`, reference [04-bcos.md](../04-bcos.md)):
+**bcOS 1.3** (ROM, `src/bc81asmc/bcOS/`, reference [04-bcos.md](../04-bcos.md)):
 
-- about 3.4 KB at `0x0000–0x0d39`, linked from `bcos.basm` and five modules (G18); **71 bytes of headroom** before the bdio
+- about 3.4 KB at `0x0000–0x0d3d`, linked from `bcos.basm` and five modules (G18); **66 bytes of headroom** before the bdio
   variables at `0x0d80`;
 - the monitor (`d p w x s l r e`, single letters, fixed-width hex, O5), the tape routines, the print, read and parse
-  routines, and the system-call table `os_metatab` (56 slots; `0x34`–`0x36` free, `0x37` is the bdio hook);
+  routines, and the system-call table `os_metatab` (56 slots; `0x34` is `os_version` (#35, since 1.3), `0x35`–`0x36` free, `0x37` is the bdio hook);
 - six slots point at `os12_comperror` since 1.2 (the removed software 16-bit arithmetic, O3);
 - principle O1: the ROM stays minimal; features go to libraries or bdos.
 
 **bdos 1.1** (`src/bdos/`, reference [05-bdos.md](../05-bdos.md)):
 
-- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (19 KB, `0x0f00–0x5b4c`), all B except the loader and
+- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (13.5 KB, `0x0f00–0x450d`), all B except the loader and
   the entry stub (D1, D13);
 - BFS: a flat catalog of 16-byte entries (8 per sector, at most 248 files), contiguous files of at most 255 sectors
   (32,640 B), attributes `SRWX`, no dates; a new file goes into the largest free gap (D12);
@@ -34,10 +34,10 @@ What users and the toolchain hit:
 | no load address in the catalog | every program runs at `0x6000`; no relocation | #42 |
 | 1 write handle | a tool that writes two files (a linker map, a listing) cannot | |
 | output goes only to the printer | no redirection to a file, no pager | |
-| `BDOS.SYS` fills memory up to its buffers | no room for new kernel features | #45 |
+| `BDOS.SYS` has limited room before its buffers | about 5.9 KB free after #45 (D22): little room for new kernel features | #45 |
 | no rename | `cp` + `rm` | |
-| debug leftovers and no convention | noise in output | #46 |
-| bcOS has no version call, cryptic `error XX` | programs cannot check the ROM; users need the docs | #35 |
+| debug leftovers, removed by #46 (no debug prints in committed code) | noise in output | done (#46) |
+| bcOS prints cryptic `error XX` | users need the docs | |
 
 ## bcOS 2.0
 
@@ -46,9 +46,9 @@ that run without bdos, and staying the stable system-call ABI (G1) for everythin
 
 ### With no room (bcOS 1.3, on the bc64 memory map)
 
-Only what fits in 71 bytes, or what frees bytes first:
+Only what fits in 66 bytes, or what frees bytes first:
 
-- the **version call** in slot `0x34` (#35): `csci` = version; programs and bdos check for bc64-2 features with it;
+- the **version call** in slot `0x34` (#35): **done** in bcOS 1.3, `csci` = version; programs and bdos check for bc64-2 features with it;
 - **free bytes** only by tidying. The ROM stays bc8183 code and keeps its copy and fill loops. Since #302 bdos
   gets `cpl`/`cpr`/`fil` through `std`'s `memcpy`, `mfill` and `mzero`. Its `strncpy` calls still use the ROM.
   Private copies of the bcOS routines for BC128 belong to [step 2.2](08-roadmap.md) (#306).
@@ -67,7 +67,7 @@ legacy layout keeps bcOS 1.x. Then bcOS can afford:
 
 | Feature | Why |
 |---|---|
-| a **console driver**: `print` handles the terminal control codes (clear, cursor, inverse) and reads the keyboard status and extended keys; new slots `0x34`–`0x36` and an extended table behind one "extended call" slot | programs written for the terminal work with and without bdos; bdos and B libraries call it instead of emitting codes themselves |
+| a **console driver**: `print` handles the terminal control codes (clear, cursor, inverse) and reads the keyboard status and extended keys; new slots `0x35`–`0x36` and an extended table behind one "extended call" slot | programs written for the terminal work with and without bdos; bdos and B libraries call it instead of emitting codes themselves |
 | **error texts** (`error 03: bad address` instead of `error 03`) | the monitor becomes usable without the docs |
 | a **`b` command** to re-run the floppy boot, and an `m` command to show the bank mapping | recovery after a disc swap; banking visible |
 | loading a sector from disc in the monitor | recovery when bdos does not boot |
@@ -140,9 +140,11 @@ Designed once (#39, #40, #42 together), as the old analysis recommended:
   and booting v1 discs are separate, smaller promises. A full v1 disc does not always fit a v2 layout in place, so the
   converter writes a **new image** (`ftool` on the host first, a utility on the machine later) and never converts in place.
   `ftool mkdisc` writes either (by manifest), so the release can ship both during the transition.
-- **Boot.** The boot loader is 128 of 128 bytes and loads a fixed sector range (`0x20`–`0xbf`). It cannot also parse a
-  catalog to find an exact length; the design needs a **bounded boot descriptor** (a few bytes at a fixed place: first
-  sector and count of `BDOS.SYS`) or a second-stage loader, and load ranges are validated against the memory map.
+- **Boot.** The boot loader is 128 of 128 bytes. It reads from sector `0x20` up to a last sector that `mkdisc` writes
+  into the boot sector (D22). A tight loader that reads the catalog length fits in the 124 usable bytes, but leaves no
+  room for anything more (validation, a second catalog format), and a disc stops booting after `rm -f bdos.sys`. So the
+  v2 design needs a **bounded boot descriptor** (a few bytes at a fixed place: first sector and count of `BDOS.SYS`) or
+  a second-stage loader, and load ranges are validated against the memory map.
 - **Linear sectors** in the boot loader and bdio (#40): only the floppy call converts to track/sector.
 - A **load address** places a linked image; it is not relocation, which stays a separate feature (as in the earlier
   decision on #42).
@@ -159,14 +161,15 @@ areas with the hard disc; directories only if the owner wants them.
 
 ### 5. Kernel diet and memory
 
-- #45: the boot loader reads `BDOS.SYS`'s real length instead of 160 sectors; `BDOS.SYS` gets smaller with the bc8186
+- #45 ✅ (D22): the boot loader reads `BDOS.SYS`'s real length instead of 160 sectors (`mkdisc` sets the last sector). The kernel diet took 27 bytes (13,865 → 13,838); `BDOS.SYS` gets smaller with the bc8186
   (frame-relative code is 0–2 bytes shorter per variable access).
 - On BC128, bdos moves into bank 7 and runs in slot 0 for each call; its buffers, descriptor tables and the command
   line move to a common area at the top of bank 3, and bdos keeps its own copies of the ~0.5 KB of bcOS routines it
   uses. Programs for that layout get `0x4000` up to the common area, about 45.5 KB. The layout, the room in each bank
   and the open margin (~0.8 KB for bdos's variable stack) are in [01-machine.md](01-machine.md#memory-bc128); bc64+'s
   measurements (roadmap step 1.8) decide whether the shell stays in bank 7.
-- #46: remove the debug leftovers and agree a convention (a `DEBUG` define, output only behind it).
+- #46 (done): the debug leftovers are removed, and the owner's rule is no debug prints in committed code, active or
+  commented out, with no `DEBUG` define (rule in `src/bdos/CLAUDE.md`).
 
 ### 6. Terminal and keyboard for programs
 

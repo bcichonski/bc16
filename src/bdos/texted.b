@@ -71,10 +71,6 @@ word findPreviousLine(word PtextedVars, word lineNumber)
    
     currLineNumber <- #(PcurrLine + TELINE_NUMBER);
     prevLineNumber <- currLineNumber;
-
-    //printf("PcurrLine: %w PprevLine: %w currLineNumber: %w "
-    //    "prevLineNumber: %w%n", PcurrLine, PprevLine, currLineNumber,
-    //    prevLineNumber);
     
     while(PcurrLine && (currLineNumber < lineNumber)) 
     {
@@ -83,10 +79,6 @@ word findPreviousLine(word PtextedVars, word lineNumber)
 
         PcurrLine <- #(PcurrLine + TELINE_PNEXT);
         currLineNumber <- #(PcurrLine + TELINE_NUMBER);
-
-        //printf("PcurrLine: %w PprevLine: %w currLineNumber: %w "
-        //    "prevLineNumber: %w%n", PcurrLine, PprevLine, currLineNumber,
-        //    prevLineNumber);
     }
 
     if((PcurrLine = NULL) || (currLineNumber >= lineNumber))

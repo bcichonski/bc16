@@ -148,7 +148,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     (`6304761`), `bc64-v*` for the current machine. The zips are built by `scripts/make_release.py`
     and the owner publishes them; there is no `release/` folder, and a published release is never edited;
   - the version strings carry a date: `bc … v1.3.1 (240927)`, `bc81asmc … v1.3 (240914)`,
-    `bcOS 1.2.20241102`, boot loader `1.1.20240923`, CPU `version 1.2 (20240814)`;
+    `bcOS 1.3.20261228`, boot loader `1.1.20261228`, CPU `version 1.2 (20240814)`;
   - bump them when the behaviour changes;
   - the README keeps a roadmap and notes per generation.
 - **Trade-offs:** fixes are not backported; the legacy zips can't be rebuilt without the git history.
@@ -239,7 +239,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ### G18. The bcOS ROM is linked from an `.org` main object and relocatable modules (#252)
 - **Purpose:** keep every bcOS source small enough for a TextEd file (255 sectors, aim 200; D16), so the ROM sources can go to
-  a source disc, while the ROM `bcos_v1_2_0.b81` stays byte-identical.
+  a source disc, while the ROM `bcos_v1_3_0.b81` stays byte-identical.
 - **Rationale:** the owner chose `.o` modules for bcOS (#252 A5) over pasted parts. `bcos.basm` is the main source: an absolute
   `.org 0x0000` file holding the contract (`os_start`, `os_metacall`, `os_metatab`, `os_bdiocall_slot`, `os_vartab`, the
   `.def bdos_bootaddr` and the contract `.assert`s), and it names the modules by `#link`. The modules are relocatable and keep
@@ -252,7 +252,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     file is `.global` in its own file and `.extern` in the user; the contract labels of `bcos.basm` are `.global` so the map
     and the link-time asserts see them;
   - **build:** `./buildos` runs `python3 bcos_rom.py` (`src/bcos_rom.py`, the one ROM helper for the build and the tests):
-    `bc81asmc --obj` for every source, then `blink.py --rom bcos --out bcos_v1_2_0.b81 --map bcos.map --assert-file bcos.basm`
+    `bc81asmc --obj` for every source, then `blink.py --rom bcos --out bcos_v1_3_0.b81 --map bcos.map --assert-file bcos.basm`
     (ROM link mode: no `RUNTIME`, no dead-code elimination, the image from the main object's `.org` section, then every module
     section in module order; host only, BLINK has no ROM mode, #252 D-13);
   - **contract checks:** the asserts that name only `bcos.basm`'s labels are checked by `--obj` already; one that names a
@@ -1842,7 +1842,7 @@ saved only 29 byte comparisons on `ls` (813 → 784), added 19 code bytes and co
 overall. PRE stores names as written. See the [final measurements](../../06-bcc64.md#pre-lookup-measurements-249).
 
 ### O1. The ROM stays minimal; features go to libraries or bdos
-- **Purpose:** keep bcOS under its fixed ceiling (it ends at `0x0d39`, and bdos
+- **Purpose:** keep bcOS under its fixed ceiling (it ends (exclusive) at `0x0d3e`, last byte `0x0d3d`, and bdos
   variables start at `0x0d80`).
 - **Rationale:** the ROM can't be updated by programs, and its size directly limits RAM
   for bdos and apps.
@@ -1902,6 +1902,18 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   `var_promptbuf` with `nextword` + `parsehex*`, and are listed in `data_help`, `bcos.md`
   and `docs/04-bcos.md`.
 - **Trade-offs:** cryptic for users; no decimal input; a 32-character line limit.
+
+### O6. A program reads the bcOS version from slot 0x34, and reads the slot before it calls (#35)
+- **Purpose:** a program or bdos can tell that the ROM is too old for it, and stop with a clear message.
+- **Rationale:** an empty slot holds `0x0000`, and `os_call` jumps to whatever the table holds. Calling an empty slot on an old ROM
+  jumps to the reset entry, which boots again, so the caller must look first.
+- **Usage:**
+  - `os_version` (`0x34`) returns the version in `csci`: major in `cs`, minor in `ci`. As a word it is major × 256 + minor, so an
+    unsigned compare orders versions;
+  - a caller that may meet an older ROM reads the word at `0x0074` first and calls the slot only when it is not `0x0000`;
+  - a version bump changes the banner, the header, the ROM file name and `os_version` together (extends G9 and G12).
+- **Trade-offs:** discs built with a bdos that needs the new version do not boot on the ROM of an older release. Old discs still
+  boot on the new ROM. Slots `0x35`–`0x36` stay free.
 
 ---
 
@@ -2001,7 +2013,8 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Rationale:** the hand-made binary catalog drifted from the builds (`CP.PRG` was truncated, so `cp` failed). The tool places files back to back and checks every limit before it writes anything.
 - **Usage:**
   - the manifest is `src/disc.bddmanifest`: one file per line, `NAME.EXT SOURCE ATTRIBS [OPTIONS]`, where the options are `role=boot|catalog|system` (the first three lines, in order), `at=T/S` (exact start) and `max=N` (a fixed slot of at most N sectors). The layout requirements of the system disc are stated there;
-  - `BDOS.SYS` covers the whole boot loader range, 160 sectors, zero after the bdos build;
+  - `BDOS.SYS` has a catalogued slot of 160 sectors, zero after the bdos build; the boot loader reads only up to
+    the last sector of the file, which `mkdisc` sets in the boot sector (D22);
   - all 248 catalog entries are numbered, as `format` does; at most 247 are used, so the catalog is never full;
   - all checks run before the output is written; a failed build writes no output file.
 - **Trade-offs:** a file that grows moves the files after it. Old discs copied before #37 number only entries 0–15, so a 17th file would overwrite `BOOTSECT.BIN`'s entry: re-make them (see `docs/05-bdos.md`).
@@ -2241,12 +2254,31 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - a catalog that already has a hole (from an older build) is not repaired. The delete still works on it, but only the files
     before the hole can be found.
 
+### D22. `mkdisc` sets the last sector that the boot loader reads, in the boot sector (#45)
+- **Purpose:** the boot loader reads `BDOS.SYS` by its real length, not the 160-sector slot, without loader code that finds the length and without a catalog read.
+- **Rationale:** `mkdisc` is the only step that has the final boot file and the kernel together, and it costs no loader bytes. The loader has 0 free bytes (124 usable), so a length read in the loader must be tightened to fit. Two such options fit, and they were rejected for the reasons below.
+- **Options compared** (measured for #45 on bc64 and bc64+, with every loader read counted; byte counts are of the 124 usable loader bytes):
+  - patch the last sector in `mkdisc` (chosen): built and booted on both profiles; loader code unchanged (124 bytes, 0 free), 109 reads (160 before); a larger `BDOS.SYS` written raw over the slot (116 sectors) does not boot; no existing test changes;
+  - count the sectors before the loader is assembled, with a generated header: built and assembled, not booted separately, because its bytes equal the chosen option's (124 bytes, 109 reads). Rejected: `boot.basm` no longer assembles from a clean clone, and 5 assembler tests and 1 layout test fail;
+  - read the length from the catalog entry: built and booted. The first version was 130 bytes, which does not fit; tightened, it is 124 bytes and fits, with 109 reads and one extra catalog sector. Rejected for a regression, not for lack of room: after `rm -f bdos.sys` the disc is left unbootable, because `rm` moves the last entry into row 2. A raw larger `BDOS.SYS` does not boot either, because the catalog keeps the old length;
+  - a length byte in the head of `BDOS.SYS`: built and booted, 114 bytes (10 free), 109 reads. Not tried with a raw replacement. Rejected: the byte sits in the compiler's entry head, so either `mkdisc` changes the kernel's bytes or both linkers learn a special case;
+  - read `__end` from the kernel's entry stub: built and booted, 122 bytes (2 free), 109 reads, and a larger `BDOS.SYS` written raw boots and reads 116 sectors. Rejected: the loader then depends on the operand bytes of one compiler-generated instruction, and #301 has already changed that encoding;
+  - an end marker: not built. Rejected on the sector count: a marker reads at least one sector too many. A zero byte is no marker either, because 12 of the 109 sectors start with `00` (one starts with `00 00`).
+- **Usage:**
+  - the last sector is `0x20` + (sectors of the file) − 1, where sectors = file size divided by 128, rounded up. A file that fills the slot gives `0xbf`;
+  - the value is the operand of `mov a, 0xbf` at offset `0x3c` of the boot sector (`bd_dend`, `0x0e3c`), so it is written at offset `0x3d`. `boot.basm` keeps `0xbf`, so `src/bdos/boot.sector` still reads the whole slot;
+  - `mkdisc` replaces the byte only when offset `0x3c` holds `11 bf`. Any other boot file that passes the checks is copied unchanged; rejecting it broke 92 of the 154 `ftool` tests, whose synthetic boot sectors are valid input;
+  - the planned entry carries the patched bytes, and the input file is never modified;
+  - three guards against drift: an `.assert` in `boot.basm` fixes the address of the instruction, a unit test assembles the real `boot.basm` through `mkdisc`, and the e2e test counts the reads on the built disc;
+  - someone who writes a new `BDOS.SYS` over the slot with `ftool importsector` must also import `bdos/boot.sector`, or rebuild the disc with `mkdisc`.
+- **Trade-offs:** the catalog still shows the 160-sector slot for `BDOS.SYS` (D8), so `ls -a` does not show the real length. The kernel must end below `0x5c00`; it ends at `0x450e`, which leaves 5,874 bytes. The kernel diet of #45 removed 27 bytes (13,865 → 13,838): the unused write to `0x0d90` in `bdio_new_fcat` (nothing reads it), an unused local, a needless copy and a result that is overwritten. The define `BDIO_VAR_FCAT_NEWENTRYADDR` stays, and `0x0d90` is reserved.
+
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).
 - **Rationale:** compiler output churned every PR that touched the compiler, and the ignore list had drifted from what was tracked (37 tracked-but-ignored files).
 - **Usage:**
   - a `.basm` with a `.b` of the same name in the same folder is a build output; ignored, never committed;
-  - ignored: `.genb`, `.btap`, `.lst`, `.map` (the assembler listing and symbol map, #9), `.sector(s)`, `.b81`, `.bdd`, including the ROM `bcos_v1_2_0.b81` and `src/os.bdd`. Committed exceptions: `bdos/testb.sectors` (the only tracked binary), hand-written `.basm` (`bcos.basm`, `boot.basm`, `examples/*.basm`);
+  - ignored: `.genb`, `.btap`, `.lst`, `.map` (the assembler listing and symbol map, #9), `.sector(s)`, `.b81`, `.bdd`, including the ROM `bcos_v1_3_0.b81` and `src/os.bdd`. Committed exceptions: `bdos/testb.sectors` (the only tracked binary), hand-written `.basm` (`bcos.basm`, `boot.basm`, `examples/*.basm`);
   - every `.basm` written by `bc` starts with `; generated by bc from <name>.b - do not edit`;
   - CI guards it: `git ls-files -i -c --exclude-standard` must print nothing, no tracked `X.basm` may sit beside a tracked `X.b`, and the e2e job runs `run_tests.py --group e2e` (which builds) and fails if `git status` is not clean afterwards; nothing is restored;
   - `run_tests.py` (all and e2e) builds `buildos`, `buildtools`, `buildapps`, `makedisc` first; `--no-build` skips it, `--group unit` never builds; every e2e test boots a temp copy of the fresh `os.bdd`; the real-ROM tests are in `test_e2e_rom.py`;
