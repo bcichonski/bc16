@@ -246,35 +246,33 @@ class Bc8183:
             singlearg = ((opersubcode & Bc8183.CLC_INC16) == Bc8183.CLC_INC16 and (subcode == Bc8183.CLC_EXT_AR)) \
               or ((opersubcode & Bc8183.CLC_DEC16) == Bc8183.CLC_DEC16 and (subcode == Bc8183.CLC_EXT_AR)) \
               or ((opersubcode & Bc8183.CLC_NOT16) == Bc8183.CLC_NOT16 and (subcode == Bc8183.CLC_EXT_BIN))
-            
-            if (not singlearg):
-                if(regno == Bc8183.CS):            
-                    regno2 = Bc8183.DS
-                elif(regno == Bc8183.DS):
-                    regno2 = Bc8183.CS
-                elif(regno == Bc8183.A):
-                    regno2 = Bc8183.CS
-                else:
-                    pass
-                if suboper & Bc8183.CLC_OP_RNO == \
-                    Bc8183.CLC_OP_RNO:
-                    arg2 = self.alu_getval16(regno2)
-                    opersubcode = (subcode << 4) | (suboper & (Bc8183.CLC_OP_RNO - 1))
-                else:
-                    b1 = self.nextbyte
-                    self.inc_pc(1)
-                    arg2 = (b1 << 8) | self.nextbyte
-                    self.inc_pc(1)
+
+            register_form = not singlearg and suboper & bc818x_isa.ALU16_REGISTER_FORM
+            if register_form:
+                opersubcode &= ~bc818x_isa.ALU16_REGISTER_FORM
+            elif not singlearg:
+                b1 = self.nextbyte
+                self.inc_pc(1)
+                arg2 = (b1 << 8) | self.nextbyte
+                self.inc_pc(1)
 
             try:
                 oper16 = self.alu16[opersubcode]
             except KeyError:
                 # Only a code the CPU lacks gets here; the valid path is the plain lookup (D-4).
-                # suboper still has its register-form bit, so the length is known: 3 bytes, or
-                # 5 with the immediate word.
-                immediate = not singlearg and suboper & Bc8183.CLC_OP_RNO != Bc8183.CLC_OP_RNO
-                self.unknown_alu16_stop(5 if immediate else 3)
+                self.alu16_stop(3 if singlearg or register_form else 5)
                 return
+            if register_form:
+                # Both CPUs ignore the low nibble. A bc8183 reports a foreign pair on the
+                # destination read as before. A bc8186 owns esei/xsxi but has no partner for them.
+                regno2 = bc818x_isa.ALU16_IMPLIED_PAIR.get(regno)
+                if regno2 is not None:
+                    arg2 = self.alu_getval16(regno2)
+                elif self.cpu_name == bc818x_isa.CPU_BC8186:
+                    pair = next((name for name, numbers in bc818x_isa.BC8186_PAIRS.items() if regno in numbers),
+                                f'pair number {regno:x}')
+                    self.alu16_stop(3, f'no implied second pair for {pair}')
+                    return
             oper16(regno, arg2, regno2)
             return
         else:
@@ -293,16 +291,18 @@ class Bc8183:
         oper = self.alu[subcode]
         oper(self.a.get(), arg2)
 
-    def unknown_alu16_stop(self, length):
-        """A 16-bit ALU code (group and op) the CPU does not have: stop cleanly (#299, D-5).
+    def alu16_stop(self, length, reason=None):
+        """Stop cleanly on an unknown 16-bit ALU code (#299) or a missing implied pair (#315).
 
         Called with PC `length` bytes past the instruction (opcode, code, register byte and,
         in the immediate form, the 16-bit value). Like the unknown-EXT stop: one line on
         stderr and in the debug trace, PC back at the instruction, then `kill` (the machine
         halts as with KIL)."""
         start = (self.pc.get() - length) & 0xffff
-        mesg = 'CLC at {0:04x}: unknown 16-bit ALU code {1:02x} {2:02x}, CPU stopped'.format(
-            start, self.membus.read_byte(start), self.membus.read_byte((start + 1) & 0xffff))
+        if reason is None:
+            reason = 'unknown 16-bit ALU code {0:02x} {1:02x}'.format(
+                self.membus.read_byte(start), self.membus.read_byte((start + 1) & 0xffff))
+        mesg = f'CLC at {start:04x}: {reason}, CPU stopped'
         print(mesg, file=sys.stderr)
         self.print_debug(mesg)
         self.pc.set(start)

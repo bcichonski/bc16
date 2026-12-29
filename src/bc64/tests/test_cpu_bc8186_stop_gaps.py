@@ -194,6 +194,53 @@ def alu16_forms(pair_number):
     return forms
 
 
+class Alu16RegisterPairTests(unittest.TestCase):
+    """The register form derives its second pair from the first on both CPUs (#315)."""
+
+    def check_stop(self, model, code, operand, message):
+        cpu = regs.make_cpu(HEAD + [0x5F, code, operand, KIL], model)
+        cpu.inc_pc(0)
+        cpu.run_next_opcode()
+        before = regs.state(cpu)
+        logged = []
+        cpu.debug = True
+        cpu.filelog = logged.extend
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            cpu.run_next_opcode()
+        self.assertTrue(cpu.kill)
+        self.assertEqual((cpu.pc.get(), cpu.nextbyte), (AT, 0x5F))
+        self.assertEqual(regs.state(cpu), before)
+        self.assertEqual(err.getvalue(), message + '\n')
+        self.assertIn(message + '\n', logged)
+
+    def test_pairs_without_a_partner_stop_on_the_instruction(self):
+        for op in bc818x_isa.ALU16_BINARY_OP_NAMES:
+            code = bc818x_isa.ALU16_CODES[op] | bc818x_isa.ALU16_REGISTER_FORM
+            for pair, numbers in bc818x_isa.BC8186_PAIRS.items():
+                for p in numbers:
+                    with self.subTest(op=op, p=p):
+                        operand = p << 4 | bc818x_isa.REG_CS
+                        self.check_stop(BC8183, code, operand,
+                                        f'CLC at {AT:04x} names the bc8186 pair {pair}; bc8183 CPU stopped')
+                        self.check_stop(BC8186, code, operand,
+                                        f'CLC at {AT:04x}: no implied second pair for {pair}, CPU stopped')
+
+    def test_reserved_pair_field_and_unknown_code(self):
+        self.check_stop(BC8186, 0xA8, 0x08, 'CLC at 0002: no implied second pair for pair number 0, CPU stopped')
+        self.check_stop(BC8186, 0xAF, 0x68, 'CLC at 0002: unknown 16-bit ALU code 5f af, CPU stopped')
+
+    def test_second_nibble_is_still_ignored(self):
+        # 5F A8 86 adds dsdi to csci even when the CPU has esei.
+        for model in (BC8183, BC8186):
+            with self.subTest(cpu=model):
+                cpu = regs.make_cpu([0x5F, 0xA8, 0x86, KIL], model)
+                regs.set_pair(cpu, 'csci', 0x1234)
+                regs.set_pair(cpu, 'dsdi', 0x0001)
+                self.assertEqual(regs.run_cpu(cpu), '')
+                self.assertEqual(regs.get_pair(cpu, 'csci'), 0x1235)
+
+
 class Bc8186Alu16PairAliasTests(unittest.TestCase):
     """On a bc8186 a 16-bit ALU op on `esei`/`xsxi` gives the same result whether the pair field holds the
     segment number (6/7) or the index number (2/3)."""
