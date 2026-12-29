@@ -12,6 +12,244 @@ PR on GitHub, and drafts from the diff. The format for an entry is in
 
 ---
 
+## [304] Measure `BDOS.SYS` size and stack depths on bc64+ — 2026-12-29
+
+Tags: `emulator` `bdos` `tests` `docs`
+PR: [#344](https://github.com/bcichonski/bc16/pull/344)
+Builds on: #211, #301
+
+### What was built
+- **`bc64.py --stack-marks FILE`** (new `src/bc64/bc64_marks.py`): writes the deepest CPU stack and bdos variable stack of a session as JSON. Decision **E22**.
+- **Collection over the e2e sessions:** `e2e_harness.py` writes marks for each session when `BC64_E2E_STACK_MARKS` names a directory; `scripts/measurements/stack_depths.py` reproduces the whole table after a build.
+- **Results** (`docs/01-emulator.md`): `BDOS.SYS` is 13,136 B (shell 1,966, bdio 9,805, libraries 1,365). Deepest use seen: 90 B of bdos variables, 48 B / 59 B of CPU stack in the shell / in a bdio call, 154 B for a whole session (`BCC2.PRG`).
+- The BC128 room table in `docs/analysis/01-machine.md` and the outdated `BDOS.SYS` sizes are updated.
+- Tests: `test_stack_marks.py`, `test_harness_stack_marks.py`, `test_e2e_stack_marks.py`, `test_stack_depths.py`.
+
+### Key decisions reflected in the diff
+- The marks are opt-in wrappers on the `psh`, `cal`/`clr`, `ret` and `E6` handlers. Without the option the decode table is untouched.
+- The depths are what the measured sessions reached, not a proven worst case. The M7 proposals (shell in bank 7, a 2 KB common area) are left to the owner.
+
+## [36] Optional ROM write protection (`--protect-rom`) — 2026-12-29
+
+Tags: `emulator` `tests` `docs`
+PR: [#346](https://github.com/bcichonski/bc16/pull/346)
+Builds on: #63
+
+### What was built
+- **`bc64.py --protect-rom[=warn|stop]`**, off by default. `warn` reports a write to the ROM on stderr and lets it through; `stop` refuses it and stops the CPU cleanly with `MEM at XXXX: …, CPU stopped`.
+- **Protected ranges** (`src/bc64/bc64_mem.py`) come from the ROM's `.map` file, then a sibling `bcos.map`, then the built-in bcOS 1.3 ranges. The bcOS variables and the table slots `0x14` and `0x37`, which bdos fills at start-up, stay writable. A bad map exits with code 2.
+- CPU stores and floppy DMA writes are both checked (`bc818x_cpu.py`, `bc64_io.py`).
+- Tests: `test_rom_protect.py`, `test_e2e_rom_protect.py` (a real disc session with no warning), and a check of the default ranges in `test_bcos_rom.py`.
+
+### Key decisions reflected in the diff
+- With protection off, `MemBus.write_byte` is unchanged; the checked version is bound to the instance only when the option is given.
+
+## [327] Host `bc` Python API targets the bc8186; the bc8183 templates are removed — 2026-12-29
+
+Tags: `compiler` `tests` `docs`
+PR: [#345](https://github.com/bcichonski/bc16/pull/345)
+Builds on: #301, #318
+
+### What was built
+- `bc.compile`, `Context`, `render` and the other `bc_ast` / `bc_ir` functions have no `cpu` parameter; the API gives the same bc8186 code as the `bc.py` CLI.
+- The bc8183 variable templates, the C21 entry table (`SHORT_VAR_ENTRIES`) and their helpers are gone from `bc_ir.py`.
+- The compiler unit tests that pinned bc8183 text now check the frame forms. New tests compare API and CLI output (flat and object mode) and the 127/128 offset boundary.
+- Decision **G23** extended; it replaces #301's D-6.
+
+### Key decisions reflected in the diff
+- The parameter is removed instead of given a new default, because only one value was left.
+- The eight C21 entries stay in `runtime.basm`, so shipped output is byte-identical to master `200a1d2`. #220 covers their removal.
+
+## [318] BASM for every bc8186 frame form; `E5` constant stores in both compilers — 2026-12-29
+
+Tags: `assembler` `compiler` `abi` `tests` `docs`
+PR: [#342](https://github.com/bcichonski/bc16/pull/342)
+Builds on: #300, #301
+
+### What was built
+- **BASM:** assembles all bc8186 frame forms: short, long, register and pair offsets for `E3` (load/store), `E4` (address) and `E5` (constant store), and `mov pp, xsxi`. All go through the generated table of `src/basmtab.py`, which is now split into parts of at most 254 characters.
+- **Compilers:** in host `bc` and BCC3, a constant load directly followed by a store at offset −127 to +127 becomes one `E5` instruction. The IR does not change.
+- **Measured against master `df5847e`:** all programs 308,241 → 299,161 B (−2.95 %), `BDOS.SYS` 13,838 → 13,136 B, `texted.b` compile −1.52 % and `BDOS.SYS` link −1.95 % guest instructions.
+- Tests extended: `test_basmtab.py`, `test_e2e_basm_frame.py`, `test_e2e_basm_bc8186_agreement.py`, `test_e2e_bcc64_bcc3_forms.py`, `bc_target8186_tests.py`. Decision **G25**.
+
+### Key decisions reflected in the diff
+- `E4` is assembly only: B has no address operator to compile to it. The language part is #341.
+- A label between the constant load and the store prevents the combined form.
+
+## [271] Web console CPU window: registers, disassembly, *Step*, *Run to* — 2026-12-29
+
+Tags: `emulator` `tests` `docs`
+PR: [#343](https://github.com/bcichonski/bc16/pull/343)
+Builds on: #277, #279, #303
+
+### What was built
+- **Page:** new `src/web/cpu.js` shows the registers, flags, PC and the instruction at PC, with *Step* and *Run to address*.
+- **Worker:** `snapshot`, `step` and `run_to` messages, answered between slices. A failing snapshot gives a notice and never stops the machine.
+- **Emulator:** `WebMachine.inspect_cpu()` returns a read-only snapshot; `Bc64.run` and `WebMachine.step` take a stop address (`stop_at`, status `stopped`); new `src/bc64/bc818x_disasm.py` decodes one instruction from the ISA table.
+- Tests: `test_web_inspect.py`, `test_web_run_to.py`, `test_cpu_run_to.py`, `test_disasm.py`, `bc81asmc_disasm_tests.py`, and additions to `test_e2e_web.py`. The page's JavaScript state rules have no automated test.
+
+### Key decisions reflected in the diff
+- The stop address has a run loop of its own, and a closed window sends nothing, so the normal run stays as it was. Decision **E21**.
+- One exception to the owner's cut of debug tools (2026-12-15), for this issue only.
+
+## [28] Host compiler errors name the original file, line and column — 2026-12-29
+
+Tags: `compiler` `tests` `docs`
+PR: [#338](https://github.com/bcichonski/bc16/pull/338)
+
+### What was built
+- **Source map** (`src/bc/bc_source.py`): keeps the origin of every line through `#include`, included parts and `#define`.
+- Syntax, semantic and directive errors, and warnings, print `file:line:col: error: …` with the source line and a caret, in the assembler's format. Syntax errors point to where parsing stopped, not to the start of the function.
+- **`bc.py --source-comments`** adds `; file:line` comments to the generated `.basm`; off by default, and refused with `--tok` and `--ir`.
+- An "Errors" section in `docs/03-compiler.md` and decision **C34**.
+- Tests: `bc_syntax_error_tests.py`, `bc_semantic_error_tests.py`, `bc_source_map_tests.py`, `bc_source_comments_tests.py`.
+
+### Key decisions reflected in the diff
+- Host only. BCC and BCC2 already print the original file and line; their column and caret are left out for code size (#337).
+
+## [315] A 16-bit ALU operation with no implied second pair stops the bc8186 cleanly — 2026-12-29
+
+Tags: `emulator` `tests` `docs`
+PR: [#335](https://github.com/bcichonski/bc16/pull/335)
+Builds on: #215, #303
+
+### What was built
+- `src/bc64/bc818x_cpu.py`: the register form of a 16-bit ALU operation whose first pair is `esei` or `xsxi` prints `CLC at XXXX: no implied second pair for …, CPU stopped`, with PC back on the instruction. It used to crash the emulator.
+- The bc8183 keeps its own message for a foreign pair. No encoding or assembler change.
+- Tests in `test_cpu_bc8186_stop_gaps.py`.
+
+## [303] Emulator performance pass: about 5× faster — 2026-12-29
+
+Tags: `emulator` `devices` `tests` `docs`
+PRs: [#336](https://github.com/bcichonski/bc16/pull/336), [#339](https://github.com/bcichonski/bc16/pull/339)
+Builds on: #299, #302
+
+### What was built
+- **CPU core:** registers and flags are plain ints, a 256-entry decode table is built from `bc818x_isa.py`, the fetch is inlined in the handlers, and the loop without tracing is separate from the traced one. `IOBus` ports are 16-entry lists.
+- **Rename:** `bc8183_cpu.py` / `Bc8183` is now `bc818x_cpu.py` / `Bc818x`, since it runs both CPUs.
+- **Measured:** the `texted.b` compile went from 315.8 s to 66.8 s natively and from 664.3 s to 129.6 s in Chrome, with equal guest instructions. Tracing is not faster.
+- **Tools** in `scripts/measurements/`: `cpu_digest.py` compares the behaviour of two emulator trees, `web_baseline.mjs` runs the baseline workloads in Chrome, and `baseline.py` has `--root`, `--workload` and `--repeat`.
+- **#339:** the nominal clock and MIPS of the bc8181–bc8183 and the bc8186 in `docs/01-emulator.md`.
+- Tests: `test_cpu_decode_table.py`, `test_cpu_fetch_path.py`, `test_cpu_flag_bits.py`, `test_cpu_register_cells.py`, `test_cpu_run_loops.py`, `test_io_ports.py`.
+
+### Key decisions reflected in the diff
+- `Register` objects remain as views on the int cells, so callers and tests keep their API.
+
+## [46] Remove the debug leftovers from the bdos sources — 2026-12-29
+
+Tags: `bdos` `b-stdlib` `apps` `docs`
+PR: [#334](https://github.com/bcichonski/bc16/pull/334)
+
+### What was built
+- The commented-out debug prints are gone from `bdio.b`, `bdiocat.b`, `bdiofile.b`, `cha.b`, `texted.b` and `stdmem.b`. Build outputs are identical.
+- The rule in `src/bdos/CLAUDE.md`: no debug prints in committed code, active or commented out, and no `DEBUG` define.
+
+## [45] Boot loader reads only the sectors `BDOS.SYS` uses — 2026-12-28
+
+Tags: `bdos` `build` `tests` `docs`
+PR: [#333](https://github.com/bcichonski/bc16/pull/333)
+
+### What was built
+- **`src/ftool_mkdisc.py`** writes the last sector of `BDOS.SYS` into the boot sector (the operand of `mov a, 0xbf` at offset `0x3c`), so the loader reads 109 sectors instead of 160. Decision **D22**. An `.assert` in `boot.basm` fails the build if the instruction moves.
+- **Kernel:** an unread variable write, an unused local, a needless copy and an overwritten result are removed (13,865 → 13,838 B).
+- Tests: `test_ftool_mkdisc_boot.py`, and `test_e2e_boot_reads.py`, which logs every floppy read of the loader.
+
+### Key decisions reflected in the diff
+- The patch happens when the disc is built, so the loader's code does not grow. Anyone who replaces `BDOS.SYS` with a larger one through `ftool importsector` must import `boot.sector` again too.
+- Any other boot file is copied unchanged.
+
+## [35] bcOS 1.3: version system call `0x34`, checked by bdos at start-up — 2026-12-28
+
+Tags: `bcos` `bdos` `abi` `tests` `docs`
+PR: [#332](https://github.com/bcichonski/bc16/pull/332)
+
+### What was built
+- **ROM:** `os_version` in slot `0x34` returns the version in `csci` (`cs` = 1, `ci` = 3) and keeps `a` and `dsdi`. The banner is `bcOS 1.3` and the file is `bcos_v1_3_0.b81`.
+- **bdos:** `main` first checks the version and halts with `bDOS needs bcOS 1.3 or newer, this ROM is older` on an older ROM.
+- Tests: `bcos_version_tests.py`, and two e2e tests in `test_e2e_bdos.py` for a ROM with an empty slot and one that reports 1.2. Decision **O6**.
+
+### Key decisions reflected in the diff
+- bdos reads the slot before it calls it: calling an empty slot on bcOS 1.2 would jump to `0x0000` and boot in a loop.
+- New discs need bcOS 1.3.
+
+## [249] PRE `#define` lookup: a hash and assembly hot paths — 2026-12-28
+
+Tags: `compiler` `assembler` `build` `tests` `docs`
+PR: [#331](https://github.com/bcichonski/bc16/pull/331)
+Builds on: #301
+
+### What was built
+- **Define table:** 64 chains, chosen by the low six bits of the sum of all characters of the name (`pre.b`, `pre.h`). Hashing, chain walk and compare are in the new module `src/bcc64/prea.basm`.
+- **Measured (guest instructions):** BCC on `ls` 34.35 M → 19.40 M, on `texted` 89.10 M → 43.58 M; BASM on `bdioa` 46.57 M → 21.00 M. `BCC.PRG` and `BASM.PRG` grow by 221 B each.
+- **Memory:** both define tables are 512 B larger and start `0x200` lower (BCC `0xcd00`, BASM `0xe500`).
+- `scripts/measurements/pre_lookup.py` repeats the numbers. `prea.basm` is on the source discs.
+- Tests: `test_prea_module.py`, `test_bcc64_pre_map.py`, `test_e2e_bcc64_pre_hash.py`, `test_e2e_basm_prea.py`, `test_pre_lookup.py`.
+
+### Key decisions reflected in the diff
+- An ordered table, comparing from the last character, a linear walk in assembly and a hash in B alone were measured too; decision **C33** records why the hash in assembly won.
+
+## [302] Block copy and fill instructions `cpl`, `cpr`, `fil` — 2026-12-28
+
+Tags: `emulator` `assembler` `b-stdlib` `abi` `tests` `docs`
+PR: [#330](https://github.com/bcichonski/bc16/pull/330)
+Builds on: #300, #301
+
+### What was built
+- **bc8186:** `cpl esei` (`E8 60`), `cpr esei` (`E9 60`) and `fil esei` (`EA 60`). The bc64 profile stops cleanly on them. Decision **G24**.
+- **Assemblers:** `bc81asmc` and BASM assemble the three forms to the same bytes.
+- **`std`** (`src/bdos/stda.basm`): `memcpy` uses `cpr` when the target overlaps above the source and `cpl` otherwise; `mfill`, and so `mzero`, uses `fil`. The bcOS ROM keeps its loops.
+- **Measured against #301:** `BDOS.SYS` link −33.02 %, `texted.b` compile −4.20 % guest instructions.
+- Tests: `test_cpu_block.py`, `bc81asmc_block_tests.py`, `test_stda_block.py`.
+
+### Key decisions reflected in the diff
+- Each execution handles one byte and repeats at the same PC, so instruction limits and web slices keep working in the middle of a transfer.
+- `memcpy`, `mfill` and `mzero` return an unspecified word.
+
+## [239] bcOS `l <addr>` reads the tape's length and file name correctly — 2026-12-28
+
+Tags: `bcos` `tests` `docs`
+PR: [#326](https://github.com/bcichonski/bc16/pull/326)
+
+### What was built
+- `src/bc81asmc/bcOS/bcoscmd.basm`: loading a tape to an explicit address now skips the saved address first. Before, `l 3000` took that address as the length and ended with a load error.
+- `test_e2e_bcos.py` and its tape golden check the load message and that no error is printed.
+
+## [301] BCC3 and host `bc` emit bc8186 code; bc64+ is the default machine — 2026-12-28
+
+Tags: `compiler` `emulator` `assembler` `bdos` `abi` `tests` `docs`
+PR: [#328](https://github.com/bcichonski/bc16/pull/328)
+Builds on: #211, #215, #299, #300
+
+### What was built
+- **Code generation:** the `bc.py` CLI and BCC3 emit bc8186 code only, byte-identical. A variable at offset −127 to +127 is one `E3` frame instruction; larger offsets use the long runtime call. `--cpu` is gone from the compiler.
+- **Runtime and bdos (ABI v2):** the stack-head helpers in `runtime.basm`, the `bdio_call` stub, `bdio_run` and `bdio_fatal` keep `xsxi` equal to the stack head; the wrapper `F_bdio_call` reloads the caller's.
+- **Defaults:** the emulator boots `bc64+` and `bc81asmc` assembles for the bc8186. The ROM and the boot loader stay bc8183 code.
+- **Measured against the #299 baseline:** boot −53.83 %, `texted.b` compile −63.27 %, `BDOS.SYS` link −71.20 % guest instructions. Images are 6–17 % smaller than the bc8183 builds.
+- **Removed:** experiment A's separate build (`src/bc/bc8186/`, `bc8186_build_lib.py`, `experiment_a.py` and their tests).
+- Tests: `test_e2e_bc8186_exec.py` (recursion, nested arguments, bdio calls, fatal recovery), `test_xsxi_abi.py`, `bc_target8186_tests.py`. Decision **G23**.
+
+### Key decisions reflected in the diff
+- Object files carry no CPU field, because there is one compiler target.
+- Constant stores (`E5`) and the address form (`E4`) were left to #318, and the Python API's bc8183 default to #327.
+
+## [319] Test suite review; tests run once per story — 2026-12-26
+
+Tags: `tests` `build` `docs`
+PR: [#324](https://github.com/bcichonski/bc16/pull/324)
+Builds on: #90, #205
+
+### What was built
+- **Module-level selection:** `MODULE_USES` in `src/tests/e2e_areas.py` declares what each e2e module runs, inspects and reads, and `--changed` selects only the modules a change can reach. `test_module_uses_scan.py` fails on an undeclared use.
+- **`run_tests.py`:** `--timings FILE`, `--module NAME`, and machine-wide test slots (`BC16_TEST_SLOTS`), so parallel runs queue instead of overloading the machine.
+- **`scripts/verify.sh`:** `--scope build` builds and checks Python syntax; the default scope runs the unit tests and the impacted quick tier once.
+- **Faster modules:** shared setup cuts the BCC3 link modules from 2,467 s to 485 s and the BASM agreement test from 600 s to 342 s.
+- **Review record** in `docs/test-review/`: a decision per test, and timings before and after.
+
+### Key decisions reflected in the diff
+- One impacted run per delivery, never the full suite locally; the full tiers run on master. Decision **G22**.
+- A module without a declaration is selected by every source change.
+- Deferred review rows are #322; a runtime trace of `MODULE_USES` is #323.
+
 ## [205] Rewrite count and inventory pins of growing sets as rules — 2026-12-23
 
 Tags: `tests`
