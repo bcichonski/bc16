@@ -23,7 +23,7 @@ import unittest
 
 SRC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUARDED_FILES = (
-    'bc64/bc8183_cpu.py',
+    'bc64/bc818x_cpu.py',
     'bc64.py',
     'bc64/bc64_machine.py',
     'bc81asmc/bc81asmc_ast.py',
@@ -96,7 +96,7 @@ class SingleSourceGuardTests(unittest.TestCase):
                 self.assertEqual(find_violations(source, rel), [])
 
     def test_the_guard_flags_class_and_module_level_literals(self):
-        source = 'class Bc8183:\n    A = 0x1\n    B = isa.REG_A\n\nX = -1\nOK = isa.X\n'
+        source = 'class Bc818x:\n    A = 0x1\n    B = isa.REG_A\n\nX = -1\nOK = isa.X\n'
         self.assertEqual(len(find_violations(source)), 2)
 
     def test_the_guard_flags_integer_dict_keys(self):

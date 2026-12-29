@@ -3,7 +3,7 @@ import os
 import unittest
 from bc64 import bc64_env
 from bc64 import bc64_mem
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 
 SRC_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -91,7 +91,7 @@ class MemBusTests(unittest.TestCase):
         ]
         for i, b in enumerate(code):
             mem.write_byte(i, b)
-        cpu = bc8183_cpu.Bc8183(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False)
         cpu.run()
         self.assertEqual(cpu.a.get(), 0x42)
 
@@ -186,7 +186,7 @@ class EmulatorMemorySizeTests(unittest.TestCase):
         computer.write_top_kil()
         cpu._PSH(0x5a)
         self.assertEqual(computer.mem.read_byte(0xfffe), 0x5a)
-        self.assertEqual(computer.mem.read_byte(0xfffd), bc8183_cpu.Bc8183.STACKFRAME_TYPE_PUSH)
+        self.assertEqual(computer.mem.read_byte(0xfffd), bc818x_cpu.Bc818x.STACKFRAME_TYPE_PUSH)
         self.assertEqual(computer.mem.read_byte(0xffff), 0xff)
         self.assertEqual(cpu.ss.get() << 8 | cpu.si.get(), 0xfffc)
 
@@ -215,12 +215,12 @@ class EmulatorMemorySizeTests(unittest.TestCase):
 
     def test_bare_full_size_cpu_defaults_stack_to_size_minus_one(self):
         mem = bc64_mem.MemBus(bc64_env.Environment(False), 0x10000)
-        cpu = bc8183_cpu.Bc8183(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False)
         self.assertEqual(cpu.ss.get() << 8 | cpu.si.get(), 0xffff)
 
     def test_pc_wraps_from_0xffff_to_0x0000(self):
         mem = bc64_mem.MemBus(bc64_env.Environment(False), 0x10000)
-        cpu = bc8183_cpu.Bc8183(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False)
         mem.write_byte(0xffff, 0x00)  # NOP, 1 byte, not KIL
         mem.write_byte(0x0000, 0xf0)
         cpu.pc.set(0xffff)

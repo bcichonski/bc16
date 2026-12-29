@@ -91,12 +91,12 @@ class Run:
     """One bc8186 CPU with the image loaded; registers set and read as numbers."""
 
     def __init__(self, image):
-        from bc64 import bc64_env, bc64_mem, bc8183_cpu
+        from bc64 import bc64_env, bc64_mem, bc818x_cpu
         start, data, self.labels = image
         self.mem = bc64_mem.MemBus(bc64_env.Environment(False), MEMSIZE)
         for i, byte in enumerate(data):
             self.mem.write_byte(start + i, byte)
-        self.cpu = bc8183_cpu.Bc8183(self.mem, None, False, cpu=isa.CPU_BC8186)
+        self.cpu = bc818x_cpu.Bc818x(self.mem, None, False, cpu=isa.CPU_BC8186)
 
     def pair(self, name, value=None):
         high, low = getattr(self.cpu, name[:2]), getattr(self.cpu, name[2:])

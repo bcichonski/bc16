@@ -1,6 +1,6 @@
 import bc818x_isa
 from bc64 import bc64_io
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_mem
 
 
@@ -52,7 +52,7 @@ class Bc64:
         self.io.add_device(self.randgen)
         self.io.add_device(self.floppydrive)
 
-        self.cpu = bc8183_cpu.Bc8183(self.mem, self.io, debug, STACK_TOP, cpu=self.profile.cpu)
+        self.cpu = bc818x_cpu.Bc818x(self.mem, self.io, debug, STACK_TOP, cpu=self.profile.cpu)
 
     def write_top_kil(self):
         """Start-up step: 0xffff is ordinary RAM holding KIL, so running off the end of memory halts."""
@@ -66,19 +66,10 @@ class Bc64:
             self.cpu.run()
             return True
         cpu = self.cpu
-        count = 0
         try:
-            cpu.inc_pc(0)
-            cpu.print_context()
-            while not cpu.kill:
-                if count >= max_instructions:
-                    return False
-                cpu.run_next_opcode()
-                count += 1
-            cpu.print_debug(f"====================== KILL at {cpu.pc.get():04x}")
-            return True
+            return cpu.run_slice(max_instructions)
         finally:
-            self.instructions_executed = count
+            self.instructions_executed = cpu.executed
             cpu.flush_debug()
 
 

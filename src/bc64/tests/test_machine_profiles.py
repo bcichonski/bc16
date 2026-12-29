@@ -46,7 +46,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(machine.profile.name, "bc64+")
         self.assertEqual(machine.cpu.cpu_name, bc818x_isa.CPU_BC8186)
 
-    def test_bc64_has_bc8183_cpu(self):
+    def test_bc64_has_bc818x_cpu(self):
         machine = make_machine(KIL, machine="bc64")
         self.assertEqual(machine.profile.name, "bc64")
         self.assertEqual(machine.cpu.cpu_name, bc818x_isa.CPU_BC8183)

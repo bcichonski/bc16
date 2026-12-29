@@ -17,7 +17,7 @@ from bc64 import bc64_env
 from bc64 import bc64_machine
 from bc64 import bc64_mem
 from bc64 import bc64_web
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 
 SRC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BC64_PY = os.path.join(SRC, "bc64.py")
@@ -55,7 +55,7 @@ def prepare(cpu, code, a=0x00, flags=0x0A, memory=None, **pairs):
 
 def make_cpu(code, size=0x10000, cpu=BC8186, **setup):
     mem = bc64_mem.MemBus(bc64_env.Environment(False), size)
-    return prepare(bc8183_cpu.Bc8183(mem, None, False, cpu=cpu), code, **setup)
+    return prepare(bc818x_cpu.Bc818x(mem, None, False, cpu=cpu), code, **setup)
 
 
 def make_machine(code, **setup):

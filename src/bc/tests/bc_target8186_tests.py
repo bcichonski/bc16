@@ -395,8 +395,8 @@ class RunTests(unittest.TestCase):
         return machine.regs[high].get() << 8 | machine.regs[low].get()
 
     def run_image(self, built):
-        from bc64 import bc64_env, bc64_mem, bc8183_cpu
-        from bc64.bc8183_cpu import Bc8183
+        from bc64 import bc64_env, bc64_mem, bc818x_cpu
+        from bc64.bc818x_cpu import Bc818x
         start, image, labels = built
         self.assertEqual(start, CODE)
         mem = bc64_mem.MemBus(bc64_env.Environment(False), MEMSIZE)
@@ -404,14 +404,14 @@ class RunTests(unittest.TestCase):
         for base, chunk in ((start, image), (driver_start, driver)):
             for i, value in enumerate(chunk):
                 mem.write_byte(base + i, value)
-        machine = bc8183_cpu.Bc8183(mem, None, False, cpu=BC8186)
+        machine = bc818x_cpu.Bc818x(mem, None, False, cpu=BC8186)
         machine.pc.set(driver_labels['run_prog'])
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
             machine.run()
         self.assertEqual(err.getvalue(), '')
         cell = labels['sys_stackhead']
         head = mem.read_byte(cell) << 8 | mem.read_byte(cell + 1)
-        return self.pair(machine, Bc8183.CS, Bc8183.CI), head, self.pair(machine, Bc8183.XS, Bc8183.XI)
+        return self.pair(machine, Bc818x.CS, Bc818x.CI), head, self.pair(machine, Bc818x.XS, Bc818x.XI)
 
     def test_the_linked_program_computes_the_expected_value(self):
         result, head, xsxi = self.run_image(self.linked)

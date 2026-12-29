@@ -11,12 +11,12 @@ import io
 import unittest
 
 import bc818x_isa
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64.tests import test_cpu_bc8186_registers as regs
 
 BC8183 = bc818x_isa.CPU_BC8183
 BC8186 = bc818x_isa.CPU_BC8186
-FR = bc8183_cpu.FlagsRegister
+FR = bc818x_cpu.FlagsRegister
 KIL = regs.KIL
 HEAD = [0x14, 0x07]          # mov ci, 0x07: the instruction under test is at 0002
 AT = len(HEAD)
@@ -201,6 +201,7 @@ class Alu16RegisterPairTests(unittest.TestCase):
         cpu = regs.make_cpu(HEAD + [0x5F, code, operand, KIL], model)
         cpu.inc_pc(0)
         cpu.run_next_opcode()
+        cpu.f.set_flag(FR.CARRY, 1)
         before = regs.state(cpu)
         logged = []
         cpu.debug = True
@@ -211,8 +212,9 @@ class Alu16RegisterPairTests(unittest.TestCase):
         self.assertTrue(cpu.kill)
         self.assertEqual((cpu.pc.get(), cpu.nextbyte), (AT, 0x5F))
         self.assertEqual(regs.state(cpu), before)
+        self.assertTrue(cpu.f.get_flag(FR.CARRY))
         self.assertEqual(err.getvalue(), message + '\n')
-        self.assertIn(message + '\n', logged)
+        self.assertEqual(logged.count(message + '\n'), 1)
 
     def test_pairs_without_a_partner_stop_on_the_instruction(self):
         for op in bc818x_isa.ALU16_BINARY_OP_NAMES:
@@ -229,6 +231,16 @@ class Alu16RegisterPairTests(unittest.TestCase):
     def test_reserved_pair_field_and_unknown_code(self):
         self.check_stop(BC8186, 0xA8, 0x08, 'CLC at 0002: no implied second pair for pair number 0, CPU stopped')
         self.check_stop(BC8186, 0xAF, 0x68, 'CLC at 0002: unknown 16-bit ALU code 5f af, CPU stopped')
+
+    def test_fast_loop_stops_before_the_next_instruction(self):
+        cpu = regs.make_cpu([0x5F, 0xA8, 0x68] + HEAD + [KIL], BC8186)
+        before = regs.state(cpu)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertTrue(cpu.run_slice(3))
+        self.assertEqual((cpu.executed, cpu.pc.get(), cpu.nextbyte), (1, 0, 0x5F))
+        self.assertEqual(regs.state(cpu), before)
+        self.assertEqual(err.getvalue(), 'CLC at 0000: no implied second pair for esei, CPU stopped\n')
 
     def test_second_nibble_is_still_ignored(self):
         # 5F A8 86 adds dsdi to csci even when the CPU has esei.
