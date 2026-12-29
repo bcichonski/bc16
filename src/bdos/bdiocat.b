@@ -276,9 +276,6 @@ byte bdio_fcat_scan(byte mark)
         result <- BDIO_RESULT_ENDOFCAT;
     }
 
-    //printf("free %x%x %x%n", peek8(BDIO_VAR_FCAT_FREETRACK),
-    //peek8(BDIO_VAR_FCAT_FREESECT), peek8(BDIO_VAR_FCAT_FREEENTRY));
-
     return result;
 }
 

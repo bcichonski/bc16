@@ -23,9 +23,6 @@ byte changeattributes(byte sourcedrive, word Psourcefileext, byte options)
     word Pfcatentry;
     byte attrmask;
 
-    //printf("changing attributes %s:%s with options %x...%n",
-    //    getdriveletter(sourcedrive), Psourcefileext, options);
-
     activeDrive <- bdio_getdrive();
     currentDrive <- changeDriveIfNeeded(activeDrive, sourcedrive, FALSE);
 

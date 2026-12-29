@@ -77,7 +77,6 @@ byte bdio_getdrive()
     // returns active drive as os remembers
     drv <- peek8(BDIO_VAR_ACTIVEDRV);
 
-    //printf("drv: %x%n", drv);
     return drv;
 }
 

@@ -232,7 +232,6 @@ byte bdio_fbin_internal(byte fhandle, word Pmembuf, byte sectors, byte descMode)
             {
                 if(((track << 8) | sector) < #(BDIO_VAR_FCAT_GAPEND))
                 {
-                    //printf("iowrite %x %x %w%n", track, sector, Pmembuf);
                     wres <- bdio_iosec(FDD_CMD_WRITE, track, sector, Pmembuf);
                     if(wres = FDD_RESULT_OK)
                     {
@@ -286,27 +285,6 @@ byte bdio_fbin_internal(byte fhandle, word Pmembuf, byte sectors, byte descMode)
     return result;
 }
 
-//word printbins(word Pstart, word len, word Preladdr)
-//{
-//    word curr;
-//    curr <- len;
-//
-//    printf("%w: ", Preladdr);
-//
-//    while(curr)
-//    {
-//        putb(peek8(Pstart));
-//        puts(" ");
-//
-//        Pstart <- Pstart + 1;
-//        curr <- curr - 1;
-//    }
-//
-//    putnl();
-//
-//    return len;
-//}
-
 byte bdio_fclose(byte fhandle)
 {
     word Pfdesc;
@@ -316,8 +294,6 @@ byte bdio_fclose(byte fhandle)
     result <- BDIO_FCLOSE_FDESC_NOTFOUND;
     Pfdesc <- bdio_getfdesc_addr(fhandle);
     fdescNo <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_NUMBER);
-
-    //printf("fclose: %x%n", fhandle);
 
     if(fdescNo != BDIO_FDESCRIPTOR_NUMBERFREE)
     {
