@@ -324,7 +324,7 @@ timer, a serial port for machine-to-machine links, bdos 2.0, faster assemblers a
 easy use, full-screen tools and games. The recommended route is in
 [docs/analysis/08-roadmap.md](docs/analysis/08-roadmap.md). It is a proposal: the owner's decisions so far are in its
 [decision table](docs/analysis/README.md#decisions-for-the-owner); the bc64+ and BC128 steps are filed as issues
-(#299–#311). Steps 1.1–1.5 cover the current build.
+(#299–#311). Phase 1 (bc64+) is the current build.
 
 # BC32
 ## roadmap
