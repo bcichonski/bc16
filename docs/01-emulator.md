@@ -364,6 +364,27 @@ An unknown 16-bit ALU code (a `5F` byte whose group or op is not in the CPU's ta
 way on every profile: one line on stderr and in the trace (`CLC at XXXX: unknown 16-bit ALU code 5F NN, CPU
 stopped`), the PC stays on the instruction, then the machine halts with exit 0 and `bc64.dmp`. It no longer raises.
 
+### Nominal clock and speed
+
+The emulator counts instructions, not clock cycles, so the CPUs have no real clock. The clock below is **nominal and
+speculative**: the measured speed times an assumed 10 clocks per instruction, about what a Z80 needs.
+
+| CPU | Emulator | MIPS, native | MIPS, Chrome | Nominal clock |
+| :--- | :--- | ---: | ---: | ---: |
+| bc8181, bc8182 | the older generations | not measured | not measured | 3–4 MHz (taken from the bc8183) |
+| bc8183 | before #303 (the #299 baseline) | 0.29–0.40 | not measured there | 3–4 MHz |
+| bc8186 | since #303 | 1.26–1.28 | 0.59–0.65 | 13 MHz (about 6 MHz in Chrome) |
+
+MIPS is millions of guest instructions per wall second. The first figure of a native range is the `texted.b` compile,
+the second the `BDOS.SYS` link; the Chrome range is the link, then the compile. The instruction counts, seconds and
+dates are under [Performance](#performance).
+
+- **Most of the step from 4 to 13 MHz is the emulator (#303), not the CPU.** A bc8183 program should run at a similar
+  MIPS on today's emulator; that was not measured.
+- **The bc8186 also needs fewer instructions for the same work:** the `BDOS.SYS` link takes 8.1 M instead of 42.0 M,
+  partly through better compiled code and the block instructions, which count as one instruction however many bytes
+  they move.
+
 ### Feature sets and the guard
 
 Every form of `FORMS` in `src/bc818x_isa.py` carries the CPU that has it (`cpu`). The 67 bc8183 forms keep their
