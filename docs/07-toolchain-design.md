@@ -178,7 +178,8 @@ replaced by the real one. What changed against the sketch, and why:
 - **Blocks (#212):** declarations leave nothing in the IR; scopes are only offsets.
 - **`dsdi` loads:** `LDCD` and `LDSD` load a constant or a string into `dsdi` (constant right operand of a commutative operator).
 - **Variable access (#301):** `LDVB`, `LDVW`, `STVB` and `STVW` keep their offsets. Both compilers select a
-  short `E3` frame move through ±127 and a long runtime call beyond it. C21 survives in the host reference set.
+  short `E3` frame move through ±127 and a long runtime call beyond it. For an adjacent `LDC` and short
+  store they select one `E5` instead (#318). C21 survives in the host reference set.
 - **Compare with zero (C22, #213):** the sketch's `BINZ` (`50`–`5f`) is gone. The zero forms are separate ops: `GEZ`, `NEZ`,
   `GTZ`, and `TEST` / `CMP` / `CMPR` / `CMPK` for conditions.
 - **Checked divide (C23, #136):** `DIVC` and `MODC` call `:divc` / `:modc` (divisor 0 allowed); the inline `/` and `%` are `BIN`.
@@ -230,7 +231,7 @@ and the call is not nested.
 Expected size: 0.5–1 × the source text. The IR has no `LINE` markers: BCC3's few errors
 name the function.
 
-- BCC3 is almost table-driven: a template per operation, plus the object writer. That's
+- BCC3 is almost table-driven: a template per operation or constant-store pair, plus the object writer. That's
   the reason to split BCC2 from BCC3. The parser needs the symbol tables, the template
   expander doesn't, and the expander is where the byte-identical test is decided.
 - Instruction templates have fixed lengths, so BCC3 always knows its code offset without
@@ -1084,7 +1085,14 @@ phase 3.1 (steps 48g-48j) and are listed with their estimates on BLINK's own cod
 [Experiment A](analysis/01-machine.md#experiment-a-results-215) measured frame-relative access on the host.
 Since #301 BCC3 and host `bc` use short frame loads and stores and `mov xsxi, pp` under ABI v2.
 The [templates and bdio boundary rules](03-compiler.md#bc8186-code-generation-301) keep BCC2, the IR
-and BOF v1 unchanged. Compiler templates for constant stores and `&x` belong to #318.
+and BOF v1 unchanged. In #318, both compilers combine `LDC` immediately followed by `STVB` or `STVW`
+at offsets −127 through +127 into a single `E5`. The same rule covers locals, arguments and the variadic
+count. BASM accepts every frame form. B has no `&x`, so `E4` is assembly only (#341).
+
+Against master `df5847e`, [total program size](06-bcc64.md#linked-images-and-room-318) fell from
+308,241 to 299,161 bytes (−2.95 %), including the larger assembler tables. On bc64+ the
+[`texted.b` compile](01-emulator.md#performance) fell from 84,103,765 to 82,824,659 guest instructions
+(−1.52 %) and the `BDOS.SYS` link from 8,193,783 to 8,034,212 (−1.95 %).
 
 ## Appendix: measurements
 
@@ -1122,7 +1130,7 @@ All on the `bc64` branch at `c433c1e`, 2026-11-09, from `src/`:
 - **Emulator speed (2026-12-02):** a headless run of `basm.bdd` with `--max-instructions`
   5,000,000 and 20,000,000, timed on the host: 9.95 s and 40.9 s, so about 0.49 million instructions
   per second. The BLINK link time is the wall time of its e2e test (boot, link, run a HELLO).
-- **Workloads (#299, #301):** `scripts/measurements/baseline.py` (default `bc64+` since #301) runs three workloads in one
+- **Workloads (#299, #301, #318):** `scripts/measurements/baseline.py` (default `bc64+` since #301) runs three workloads in one
   process on temp copies of the discs: a boot to `A>`, the `texted.b` compile as three chained passes (BCC, BCC2, BCC3)
   and the `BDOS.SYS` link with BLINK. Each share is its session minus a boot-and-`exit` session on the same discs (the
   D6 difference method); the guest instructions come from the counted run loop, the seconds are the wall time of the

@@ -1,7 +1,7 @@
 # bc: compiler for the B language
 
 `src/bc/` compiles **B**, a small C-like language, into bc81asmc assembly (`.basm`) for the
-[bc8186 CPU](#bc8186-code-generation-301). The current version is **v 1.7 (261228)** (language **B 1.5**). It is written in Python with
+[bc8186 CPU](#bc8186-code-generation-301). The current version is **v 1.8 (261229)** (language **B 1.5**). It is written in Python with
 [parsy](https://pypi.org/project/parsy/). bdos, all of its utilities and the user apps are
 written in B.
 
@@ -366,8 +366,9 @@ byte sum(word count)***         // variadic: extra args become word params P1, P
 
 - The program must define `main`. It is called from the generated entry point, and the
   program ends with `ret` (so it returns to bcOS `r` or to the bdos shell).
-- A function's return value is whatever is in `csci` when it returns: the value of
-  `return e`, or the last evaluated expression. `peek8` and similar functions rely on this.
+- `return e` leaves the result in `csci`. After an assignment the value in `csci` is unspecified.
+  A function that reaches its end without executing `return` has an unspecified result. Use an explicit
+  `return` when the caller needs a value.
 - `return` may appear anywhere in a function, including inside nested `if`/`else` and `while`.
   Before the `ret` it emits `STACKHEAD -= F` (F is the function's frame size, `csci` is
   preserved), because the callee owns its frame: it moves `sys_stackhead` forward in its
@@ -482,7 +483,7 @@ IR to the bc8186 templates, producing byte-identical objects after assembly. BOF
 or mixed-link check. Rebuild B objects and the runtime together.
 
 The offset is relative to the current head, including any temporary move for nested arguments.
-For offsets from −127 through +127 each access uses one short `E3` instruction. Byte loads also clear `cs`.
+For offsets from −127 through +127 each access uses one short `E3` or `E5` instruction. Byte loads also clear `cs`.
 
 | IR | Short template | Runtime call for larger magnitudes |
 |---|---|---|
@@ -490,9 +491,18 @@ For offsets from −127 through +127 each access uses one short `E3` instruction
 | `LDVB` | `mov ci, #[xsxi±0xHH]` then `mov cs, 0x00` | `stackvarget8` |
 | `STVW` | `mov #[xsxi±0xHH], csci` | `stackvarset16` |
 | `STVB` | `mov #[xsxi±0xHH], ci` | `stackvarset8` |
+| `LDC` then `STVB` | `mov #[xsxi±0xHH], 0xHH` (low byte) | load into `csci`, then `stackvarset8` |
+| `LDC` then `STVW` | `mov #[xsxi±0xHH], 0xHHHH` (whole word) | load into `csci`, then `stackvarset16` |
 
-The long path passes the magnitude in a pair and the sign separately. Constant stores and `&x` keep
-their existing sequences pending #318. The Python API (`bc.compile`, `Context`, `bc_ir.render` and
+The last two rows take precedence only for adjacent ops (#318). At offsets −127 through +127, one `E5`
+stores the constant directly, without loading `csci`. This covers assignments, arguments and the variadic
+count. Any intervening op, even a `LABEL`, keeps the separate templates. From magnitude 128 the long
+path passes the magnitude in a pair and the sign separately.
+
+B has no address operator `&x`. The `&` operator is binary bitwise AND. The frame address instruction
+`E4` is assembly only ([#341](https://github.com/bcichonski/bc16/issues/341)).
+
+The Python API (`bc.compile`, `Context`, `bc_ir.render` and
 `object_entry_text`) retains the default `cpu='bc8183'` for tests of the frozen reference templates,
 including C21 short entries. No build uses that default.
 
@@ -507,7 +517,6 @@ It is authoritative. The callee restores its mirror `xsxi` before returning to B
   kernel head and then its mirror.
 - On return from slot `0x37`, the frameless `F_bdio_call` in `bdosha.basm` saves the result
   on the CPU stack, reads its own program's head with `peek16`, sets `xsxi` and restores `csci`.
-  The stub needs no `mov pp, xsxi`, which BASM does not assemble.
 
 ## Token stream: `bc --tok`
 
@@ -640,9 +649,9 @@ cd src && python3 bc/bc_ir.py --expand bdos/helloworld.ir    # -> bdos/helloworl
   are the errors of `--obj`, plus the values that do not fit the format: a name longer than 255
   bytes, a raw `asm` with more than 255 items, and a call of an undeclared function. The `--obj` errors include a string
   longer than 254 bytes (D17): a source cannot produce a longer one, although the `.IR` format can carry one (`bc_ir.encode`).
-- **One op, one template.** Every piece of code the compiler writes is one op of the table below, and the `.basm` text of the
-  op is its template. The `.IR` is the list of the ops that were emitted, so it is right by construction. Comment lines
-  (`;FUNCTION x`, `;depth n: …`) are not ops. The host's `.basm` is byte-identical to the one written before the op layer.
+- **Ops and templates.** The table shows individual templates. `Context.op` records both ops even when
+  `bc_ir.constant_store` combines them into [one instruction](#bc8186-code-generation-301). The same rule
+  applies in `bc_ir.expand` and BCC3. Comments are outside the op stream.
 
 **Format.** The file starts with `49 01` (`'I'`, version 1) and ends with `00` (`END`). Payloads of two bytes are
 big-endian. Variable offsets are signed 16-bit (two's complement): `LDVW -2` is `25 ff fe`. A name has a one-byte length, a
@@ -688,9 +697,9 @@ string a two-byte length, so a string may exceed 255 bytes.
 
 - **No jump on a value.** The condition of an `if` or `while` is `TEST` (or a comparison op) and then `JZ` / `JNZ` / `JC` /
   `JNC`; there is no op that tests and jumps.
-- **The compiler chooses the template** (zero forms, constant into `dsdi`, checked divide, comparison shape). Only what the payload
-  decides is left to the reader of the IR: the form of a variable access (short frame move or long runtime call) and of
-  `ENTER` / `LEAVE` (short below 127, long otherwise).
+- **The compiler chooses the template** (zero forms, constant into `dsdi`, checked divide, comparison shape). The IR reader
+  checks for adjacent constant stores, chooses a short frame move or long runtime call by offset, and selects
+  the form of `ENTER` / `LEAVE` (short below 127, long otherwise).
 - **Symbols.** `SYM` is written for every declared function in declaration order, so a prototype without a body is a symbol too
   (an `.extern` in the object). It is not the order of first use of doc 07's sketch. `SYMA` is written at the first use of a label
   in a raw `asm`, numbered on after the `SYM`s. `CALL`, `FUNC` and `ASMB` items refer to symbols by number. Runtime helpers

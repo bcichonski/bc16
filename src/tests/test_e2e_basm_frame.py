@@ -2,9 +2,10 @@
 
 basm.bdd is drive A and a copy of utils.bdd the work disc B. The .BAI is read back from the disc image (decode_bai of
 test_e2e_basm_parse). A promoted form is a STMT with its FORMS index as kind and its operands in FORMS order; the
-short frame operand is one VALUE, the encoded offset byte (sign 0x80 | magnitude, -0x00 is 0x00). `mov pp, :label`
+frame operand is one VALUE: the encoded offset byte (sign 0x80 | magnitude, -0x00 is 0x00) or word (sign 0x8000), or the
+number of the offset register or pair. `mov pp, :label`
 is the `.mv` statement (kind 0x82, the pair and a REF), `mov pp, 0xHHHH` the same kind with a VALUE. A #define'd
-offset is the literal by the time BASM parses the line (D-10). The base error and the unpromoted forms leave no .BAI.
+offset is the literal by the time BASM parses the line (D-10). The base error and the malformed forms leave no .BAI.
 """
 import os
 import shutil
@@ -64,6 +65,29 @@ GOOD = (
     ("mov xsxi, 0x00ff", D_MV, [pair("xsxi"), 0x00ff]),
 )
 DEFINE = "#define OFF 0x2a"
+# the forms of #318: long, register and pair offsets, the frame address, the constant stores and `mov pp, xsxi`
+GOOD_318 = (
+    ("mov #[xsxi+0x0005], a", FORM_ID["mov.frame_store8.long"], [0x0005, reg("a")]),
+    ("mov a, #[xsxi+dsdi]", FORM_ID["mov.frame_load8.pair"], [reg("a"), pair("dsdi")]),
+    ("mov csci, xsxi", FORM_ID["mov.xsxi_get"], [pair("csci"), pair("xsxi")]),
+    ("mov sssi, xsxi", FORM_ID["mov.xsxi_get"], [pair("sssi"), pair("xsxi")]),
+    ("mov ei, #[xsxi-0x7fff]", FORM_ID["mov.frame_load8.long"], [reg("ei"), 0xffff]),
+    ("mov esei, #[xsxi-0x0000]", FORM_ID["mov.frame_load16.long"], [pair("esei"), 0x0000]),
+    ("mov csci, #[xsxi+es]", FORM_ID["mov.frame_load16.reg"], [pair("csci"), reg("es")]),
+    ("mov #[xsxi+a], ds", FORM_ID["mov.frame_store8.reg"], [reg("a"), reg("ds")]),
+    ("mov #[xsxi+dsdi], esei", FORM_ID["mov.frame_store16.pair"], [pair("dsdi"), pair("esei")]),
+    ("mov dsdi, [xsxi-0x04]", FORM_ID["mov.frame_addr.short"], [pair("dsdi"), 0x84]),
+    ("mov csci, [xsxi+0x0100]", FORM_ID["mov.frame_addr.long"], [pair("csci"), 0x0100]),
+    ("mov esei, [xsxi+ci]", FORM_ID["mov.frame_addr.reg"], [pair("esei"), reg("ci")]),
+    ("mov csci, [xsxi+esei]", FORM_ID["mov.frame_addr.pair"], [pair("csci"), pair("esei")]),
+    ("mov #[xsxi+0x05], 0x12", FORM_ID["mov.frame_const8.short"], [0x05, 0x12]),
+    ("mov #[xsxi+0x05], 0x0005", FORM_ID["mov.frame_const16.short"], [0x05, 0x0005]),
+    ("mov #[xsxi-0x0001], 0xff", FORM_ID["mov.frame_const8.long"], [0x8001, 0xff]),
+    ("mov #[xsxi+dsdi], 0xffdd", FORM_ID["mov.frame_const16.pair"], [pair("dsdi"), 0xffdd]),
+    ("mov #[xsxi+ei], 0x0000", FORM_ID["mov.frame_const16.reg"], [reg("ei"), 0x0000]),
+    # a defined name works by the digits of its text
+    ("mov #[xsxi+OFF], OFF", FORM_ID["mov.frame_const8.short"], [0x2a, 0x2a]),
+)
 
 BASE_ERROR = "only xsxi is a base: "
 BAD_OPERAND = "bad operand: "
@@ -73,12 +97,9 @@ ERRORS = (
     ("mov #dsdi, esei", BASE_ERROR),
     ("mov a, #[dsdi+0x02]", BASE_ERROR),
     ("mov #[csci-0x01], dsdi", BASE_ERROR),
-    ("mov #[xsxi+0x0005], a", BAD_OPERAND),
     ("mov a, #[xsxi+0x80]", BAD_OPERAND),
     ("mov a, #[xsxi+5]", BAD_OPERAND),
-    ("mov a, #[xsxi+dsdi]", BAD_OPERAND),
     ("mov f, #[xsxi+0x01]", BAD_OPERAND),
-    ("mov csci, xsxi", BAD_OPERAND),
     ("mov a, ei", BAD_OPERAND),
     ("mov csci, #esei", BASE_ERROR),
     ("mov #xsxi, dsdi", BASE_ERROR),
@@ -91,6 +112,53 @@ ERRORS = (
     ("mov csci, 1x1234", BAD_OPERAND),
     ("mov csci, 0y12", BAD_OPERAND),
     ("mov esei, 9x0012", BAD_OPERAND),
+)
+# the error classes of #318 (its §2.4.1), for memory and address operands
+ERRORS_318 = (
+    ("mov csci, [dsdi+0x02]", BASE_ERROR),
+    ("mov csci, [sssi-0x0002]", BASE_ERROR),
+    ("mov csci, [esei+a]", BASE_ERROR),
+    ("mov a, #[csci+dsdi]", BASE_ERROR),
+    ("mov #[dsdi+0x02], 0x12", BASE_ERROR),
+    ("mov #[a+0x02], 0x1234", BASE_ERROR),
+    # over the limit
+    ("mov a, #[xsxi+0x8000]", BAD_OPERAND),
+    ("mov #[xsxi-0xffff], 0x12", BAD_OPERAND),
+    ("mov csci, [xsxi-0x80]", BAD_OPERAND),
+    ("mov csci, [xsxi+0x8000]", BAD_OPERAND),
+    ("mov #[xsxi+0x05], 0x12345", BAD_OPERAND),
+    # a wrong digit count, or no hex number
+    ("mov a, #[xsxi+0x5]", BAD_OPERAND),
+    ("mov a, #[xsxi+0x005]", BAD_OPERAND),
+    ("mov csci, [xsxi+0x00005]", BAD_OPERAND),
+    ("mov csci, [xsxi+12]", BAD_OPERAND),
+    ("mov csci, [xsxi+'c']", BAD_OPERAND),
+    ("mov #[xsxi+0x05], 0x5", BAD_OPERAND),
+    ("mov #[xsxi+0x05], 0x012", BAD_OPERAND),
+    ("mov #[xsxi+0x05], 12", BAD_OPERAND),
+    ("mov #[xsxi+0x05], 1234", BAD_OPERAND),
+    ("mov #[xsxi+0x05], 'c'", BAD_OPERAND),
+    ("mov #[xsxi+0x05], :x", BAD_OPERAND),
+    ("mov #[xsxi+0x05], name", BAD_OPERAND),
+    # a minus before a register or pair
+    ("mov a, #[xsxi-ci]", BAD_OPERAND),
+    ("mov csci, [xsxi-dsdi]", BAD_OPERAND),
+    # a register, pair or name that is no frame offset
+    ("mov a, #[xsxi+f]", BAD_OPERAND),
+    ("mov a, #[xsxi+af]", BAD_OPERAND),
+    ("mov csci, [xsxi+sssi]", BAD_OPERAND),
+    ("mov csci, [xsxi+xsxi]", BAD_OPERAND),
+    ("mov csci, [xsxi+si]", BAD_OPERAND),
+    ("mov csci, [xsxi+name]", BAD_OPERAND),
+    # an address into a byte register, sssi or xsxi; an address as a destination
+    ("mov a, [xsxi+0x05]", BAD_OPERAND),
+    ("mov sssi, [xsxi+0x05]", BAD_OPERAND),
+    ("mov xsxi, [xsxi+0x05]", BAD_OPERAND),
+    ("mov [xsxi+0x05], csci", BAD_OPERAND),
+    ("mov csci, [xsxi]", BAD_OPERAND),
+    ("mov csci, [xsxi+0x05", BAD_OPERAND),
+    ("mov af, xsxi", BAD_OPERAND),
+    ("mov xsxi, xsxi", BAD_OPERAND),
 )
 # the removed `.mv` pseudo-mnemonic (#300 T8): (source line, the whole error text after "NAME.BAS:2: ")
 GONE = ((".mv csci, :x", "error: unknown mnemonic: .mv"),)
@@ -129,14 +197,30 @@ class BasmFrameTests(unittest.TestCase):
         self.assertNotIn(b"error", out)
         self.assertEqual(expected, decode_bai(found["FRAME.BAI"]))
 
+    def test_all_offset_kinds_addresses_and_constants_give_their_statements(self):
+        lines = [DEFINE] + [line for line, _, _ in GOOD_318]
+        expected = [("FILE", "FORMS   BAS")]
+        expected += [(number + 2, "", kind, operands) for number, (_, kind, operands) in enumerate(GOOD_318)]
+        expected += [("END",)]
+
+        out, found = self.session([("FORMS.BAS", ("\n".join(lines) + "\n").encode())], ["basm b:forms"])
+        self.assertNotIn(b"error", out)
+        self.assertEqual(expected, decode_bai(found["FORMS.BAI"]))
+
+    def test_wrong_frame_operands_leave_no_bai(self):
+        self.assert_errors(ERRORS_318)
+
     def test_base_error_and_unpromoted_forms_leave_no_bai(self):
+        self.assert_errors(ERRORS, GONE)
+
+    def assert_errors(self, errors, gone=()):
         files, commands, markers = [], [], []
-        for number, (line, error) in enumerate(ERRORS):
+        for number, (line, error) in enumerate(errors):
             name = "F%d" % number
             files.append((name + ".BAS", ("nop\n" + line + "\n").encode()))
             commands.append("basm b:" + name.lower())
             markers.append(("%s.BAS:2: error: %s%s" % (name, error, line)).encode())
-        for line, text in GONE:
+        for line, text in gone:
             name = "F%d" % len(files)
             files.append((name + ".BAS", ("nop\n" + line + "\n").encode()))
             commands.append("basm b:" + name.lower())

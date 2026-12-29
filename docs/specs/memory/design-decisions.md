@@ -321,9 +321,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ### G21. The bc8186 frame instructions from experiment A to the shipped runtime (#215, #301)
 - **Purpose:** measure whether a CPU with a frame pointer and frame-relative `mov` pays, before BASM, BCC3 or any
-  shipped program uses it (roadmap step 1.2). **M5, decided (owner, 2026-12-22, PR #314):** the promoted frame forms are the
-  short-offset frame load and store (`E3`) and `mov xsxi, pp` (`E6`), the ones the templates use; BASM and BCC3
-  (#300, #301) take those. The other frame forms stay in the ISA and the CPU as built, not promoted, until measured.
+  shipped program uses it (roadmap step 1.2). **M5 (owner, 2026-12-22, PR #314)** selected short-offset
+  frame loads and stores (`E3`) and `mov xsxi, pp` (`E6`) for #300 and #301. G25 extends BASM to all
+  frame forms and both compilers to short constant stores.
 - **Rationale:** the bc8183 runtime took about 30 guest instructions per variable access. Experiment A measured
   the new forms in isolation from the normal build. Its results remain in `docs/analysis/01-machine.md`.
 - **Usage:**
@@ -334,20 +334,20 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     `#[xsxi+o]`), `E4` (`mov pp, [xsxi+o]`, the address), `E5` (constant store, byte or word) and `E6` (`mov xsxi, pp` /
     `mov pp, xsxi`). `xsxi` is the only base. The offset is a short constant (-127..+127), a long constant (16-bit
     sign-magnitude), an 8-bit register (zero-extended) or a pair (modulo 64 K). A byte load into `a` sets `Z`/`N`;
-    nothing else changes a flag. Frame constants are literal hex only (D-18);
+    nothing else changes a flag. Frame constants are literal hex on the host (D-18). BASM expands defines first (C32).
   - **the bc8183 stops cleanly** on a bc8186 register pair (numbers `6`, `7`) or form, with a message, exit 0 and
     `bc64.dmp`. The alias numbers `2` and `3` in a pair field stop it too, as they select `esei`/`xsxi` on a bc8186;
     the one exception is a `jmp t, r` that is not taken, which falls through (a bc8183 program may hold any nibble
     there);
   - **shipped ABI v2 (#301):** `xsxi` mirrors each program's head (G16). The shared runtime and bdos modules
     replace the prototype's separate `RT8186` and bdio variant. The program wrapper reloads the mirror after a
-    metacall, so the kernel needs no unpromoted read of `xsxi`.
+    metacall, so the kernel need not save the caller's `xsxi` with `mov pp, xsxi`.
   - **one compiler target (G23):** both compilers emit bc8186 code. The proposed CPU record and mixed-link
     check were dropped. BOF v1 is unchanged.
   - **the register-register 16-bit form** `5F k8 pq` stays bc8183's on both CPUs (D-9).
-  - **BASM (#300):** BASM takes the promoted frame forms (M5) and block forms (G24) from the generated table of C32. `mov pp, :label` and `mov pp, 0xHHHH` (A18) are its `.BAI` kind 0x82.
+  - **BASM (#300, G25):** BASM takes all frame forms and block forms (G24) from the generated table of C32. `mov pp, :label` and `mov pp, 0xHHHH` (A18) are its `.BAI` kind 0x82.
 - **Trade-offs:** ABI v2 keeps BCC2 and the IR unchanged. The aggregate results do not isolate the cost of frame
-  moves or establish the benefit of unpromoted forms.
+  moves or establish the benefit of other forms in compiler output.
 
 ### G22. One impacted test run per delivery; module-level selection; test slots; timing capture (#319)
 - **Purpose:** the suite had grown slow and was run again at every wave and rework step; a delivery now runs the tests once and runs only what a change can reach.
@@ -377,12 +377,12 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 ### G23. One bc8186 target for host B and BCC3 (#301)
 - **Purpose.** Ship the M5 subset under ABI v2 with byte-identical objects from the host and the machine.
 - **Templates (D-1, D-2).** `LDVB`, `LDVW`, `STVB` and `STVW` use short `E3` for −127 through +127
-  (`LDVB` also clears `cs`). Larger magnitudes use the old long runtime calls. **Scope deviation** (owner,
-  2026-12-26) moves the constant-store (`E5`) and `&x` (`E4`) templates to #318. Their sequences stay unchanged.
-  Pair offsets, long frame offsets and `mov pp, xsxi` still need measurements.
+  (`LDVB` also clears `cs`). Larger magnitudes use the old long runtime calls. G25 adds the short `E5` template.
+  B has no `&x` expression to compile to `E4` (#341). Compiler use of register, pair and long offsets
+  and `mov pp, xsxi` still needs measurements.
 - **Runtime (D-3, D-4, D-8).** The existing head helpers set `xsxi` with `E6`. This avoids a second runtime
-  module, extra LINK records and separate frame-move templates. BASM cannot assemble a read of `xsxi`, so
-  `F_bdio_call` reloads the caller's head (G16). ABI v3 and dedicated `enter`/`leave` instructions await measurements.
+  module, extra LINK records and separate frame-move templates. The wrapper `F_bdio_call` reloads the caller's
+  head (G16). ABI v3 and dedicated `enter`/`leave` instructions await measurements.
 - **Targets (D-5, D-6, D-7).** G20 sets the machine and assembler defaults. The `bc.py` CLI (flat and object),
   `bc_ir.expand` and BCC3 always target bc8186. There is no compiler `--cpu`. Only the host Python API
   (`compile`, `Context`, `render`, `object_entry_text`) retains the bc8183 default as a frozen test reference.
@@ -412,6 +412,34 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   direction overwrites unread input. `mfill` uses `fil` and `mzero` calls `mfill`. All three return an
   unspecified word. The runtime wrappers `mem_cpy` and `mfill` still reach the bc8183 ROM loops. bdos uses
   `std` today. Its own copies of the bcOS routines belong to #306.
+
+### G25. All bc8186 frame forms in BASM and short constant stores in B (#318)
+
+- **Assembler coverage (D-1, D-3).** Promotion means BASM accepts a form. The explicit
+  `PROMOTED_FORM_KEYS` list covers every bc8186 form in `FORMS`, including all four offsets
+  for `E3`, `E4` and `E5` and both directions of `E6`. The complete set fits both passes and
+  gives the same frame forms as the host without another subset to maintain. C32's generated
+  entries are 8 and 14 characters respectively, split at entry boundaries to fit D17.
+  Compiler output uses short `E3`, short `E5` and `mov xsxi, pp`. M5 still calls for measurements
+  before using long, register or pair offsets or `mov pp, xsxi` in generated code.
+- **Address operator (D-2, scope deviation).** `E4` is assembly only. B has binary AND but no
+  unary `&x`, IR op or existing sequence to replace. [#341](https://github.com/bcichonski/bc16/issues/341)
+  covers the language and IR work and compilation to `E4`.
+- **Expansion (D-4).** An adjacent `LDC` and `STVB` or `STVW` at −127 through +127 become one
+  `E5` storing the low byte or full word. This covers assignments, arguments and variadic counts.
+  A label or any other intervening op prevents combining. Larger offsets keep the load and long
+  runtime store. Both host paths share `bc_ir.constant_store` and BCC3 checks on both reads.
+  Both ops remain in IR v1, so BCC2, the bc8183 reference templates, BOF v1 and ABI v2 stay
+  unchanged. Arguments travel through frame slots. `csci` is unspecified after assignment and
+  on falling off the end of a function without `return`.
+- **Goldens (D-7).** Only load dots in `shared_modules_{ac1,rdr,preobj}_run` changed with image
+  size. Regeneration and the whole-module run were confined to `test_e2e_shared_modules`.
+- **Measurements (2026-12-29).** Against master `df5847e`, total program bytes fell from 308,241
+  to 299,161 (−2.95 %). Before, with forms alone and with the new compiler, BASM.PRG measured
+  26,274 → 27,017 → 26,186 bytes and BASM2.PRG 22,578 → 23,086 → 22,257, leaving 6,454 and
+  10,383 bytes of [room](../../06-bcc64.md#linked-images-and-room-318). On bc64+, the `texted.b`
+  compile fell from 84,103,765 to 82,824,659 guest instructions (−1.52 %) and the `BDOS.SYS` link
+  from 8,193,783 to 8,034,212 (−1.95 %). See the [comparison with #301](../../01-emulator.md#performance).
 
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
@@ -1639,12 +1667,11 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   the `dsdi` loads, short variable access (C21, #214), the compare-with-zero forms (C22, #213) and the checked divide (C23, #136);
   it also had 16 binary codes for 17 operators (C25) and `SYM` at the first use of a function.
 - **Decision:**
-  - **Op layer (D1):** every piece of code text the compiler writes is one op (`Context.op`, table and templates in
-    `src/bc/bc_ir.py`); the op's template is the exact text written before, so every `.basm` is byte-identical. Comment lines
+  - **Op layer (D1):** `Context.op` records every op even when two share a template (G25). Comment lines
     (`;FUNCTION`, `;depth`, `;//`) are not ops and stay plain emits. `Context.strict_ops` makes code text outside an op an error.
   - **Op set (D2):** re-derived from the templates of the live compiler: 17 `BIN` codes (`40`–`50`, the `.TOK` order), the zero
     forms and the checked divide as separate ops (`GEZ` `NEZ` `GTZ`, `DIVC` `MODC`), `TEST` `CMP` `CMPR` `CMPK`, and the jumps
-    `JZ` `JNZ` `JC` `JNC` `JMP`. One op is one template; only what the payload decides (the form of a variable access, of
+    `JZ` `JNZ` `JC` `JNC` `JMP`. Except for G25, one op is one template and only what the payload decides (the form of a variable access, of
     `ENTER` / `LEAVE`) is left to the reader.
   - **Symbols (D3):** one `SYM` per declared function in declaration order, as `object_basm()` lists them (a prototype without a
     body is an `.extern`). This deviates from doc 07's "when a function is first called or defined". `SYMA` is a raw-`asm` label at
@@ -1656,9 +1683,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     `--ir`, expands the `.ir`, assembles it under the same module name and compares the `.o` bytes.
   - The header is `49 01`, payloads of two bytes are big-endian, variable offsets are signed 16-bit.
 - **Usage:** `docs/03-compiler.md`, "Stack-machine IR: `bc --ir`", is the reference for the codes and the rules.
-- **Consequences:** BCC2 and BCC3 (#107, #108) follow the table, the symbol order and the label numbering exactly. A new
-  template in the compiler is a new op in `bc_ir.py`, and the strict switch finds code written outside the layer. The code size of
-  every program is unchanged (a byte-identical `.basm`), so the code-size log is not recorded.
+- **Consequences:** BCC2 and BCC3 (#107, #108) follow the table, the symbol order and the label numbering exactly.
+  The strict switch finds code written outside the layer. Introducing the op layer left every program
+  byte-identical. G25 changes expansion while preserving the recorded ops.
 
 ### C28. BCC2 (pass 2) on the BC64: `bcc2 [d:]name` writes the byte-identical `.IR` (#107)
 - **Purpose:** the second of the three compiler programs (C20) runs on the BC64, reads `NAME.TOK` (C25, written by BCC, C26) and
@@ -1791,24 +1818,24 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Purpose:** BASM (pass 1 and pass 2) must assemble the promoted frame forms (M5, G21) and block forms
   (#302, G24) used by compiled B and library modules with the same bytes as `bc81asmc --obj --cpu bc8186`.
 - **Decision (D-1, D-3, D-5, D-6, D-7, D-10 of #300):**
-  - **D-1 (flagged deviation):** the promoted frame forms are the M5 set only: `E3` short-offset load and store (byte and word)
-    and `mov xsxi, pp`. The issue body was filed before M5 and named more; the rest (`E3` pair offset, the constant
-    stores `E5`, the address form `E4`, and `mov pp, xsxi`) are not promoted. The PR states this deviation; the owner had them filed as #318 (roadmap step 1.9).
+  - **D-1 (superseded by G25).** #300 initially covered short `E3` and `mov xsxi, pp`. BASM now takes all
+    30 frame forms, including `E4`, `E5` and `mov pp, xsxi`.
   - **D-3 (follow-up):** only promoted forms go into a generated table. The 67 bc8183 forms of BASM stay
     hand-written; moving them is a follow-up, to be decided on the measurements recorded in `docs/06-bcc64.md`.
   - **Generated tables (C32, G12):** `src/bcc64/basmtab.b` (pass 1) and `basm2tab.b` (pass 2) are written by
     `src/basmtab.py` from `bc818x_isa.py` (`PROMOTED_FORM_KEYS`), with `--check` as the currency test. They are B parts
     (C31, no `.h`, D-4), committed, so the source disc has them.
-  - **D-5:** the frame offset reaches the `.BAI` as its encoded sign-magnitude byte; pass 1 checks width, range and sign,
-    pass 2 is a pure layout interpreter. `mov pp, :label` keeps the `.mv` statement (kind 0x82, REF); `mov pp, 0xHHHH` is
+  - **D-5:** a frame offset is one `.BAI` VALUE (sign-magnitude byte or word, register number or packed pair).
+    Pass 1 checks width, range and sign. Pass 2 interprets the layout. `mov pp, :label` keeps the `.mv` statement (kind 0x82, REF); `mov pp, 0xHHHH` is
     the same kind with a VALUE operand, one 4-byte unit. The `.BAI` format gains no kind; BOF stays v1.
-  - **D-6:** BASM takes the bc8186 names only in the promoted forms and `mov pp`, which takes `csci dsdi sssi af esei xsxi`.
-  - **D-7 (error texts):** `only xsxi is a base: <line>` for a non-`xsxi` base; every other unpromoted or out-of-range
-    form is `bad operand: <line>`; `.mv` is `unknown mnemonic: .mv` in BASM.
-  - **D-10 (defines):** PRE is unchanged and expands `#define`s before BASM parses. BASM agrees byte for byte with
-    `bc81asmc --obj --cpu bc8186` for the promoted forms and for `mov pp` over `csci dsdi sssi af esei xsxi`, and it rejects the unpromoted frame forms (D-1, D-6). BASM may accept more: a `#define`d frame
-    offset is its literal (a test pins it), and a `#define` whose name is a bc8186 register name is accepted, because PRE
-    expands it first.
+  - **D-6 (G25).** The new register names are confined to frame and block forms and the `mov pp` loads
+    of a label or constant. Those loads take `csci dsdi sssi af esei xsxi`.
+  - **D-7 (G25).** A wrong base in either frame family or a bare `#pair` with a frame data pair gives
+    `only xsxi is a base: <line>`. Other invalid frame operands give `bad operand: <line>`. BASM leaves
+    no `.BAI`. The old `.mv` gives `unknown mnemonic: .mv`.
+  - **D-10 (G25).** BASM matches `bc81asmc --obj --cpu bc8186` on all shared forms. PRE expands
+    `#define` names first, so BASM also accepts defined frame offsets and stored constants by their
+    expanded digits, and defines named after bc8186 registers.
 - **Rationale:** a generated table keeps BASM's frame and block entries in step with `bc818x_isa.py` (G14) without a second
   hand copy. The compiler uses the frame forms and `stda.basm` uses both families. A
   statement with an unknown form id is an explicit pass 2 error, not 0 bytes.

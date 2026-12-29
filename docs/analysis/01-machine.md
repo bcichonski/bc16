@@ -126,7 +126,7 @@ and keeps the third for a later pair:
 | # | Instruction | Encoding (sketch) | Replaces | Payoff |
 |---|---|---|---|---|
 | 1 | new pairs **`ES:EI`** (`esei`, general purpose) and **`XS:XI`** (`xsxi`, frame pointer); see [Register numbers](#register-numbers-owner-2026-12-14) | register numbers `6`/`2` and `7`/`3`; the existing 16-bit ALU forms | — | the frame pointer for 2–3; a third general pair for library code and register variables |
-| 2 | **frame instructions**: `mov` (byte or word, from the operands) between a register, a pair or a constant and `#[xsxi+o]` (the offset a constant, a register or a pair; `#` marks memory, as in `mov`), the frame address `mov pp, [xsxi+o]`, and `mov xsxi, pp` / `mov pp, xsxi`; see [Frame instructions](#frame-instructions) and [Moving `xsxi`](#moving-xsxi) | `E3`–`E6` (2–5 bytes) | the 3-byte call of a C21 short entry or the 5-byte `mov a, off` + `cal :stackvar8*`, about 30 executed instructions per access | **the big one.** Variable access becomes one instruction. Size: 0–2 bytes saved per access; speed: an estimated 2–4× on compiled code (see [Measure first](#measure-first)) |
+| 2 | **frame instructions**: `mov` (byte or word, from the operands) between a register, a pair or a constant and `#[xsxi+o]` (the offset a constant, a register or a pair; `#` marks memory, as in `mov`), the frame address `mov pp, [xsxi+o]`, and `mov xsxi, pp` / `mov pp, xsxi`; see [Frame instructions](#frame-instructions) and [Moving `xsxi`](#moving-xsxi) | `E3`–`E6` (2–6 bytes) | the 3-byte call of a C21 short entry or the 5-byte `mov a, off` + `cal :stackvar8*`, about 30 executed instructions per access | **the big one.** Variable access becomes one instruction. Size: 0–2 bytes saved per access; speed: an estimated 2–4× on compiled code (see [Measure first](#measure-first)) |
 | 3 | **`ent n` / `lev n`** (enter / leave; later, only if the prototype shows prologues matter) | `EC` / `ED` + `n` | the prologue and epilogue moves of ABI v2 (`mov a, n` + `cal :stackheadrll8`) | after #211 the frame moves once per function, so this is mostly speed. `ENTER`/`LEAVE` in the IR also wrap nested argument lists, and the stack-head cell is per program (see the ABI note below), so this is **not** in the first step |
 | 4 | ~~**16-bit load/store through a pair**~~ (`#dsdi` as the base): **dropped** (owner, 2026-12-14): a new instruction never uses a general-purpose pair as its base, only `xsxi` | — | `peek16` / `poke16` stay | — |
 | 5 | **non-destructive compare**: `cmp csci, dsdi` and `cmp csci, imm16` setting `Z C N O` like `sub` | `5F C_` group, kept free | `eq16`/`gt16` helpers or `psh`/`sub`/`pop` sequences | **not in bc64+** (2026-12-15): since C22 conditions are one `sub` and one `jrx` and the compiler reloads its operands, so compiled code gains little |
@@ -162,7 +162,7 @@ and keeps the third for a later pair:
 | `mov pp, #[xsxi+o]` | load a word into the pair `pp`, big-endian (G6): the byte at the address into the segment register, the next into the index register |
 | `mov #[xsxi+o], pp` | store the pair `pp`, big-endian |
 | `mov #[xsxi+o], 0xHHHH` | store a word constant (`x <- 5;` without a register) |
-| `mov pp, [xsxi+o]` | no `#`, so no memory access: `pp = xsxi + o`, the address of a local (`&x`, a local buffer passed to a call) |
+| `mov pp, [xsxi+o]` | no `#`, so no memory access: `pp = xsxi + o`, the address of a local (assembly only, B has no `&x`, #341) |
 
 Examples: `mov csci, #[xsxi-0x02]` reads a B word variable; `mov #[xsxi+ci], a` writes into a local byte array;
 `mov #[xsxi+dsdi], 0xffdd` stores a constant word at a computed offset.
@@ -172,7 +172,7 @@ Examples: `mov csci, #[xsxi-0x02]` reads a B word variable; `mov #[xsxi+ci], a` 
 | Kind | Written | Value | Use |
 |---|---|---|---|
 | short constant | `#[xsxi-0x02]`, `#[xsxi+0x05]` | 8-bit sign-magnitude, −127…+127 (G5) | almost every B variable: BCC2's offsets from the stack head |
-| long constant | `#[xsxi+0x0140]` | 16-bit sign-magnitude (G5, like `jrx`) | large frames: no fallback to the runtime call beyond ±127 |
+| long constant | `#[xsxi+0x0140]` | 16-bit sign-magnitude (G5, like `jrx`) | large frames in assembly (both compilers still call the runtime beyond ±127) |
 | register | `#[xsxi+ci]` | an 8-bit register, **zero-extended** (0…255) | an index into a local byte array or buffer |
 | pair | `#[xsxi+dsdi]` | a 16-bit pair, added **modulo 64 K** | a computed offset (array base + index); a negative offset is the pair's two's complement |
 
@@ -252,10 +252,10 @@ example).
 |---|---|---|
 | `E0` | `brk` (#8) | kept free: not planned (owner, 2026-12-15) |
 | `E1`, `E2` | `jrx` | bc8183 |
-| `E3` | `mov` (byte or word) between a register and `#[xsxi+o]` (#2) | implemented in experiment A (#215), host only |
-| `E4` | `mov pp, [xsxi+o]`, the frame address (#2) | implemented in experiment A (#215), host only |
-| `E5` | `mov` of a byte or word constant into `#[xsxi+o]` (#2) | implemented in experiment A (#215), host only |
-| `E6` | `mov xsxi, pp` / `mov pp, xsxi` | implemented in experiment A (#215), host only |
+| `E3` | `mov` (byte or word) between a register and `#[xsxi+o]` (#2) | both assemblers, short offsets in compiled B |
+| `E4` | `mov pp, [xsxi+o]`, the frame address (#2) | both assemblers, assembly only (#341) |
+| `E5` | `mov` of a byte or word constant into `#[xsxi+o]` (#2) | both assemblers, short offsets in compiled B (#318) |
+| `E6` | `mov xsxi, pp` / `mov pp, xsxi` | both assemblers, compiled B sets `xsxi` |
 | `E7` | signed branches (#6) | **reserved** for signed support (owner, 2026-12-15) |
 | `E8` | `cpl esei` | implemented on bc8186 (#302) |
 | `E9` | `cpr esei` | implemented on bc8186 (#302) |
@@ -301,8 +301,8 @@ Experiment A tried a mirror of the current stack head in `xsxi`. #301 ships that
 The entry and the runtime head moves set `xsxi`, so BCC2's existing offsets work for a single
 `mov csci, #[xsxi-0x02]` or another short access. Beyond ±127 the compiler retains a long runtime call.
 The kernel loads its own mirror before dispatch, on program return and after fatal recovery.
-The caller's wrapper reloads its program's mirror while preserving `csci`. This avoids the prototype's
-read of `xsxi`, which BASM does not support. See [the ABI steps](../03-compiler.md#bc8186-code-generation-301).
+The caller's wrapper reloads its program's mirror while preserving `csci`. This wrapper predates BASM support for
+`mov pp, xsxi` (#318). See [the ABI steps](../03-compiler.md#bc8186-code-generation-301).
 
 Only if the measurements after the prototype show that the prologues, epilogues and argument stores still matter does an
 **ABI v3** follow (a frame base distinct from the stack head, `enter`/`leave`, separate IR ops for frame entry and for
@@ -326,7 +326,7 @@ Experiment A built the frame instructions as a **host-only prototype** under ABI
 `bc81asmc --cpu bc8186` and `bc --obj --cpu bc8186` with templates for the variable loads and stores (`LDVW`, `LDVB`,
 `STVW`, `STVB`); `xsxi` mirrors the stack head ([03-compiler.md](../03-compiler.md#bc8186-code-generation-301)).
 `BDOS.SYS`, the libraries and the toolchain programs were built as bc8186 code in a temp folder, and the same three
-workloads as the baseline ran on the normal bc64 discs and on the bc8186 discs. These results describe #215. Since #301 the normal build uses the promoted forms.
+workloads as the baseline ran on the normal bc64 discs and on the bc8186 discs. These results describe #215. The normal build uses short frame accesses (#301) and short constant stores (#318).
 See the [shipped measurements](../01-emulator.md#performance) for the comparison with #299.
 
 **Conditions.** Measured 2026-12-21 on commit `dda7729` plus the #215 changes (not yet committed), Python 3.14.4, with
@@ -396,8 +396,10 @@ the IR or the output of the compilers. Two limits of that claim:
   the prologues and epilogues. For ABI v3 (`ent`/`lev`) the only proxy is the 1,024 `fhrll8` sites; the cost of
   those moves was not measured separately. Whether ABI v3 pays has to be measured on the promoted forms first.
 
-The numbers do not decide the encodings of the unmeasured forms: they stay in the ISA and the CPU as built (with
-tests) and BASM and BCC3 (#300, #301) use the promoted subset.
+**After the experiment (#318, G25).** BASM now accepts every frame form. Host `bc` and BCC3
+also emit short `E5` stores. [Measurements on bc64+](../01-emulator.md#performance) cover this
+change separately from experiment A. Compiler use of long, register and pair offsets and of
+`mov pp, xsxi` still depends on M5 measurements.
 
 ## Memory: BC128
 

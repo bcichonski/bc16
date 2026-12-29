@@ -419,7 +419,10 @@ The assembler checks the same tags, see [02-assembler.md](02-assembler.md#usage)
 ### The bc8186 additions (#215)
 
 CPU version 1.6 (20261228). Since #301, compiled B programs including `BDOS.SYS` use the frame pointer
-and frame instructions from [experiment A](analysis/01-machine.md#frame-instructions). The ROM and boot loader stay bc8183 code.
+and frame instructions from [experiment A](analysis/01-machine.md#frame-instructions).
+BASM accepts all frame forms (#318). The compilers use short `E3` loads and stores, short `E5`
+constant stores and `mov xsxi, pp` (`E6`). B has no `&x`, so `E4` is assembly only (#341).
+The ROM and boot loader stay bc8183 code.
 
 - **Registers** (M13): `ei` = `2`, `xi` = `3`, `es` = `6`, `xs` = `7`. Pairs, encoded by the segment register's
   number: `esei` = `6` (general purpose) and `xsxi` = `7` (the frame pointer). Number `0` stays reserved, `A` and
@@ -884,14 +887,27 @@ Boot to `A>` copies no blocks, so its count stays unchanged. The last column iso
 | `texted.b` compile, total | 368,865,750 | 135,471,402 | 129,777,300 | -4.20 % |
 | `BDOS.SYS` link with BLINK | 42,028,346 | 12,102,977 | 8,106,787 | -33.02 % |
 
+**Frame forms and constant stores (#318).** Guest instructions on bc64+ (2026-12-29).
+The delta is against master `df5847e` to exclude #249, #302 and intervening kernel changes.
+See [linked sizes and room](06-bcc64.md#linked-images-and-room-318) for the same builds.
+
+| Workload | #301 record | master before #318 | #318 final | Δ instructions | Δ % |
+|---|---:|---:|---:|---:|---:|
+| Boot to `A>` | 24,349 | 22,519 | 22,099 | -420 | -1.87 % |
+| `texted.b` compile, BCC | 92,627,816 | 43,421,310 | 43,217,958 | -203,352 | -0.47 % |
+| `texted.b` compile, BCC2 | 19,808,311 | 19,149,277 | 18,802,588 | -346,689 | -1.81 % |
+| `texted.b` compile, BCC3 | 23,035,275 | 21,533,178 | 20,804,113 | -729,065 | -3.39 % |
+| `texted.b` compile, total | 135,471,402 | 84,103,765 | 82,824,659 | -1,279,106 | -1.52 % |
+| `BDOS.SYS` link with BLINK | 12,102,977 | 8,193,783 | 8,034,212 | -159,571 | -1.95 % |
+
 To reproduce #299 use its bc8183 build with `python3 scripts/measurements/baseline.py --machine bc64`.
-For #301 or #302 rebuild the corresponding tree with `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`, then run
+For #301, #302 or #318 rebuild the corresponding tree with `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`, then run
 `python3 scripts/measurements/baseline.py` from the repository root on the default `bc64+` profile.
 The method is in [07-toolchain-design.md](07-toolchain-design.md#appendix-measurements).
 
 **Code sizes against #299.** Each delta compares the same CSV id. `prg/` measures linked files and
 `bcc64/` measures flat builds. The #299 columns preserve the CSV snapshot and the separate linked
-figures from doc 06 available at the time. BASM is 409 bytes above the old CSV entry,
+figures from doc 06 available at the time. In #301 BASM was 409 bytes above the old CSV entry,
 but 437 bytes below the linked reference. Both predate the #300 encoder tables.
 For the effect of #301 alone see [linked sizes against master](06-bcc64.md#linked-images-and-room-301).
 

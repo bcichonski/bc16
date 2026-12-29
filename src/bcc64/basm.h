@@ -49,23 +49,31 @@
 // (basmtab.b, written by src/basmtab.py from bc818x_isa.py, do not edit):
 // entries of 8 characters, the mnemonic, the form id (its FORMS index) in
 // two hex digits and at most two shape codes, tried after any hand group.
+// A literal holds at most 254 characters, so basm_ptab(part) gives the table in
+// parts 0, 1, ... and an empty string after the last one.
 // The block forms cpl, cpr and fil follow .assert and have no hand group.
 //   k esei (the count pair of all three block forms)
 //   G a ci cs di ds ei es  K csci dsdi esei  F csci dsdi esei sssi  U xsxi
-//   I #[xsxi+0xHH] / #[xsxi-0xHH] (two hex digits, up to 0x7f)
+//   I 1 2 3 the memory #[xsxi+o], 4 5 6 7 the address [xsxi+o], by the kind of
+//   the offset o: short 0xHH (exactly two hex digits, up to 0x7f), long 0xHHHH
+//   (exactly four, up to 0x7fff), a register of G, a pair of K. A - is
+//   possible before 0xHH and 0xHHHH only.
+//   b w a constant to store in the frame, by its digits as written: 0xHH is a
+//   byte, 0xHHHH a word (no decimal number, no 'c')
 // Only these forms and mov pp (esei xsxi) take the bc8186 names ei es esei
-// xsxi. An I operand is
-// one VALUE, the encoded offset byte (0x80 for -, or the magnitude; -0x00
-// is 0x00). A #[base+o] whose base is not xsxi (class Z), and a #pair with a
-// frame data pair (mov csci, #dsdi), is the error "only xsxi is a base".
+// xsxi. A frame operand is one VALUE, its offset: the encoded byte (0x80 for
+// -, or the magnitude) or word (0x8000 for -), where -0 is 0, or the number of
+// the register or pair. A #[base+o] or [base+o] whose base is not xsxi (class
+// Z), and a #pair with a frame data pair (mov csci, #dsdi), is the error "only
+// xsxi is a base".
 // An operand slot (BASM_OPLEN bytes): class, identifier flag, value (word),
-// text (word), text length. The classes are
+// text (word), text length (of a hex number: its digits). The classes are
 // shape codes where they can (A register a, R another register, P csci/dsdi, C
 // sssi, Y af, T condition,
 // B number < 0x100, W a bigger number, L :label, O/H #register, M #pair, N
-// #number, U xsxi, I a frame operand), plus n another name, h hi(),
+// #number, U xsxi, I 1-7 a frame operand), plus n another name, h hi(),
 // l lo(), S string, X a bad # form, z #af/#esei/#xsxi, e ei/es, k esei,
-// Z a #[base+o] that is
+// Z a #[base+o] or [base+o] whose base is
 // not xsxi. A code fits its own class and the classes
 // in the list of basm_fits (W fits B, ...);
 // basm_fits turns a name that fits D into class D. The class gives the BAI_O_
@@ -126,14 +134,14 @@ byte basm_say(word Ppre, word Ptext, word Pword, word len)
 word basm_scan(word Plist, word Pword)
 word basm_find(word Plist, word Pword, word len)
 word basm_identend(word P)
-word basm_frame(word P)
+word basm_frame(word P, byte family)
 word basm_operand(word P)
 byte basm_operands(word P)
 byte basm_assert(word P)
 byte basm_fits(word Pcode, word Pop)
 byte basm_shapes(word Pcode, byte mn, byte nops)
 byte basm_nib(byte char)
-word basm_ptab()
+word basm_ptab(byte part)
 byte basm_match(word Pmn, byte mn, byte nops)
 byte basm_base(byte mn, byte nops)
 byte basm_strip(word P)

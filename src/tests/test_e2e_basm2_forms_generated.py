@@ -1,9 +1,9 @@
 """E2E: BASM2.PRG lays out the promoted bc8186 forms from the generated table (#300 T3, area bcc64).
 
 The inputs are hand-made .BAI files on the work disc B (they do not need pass 1): a STMT whose form id is in the
-generated table (mov.frame_load8.short, mov.frame_store16.short) or the constant move (kind BAI_D_MV with a VALUE second
-operand, one 4-byte unit) gets its bytes, and a STMT whose id is in no table (an unpromoted frame form, an id past
-FORMS) is the error "bad intermediate file: unknown form id" with no .O left and the .BAI kept.
+generated table (in its first or a later part) or the constant move (kind BAI_D_MV with a VALUE second
+operand, one 4-byte unit) gets its bytes, and a STMT whose id is in no table (the first id past FORMS, and one far
+past it) is the error "bad intermediate file: unknown form id" with no .O left and the .BAI kept.
 """
 import os
 import shutil
@@ -41,10 +41,14 @@ GOOD = (
     ("G1", form_id("mov.frame_load8.short"), (0x03, 0x85), b"\xe3\x30\x85"),
     ("G2", form_id("mov.frame_store16.short"), (0x05, 0x23), b"\xe3\x2c\x05"),
     ("G3", BAI_D_MV, (0x45, 0x1234), b"\x14\x12\x15\x34"),
+    ("G4", form_id("mov.frame_const16.long"), (0x8123, 0x4567), b"\xe5\x11\x81\x23\x45\x67"),
+    ("G5", form_id("mov.frame_addr.pair"), (0x95, 0x84), b"\xe4\x93\x80"),
+    ("G6", form_id("mov.xsxi_get"), (0x84, 0x73), b"\xe6\x18"),
+    ("G7", form_id("fil"), (0x62,), b"\xea\x60"),
 )
-# (name, kind): the id of an unpromoted form, and an id past FORMS
+# (name, kind): ids that are in no table
 BAD = (
-    ("B1", form_id("mov.frame_load8.long")),
+    ("B1", len(isa.FORMS)),
     ("B2", len(isa.FORMS) + 20),
 )
 

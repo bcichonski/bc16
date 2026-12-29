@@ -132,9 +132,9 @@ byte basm2_ref(byte kind, word Pname)
 
 #include basm2tab.b
 
-byte basm2_layout(word P, word Pname)
+byte basm2_layout(word P, word Pname, byte max)
 {
-    //the bytes of the layout at P (10 characters at most, see basm2.h)
+    //the bytes of the layout at P (max characters at most, see basm2.h)
     byte code;
     byte i;
     byte k;
@@ -146,7 +146,7 @@ byte basm2_layout(word P, word Pname)
     high <- 0;
     i <- 0;
     code <- peek8(P);
-    while((i < 10) && (code != ' '))
+    while((i < max) && (code != ' '))
     {
         if(code <= '9')
         {
@@ -216,15 +216,18 @@ byte basm2_layout(word P, word Pname)
 byte basm2_gen(byte id, word Pname)
 {
     //the bytes of a promoted form: its layout in the generated table
-    //(basm2_ptab, 12 characters an entry: the id as 2 hex digits, 10 of
-    //layout); 1 when the id is there, else 0
+    //(basm2_ptab, 14 characters an entry: the id as 2 hex digits, 12 of
+    //layout; the table comes in parts, an empty one ends it); 1 when the id
+    //is there, else 0
     word P;
     word Pe;
     byte c;
     byte hi;
     byte lo;
+    byte part;
 
-    P <- basm2_ptab();
+    part <- 0;
+    P <- basm2_ptab(0);
     while(peek8(P) != 0)
     {
         c <- peek8(P);
@@ -241,10 +244,15 @@ byte basm2_gen(byte id, word Pname)
         }
         if(((hi << 4) | lo) = id)
         {
-            basm2_layout(P + 2, Pname);
+            basm2_layout(P + 2, Pname, 12);
             return 1;
         }
-        P <- P + 12;
+        P <- P + 14;
+        if(peek8(P) = 0)
+        {
+            part <- part + 1;
+            P <- basm2_ptab(part);
+        }
     }
     return 0;
 }
@@ -288,7 +296,7 @@ byte basm2_form(byte index, word Pname)
                     ((index - 50) * 10);
         }
     }
-    return basm2_layout(P, Pname);
+    return basm2_layout(P, Pname, 10);
 }
 
 byte basm2_db(word P, byte nops)

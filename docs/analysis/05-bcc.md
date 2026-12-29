@@ -73,15 +73,23 @@ and produce byte-identical objects. BOF v1 has no CPU record or mixed-link check
 |---|---|---|
 | Word read at −2 | `cal :vg16_m2` | `mov csci, #[xsxi-0x02]` |
 | Byte store at +1 | `cal :vs8_1` | `mov #[xsxi+0x01], ci` |
+| `LDC 5` then `STVW -2` | load 5 into `csci`, then store | `mov #[xsxi-0x02], 0x0005` |
 | Variable offset magnitude ≥128 | long runtime call | same call |
 | Frame adjustment | move `sys_stackhead` | same helper also sets `xsxi` |
 
 Short loads and stores cover −127 through +127. A byte load also clears `cs`. The shared runtime,
-entry stubs and bdio boundaries preserve the mirror under ABI v2. Constant stores and `&x` keep
-their existing sequences pending #318. The [prototype measurements](01-machine.md#experiment-a-results-215)
+entry stubs and bdio boundaries preserve the mirror under ABI v2. Since #318, an adjacent
+`LDC` and short `STVB` or `STVW` give one `E5` (low byte or full word). The same rule handles
+arguments and the variadic count. B has no `&x`, so `E4` is assembly only (#341).
+
+Against master `df5847e`, #318 reduced the [`texted.b` compile](../01-emulator.md#performance)
+from 84,103,765 to 82,824,659 guest instructions and the [linked BCC3 image](../06-bcc64.md#linked-images-and-room-318)
+from 18,616 to 18,078 bytes.
+
+**Earlier results.** The [prototype measurements](01-machine.md#experiment-a-results-215)
 covered 8,851 short accesses and no long ones. They did not isolate the cost of frame adjustment.
 
-**Guest instructions.** The [baseline run](../01-emulator.md#performance) compares the shipped
+**Guest instructions.** The [baseline run](../01-emulator.md#performance) compares the #301
 bc64+ build with #299 on bc64. The total is the sum of the three compile passes.
 
 | Workload | #299 bc64 | #301 bc64+ | Δ instructions | Δ % |

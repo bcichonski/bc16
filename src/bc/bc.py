@@ -522,7 +522,7 @@ def report_parse_error(input, ex, verbose, source_map):
         traceback.print_exc()
 
 def main():
-    parser = argparse.ArgumentParser(description='bc - b language compiler for the bc8186 cpu v 1.7 (261228) (B 1.5)')
+    parser = argparse.ArgumentParser(description='bc - b language compiler for the bc8186 cpu v 1.8 (261229) (B 1.5)')
     parser.add_argument('infile', type=str,
         help='input file name')
     parser.add_argument('--verbose', action='store_true',

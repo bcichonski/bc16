@@ -70,13 +70,12 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   `bc_tok.py` lexes the text and writes or reads the `.TOK` bytes (`encode`, `decode`; format in `docs/03-compiler.md`, C25).
   Adjacent string literals join into one `STR` in `tokenize()` (#260, C30); a pending literal is flushed before a LINK or ADDR item.
 - Op layer (`--ir`, #131, C27): every piece of generated code text goes through `Context.op(name, *payload, ref=…)`, which
-  records `(name, payload)` per function (`ir_functions`) and appends the op's template from `bc_ir.py` (`OPS`, one table of
-  codes, payloads and templates) to `Context.basm`, so the `.basm` is byte-identical to the one before the layer. Comment
+  records `(name, payload)` per function (`ir_functions`) and writes template text from `bc_ir.py` to `Context.basm`. Comment
   lines (`;FUNCTION`, `;depth`, `;//`) are not ops: they are plain `Context.emit`. `Context.strict_ops = True` makes `emit`
   raise on code text, which the tests use to find code written outside an op. `bc.py --ir` is an `--obj` compile whose
   `Context` is written as `NAME.ir` (`bc_ir.encode_context`); `bc_ir.expand` rebuilds the object `.basm` from the bytes with
   the same templates and the shared `object_declarations` / `object_section` / `object_entry_text` of `bc_ast.py`
-  (format in `docs/03-compiler.md`). A new template is a new op in the table.
+  (format in `docs/03-compiler.md`).
 - `bc_grammar.py` (parsy) builds the AST from `bc_ast.py`. Each node's `emit(context)`
   appends assembly text to `Context.basm`. `PROGRAM.emit` prepends the entry point; then the
   data segment and the asm runtime (`runtime.basm`, loaded by `bc_stdlib.py`) are appended. The per-program
@@ -139,8 +138,12 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
 ## Rules
 
 - `bc.py` (flat and `--obj`) and `bc_ir.expand` always target the bc8186 (`bc_ir.TARGET_CPU`, #301; there is no
-  `--cpu`). The bc8186 set changes only `LDVW`, `LDVB`, `STVW`, `STVB` (one `#[xsxi±0xHH]` frame instruction up to
-  offset 127, the bc8183 long runtime form from 128, `bc_ir.BC8186_TEMPLATES`) and the entry stubs (`mov xsxi, csci`);
+  `--cpu`). The four single-op overrides are `LDVW`, `LDVB`, `STVW`, `STVB` (one `#[xsxi±0xHH]` frame instruction up to
+  offset 127, the bc8183 long runtime form from 128, `bc_ir.BC8186_TEMPLATES`). Entry stubs set `xsxi` with `mov xsxi, csci`.
+  `Context.op` and `bc_ir.expand` share `bc_ir.constant_store` (#318, G25). Keep both ops in the IR. On bc8186
+  an adjacent `LDC` and `STVB`/`STVW` through ±127 give one `E5` (low byte/whole word). Keep comments and
+  never combine across code or a label. `csci` is unspecified after assignment or fall-through without `return`.
+  B has no `&x` (#341). `E4` is assembly only.
   `ENTER`/`LEAVE` are shared (the runtime's head moves set `xsxi`). The IR is the same for both CPUs. The Python API
   (`bc.compile`, `Context`, `bc_ir.render`) keeps `cpu` with the bc8183 default: the frozen reference set the unit
   tests pin; no build reaches it.

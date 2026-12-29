@@ -1,4 +1,4 @@
-.............
+............
 == OMAIN.TXT
 OMAIN.TXT:1:link stdx
 STDX.H:1:stdx header 1

@@ -1,9 +1,7 @@
-"""The `.IR` op layer (#131): the stack-machine IR op table and one code template per op.
+"""The `.IR` op layer (#131): the stack-machine IR op table and code templates.
 
-Every piece of code text the host compiler generates is one op of this table (`Context.op` in
-`bc_ast.py` records `(op, payload)` and appends the op's template text), so the `.IR` is right by
-construction. Comment lines are not ops. The templates are the exact text the host writes, so the
-`.basm` of every program is byte-identical to the one written before the op layer existed.
+`Context.op` in `bc_ast.py` records each `(op, payload)` even when two ops share one
+bc8186 constant-store instruction (#318). Comment lines are not ops.
 
 Payload as recorded by `Context.op` (one tuple per op, fields in the order of `Op.payload`):
   'u8' / 'u16'  an int; 's16' a signed int (variable offsets)
@@ -130,8 +128,8 @@ def _move_text(n, down):
                   'pop ci', 'pop cs', indent=20)
 
 
-# bc8186 (#301, M5): |offset| up to this is the short frame form `#[xsxi+0xHH]` (E3); from 128 on an access keeps
-# the bc8183 long runtime form (D-2: the long frame offset is not promoted)
+# bc8186 (#301, #318): E3 and E5 use short frame offsets through this magnitude.
+# BASM also accepts long offsets, but the compilers keep the long runtime calls from 128 on.
 FRAME_SHORT_LIMIT = isa.FRAME_OFFSET_SHORT_MAX
 
 
@@ -166,6 +164,18 @@ def _frame_store_byte(offset):
 
 def _frame_store_word(offset):
     return _lines('mov {0}, csci'.format(frame_operand(offset)))
+
+
+def constant_store(previous, name, payload, cpu):
+    '''The E5 template for an adjacent LDC and short frame store, or None for separate templates.'''
+    if cpu != CPU_BC8186 or name not in ('STVB', 'STVW') or not previous or previous[0] != 'LDC':
+        return None
+    offset = payload[0]
+    if is_long_offset(offset, cpu):
+        return None
+    value = previous[1][0]
+    immediate = '0x{0:02x}'.format(_lo(value)) if name == 'STVB' else '0x{0:04x}'.format(value)
+    return _lines('mov {0}, {1}'.format(frame_operand(offset), immediate))
 
 
 def _frame_var(frame_text, long_routine):
@@ -595,7 +605,7 @@ def expand(data, source = None):
             raise IrFormatError('symbol #{0} is not a function'.format(number))
         return names[number]
 
-    for name, payload in ops:
+    for index, (name, payload) in enumerate(ops):
         if name == 'SYM':
             symbols.append('F_' + payload[0])
             names.append(payload[0])
@@ -641,7 +651,11 @@ def expand(data, source = None):
                 ref = '__irL{0}'.format(payload[0])
             elif name == 'ASMB':
                 payload = (tuple((kind, value if kind == 0 else symbol(value)) for kind, value in payload[0]),)
-            function[3].append(render(name, payload, ref, cpu=TARGET_CPU))
+            store = constant_store(ops[index - 1], name, payload, TARGET_CPU)
+            if store is not None:
+                function[3][-1] = store  # replace the preceding LDC
+            else:
+                function[3].append(render(name, payload, ref, cpu=TARGET_CPU))
     if function is not None:
         raise IrFormatError('function {0} has no ENDF'.format(function[0]))
     text = ''.join(sections)
