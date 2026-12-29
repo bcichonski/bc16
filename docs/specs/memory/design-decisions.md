@@ -282,7 +282,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     no npm, bundler or Node step;
   - **site:** `scripts/make_web.py` builds a static site (`dist/web`); `.github/workflows/pages.yml` deploys it to GitHub
     Pages on `bc64-v*` tags and on `workflow_dispatch`. It is independent of `release.yml`. The `pages` build runs
-    `./makesrcdisc` as well, so the source discs (`srcbdos.bdd`, `srcbasm.bdd`, `srcbcc.bdd`) are on the site; the drive
+    `./makesrcdisc` as well, so the source discs (`srcbdos.bdd`, `srcbasm.bdd`, `srcbcc.bdd`, `srcblink.bdd`) are on the site; the drive
     picker groups them as System, Source and Work (#295);
   - **font:** IBM Plex Mono (OFL 1.1) is part of the site, in `src/web/fonts/`, not a CDN dependency;
   - **look:** teleprinter paper is the default look (off-white paper, dark ink); other themes are #269;
@@ -2409,7 +2409,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - CI concurrency: each master push has its own concurrency group, so it is never cancelled or replaced while pending (each push selects areas from its own diff); a newer PR run cancels an older run of the same PR;
   - `--jobs N` (default: CPU count) runs the e2e modules as parallel `unittest` processes and merges them into one result with the same counts;
     `--jobs 1` and `--update-golden` run one process (goldens are shared between modules);
-  - CI (`.github/workflows/tests.yml`): `unit` on push and PR; `e2e-happy` on PR only (timeout 5 minutes); on push to `master`, and on the nightly 03:00 UTC and manual runs (every area), `e2e-areas` selects
+  - CI (`.github/workflows/tests.yml`): `unit` on push and PR; `e2e-happy` on PR only (timeout 5 minutes; after the happy-path run it also builds the source discs with `./makesrcdisc`, so an overflow fails the PR); on push to `master`, and on the nightly 03:00 UTC and manual runs (every area), `e2e-areas` selects
     the areas and an `e2e (<area>)` matrix job runs each (timeout 60 minutes, `fail-fast: false`); a docs-only push runs no e2e job;
   - a new e2e test is added to the map, and to `HAPPY` only if it is a main flow;
   - development loop (D10, changed by #319): while developing, run the tests of what you touch (`python3 -m unittest` in the suite directory;

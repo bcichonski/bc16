@@ -78,10 +78,28 @@ class SourceDiscPatternTests(unittest.TestCase):
             for disc in ("srcbasm", "srcbcc"):
                 self.assertIn((path, "PREA.BAS"), msd.disc_sources(disc), disc)
 
-    def test_srcbcc_takes_the_split_compiler_and_linker_files(self):
+    def test_srcbcc_takes_the_split_compiler_files(self):
         names = {name for _, name in msd.disc_sources("srcbcc")}
-        for want in ("BCC2.B", "BCC2.H", "BCC3.B", "BCC3.H", "BLINK.B", "BLINKLAY.B", "BCC2EXPR.B", "BCC3CODE.B"):
+        for want in ("BCC2.B", "BCC2.H", "BCC3.B", "BCC3.H", "BCC2EXPR.B", "BCC3CODE.B"):
             self.assertIn(want, names)
+
+    def test_srcblink_takes_the_linker_sources_and_srcbcc_takes_none(self):
+        blink = {name for _, name in msd.disc_sources("srcblink")}
+        bcc = {name for _, name in msd.disc_sources("srcbcc")}
+        for want in ("BLINK.B", "BLINK.H", "BLINKLAY.B"):
+            self.assertIn(want, blink)
+            self.assertNotIn(want, bcc)
+
+    def test_a_future_blink_part_file_matches_srcblink_without_an_edit(self):
+        patterns = dict(msd.DISCS["srcblink"])["bcc64"]
+        for entry in ("blink4.b", "blink4.h", "blinkpart.b"):
+            self.assertTrue(any(fnmatch.fnmatch(entry, p) for p in patterns), entry)
+
+    def test_every_tracked_bcc64_source_is_on_a_source_disc(self):
+        on_a_disc = {os.path.normpath(host) for disc in msd.DISCS for host, _ in msd.disc_sources(disc)}
+        for name in msd.tracked_files("bcc64"):
+            if name.endswith((".b", ".h", ".basm")):
+                self.assertIn(os.path.normpath(os.path.join(msd.SRC, "bcc64", name)), on_a_disc, name)
 
     def test_a_future_numbered_compiler_source_matches_without_an_edit(self):
         patterns = dict(msd.DISCS["srcbcc"])["bcc64"]
