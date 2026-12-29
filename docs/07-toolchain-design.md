@@ -179,7 +179,7 @@ replaced by the real one. What changed against the sketch, and why:
 - **`dsdi` loads:** `LDCD` and `LDSD` load a constant or a string into `dsdi` (constant right operand of a commutative operator).
 - **Variable access (#301):** `LDVB`, `LDVW`, `STVB` and `STVW` keep their offsets. Both compilers select a
   short `E3` frame move through ±127 and a long runtime call beyond it. For an adjacent `LDC` and short
-  store they select one `E5` instead (#318). C21 survives in the host reference set.
+  store they select one `E5` instead (#318). The C21 entries are not used by any compiler since #327; they remain in `runtime.basm`.
 - **Compare with zero (C22, #213):** the sketch's `BINZ` (`50`–`5f`) is gone. The zero forms are separate ops: `GEZ`, `NEZ`,
   `GTZ`, and `TEST` / `CMP` / `CMPR` / `CMPK` for conditions.
 - **Checked divide (C23, #136):** `DIVC` and `MODC` call `:divc` / `:modc` (divisor 0 allowed); the inline `/` and `%` are `BIN`.

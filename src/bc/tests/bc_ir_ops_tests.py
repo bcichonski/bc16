@@ -89,33 +89,35 @@ def code(text):
 
 class TemplateTests(unittest.TestCase):
     def test_load_word_variable_forms(self):
-        self.assertEqual(code(bc_ir.render('LDVW', (-2,))), ['cal :vg16_m2'])
-        self.assertEqual(code(bc_ir.render('LDVW', (4,))), ['mov a, 0x04', 'cal :stackvar8gt16'])
-        self.assertEqual(code(bc_ir.render('LDVW', (-5,))), ['mov a, 0x85', 'cal :stackvar8gt16'])
-        self.assertEqual(code(bc_ir.render('LDVW', (-126,))), ['mov a, 0xfe', 'cal :stackvar8gt16'])
+        self.assertEqual(code(bc_ir.render('LDVW', (-2,))), ['mov csci, #[xsxi-0x02]'])
+        self.assertEqual(code(bc_ir.render('LDVW', (4,))), ['mov csci, #[xsxi+0x04]'])
+        self.assertEqual(code(bc_ir.render('LDVW', (-5,))), ['mov csci, #[xsxi-0x05]'])
+        self.assertEqual(code(bc_ir.render('LDVW', (-126,))), ['mov csci, #[xsxi-0x7e]'])
         self.assertEqual(code(bc_ir.render('LDVW', (-300,))),
                          ['mov ds, 0x01', 'mov di, 0x2c', 'mov a, 0x01', 'cal :stackvarget16'])
-        self.assertEqual(code(bc_ir.render('LDVW', (127,))),
-                         ['mov ds, 0x00', 'mov di, 0x7f', 'xor a', 'cal :stackvarget16'])
+        self.assertEqual(code(bc_ir.render('LDVW', (127,))), ['mov csci, #[xsxi+0x7f]'])
+        self.assertEqual(code(bc_ir.render('LDVW', (128,))),
+                         ['mov ds, 0x00', 'mov di, 0x80', 'xor a', 'cal :stackvarget16'])
 
     def test_load_byte_variable_forms(self):
-        self.assertEqual(code(bc_ir.render('LDVB', (-1,))), ['cal :vg8_m1'])
-        self.assertEqual(code(bc_ir.render('LDVB', (-3,))), ['mov a, 0x83', 'cal :stackvar8gt8'])
-        self.assertEqual(code(bc_ir.render('LDVB', (-127,))),
-                         ['mov ds, 0x00', 'mov di, 0x7f', 'mov a, 0x01', 'cal :stackvarget8'])
+        self.assertEqual(code(bc_ir.render('LDVB', (-1,))), ['mov ci, #[xsxi-0x01]', 'mov cs, 0x00'])
+        self.assertEqual(code(bc_ir.render('LDVB', (-3,))), ['mov ci, #[xsxi-0x03]', 'mov cs, 0x00'])
+        self.assertEqual(code(bc_ir.render('LDVB', (-127,))), ['mov ci, #[xsxi-0x7f]', 'mov cs, 0x00'])
+        self.assertEqual(code(bc_ir.render('LDVB', (-128,))),
+                         ['mov ds, 0x00', 'mov di, 0x80', 'mov a, 0x01', 'cal :stackvarget8'])
 
     def test_store_variable_forms(self):
-        self.assertEqual(code(bc_ir.render('STVW', (2,))), ['cal :vs16_2'])
-        self.assertEqual(code(bc_ir.render('STVW', (-2,))), ['mov a, 0x82', 'cal :stackvar8st16'])
+        self.assertEqual(code(bc_ir.render('STVW', (2,))), ['mov #[xsxi+0x02], csci'])
+        self.assertEqual(code(bc_ir.render('STVW', (-2,))), ['mov #[xsxi-0x02], csci'])
         self.assertEqual(code(bc_ir.render('STVW', (200,))),
                          ['mov ds, 0x00', 'mov di, 0xc8', 'xor a', 'cal :stackvarset16'])
-        self.assertEqual(code(bc_ir.render('STVB', (0,))), ['cal :vs8_0'])
-        self.assertEqual(code(bc_ir.render('STVB', (3,))), ['mov a, 0x03', 'cal :stackvar8st8'])
+        self.assertEqual(code(bc_ir.render('STVB', (0,))), ['mov #[xsxi+0x00], ci'])
+        self.assertEqual(code(bc_ir.render('STVB', (3,))), ['mov #[xsxi+0x03], ci'])
         self.assertEqual(code(bc_ir.render('STVB', (-400,))),
                          ['mov ds, 0x01', 'mov di, 0x90', 'mov a, 0x01', 'cal :stackvarset8'])
 
     def test_variable_text_layout_is_the_hosts(self):
-        self.assertEqual(bc_ir.render('LDVW', (-2,)), '\n                cal :vg16_m2')
+        self.assertEqual(bc_ir.render('LDVW', (-2,)), '\n                mov csci, #[xsxi-0x02]')
         self.assertEqual(bc_ir.render('LDVW', (-300,)),
                          '\n            mov ds, 0x01\n                mov di, 0x2c\n            mov a, 0x01'
                          '\n            cal :stackvarget16')

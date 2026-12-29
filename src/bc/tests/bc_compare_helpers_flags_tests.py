@@ -78,7 +78,7 @@ class CompareHelpersFlagsTests(unittest.TestCase):
         for start, data, _ in (self.rom, self.driver):
             for i, b in enumerate(data):
                 mem.write_byte(start + i, b)
-        cpu = bc818x_cpu.Bc818x(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False, cpu='bc8186')
         cpu.cs.set(csci >> 8)
         cpu.ci.set(csci & 0xff)
         cpu.ds.set(dsdi >> 8)

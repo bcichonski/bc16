@@ -111,7 +111,7 @@ class CheckedDivisionRunTests(unittest.TestCase):
                 mem.write_byte(start + i, b)
         iobus = bc64_io.IOBus()
         iobus.add_device(bc64_io.TerminalPrinter(env))
-        cpu = bc818x_cpu.Bc818x(mem, iobus, False)
+        cpu = bc818x_cpu.Bc818x(mem, iobus, False, cpu='bc8186')
         cpu.cs.set(csci >> 8)
         cpu.ci.set(csci & 0xff)
         cpu.ds.set(dsdi >> 8)

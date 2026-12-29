@@ -105,7 +105,8 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   - intermediate values go on the CPU stack;
   - variables live on a software stack at `sys_stackhead` (placed after the program image),
     mirrored in callee-saved `xsxi` (G16). Use short frame moves through ±127 and long runtime calls beyond.
-    The eight C21 entries in `runtime.basm` serve the frozen bc8183 reference templates only.
+    The eight C21 entries in `runtime.basm` have no compiler user since #327 (they stay; #220 covers their removal).
+    `runtime.basm` is stored on `srcbdos.bdd` and its assembled code on `bcc.bdd`, so even a comment edit there changes `srcbdos.bdd`.
   - `Scope` tracks those offsets;
   - the callee owns its frame (ABI version 2, G16, #211): a prologue `STACKHEAD += F` when F > 0 (long form from F >= 127), and
     `STACKHEAD -= F` before every `ret`, `csci` preserved; F is computed before the body is emitted;
@@ -138,15 +139,16 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
 ## Rules
 
 - `bc.py` (flat and `--obj`) and `bc_ir.expand` always target the bc8186 (`bc_ir.TARGET_CPU`, #301; there is no
-  `--cpu`). The four single-op overrides are `LDVW`, `LDVB`, `STVW`, `STVB` (one `#[xsxi±0xHH]` frame instruction up to
-  offset 127, the bc8183 long runtime form from 128, `bc_ir.BC8186_TEMPLATES`). Entry stubs set `xsxi` with `mov xsxi, csci`.
+  `--cpu`). The variable ops `LDVB`, `LDVW`, `STVB`, `STVW` are entries of the one op table `bc_ir.OPS`, rendered by `_frame_var`:
+  while `is_long_offset` is false (|offset| up to 127) each is one `#[xsxi±0xHH]` frame instruction (`frame_operand`; `LDVB` adds
+  `mov cs, 0x00`); from 128 on each is the long form (`_long_var_text`): the offset magnitude in dsdi, its sign in a, then
+  `cal :stackvarget8`, `stackvarget16`, `stackvarset8` or `stackvarset16`. Entry stubs set `xsxi` with `mov xsxi, csci`.
   `Context.op` and `bc_ir.expand` share `bc_ir.constant_store` (#318, G25). Keep both ops in the IR. On bc8186
   an adjacent `LDC` and `STVB`/`STVW` through ±127 give one `E5` (low byte/whole word). Keep comments and
   never combine across code or a label. `csci` is unspecified after assignment or fall-through without `return`.
   B has no `&x` (#341). `E4` is assembly only.
-  `ENTER`/`LEAVE` are shared (the runtime's head moves set `xsxi`). The IR is the same for both CPUs. The Python API
-  (`bc.compile`, `Context`, `bc_ir.render`) keeps `cpu` with the bc8183 default: the frozen reference set the unit
-  tests pin; no build reaches it.
+  `ENTER`/`LEAVE` are shared (the runtime's head moves set `xsxi`). The Python API
+  (`bc.compile`, `Context`, `bc_ir.render`, `object_entry_text`) has no `cpu` parameter and gives the CLI's bc8186 code (#327, G23).
 - Generated assembly must follow bc81asmc syntax: lowercase, fixed-width hex (`0x{:02x}` /
   `0x{:04x}`), one instruction per line.
 - The `runtime.basm` routines call bcOS through `os_metacall` table indices. Those indices must

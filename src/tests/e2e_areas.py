@@ -42,6 +42,7 @@ MODULE_AREA = {
     "test_e2e_harness": "emulator",
     "test_e2e_machine_profiles": "emulator",
     "test_e2e_stack_marks": "emulator",
+    "test_e2e_rom_protect": "emulator",
     "test_e2e_toolchain": "compiler",
     "test_e2e_return": "compiler",
     "test_e2e_frame": "compiler",
@@ -165,6 +166,7 @@ MODULE_AREA = {
 HAPPY = (
     "test_bc64_smoke",
     "test_e2e_machine_profiles",
+    "test_e2e_rom_protect",
     "test_e2e_bdos.BdosShellTests.test_boot_prompt_and_exit",
     "test_e2e_bdos.BdosShellTests.test_ls_lists_catalog",
     "test_e2e_bdos.BdosShellTests.test_cat_prints_text_file",
@@ -356,6 +358,7 @@ MODULE_USES = {
     "test_e2e_harness": _uses(programs=("ls", "cat", "helloworld"), discs=(_OS,), pins=_TESTB),
     "test_e2e_stack_marks": _uses(programs=("ls",)),
     "test_e2e_machine_profiles": _uses(programs=("ls", "cat", "helloworld"), pins=_TESTB),
+    "test_e2e_rom_protect": _uses(programs=("ls", "cat", "cp", "rm", "texted"), discs=(_OS, _UTILS), pins=_TESTB),
     # the hot swap checks file names in the catalogs of utils.bdd, work.bdd and bcc.bdd (names only, never
     # sizes or contents): their manifests are its pins
     "test_e2e_web": _uses(programs=("ls", "texted", "calc"),

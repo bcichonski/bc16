@@ -384,9 +384,17 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   module, extra LINK records and separate frame-move templates. The wrapper `F_bdio_call` reloads the caller's
   head (G16). ABI v3 and dedicated `enter`/`leave` instructions await measurements.
 - **Targets (D-5, D-6, D-7).** G20 sets the machine and assembler defaults. The `bc.py` CLI (flat and object),
-  `bc_ir.expand` and BCC3 always target bc8186. There is no compiler `--cpu`. Only the host Python API
-  (`compile`, `Context`, `render`, `object_entry_text`) retains the bc8183 default as a frozen test reference.
+  `bc_ir.expand` and BCC3 always target bc8186. There is no compiler `--cpu`. The host Python API
+  (`compile`, `Context`, `render`, `object_entry_text`) had a bc8183 default as a frozen test reference until #327.
   Both compiler pipelines now have one target, so neither BOF v1 nor the linkers need a CPU field or mixed-link check.
+- **Removal (#327, supersedes #301 D-6).** The bc8183 template set is removed, with the `cpu` keyword that selected it:
+  the bc8183 variable templates, the C21 table and its helpers and re-exports, the CPU aliases in `bc_ir` that lost their
+  use, and the `cpu` parameters of `compile`, `Context`, `object_entry_text`, `render`, `is_long_offset`, `constant_store`
+  and `assemble_object`. `TARGET_CPU` stays. With one set left, a `cpu` parameter had one legal value, like the CLI.
+  No build used the set, and the runtime has been bc8186 code since #301, so it was no usable bc8183 target either.
+  Shipped output is byte-identical: 138 built files (7 discs, `.prg`, `.o`, `.b81`, `.btap` and generated `.basm`), plus the flat `.basm` of the 13 bdos programs with a main, compared
+  with origin/master `200a1d2`, 0 differences. `srcbcc.bdd` does not build on either tree (an existing makesrcdisc failure).
+  The bc8183 CPU, the `bc64` profile, `bc81asmc --cpu bc8183`, the ROM and the boot loader are unchanged.
 - **Verification (D-9, D-10).** The old comparison build cannot link a bc8183 system with the new runtime.
   Its harness is retired. `test_e2e_bc8186_exec.py` checks expected output on the normal build.
 - **Measurements (D-11).** Rebuild, append changed flat and linked rows with `scripts/code_size.py --record`
@@ -429,8 +437,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   `E5` storing the low byte or full word. This covers assignments, arguments and variadic counts.
   A label or any other intervening op prevents combining. Larger offsets keep the load and long
   runtime store. Both host paths share `bc_ir.constant_store` and BCC3 checks on both reads.
-  Both ops remain in IR v1, so BCC2, the bc8183 reference templates, BOF v1 and ABI v2 stay
-  unchanged. Arguments travel through frame slots. `csci` is unspecified after assignment and
+  Both ops remain in IR v1, so BCC2, BOF v1 and ABI v2 stay unchanged. The bc8183 reference templates
+  that were the host's other set were removed in #327 (G23). Arguments travel through frame slots. `csci` is unspecified after assignment and
   on falling off the end of a function without `return`.
 - **Goldens (D-7).** Only load dots in `shared_modules_{ac1,rdr,preobj}_run` changed with image
   size. Regeneration and the whole-module run were confined to `test_e2e_shared_modules`.
@@ -1546,6 +1554,11 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Trade-offs:** 8 more runtime globals in BLINK's tables, so only part of the possible saving (15,166 of 28,552 B); tiny programs
   grow; the set is tuned to today's code, not to every future program. Speed is unchanged.
   Reference: G16 (the ABI the entries follow), C9 (dead-code closure), C19 (BLINK's memory map), C20 (why the code-size step).
+- **Status (#327, D-2).** No compiler emits the entries any more: the host `bc`, `bc_ir` and BCC3 use the bc8186 short
+  frame forms (G23, G25), and `SHORT_VAR_ENTRIES` and the bc8183 templates are gone. The eight entries stay in `runtime.basm`
+  and that file is not edited: it is stored on `srcbdos.bdd` and its assembled code on `bcc.bdd`, so even a comment edit changes `srcbdos.bdd`
+  (AC-4, F4). They cost linked programs nothing, because the linkers drop unused sections. The comment in `runtime.basm`
+  that names `SHORT_VAR_ENTRIES` in `bc_ast.py` is outdated and accepted. #220 covers taking the entries out of `runtime.o`.
 
 ---
 
@@ -2501,9 +2514,9 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   `bdio_run` reloads it when the program returns and `bdio_fatal` reloads it after restoring the kernel head (D19).
   The stub leaves the kernel mirror in place. The frameless `F_bdio_call` in `bdosha.basm` saves the result
   on the CPU stack across `peek16` of its own program's head, sets `xsxi` and restores the result in `csci`.
-- **Short access (bc8183 reference only, #214, C21).** An access in the set of C21 may be `cal :<entry>` (3 B, for example `cal :vg16_m2`) instead of the
-  5-byte `mov a, k` + `cal :stackvar8*`. The entry loads the same encoded offset and behaves the same; the ABI and the
-  `stackvar8*` routines are unchanged.
+- **Short access (#214, C21; no compiler emits it since #327).** The eight C21 entries in `runtime.basm` are still there, but
+  no compiler emits `cal :<entry>` any more: the host and BCC3 use the bc8186 short `E3`/`E5` frame forms (G23, G25). The
+  ABI and the `stackvar8*` routines are unchanged.
 - **Usage:**
   - **frame:** a function with a frame of F bytes (its parameters, the hidden variadic count word, and the high-water mark of the locals
     live at once: locals of disjoint inner `{ }` blocks share slots, computed before the body, with no code for entering or

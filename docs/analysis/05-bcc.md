@@ -69,7 +69,7 @@ variable offsets relative to the current head, including temporary moves around 
 therefore stays unchanged. The host expander and BCC3 use the [same templates](../03-compiler.md#bc8186-code-generation-301)
 and produce byte-identical objects. BOF v1 has no CPU record or mixed-link check.
 
-| Operation | bc8183 reference | bc8186 build |
+| Operation | bc8183 code before #301 | bc8186 build |
 |---|---|---|
 | Word read at −2 | `cal :vg16_m2` | `mov csci, #[xsxi-0x02]` |
 | Byte store at +1 | `cal :vs8_1` | `mov #[xsxi+0x01], ci` |

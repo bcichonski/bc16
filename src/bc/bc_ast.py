@@ -3,8 +3,6 @@ import bc_log
 from bc_labels import LABEL_DEF, DEF_DIRECTIVE, LABEL_REF, strip_asm_comment, asm_labels
 from bc_stdlib import runtime_banner, runtime_head, runtime_fragments, runtime_tail
 import bc_ir
-# the short variable access table and helpers live with the templates (bc_ir.py, #131); re-exported here
-from bc_ir import SHORT_VAR_ENTRIES, offset8, short_var_entry_name, short_var_entry, short_var_text
 from array import array
 from dataclasses import dataclass
 
@@ -39,15 +37,15 @@ def _runtime_defs():
                 defs.setdefault(match.group(1), match.group(2))
     return defs
 
-def object_entry_text(main_label, cpu = bc_ir.CPU_BC8183):
+def object_entry_text(main_label):
     '''Object mode (C13, D4/D5): the text of the entry stub and the program cells at the head of F_main's
     section (shared by Context.object_entry and the .IR expander, #131). On the bc8186 (ABI v2, #301) the stub
     also sets xsxi to the new stack head; it pushes nothing.'''
     heap, heap_text = 'mov csci, :{0}'.format(HEAP_SYMBOL), HEAP_SYMBOL
-    xsxi = '\n                mov xsxi, csci' if cpu == bc_ir.CPU_BC8186 else ''
     return """;MAIN ENTRYPOINT (falls through from runtime_entry)
 ;&STACKHEAD <- {0}
-                mov csci, :{0}{6}
+                mov csci, :{0}
+                mov xsxi, csci
                 mov dsdi, :{1}
                 cal :poke16
 ;&HEAPHEAD <- {3}
@@ -58,10 +56,7 @@ def object_entry_text(main_label, cpu = bc_ir.CPU_BC8183):
                 ret
 {1}: .db 0x00, 0x00
 {2}: .db 0x00, 0x00
-""".format(END_SYMBOL, STACKHEAD, HEAPHEAD, heap_text, heap, main_label, xsxi)
-
-# the flat main entry on the bc8186 (ABI v2, #301): xsxi <- the new stack head, right after it is computed
-FLAT_ENTRY_XSXI = '\n                mov xsxi, csci'
+""".format(END_SYMBOL, STACKHEAD, HEAPHEAD, heap_text, heap, main_label)
 
 def object_section(label, head, code, data):
     '''Object mode: one function's section: the entry head (main only), its code, then its strings.'''
@@ -85,10 +80,6 @@ def object_declarations(text, addr_directives, link_names, globals_, prototype_e
     decls += ['.global {0}\n'.format(label) for label in dict.fromkeys(globals_)]
     decls += ['.extern {0}\n'.format(label) for label in externs]
     return ''.join(decls) + ''.join(defs)
-
-def short_var_access(context, routine, offset):
-    '''The code of an access with |offset| < 127: the entry call when the offset is in the set, else the 5-byte form.'''
-    return short_var_text(routine, offset)
 
 def hi(b):
     return (b >> 8) & 0xff
@@ -236,15 +227,11 @@ class Scope:
 
 class Context:
     def __init__(self, codeaddr = 0x0000, heapaddr = 0x3000, hardkill = True, codelimit = None, obj = False, asm_extensions = False,
-                 cpu = bc_ir.CPU_BC8183, *, source_map = None, source_comments = False):
+                 *, source_map = None, source_comments = False):
         # source_map: text position of a node -> original location (lookup(position)); None: errors have no location
         self.source_map = source_map
         self.source_comments = source_comments
         self.last_source_comment = None
-        # cpu: the target CPU (bc.py always passes bc_ir.TARGET_CPU, the bc8186, #301; the API default bc8183 is the
-        # frozen reference set, D-6). On the bc8186 the variable accesses use the frame templates
-        # (bc_ir.BC8186_TEMPLATES) and the entry stubs set xsxi. The recorded ops are the same for both CPUs
-        self.cpu = cpu
         # obj: object mode (`bc --obj`, C13): F_name labels, one section per function, no link step,
         # no runtime paste; see object_basm()
         self.obj = obj
@@ -297,7 +284,7 @@ class Context:
             self._ir_function = {'name': payload[0], 'label': ref, 'global': bool(payload[1] & 1), 'ops': []}
             self.ir_functions.append(self._ir_function)
         ops = self._ir_function['ops'] if self._ir_function is not None else self.ir_loose
-        text = bc_ir.constant_store(self._previous_op, name, payload, self.cpu)
+        text = bc_ir.constant_store(self._previous_op, name, payload)
         if text is not None:
             # Keep intervening comments, but never combine across host-only assembly.
             start, end = self._previous_span
@@ -307,7 +294,7 @@ class Context:
             else:
                 self.basm = self.basm[:start] + between
         if text is None:
-            text = bc_ir.render(name, payload, ref, indent, self.cpu)
+            text = bc_ir.render(name, payload, ref, indent)
         self._previous_op = (name, payload)
         self._previous_span = (len(self.basm), len(self.basm) + len(text))
         ops.append(self._previous_op)
@@ -659,7 +646,7 @@ class Context:
         #heap (A3): without it the default heap would lie inside bdos, so it is an error and no object is written.'''
         if not any(kind == 'heap' for kind, _ in self.addr_directives):
             self.add_error('object mode: a module with main needs #heap (the default heap would lie inside bdos)')
-        return object_entry_text(main_label, self.cpu)
+        return object_entry_text(main_label)
 
     def object_basm(self):
         '''Object mode (C13): the whole object-mode .basm (without the generated header) after every
@@ -737,7 +724,6 @@ class EXPRESSION_TERM(Instruction):
         if isinstance(self.term, str):
             var = context.get_variable(self.term, self.position)
             bc_log.trace('TERM {0} IS VAR {1}'.format(self.term, var))
-            # the template picks the entry / short / long form from the offset (C21)
             context.op('LDVB' if var['type'] == 'byte' else 'LDVW', var['offset'])
             return
         
@@ -1076,8 +1062,8 @@ class VARIABLE_ASSIGNEMENT(Instruction):
         finally:
             if funcCall: context.get_variable_all()
 
-        if bc_ir.is_long_offset(offset, context.cpu):
-            # the long form's comment line (not an op); the template picks the form from the offset (C21)
+        if bc_ir.is_long_offset(offset):
+            # the long form's comment line (not an op)
             context.emit("""
 ;{0} offset {1} OPER {2}""".format(variable_def['name'], abs(offset), 'mov a, 0x01' if offset < 0 else 'xor a'))
         context.op('STVB' if variable_def['type'] == 'byte' else 'STVW', offset)
@@ -1442,7 +1428,8 @@ class PROGRAM(Instruction):
                 mov dsdi, :{1}
                 mov cs, 0x00
                 mov ci, 0x02
-                add csci, dsdi{6}
+                add csci, dsdi
+                mov xsxi, csci
                 mov dsdi, :{1}
                 cal :poke16
 ;&HEAPHEAD <- {5}
@@ -1451,8 +1438,8 @@ class PROGRAM(Instruction):
                 cal :poke16
                 cal :{0}
                 {3}
-;FUNCTIONS""".format(function_data['label'], STACKHEAD, HEAPHEAD, last_command, context.load_csci(context.heap_segment_addr), context.heap_segment_addr,
-           FLAT_ENTRY_XSXI if context.cpu == bc_ir.CPU_BC8186 else ''))
+;FUNCTIONS""".format(function_data['label'], STACKHEAD, HEAPHEAD, last_command,
+                     context.load_csci(context.heap_segment_addr), context.heap_segment_addr))
         context.link_functions(entry)
         context.prepend(entry)
 

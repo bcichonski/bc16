@@ -283,7 +283,7 @@ class CpuOrValueTests(unittest.TestCase):
         mem = bc64_mem.MemBus(env, MEMSIZE)
         for i, b in enumerate(data):
             mem.write_byte(start + i, b)
-        cpu = bc818x_cpu.Bc818x(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False, cpu='bc8186')
         cpu.pc.set(start)
         with contextlib.redirect_stdout(io.StringIO()):
             cpu.run()

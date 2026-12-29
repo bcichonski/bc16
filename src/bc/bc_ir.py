@@ -27,49 +27,10 @@ if _SRC not in _sys.path:
 
 import bc818x_isa as isa
 
-CPU_BC8183 = isa.CPU_BC8183
-CPU_BC8186 = isa.CPU_BC8186
-CPU_NAMES = isa.CPU_NAMES
-# the CPU of every `bc.py` build (flat and object) and of `expand` (#301, D-5); the Python API (`render`,
-# `bc.compile`, `Context`) keeps its `cpu` keyword with the bc8183 default, the frozen reference set (D-6)
-TARGET_CPU = CPU_BC8186
+TARGET_CPU = isa.CPU_BC8186
 
-# Short variable access (#214, C21): the one table of the runtime entries in runtime.basm. Per shared
-# routine: (entry prefix, lowest offset, highest offset). An access whose offset is in the range is
-# `cal :<prefix>_<k>` (k decimal, `m<n>` for a negative offset); the entry loads the encoded offset into a
-# and runs its own copy of the shared routine. Other offsets keep `mov a, k` + `cal :<routine>`.
-# The ranges are capped (D2, A6: at most 8 entries, and the BDOS.SYS link fills each BLINK table to at most 80 %;
-# measured by scripts/measurements/varaccess.py); a routine without a range has no entries.
-SHORT_VAR_ENTRIES = {
-    'stackvar8gt16': ('vg16', -2, -2),
-    'stackvar8gt8': ('vg8', -1, -1),
-    'stackvar8st16': ('vs16', 0, 2),
-    'stackvar8st8': ('vs8', 0, 2),
-}
-
-# variable access: |offset| below this is the short form (entry or `mov a, k` + `cal :stackvar8*`)
-SHORT_OFFSET_LIMIT = 127
 # STACKHEAD += / -= n: n below this is the short form (`cal :stackheadrll8`)
 SHORT_MOVE_LIMIT = 127
-
-
-def offset8(offset):
-    '''The 8-bit offset of the stackvar8* routines (G16): bit 7 = negative, the magnitude in bits 0-6.'''
-    return -offset | 0x80 if offset < 0 else offset
-
-
-def short_var_entry_name(prefix, offset):
-    return '{0}_{1}{2}'.format(prefix, 'm' if offset < 0 else '', abs(offset))
-
-
-def short_var_entry(routine, offset):
-    '''The runtime entry for an access through `routine` at `offset`, or None when the offset is not in its set.'''
-    if routine not in SHORT_VAR_ENTRIES:
-        return None
-    prefix, lo, hi_ = SHORT_VAR_ENTRIES[routine]
-    if lo <= offset <= hi_:
-        return short_var_entry_name(prefix, offset)
-    return None
 
 
 def _hi(value):
@@ -97,25 +58,10 @@ def _lines(*instructions, indent=16):
     return ''.join('\n' + ' ' * indent + instruction for instruction in instructions)
 
 
-def short_var_text(routine, offset):
-    '''The code of an access with |offset| < 127: the entry call when the offset is in the set, else the 5-byte form.'''
-    entry = short_var_entry(routine, offset)
-    if entry is not None:
-        return _lines('cal :' + entry)
-    return _lines(load_a(offset8(offset)), 'cal :' + routine)
-
-
 def _long_var_text(long_routine, offset):
     '''The long form of a variable access: the 16-bit offset magnitude in dsdi, the sign in a, `cal :stackvar*`.'''
     oper = 'mov a, 0x01' if offset < 0 else 'xor a'
     return _lines(load_dsdi(abs(offset)), oper, 'cal :' + long_routine, indent=12)
-
-
-def _var_text(short_routine, long_routine, offset):
-    '''A variable access by its offset (C21): entry / short 5-byte form / long stackvar*(16-bit offset) form.'''
-    if abs(offset) < SHORT_OFFSET_LIMIT:
-        return short_var_text(short_routine, offset)
-    return _long_var_text(long_routine, offset)
 
 
 def _move_text(n, down):
@@ -133,24 +79,19 @@ def _move_text(n, down):
 FRAME_SHORT_LIMIT = isa.FRAME_OFFSET_SHORT_MAX
 
 
-def is_long_offset(offset, cpu = CPU_BC8183):
-    '''True when a variable access at `offset` takes the long runtime form (`stackvar*` with a 16-bit offset)
-    on `cpu`: from 127 on the bc8183 (C21), from 128 on the bc8186.'''
-    if cpu == CPU_BC8186:
-        return abs(offset) > FRAME_SHORT_LIMIT
-    return abs(offset) >= SHORT_OFFSET_LIMIT
+def is_long_offset(offset):
+    return abs(offset) > FRAME_SHORT_LIMIT
 
 
 def frame_operand(offset):
     '''The bc8186 short frame operand of a variable at `offset` from the stack head, which `xsxi` mirrors (ABI v2):
     `#[xsxi+0x05]`, `#[xsxi-0x02]`. ValueError when |offset| > 127 (that access keeps the long runtime form).'''
-    if abs(offset) > FRAME_SHORT_LIMIT:
+    if is_long_offset(offset):
         raise ValueError('variable offset {0} does not fit a short frame operand'.format(offset))
     return '#[xsxi{0}0x{1:02x}]'.format('-' if offset < 0 else '+', abs(offset))
 
 
 def _frame_load_byte(offset):
-    # the byte result as on the bc8183: ci = the value, cs = 0
     return _lines('mov ci, ' + frame_operand(offset), 'mov cs, 0x00')
 
 
@@ -166,12 +107,12 @@ def _frame_store_word(offset):
     return _lines('mov {0}, csci'.format(frame_operand(offset)))
 
 
-def constant_store(previous, name, payload, cpu):
+def constant_store(previous, name, payload):
     '''The E5 template for an adjacent LDC and short frame store, or None for separate templates.'''
-    if cpu != CPU_BC8186 or name not in ('STVB', 'STVW') or not previous or previous[0] != 'LDC':
+    if name not in ('STVB', 'STVW') or not previous or previous[0] != 'LDC':
         return None
     offset = payload[0]
-    if is_long_offset(offset, cpu):
+    if is_long_offset(offset):
         return None
     value = previous[1][0]
     immediate = '0x{0:02x}'.format(_lo(value)) if name == 'STVB' else '0x{0:04x}'.format(value)
@@ -182,7 +123,7 @@ def _frame_var(frame_text, long_routine):
     '''The bc8186 template of a variable access: one frame instruction up to |offset| 127, else the long form.'''
     def template(payload, ref, indent):
         offset = payload[0]
-        if is_long_offset(offset, CPU_BC8186):
+        if is_long_offset(offset):
             return _long_var_text(long_routine, offset)
         return frame_text(offset)
     return template
@@ -264,10 +205,10 @@ _OPS = [
     Op(0x21, 'LDCD', ('u16',), lambda p, ref, indent: _lines(load_dsdi(p[0]))),
     Op(0x22, 'LDS', ('str',), lambda p, ref, indent: _lines('mov csci, :' + ref)),
     Op(0x23, 'LDSD', ('str',), lambda p, ref, indent: _lines('mov dsdi, :' + ref)),
-    Op(0x24, 'LDVB', ('s16',), lambda p, ref, indent: _var_text('stackvar8gt8', 'stackvarget8', p[0])),
-    Op(0x25, 'LDVW', ('s16',), lambda p, ref, indent: _var_text('stackvar8gt16', 'stackvarget16', p[0])),
-    Op(0x26, 'STVB', ('s16',), lambda p, ref, indent: _var_text('stackvar8st8', 'stackvarset8', p[0])),
-    Op(0x27, 'STVW', ('s16',), lambda p, ref, indent: _var_text('stackvar8st16', 'stackvarset16', p[0])),
+    Op(0x24, 'LDVB', ('s16',), _frame_var(_frame_load_byte, 'stackvarget8')),
+    Op(0x25, 'LDVW', ('s16',), _frame_var(_frame_load_word, 'stackvarget16')),
+    Op(0x26, 'STVB', ('s16',), _frame_var(_frame_store_byte, 'stackvarset8')),
+    Op(0x27, 'STVW', ('s16',), _frame_var(_frame_store_word, 'stackvarset16')),
     Op(0x30, 'PUSH', (), _push),
     Op(0x31, 'POPD', (), _popd),
     Op(0x32, 'SWAP', (), _fixed(_lines('mov ds, cs', 'mov di, ci', 'pop ci', 'pop cs'))),
@@ -300,16 +241,6 @@ _OPS = [
     Op(0x90, 'ASMB', ('items',), lambda p, ref, indent: _lines('.db ' + ', '.join(_asm_item(i) for i in p[0]))),
 ]
 
-# bc8186 (#301): the ops whose code text differs on the bc8186. ENTER/LEAVE keep the one template: the runtime's
-# stackheadrll8 / stackheadroll also set xsxi to the new head (D-3). The recorded ops and payloads are the same
-# for both CPUs
-BC8186_TEMPLATES = {
-    'LDVB': _frame_var(_frame_load_byte, 'stackvarget8'),
-    'LDVW': _frame_var(_frame_load_word, 'stackvarget16'),
-    'STVB': _frame_var(_frame_store_byte, 'stackvarset8'),
-    'STVW': _frame_var(_frame_store_word, 'stackvarset16'),
-}
-
 # ADDR kinds, as in .TOK
 ADDR_KINDS = ('code', 'heap', 'codelimit')
 
@@ -328,17 +259,8 @@ def string_text(label, value):
 {0}:      .db '{1}', 0x00""".format(label, value)
 
 
-def render(name, payload = (), ref = None, indent = None, cpu = CPU_BC8183):
-    '''The code text of op `name` for the CPU `cpu` (KeyError for an unknown op, ValueError for an unknown CPU).'''
-    op = OPS[name]
-    if cpu == CPU_BC8183:
-        return op.render(payload, ref, indent)
-    if cpu != CPU_BC8186:
-        raise ValueError('unknown CPU {0!r}'.format(cpu))
-    template = BC8186_TEMPLATES.get(name)
-    if template is None:
-        return op.render(payload, ref, indent)
-    return template(tuple(payload), ref, indent)
+def render(name, payload = (), ref = None, indent = None):
+    return OPS[name].render(payload, ref, indent)
 
 
 def is_code_text(text):
@@ -626,14 +548,14 @@ def expand(data, source = None):
                 raise IrFormatError('function {0} defined twice'.format(fname))
             defined_functions.add(fname)
             label = symbol(payload[0])
-            function = (fname, label, payload[1] & 1, [render('FUNC', payload, label, cpu=TARGET_CPU)], [])
+            function = (fname, label, payload[1] & 1, [render('FUNC', payload, label)], [])
         elif function is None:
             raise IrFormatError('{0} outside a function'.format(name))
         elif name == 'ENDF':
             fname, label, global_, code, strings_text = function
             head = ''
             if fname == 'main':
-                head = bc_ast.object_entry_text(label, TARGET_CPU)
+                head = bc_ast.object_entry_text(label)
                 globals_ += [label, bc_ast.STACKHEAD, bc_ast.HEAPHEAD]
             elif global_:
                 globals_.append(label)
@@ -651,11 +573,11 @@ def expand(data, source = None):
                 ref = '__irL{0}'.format(payload[0])
             elif name == 'ASMB':
                 payload = (tuple((kind, value if kind == 0 else symbol(value)) for kind, value in payload[0]),)
-            store = constant_store(ops[index - 1], name, payload, TARGET_CPU)
+            store = constant_store(ops[index - 1], name, payload)
             if store is not None:
                 function[3][-1] = store  # replace the preceding LDC
             else:
-                function[3].append(render(name, payload, ref, cpu=TARGET_CPU))
+                function[3].append(render(name, payload, ref))
     if function is not None:
         raise IrFormatError('function {0} has no ENDF'.format(function[0]))
     text = ''.join(sections)

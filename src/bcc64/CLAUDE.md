@@ -65,7 +65,7 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   On both reads, `bcc3_op` looks ahead after `LDC`. An adjacent `STVB` or `STVW` through ±127 becomes one
   `E5` (low byte or full word, G25). Larger offsets keep the load and long store. Put back any other
   opcode, including `END`. Keep both reads in step with `bc_ir.constant_store`.
-  For individual ops use the bc8186 templates of the host (#301): a variable access up to |offset| 127 is one `E3` short frame line (`LDVB` adds `mov cs, 0x00`), from 128 on the long `stackvar*` runtime form; the entry stub sets `xsxi` (`E6`) after the head. No C21 entries or `stackvar8*` short forms (the bc8183 reference set of the host API keeps them).
+  For individual ops use the bc8186 templates of the host (#301): a variable access up to |offset| 127 is one `E3` short frame line (`LDVB` adds `mov cs, 0x00`), from 128 on the long `stackvar*` runtime form; the entry stub sets `xsxi` (`E6`) after the head. No C21 entries or `stackvar8*` short forms (the host API has no bc8183 reference set since #327).
 
 ## Source style
 

@@ -454,6 +454,7 @@ class FloppyDriveV1(IODevice):
         return (handle, name, FloppyDriveV1.STATE_READY)
     
     def read_sector(self, handle, name):
+        opened = handle is None
         (handle, name, state) = self.check(handle, name)
         if state != FloppyDriveV1.STATE_READY:
             return (handle, name, state)
@@ -464,9 +465,14 @@ class FloppyDriveV1(IODevice):
         bytes = self.env.read_bytes(handle, FloppyDriveV1.SECTOR_SIZE)
 
         dmaaddr = self.dmaaddr
-        for byte in bytes:
-            self.mem.write_byte(dmaaddr & 0xffff, byte & 0xff)
-            dmaaddr += 1
+        try:
+            for byte in bytes:
+                self.mem.write_byte(dmaaddr & 0xffff, byte & 0xff)
+                dmaaddr += 1
+        except BaseException:
+            if opened and handle is not None:
+                self.env.close_file(handle)
+            raise
 
         return (handle, name, FloppyDriveV1.STATE_READY)
     
