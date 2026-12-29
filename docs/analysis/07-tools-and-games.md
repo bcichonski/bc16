@@ -56,7 +56,7 @@ keyboard status and extended keys.
 ### Host-side tools
 
 They live in the repository, not on the discs. No disassembler or debugger, on the host or on the machine (owner,
-2026-12-15):
+2026-12-15; one exception, owner 2026-12-29: the CPU window of the web console, #271, which decodes one instruction at PC):
 
 - **snapshots** for the web console ("save machine") and for fast tests;
 - `ftool` already moves files between host and discs; a `ftool sync` (copy changed host sources to a disc image) would make

@@ -741,6 +741,19 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - on a small test bus, a `CAL` may already have written its frame before it fetches past the end.
   The #7 stack stops and the E10 stops keep their "nothing changed, PC on the instruction" guarantee. A stop hides the problem from the running program, but the stderr line and the dump show it. The hot path pays about 10 ns per bus call in a trial measurement (a comparison for a negative address, plus the bytearray's own check turned into the error); the final measurement is recorded in the PR.
 
+### E21. Tool windows pull read-only snapshots; the worker owns the armed stop address (#271)
+- **Purpose:** a debug view of the web console must cost nothing while it is closed, must never change the machine, and a stop address must not slow the normal run.
+- **Rationale:** the page has no timer and the worker keeps no list of windows, so a closed window cannot cost speed by construction. One call per instruction from `WebMachine` is about 15 times slower than a slice, and a comparison in the fast loop would slow every run, so the stop address has a loop of its own. Writing a stop byte into guest memory is refused, because the guest could read or overwrite it.
+- **Usage:**
+  - A window sends `snapshot` with its `view` when it opens and once per `state` message that is not `running`; the worker answers between slices from `WebMachine.inspect_<view>()`, which is read-only (no register, memory, key, output or status changes), returns plain values and works in every state.
+  - A failing snapshot gives a notice and never the machine-error path; looking at the machine must not stop it.
+  - The caller passes the stop address on each slice (`WebMachine.step(n, stop_at)`, status `"stopped"`); the machine stores no target. The worker keeps the armed address beside its `paused` flag and posts it as `run_to` in `state`.
+  - *Step* and *Run to* with an address are accepted only while the machine is paused or waiting; the cancel (`run_to` with `null`) is accepted in every state. An armed address survives a wait for a key and is cleared by Pause, Resume, Reset, a halt, a run error, a cancel, the stop itself and a new *Run to*. Closing a window with an address armed sends the cancel.
+  - After a *Step* and after an address stop the worker reads the drives back and checks the changed discs before it posts the state, because one `OUT` can write a sector or eject a disc.
+  - *Step* on a keyboard `IN` with no key queued executes nothing (E19: the `IN` cannot complete) and says so in a notice.
+- **Trade-offs:** the window does not refresh while the machine runs (live values would need polling). The decoder (`bc818x_disasm.py`) is not a disassembler tool: one instruction, no listing, no labels.
+- **Related:** E19 (the keyboard wait and rewind), G14 (the ISA table), the owner's rule of explicit over hidden state.
+
 ---
 
 ## Assembler (`src/bc81asmc/`)

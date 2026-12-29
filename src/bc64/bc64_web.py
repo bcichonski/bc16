@@ -9,12 +9,15 @@ Only the keyboard may defer host input (design decision E19).
 import bc818x_isa
 from bc64 import bc64_env
 from bc64 import bc64_machine
+from bc64 import bc818x_cpu
+from bc64 import bc818x_disasm
 
 BDIO_CMDPROMPTADDR = 0x0dd2   # shell command-line buffer (documented memory map)
 
 STATUS_RUNNING = "running"
 STATUS_HALTED = "halted"
 STATUS_WAIT = "wait"
+STATUS_STOPPED = "stopped"
 
 _CR = 0x0d
 _LF = 0x0a
@@ -112,20 +115,41 @@ class WebMachine:
         self._halted = False
         self._cr_pending = False
 
+    def inspect_cpu(self):
+        """Return a JSON-ready snapshot of the CPU and the instruction at PC."""
+        cpu = self.computer.cpu
+        registers = {name: cpu.regs[number].get()
+                     for name, number in bc818x_isa.registers_of(cpu.cpu_name).items()}
+        # Writing F can leave it different from the bits tested by jumps.
+        flags = {"Z": cpu.f.zero.get(), "C": cpu.f.carry.get(),
+                 "N": cpu.f.negative.get(), "O": cpu.f.overflow.get()}
+        pc = registers["pc"]
+        instruction = bc818x_disasm.decode(cpu.membus.mem, pc, cpu.cpu_name)
+        return {
+            "cpu": cpu.cpu_name,
+            "registers": registers,
+            "flags": flags,
+            "instruction": {"address": pc, "bytes": list(instruction.bytes),
+                            "text": instruction.text, "decoded": instruction.decoded},
+        }
+
     def drain(self):
         out = bytes(self.env.output)
         self.env.output.clear()
         return out
 
-    def step(self, n):
+    def step(self, n, stop_at=None):
+        """Run up to n steps, stopping if a completed step lands on stop_at."""
         self.status = None  # a rejected or failing call must not keep an old wait
         if n < 1:
             raise ValueError("n must be at least 1")
+        if stop_at is not None:
+            bc818x_cpu.check_stop_address(stop_at)
         if self._halted:
             self.status = STATUS_HALTED
             return (STATUS_HALTED, self.drain())
         try:
-            halted = self.computer.run(n)
+            halted = self.computer.run(n) if stop_at is None else self.computer.run(n, stop_at)
         except NeedInput:
             self._rewind_to_in()
             self.status = STATUS_WAIT
@@ -133,6 +157,8 @@ class WebMachine:
         if halted:
             self._halted = True
             self.status = STATUS_HALTED
+        elif stop_at is not None and self.computer.cpu.pc.get() == stop_at:
+            self.status = STATUS_STOPPED
         else:
             self.status = STATUS_RUNNING
         return (self.status, self.drain())

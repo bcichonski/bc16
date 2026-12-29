@@ -21,6 +21,7 @@
 <div class="toolbar">
   <button id="reset" type="button" disabled title="Power the machine off and on again with the discs in the drives">Reset</button>
   <button id="pause" type="button" disabled title="Stop or continue the machine">Pause</button>
+  <button id="cpu-button" type="button" disabled aria-controls="cpu-panel" aria-expanded="false">CPU</button>
   <span id="status" class="status" data-state="loading" role="status" aria-live="polite">Loading&hellip;</span>
   <span id="ips" class="ips"></span>
   <span id="notice" class="notice" role="status" aria-live="polite"></span>
@@ -51,6 +52,27 @@
     </div>
   </section>
   <aside id="side-slot" class="side-slot">
+    <section id="cpu-panel" class="cpu" hidden aria-label="CPU">
+      <h2>CPU <span id="cpu-name"></span></h2>
+      <p id="cpu-running" hidden>Running &mdash; showing the last snapshot</p>
+      <div id="cpu-values" hidden>
+        <div id="cpu-registers"></div>
+        <div id="cpu-flags"></div>
+        <div id="cpu-bytes"></div>
+        <div id="cpu-instruction"></div>
+      </div>
+      <form id="cpu-controls">
+        <button id="cpu-step" type="button">Step</button>
+        <button id="cpu-run" type="submit">Run to</button>
+        <input id="cpu-address" type="text" aria-label="Hex address" aria-describedby="cpu-error"
+               placeholder="0x0000" spellcheck="false" autocomplete="off">
+      </form>
+      <p id="cpu-error" role="alert" hidden>Enter 1 to 4 hex digits, optionally prefixed with 0x.</p>
+      <div id="cpu-target" hidden>
+        <span>Armed at <code id="cpu-stop"></code></span>
+        <button id="cpu-cancel" type="button">Cancel</button>
+      </div>
+    </section>
     <section class="drives" aria-label="Drives">
       <h2>Drives</h2>
       <div class="drive" id="drive-A">
@@ -82,6 +104,10 @@
       <h3>Keys</h3>
       <p>Type as usual. <kbd>Enter</kbd> runs a command, <kbd>Backspace</kbd> deletes, <kbd>Tab</kbd> is sent to the
         machine. Paste works (click the terminal first).</p>
+      <h3>CPU</h3>
+      <p>Open CPU to see registers, flags and the instruction at PC. While paused or waiting, use Step
+        for one instruction or Run to a hex address. If Step needs input, type a key in the terminal
+        and step again. Cancel or close CPU to clear the stop address.</p>
       <h3>Discs</h3>
       <ul>
         <li>Power-on: A is <code>os.bdd</code>, B is <code>utils.bdd</code>. Type <code>b:</code> to use the apps disc.</li>
@@ -109,6 +135,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js"
         integrity="sha384-f/1U6Z9wM4D71a5eRXEZnyOTMOvjqxr2XLwh+Go1OvIl3L3tOcvUrzudnhbECwl4"
         crossorigin="anonymous"></script>
+<script src="cpu.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
