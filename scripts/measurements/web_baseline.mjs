@@ -189,7 +189,8 @@ async function run(options) {
     }
     const { chromium } = loadPlaywright();
     let server;
-    let browser;
+    let launching;
+    let ended = false;
     let timer;
     try {
         server = await serve(files);
@@ -198,7 +199,11 @@ async function run(options) {
                 options.timeout * 60000);
         });
         const session = async () => {
-            browser = await chromium.launch(launchOptions());
+            launching = chromium.launch(launchOptions());
+            const browser = await launching;
+            if (ended) {
+                return; // the run ended during the launch; the cleanup closes the browser
+            }
             console.log('Chromium ' + browser.version() + ', Pyodide ' + version
                 + ', host load average (1 min) at start ' + loadAverage() + '.');
             const page = await browser.newPage();
@@ -208,6 +213,7 @@ async function run(options) {
                 finish = resolve;
                 fail = reject;
             });
+            finished.catch(() => {}); // closing the browser before the await below is reached must not end the process
             page.on('crash', () => fail(new Error('the Chromium page crashed')));
             browser.on('disconnected', () => fail(new Error('Chromium stopped')));
             await page.exposeFunction('report', (message) => {
@@ -234,7 +240,10 @@ async function run(options) {
         };
         return await Promise.race([session(), timeout]);
     } finally {
+        ended = true;
         clearTimeout(timer);
+        // A launch still in progress is waited for, so that its browser is closed too; a failed one left none.
+        const browser = await launching?.catch(() => undefined);
         await browser?.close();
         server?.closeAllConnections();
         server?.close();

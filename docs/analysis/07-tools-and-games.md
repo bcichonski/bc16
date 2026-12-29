@@ -75,7 +75,7 @@ They live in the repository, not on the discs. No disassembler or debugger, on t
 | two-player games over a link | the serial port | bc64-2 |
 | games with sound | the sound device | optional |
 
-At about 0.5 M instructions/s, a game running at 20 frames per second has about 25,000 instructions per frame. That is
+At about 0.5 M instructions/s (the speed before #303), a game running at 20 frames per second has about 25,000 instructions per frame. That is
 plenty for a character-cell game that redraws only what changed, if the inner loop is assembly (on the bc8183) or
 bc8186-compiled B; it is
 not enough to redraw 2,000 characters every frame through the printer port byte by byte (each byte is an `OUT` plus

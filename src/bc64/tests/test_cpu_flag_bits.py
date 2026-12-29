@@ -15,6 +15,8 @@ from bc64.bc8183_cpu import Bc8183, FlagsRegister
 MEMSIZE = 0x400
 PORT = 0x5
 DATA = 0x200            # csci points here
+TARGET = 0x300          # dsdi of the block instructions
+STACK = MEMSIZE - 0x10
 WRITTEN_F = 0x5A        # a value of F that no flag bits below give
 Z, C, N, O = isa.FLAG_ZERO, isa.FLAG_CARRY, isa.FLAG_NEGATIVE, isa.FLAG_OVERFLOW
 HIGH_BITS = 0xF0
@@ -45,7 +47,7 @@ def make_cpu(code, bits, regs=None, data=(), written_f=None):
         mem.write_byte(DATA + offset, byte)
     iobus = bc64_io.IOBus()
     iobus.add_device(Port())
-    cpu = Bc8183(mem, iobus, False, stack_top=MEMSIZE - 0x10, cpu=isa.CPU_BC8186)
+    cpu = Bc8183(mem, iobus, False, stack_top=STACK, cpu=isa.CPU_BC8186)
     cpu.cs.set(DATA >> 8)
     cpu.ci.set(DATA & 0xff)
     for name, value in (regs or {}).items():
@@ -119,6 +121,119 @@ class NoFlagUpdateTests(FlagCase):
         self.check([op(isa.OP_JMP, isa.COND_C), isa.REG_CS], None)
 
 
+class CallAndReturnTests(FlagCase):
+    """cal, clr and ret keep every flag."""
+
+    def test_every_call_form(self):
+        after = {'ss': (STACK - 3) >> 8, 'si': (STACK - 3) & 0xff}
+        for code, regs, target in (
+                ([op(isa.OP_CAL, isa.CAL_DIRECT), 0x01, 0x00], None, 0x100),
+                ([op(isa.OP_CAL), isa.REG_CS << 4], None, DATA),
+                # clr counts from the byte after the second one.
+                ([op(isa.OP_CAL, isa.CLR_DIRECT), 0x01, 0x00], None, 0x102),
+                ([op(isa.OP_CAL, isa.CAL_RELATIVE), isa.REG_CS << 4 | isa.REG_CI], None, DATA + 2),
+                ([op(isa.OP_CAL, isa.CLR_DIRECT), 0x80, 0x01], None, 0x0001)):
+            self.check(code, None, regs, expected_regs={**after, 'pc': target})
+
+    def test_ret_through_a_call_frame(self):
+        self.check([op(isa.OP_RET)], None, {'ss': (DATA - 1) >> 8, 'si': (DATA - 1) & 0xff},
+                   data=[isa.STACKFRAME_CALL, 0x01, 0x23],
+                   expected_regs={'pc': 0x123, 'ss': (DATA + 2) >> 8, 'si': (DATA + 2) & 0xff})
+
+    def test_ret_through_two_push_frames(self):
+        self.check([op(isa.OP_RET)], None, {'ss': (DATA - 1) >> 8, 'si': (DATA - 1) & 0xff},
+                   data=[isa.STACKFRAME_PUSH, 0x01, isa.STACKFRAME_PUSH, 0x23],
+                   expected_regs={'pc': 0x123, 'ss': (DATA + 3) >> 8, 'si': (DATA + 3) & 0xff})
+
+
+class BlockTests(FlagCase):
+    """cpl, cpr and fil keep every flag, for every count."""
+
+    SUBOPS = (isa.EXT_BLOCK_CPL, isa.EXT_BLOCK_CPR, isa.EXT_BLOCK_FIL)
+
+    def regs(self, count):
+        return {'es': count >> 8, 'ei': count & 0xff, 'ds': TARGET >> 8, 'di': TARGET & 0xff, 'a': 0x80}
+
+    def test_one_execution_with_count_0_1_and_more(self):
+        for subop in self.SUBOPS:
+            for count, left, pc in ((0, 0, 2), (1, 0, 2), (3, 2, 0), (0x100, 0xff, 0)):
+                self.check([op(isa.OP_EXT, subop), isa.BLOCK_OPERAND], None, self.regs(count), data=[0x80] * 4,
+                           expected_regs={'es': left >> 8, 'ei': left & 0xff, 'pc': pc})
+
+    def test_a_whole_block(self):
+        for subop in self.SUBOPS:
+            for bits in STATES:
+                with self.subTest(subop=subop, bits=hex(bits)):
+                    cpu = make_cpu([op(isa.OP_EXT, subop), isa.BLOCK_OPERAND], bits, self.regs(3), data=[0x00] * 3,
+                                   written_f=WRITTEN_F)
+                    for _ in range(3):
+                        cpu.run_next_opcode()
+                    self.assertFalse(cpu.kill)
+                    self.assertEqual((cpu.pc.get(), flag_bits(cpu), cpu.f.get()), (2, bits, WRITTEN_F))
+
+
+class FrameTests(FlagCase):
+    """Of the frame instructions only a byte load into A changes flags: Z and N."""
+
+    BASE = {'xs': DATA >> 8, 'xi': DATA & 0xff}
+
+    def test_a_load_into_a_with_every_offset_kind(self):
+        load = op(isa.OP_EXT, isa.EXT_FRAME_MOV)
+        a = isa.REG_A << 4
+        for value, changes in ((0x00, zn(1, 0)), (0x80, zn(0, 1))):
+            for code, regs in (
+                    ([load, a | isa.FRAME_OFFSET_LONG, 0x00, 0x20], {}),
+                    ([load, a | isa.FRAME_OFFSET_REG, isa.REG_DI << 4], {'di': 0x20}),
+                    ([load, a | isa.FRAME_OFFSET_PAIR, isa.REG_DS << 4], {'ds': 0x00, 'di': 0x20})):
+                self.check(code, changes, {**self.BASE, **regs}, data=[0] * 0x20 + [value])
+
+    def test_the_other_loads_and_the_stores(self):
+        mov = op(isa.OP_EXT, isa.EXT_FRAME_MOV)
+        word, store = isa.FRAME_WORD, isa.FRAME_STORE
+        for code in ([mov, isa.REG_DI << 4 | isa.FRAME_OFFSET_LONG, 0x00, 0x20],
+                     [mov, isa.REG_ES << 4 | word, 0x20],
+                     [mov, isa.REG_A << 4 | store, 0x20],
+                     [mov, isa.REG_CS << 4 | word | store, 0x20]):
+            for value in (0x00, 0x80):
+                self.check(code, None, {**self.BASE, 'a': value}, data=[value] * 0x22)
+
+    def test_address_constant_and_xsxi(self):
+        address = op(isa.OP_EXT, isa.EXT_FRAME_ADDR)
+        constant = op(isa.OP_EXT, isa.EXT_FRAME_CONST)
+        xsxi = op(isa.OP_EXT, isa.EXT_FRAME_XSXI)
+        short, long = isa.FRAME_OFFSET_SHORT, isa.FRAME_OFFSET_LONG
+        for code in ([address, isa.REG_ES << 4 | short, 0x20],
+                     [address, isa.REG_ES << 4 | long, 0x00, 0x20],
+                     [constant, short, 0x20, 0x00],
+                     [constant, long, 0x00, 0x20, 0x80],
+                     [constant, isa.FRAME_CONST_WORD << 4 | short, 0x20, 0x00, 0x00],
+                     [xsxi, isa.FRAME_XSXI_SET << 4 | isa.REG_CS],
+                     [xsxi, isa.FRAME_XSXI_GET << 4 | isa.REG_ES]):
+            self.check(code, None, self.BASE)
+
+
+class OtherNoFlagUpdateTests(FlagCase):
+    """The forms of jumps and input not in NoFlagUpdateTests, and kil."""
+
+    def test_jump_forms_taken_and_not_taken(self):
+        for cond in (isa.COND_Z, isa.COND_NZ, isa.COND_C, isa.COND_N, isa.COND_O):
+            self.check([op(isa.OP_JMP, isa.JMP_SHORT | cond), 0x30], None)
+            self.check([op(isa.OP_JMR, isa.JMR_REGISTER | cond), isa.REG_DI << 4], None, {'di': 0x10})
+            self.check([op(isa.OP_EXT, isa.EXT_JRX_ADDR), cond << 4, 0x00, 0x10], None)
+            self.check([op(isa.OP_EXT, isa.EXT_JRX_REG), (isa.JRX_REGISTER_MARK | cond) << 4 | isa.REG_CS], None)
+
+    def test_input_with_the_port_in_a_register(self):
+        for register in (isa.REG_CI, isa.REG_A):
+            self.check([op(isa.OP_IN, isa.IN_REGISTER), register << 4 | isa.REG_DI], None, {'di': PORT})
+
+    def test_kil(self):
+        for bits in STATES:
+            with self.subTest(bits=hex(bits)):
+                cpu = make_cpu([isa.KIL_BYTE], bits, written_f=WRITTEN_F)
+                cpu.run_next_opcode()
+                self.assertEqual((cpu.kill, flag_bits(cpu), cpu.f.get()), (True, bits, WRITTEN_F))
+
+
 class LoadIntoATests(FlagCase):
     """A load into A sets Z and N from the value and keeps the rest."""
 
@@ -164,6 +279,17 @@ class Alu8Tests(FlagCase):
         for code, a, result, changes in self.CASES:
             self.check(code, changes, {'a': a}, expected_regs={'a': result})
 
+    def test_the_register_forms_set_the_same_flags(self):
+        for code, a, result, changes in self.CASES:
+            operation = code[0] & 0xf
+            if len(code) == 1:
+                continue
+            forms = [[op(isa.OP_CLC, isa.CLC_REGISTER_FORM), isa.REG_DI << 4 | operation]]
+            if operation in (isa.ALU_SUB, isa.ALU_AND, isa.ALU_OR, isa.ALU_XOR):     # the short alias
+                forms.append([op(isa.OP_CLC, isa.CLC_REGISTER_FORM | operation), isa.REG_DI << 4])
+            for form in forms:
+                self.check(form, changes, {'a': a, 'di': code[1]}, expected_regs={'a': result})
+
 
 class Alu16Tests(FlagCase):
     CASES = [
@@ -198,6 +324,14 @@ class Alu16Tests(FlagCase):
     def test_on_csci(self):
         for name, value, arg, result, changes in self.cases():
             self.check(self.code(name, isa.REG_CS, arg), changes, {'cs': value >> 8, 'ci': value & 0xff},
+                       expected_regs={'cs': result >> 8, 'ci': result & 0xff})
+
+    def test_the_register_form(self):
+        for name, value, arg, result, changes in self.cases():
+            if arg is None:
+                continue
+            code = [op(isa.OP_CLC, isa.CLC_EXT), isa.ALU16_CODES[name] | isa.ALU16_REGISTER_FORM, isa.REG_CS << 4]
+            self.check(code, changes, {'cs': value >> 8, 'ci': value & 0xff, 'ds': arg >> 8, 'di': arg & 0xff},
                        expected_regs={'cs': result >> 8, 'ci': result & 0xff})
 
     def test_on_af_f_is_the_low_byte_read_and_the_flags_written(self):
@@ -258,6 +392,10 @@ class FAsAnOperandTests(FlagCase):
         jumps = {
             'jmr': (lambda cond: [op(isa.OP_JMR, cond), 0x10], 0x10, 2),
             'jmp': (lambda cond: [op(isa.OP_JMP, cond), isa.REG_CS], DATA, 2),
+            'jmp short': (lambda cond: [op(isa.OP_JMP, isa.JMP_SHORT | cond), 0x30], DATA + 0x30, 2),
+            'jmr register': (lambda cond: [op(isa.OP_JMR, isa.JMR_REGISTER | cond), isa.REG_CI << 4], 0, 2),
+            'jrx pair': (lambda cond: [op(isa.OP_EXT, isa.EXT_JRX_REG),
+                                       (isa.JRX_REGISTER_MARK | cond) << 4 | isa.REG_CS], DATA + 1, 2),
             'jrx': (lambda cond: [op(isa.OP_EXT, isa.EXT_JRX_ADDR), cond << 4, 0x00, 0x10], 0x13, 4),
         }
         for name, (code, target, following) in jumps.items():

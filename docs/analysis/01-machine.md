@@ -15,7 +15,7 @@ the devices. How the emulator implements it (speed, machine profiles, rendering,
 | Tape `0x2`, clock `0x3`, random `0x5` | tape bit-stream device; RTC with seconds resolution (no ticks); 8-bit hardware random numbers | |
 | Floppy `0x8` | two drives, 256 KB discs (128 tracks × 16 sectors × 128 B, logically double-sided), DMA of one 128-byte sector per command | D20 |
 | Ports | 16 (`0x0`–`0xf`); 6 used (`0x0 0x1 0x2 0x3 0x5 0x8`) | G8 |
-| Speed | about 0.5 M instructions/s natively, half that in the browser | [01-emulator.md](../01-emulator.md#performance) |
+| Speed | about 1.3 M instructions/s natively and 0.6–0.65 M in Chrome | [01-emulator.md](../01-emulator.md#performance) |
 
 What the software built on it tells us about the hardware:
 

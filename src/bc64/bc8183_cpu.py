@@ -1,5 +1,6 @@
 import sys
 from collections import UserDict
+from functools import partial
 import bc818x_isa
 from bc64 import bc64_mem
 # The CPU works on plain ints: `Bc8183.cells[REG_x]` is the value of a register (#303).
@@ -712,7 +713,8 @@ class Bc8183:
         if low not in self.byte_registers:
             def psh_other():
                 addr = cells[REG_SS] << 8 | cells[REG_SI]
-                if self.stack_fault('PSH', [addr - 1, addr]):
+                if not 1 <= addr < size:
+                    self.stack_fault('PSH', [addr - 1, addr])
                     return
                 self._PSH(cells[low] & masks[low])
                 self.fetch_at(cells[REG_PC] + 1)
@@ -747,7 +749,7 @@ class Bc8183:
                 return
             val = mem[addr]
             cells[REG_SI] = addr & 0xff
-            cells[REG_SS] = addr >> 8
+            cells[REG_SS] = (addr >> 8) & 0xff
             if missing:
                 raise KeyError(low)
             cells[low] = val                # after SS:SI has moved: it may be one of them, or PC
@@ -797,7 +799,8 @@ class Bc8183:
                 if pair is None:
                     # A number that names no pair fails at the end, with the frame written and PC after the `cal`.
                     addr = self.missing_pair(byte >> 4, pc + 1, byte)
-                    self.fetch_at(back)
+                    if not fetch_can_fault:     # else the fetch of `back` below does it
+                        self.fetch_at(back)
                 else:
                     addr = cells[pair[0]] << 8 | cells[pair[1]]
             if fetch_can_fault:
@@ -827,28 +830,36 @@ class Bc8183:
 
         def ret():
             addr = cells[REG_SS] << 8 | cells[REG_SI]
-            if addr + 3 >= size or mem[addr + 1] != tag:
-                self.ret_other(addr)
+            if addr + 3 >= size:
+                self.ret_short(addr)
+                return
+            frametype = mem[addr + 1]
+            if frametype != tag:
+                self.ret_other(addr, frametype)
                 return
             pc = mem[addr + 2] << 8 | mem[addr + 3]
             addr += 3
             cells[REG_SI] = addr & 0xff
-            cells[REG_SS] = addr >> 8
+            cells[REG_SS] = (addr >> 8) & 0xff
             cells[REG_PC] = pc
             self.nextbyte = code[pc]
         return ret
 
-    def ret_other(self, addr):
-        """RET with no whole call frame above `addr` (SS:SI): through two push frames, or a stop."""
-        mem = self.mem
+    def ret_short(self, addr):
+        """RET with fewer than three bytes above `addr` (SS:SI): no frame fits, so it always stops."""
         if self.stack_fault('RET', [addr + 1]):
             return
-        frametype = mem[addr + 1]
-        if frametype == Bc8183.STACKFRAME_TYPE_CALL:
+        if self.mem[addr + 1] == Bc8183.STACKFRAME_TYPE_CALL:
             needed = [addr + 2, addr + 3]
         else:
             needed = [addr + 2, addr + 3, addr + 4]
-        if self.stack_fault('RET', needed):
+        self.stack_fault('RET', needed)
+
+    def ret_other(self, addr, frametype):
+        """RET with the tag `frametype`, not a call frame, above `addr` (SS:SI): through two push frames, or a stop."""
+        mem = self.mem
+        if addr + 4 >= self.membus.size:
+            self.stack_fault('RET', [addr + 2, addr + 3, addr + 4])
             return
         if frametype != Bc8183.STACKFRAME_TYPE_PUSH:
             self.ret_stop('no call or push frame on top of the stack')
@@ -955,9 +966,9 @@ class Bc8183:
             flag, wanted = conditions[code[(pc + 1) & 0xffff]]
             addr = code[(pc + 2) & 0xffff] << 8 | code[(pc + 3) & 0xffff]
             pc = (pc + 4) & 0xffff
-            if fetch_can_fault:
-                code[pc]                    # the byte after the instruction is fetched for a jump taken too
             if cells[FLAG_BITS] & flag == wanted:
+                if fetch_can_fault:
+                    code[pc]                # the byte after the instruction is fetched for a jump taken too
                 if addr & 0x8000:
                     addr = -(addr & 0x7fff)
                 pc = (pc + addr - 1) & 0xffff
@@ -1001,9 +1012,10 @@ class Bc8183:
 
         def frame_mov_short():
             pc = cells[REG_PC]
-            move = moves[mem[(pc + 1) & 0xffff]]
+            byte = mem[(pc + 1) & 0xffff]
+            move = moves[byte]
             if move is None:
-                self.run_frame(self.frame_mov, bc818x_isa.EXT_FRAME_MOV)
+                self.run_frame(partial(self.frame_mov, byte=byte), bc818x_isa.EXT_FRAME_MOV)
                 return
             store, high, low = move
             offset = mem[(pc + 2) & 0xffff]
@@ -1066,9 +1078,10 @@ class Bc8183:
         base = (cells[REG_XS] << 8) | cells[REG_XI]
         return (base + offset) & 0xffff, after
 
-    def frame_mov(self, start):
-        """E3 rm [offset]: mov r|pp, #[xsxi+o] and mov #[xsxi+o], r|pp (big-endian words, G6)."""
-        byte = self.mem[(start + 1) & 0xffff]
+    def frame_mov(self, start, byte):
+        """E3 rm [offset]: mov r|pp, #[xsxi+o] and mov #[xsxi+o], r|pp (big-endian words, G6).
+
+        `byte` is the operand byte rm, which `frame_mov_short` has read: a bus sees one read of it."""
         number = hi(byte)
         mode = lo(byte)
         if mode & bc818x_isa.FRAME_WORD:
@@ -1267,7 +1280,7 @@ class Bc8183:
             addr = (start + offset) & 0xffff
             if addr >= self.membus.size:
                 break
-            data.append(self.membus.read_byte(addr))
+            data.append(self.mem[addr])
         form = bc818x_isa.form_for_bytes(bytes(data), self.forms)
         if form is None or form not in self.lacking_forms:
             return False
@@ -1713,7 +1726,7 @@ class Bc8183:
         elif nibble == bc818x_isa.OP_CLC and kind == 'pair':
             # 5F kk p0 (3 bytes) meets the pair at its end, 5F kk p0 hh ll (5) after the word.
             # In the 5-byte form the byte 3 back is the pair byte (high nibble 2, 3, 6 or 7), never 5F.
-            back = 3 if self.membus.read_byte((pc - 3) & 0xffff) == bc818x_isa.OP_CLC << 4 | bc818x_isa.CLC_EXT \
+            back = 3 if self.mem[(pc - 3) & 0xffff] == bc818x_isa.OP_CLC << 4 | bc818x_isa.CLC_EXT \
                 else 5
         else:
             back = 1
@@ -1733,7 +1746,7 @@ class Bc8183:
 
     def jmp_taken(self, at):
         """True when the JMP at `at` jumps on the current flags (the test of `make_JMP`)."""
-        opcode = lo(self.membus.read_byte(at & 0xffff))
+        opcode = lo(self.mem[at & 0xffff])
         test = self.cells[FLAG_BITS] >> (opcode & bc818x_isa.COND_FLAG_MASK) & 1
         if opcode & bc818x_isa.COND_NEGATE == bc818x_isa.COND_NEGATE:
             test = not test

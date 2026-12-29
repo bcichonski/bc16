@@ -943,14 +943,18 @@ Rows 1–4 together, against the reference tree (three interleaved native pairs,
 Rows 3 and 6 are within the noise of this host: neither shows a resolved gain or loss. The issue expected a large gain
 for traced runs from row 5; there is **no measurable one** (row 5 above).
 
-**Behaviour.** The final comparison of `cpu_digest.py` reports of `580a1b2` and of the finished emulator, with seed
-303303 and 131,072 random programs, has 0 differing lines. An earlier comparison with the default seed, with both real
-sessions, had 0 of 32,770 lines differing.
+**Behaviour.** The final comparison of `cpu_digest.py` reports was run on the final CPU code, on the branch with master
+merged, against `4902d22`: seed 303304, 131,072 random programs and both real sessions (`calc`, and the first 2 M
+instructions of `bcc b:texted`); 0 of 131,074 lines differ.
 
 **Result of the story.**
 
 Median wall seconds of the whole session, measured on 2026-12-28 and 2026-12-29 (before = `580a1b2`, after = the
-emulator of the finished change). The guest instructions are equal before and after in every run.
+emulator of commit `7cf5051`, as first finished). The guest instructions are equal before and after in every run.
+Later review fixes changed `bc8183_cpu.py` (unlimited runs, single reads on foreign buses, a mask on `SS`, inline stack
+checks), and the table was not repeated on the final code. On alternating 200,000-instruction slices of the
+`texted.b` compile, in both orders, the final code ran at 1.05 and 1.02 times the speed of `7cf5051`, while `7cf5051`
+against itself gave 1.05: no measurable difference.
 
 | Workload | Guest instructions | Native s before | Native s after | Native ratio | Chrome s before | Chrome s after | Chrome ratio |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -959,9 +963,9 @@ emulator of the finished change). The guest instructions are equal before and af
 | `texted.b` compile, BCC3 | 21,526,385 | 81.06 | 17.43 | 4.65 | 164.36 | 24.36 | 6.7 |
 | `texted.b` compile, total | 84,252,728 | 315.76 | 66.75 | 4.73 | 664.27 | 129.62 | 5.1 |
 | `BDOS.SYS` link with BLINK | 8,106,787 | 32.89 | 6.35 | 5.18 | 60.45 | 13.78 | 4.4 |
-| Boot to `A>` | 24,349 | 0.10 | 0.03 | — | 0.24 | 0.07 | — |
+| Boot to `A>` | 24,349 | 0.10 | 0.03 | 3.65 | 0.24 | 0.07 | 3.8 |
 
-The boot takes under 0.3 s, too short for a ratio to mean anything.
+The boot takes under 0.3 s, so its two ratios (of the median instructions/s) are noise, not results.
 
 **Against the 5–10× stretch goal:** natively the link (5.18×) just reaches the low end and the compile (4.73×) just
 misses it. In Chrome the compile is at 5.1× and the link at 4.4×.
@@ -988,7 +992,7 @@ Spread (lowest–highest seconds):
 | `BDOS.SYS` link with BLINK | 27.52–33.39 | 5.89–6.93 | 43.16–75.69 | 9.05–17.36 |
 | Boot to `A>` | 0.07–0.11 | 0.02–0.05 | 0.13–0.27 | 0.04–0.09 |
 
-**Where the time goes** (profile of the finished emulator).
+**Where the time goes** (profile of `7cf5051`).
 
 `cProfile` of the link and of the compile (12.7 and 126.6 s under the profiler). The profiler adds its cost to
 every call, so it inflates small functions and the loop that calls them: read the shares as a ranking, not as times.

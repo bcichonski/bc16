@@ -27,8 +27,8 @@ Everything else in bc64-2 is built and tested *on* this emulator, and three of t
 - new devices that do work per instruction or per frame (a timer driven by emulated time, a video card that renders,
   a serial FIFO);
 - longer sessions: full-screen programs redraw the screen, games run continuously instead of waiting at `READSTR`;
-- the toolchain on the machine is already at its limit: compiling `texted.b` is 362 M instructions, 880 s natively
-  (measured in #108) and about twice that in the browser.
+- the toolchain on the machine is already at its limit: compiling `texted.b` was 362 M instructions, 880 s natively
+  (measured in #108, before the bc8186 and #303) and about twice that in the browser.
 
 So the deferred performance pass stopped being optional; it is done (#303). The *feel* of the machine does not need a slow
 emulator: it can run the machine at a fixed emulated speed when the user wants (see [Speed control](#4-speed-control)).

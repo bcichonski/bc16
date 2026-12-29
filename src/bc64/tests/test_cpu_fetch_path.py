@@ -5,6 +5,7 @@ the byte-by-byte fetch before it must stay: every case runs on the 64 KB `MemBus
 the CPU only knows by `read_byte` and `write_byte`.
 """
 import contextlib
+import dataclasses
 import io
 import os
 import tempfile
@@ -289,6 +290,306 @@ class DirectMemoryTests(unittest.TestCase):
         put(cpu.membus, HOME + 1, [op(isa.OP_MOV_IMM, A), 0x42])
         step(cpu, 2)
         self.assertEqual(cpu.a.get(), 0x42)
+
+    def refuse_bus(self, cpu):
+        def refuse(*args):
+            raise AssertionError('called')
+        cpu.membus.read_byte = cpu.membus.write_byte = refuse
+
+    def test_the_feature_guard_does_not_call_the_bus(self):
+        lacking = ('add16.imm16', 'jmr.label')
+        forms = tuple(dataclasses.replace(form, cpu=isa.CPU_BC8186) if form.key in lacking else form
+                      for form in isa.FORMS)
+        for code, stops in (([CLC16, ALU16['add'], CS << 4, 0x12, 0x34], True), ([op(isa.OP_JMR), 0x05], True),
+                            ([CLC16, ALU16['inc'], CS << 4], False)):       # matched, but the CPU has it
+            with self.subTest(code=bytes(code).hex()):
+                plain = make_cpu(code, HOME, isa.CPU_BC8183)
+                cpu = Bc8183(plain.membus, plain.iobus, False, stack_top=STACK, cpu=isa.CPU_BC8183, forms=forms)
+                cpu.pc.set(HOME)
+                cpu.inc_pc(0)
+                self.refuse_bus(cpu)
+                self.assertEqual('is a bc8186 instruction' in step(cpu)[1], stops)
+                self.assertEqual((cpu.kill, cpu.pc.get()), (stops, HOME if stops else HOME + len(code)))
+
+    def test_the_stops_of_a_bc8183_on_bc8186_code_do_not_call_the_bus(self):
+        for text, cpu_name, frame, _, stop in OTHER_ACCESSES:
+            if cpu_name != isa.CPU_BC8183 or 'bc8186' not in stop and 'pair' not in stop and 'register' not in stop:
+                continue
+            with self.subTest(code=text):
+                cpu = make_cpu(list(bytes.fromhex(text)), HOME, cpu_name)
+                put(cpu.membus, STACK + 1, frame)
+                self.refuse_bus(cpu)
+                self.assertIn(stop, step(cpu)[1])
+                self.assertEqual((cpu.kill, cpu.pc.get()), (True, HOME))
+
+    def test_a_jump_not_taken_through_a_foreign_pair_does_not_call_the_bus(self):
+        for number in (isa.REG_EI, isa.REG_XI):
+            with self.subTest(number=number):
+                cpu = make_cpu([op(isa.OP_JMP, isa.COND_NZ), number], HOME, isa.CPU_BC8183)
+                self.refuse_bus(cpu)
+                self.assertEqual(step(cpu), ('', ''))
+                self.assertEqual((cpu.kill, cpu.pc.get()), (False, HOME + 2))
+
+
+class LogBus(PlainBus):
+    """A `PlainBus` that logs its accesses: (address, None) for a read, (address, value) for a write."""
+
+    def __init__(self, size):
+        super().__init__(size)
+        self.log = []
+
+    def read_byte(self, addr):
+        self.log.append((addr, None))
+        return super().read_byte(addr)
+
+    def write_byte(self, addr, val):
+        self.log.append((addr, val))
+        super().write_byte(addr, val)
+
+    def text(self):
+        """The log as in `ACCESSES`."""
+        words = []
+        for addr, val in self.log:
+            if val is not None:
+                words.append('w{0:04x}={1:02x}'.format(addr, val))
+            elif HOME <= addr < HOME + 8:
+                words.append('+{0}'.format(addr - HOME))
+            else:
+                words.append('r{0:04x}'.format(addr))
+        return ' '.join(words)
+
+
+# Every access an instruction makes, in order, as recorded from the CPU before #303, which went to the bus for each byte:
+# `+n` reads the byte n of the instruction, `r` reads an address, `w` writes one. A condition is met with Z
+# set: `nz` is the form not taken. The instruction starts with its first byte fetched already.
+ACCESSES = [
+    ('00', '+1'),                                            # nop
+    ('1455', '+1 +2'),                                       # mov r, 0xHH
+    ('2480', '+1 +2'),                                       # mov r1, r2
+    ('3480', '+1 +2 r8040'),                                 # mov r, #pair
+    ('4840', '+1 +2 w8040=40'),                              # mov #pair, r
+    ('84', 'w8fff=10 w9000=40 +1'),                          # psh r
+    ('94', 'r9002 +1'),                                      # pop r
+    ('5055', '+1 +2'),                                       # add 0xHH
+    ('5840', '+1 +2'),                                       # add r
+    ('5155', '+1 +2'),                                       # sub 0xHH
+    ('5841', '+1 +2'),                                       # sub r
+    ('5255', '+1 +2'),                                       # and 0xHH
+    ('5842', '+1 +2'),                                       # and r
+    ('5355', '+1 +2'),                                       # or 0xHH
+    ('5843', '+1 +2'),                                       # or r
+    ('5455', '+1 +2'),                                       # xor 0xHH
+    ('5844', '+1 +2'),                                       # xor r
+    ('5555', '+1 +2'),                                       # shl 0xHH
+    ('5845', '+1 +2'),                                       # shl r
+    ('5655', '+1 +2'),                                       # shr 0xHH
+    ('5846', '+1 +2'),                                       # shr r
+    ('57', '+1'),                                            # not a
+    ('5D', '+1'),                                            # inc a
+    ('5E', '+1'),                                            # dec a
+    ('5940', '+1 +2'),                                       # sub r
+    ('5A40', '+1 +2'),                                       # and r
+    ('5B40', '+1 +2'),                                       # or r
+    ('5C40', '+1 +2'),                                       # xor r
+    ('5FA0801122', '+1 +2 +3 +4 +5'),                        # add pair, 0xHHHH
+    ('5FA889', '+1 +2 +3'),                                  # add pair, pair2
+    ('5FA1801122', '+1 +2 +3 +4 +5'),                        # sub pair, 0xHHHH
+    ('5FA989', '+1 +2 +3'),                                  # sub pair, pair2
+    ('5FA2801122', '+1 +2 +3 +4 +5'),                        # mul pair, 0xHHHH
+    ('5FAA89', '+1 +2 +3'),                                  # mul pair, pair2
+    ('5FA3801122', '+1 +2 +3 +4 +5'),                        # div pair, 0xHHHH
+    ('5FAB89', '+1 +2 +3'),                                  # div pair, pair2
+    ('5FA4801122', '+1 +2 +3 +4 +5'),                        # mod pair, 0xHHHH
+    ('5FAC89', '+1 +2 +3'),                                  # mod pair, pair2
+    ('5FB2801122', '+1 +2 +3 +4 +5'),                        # and pair, 0xHHHH
+    ('5FBA89', '+1 +2 +3'),                                  # and pair, pair2
+    ('5FB3801122', '+1 +2 +3 +4 +5'),                        # or pair, 0xHHHH
+    ('5FBB89', '+1 +2 +3'),                                  # or pair, pair2
+    ('5FB4801122', '+1 +2 +3 +4 +5'),                        # xor pair, 0xHHHH
+    ('5FBC89', '+1 +2 +3'),                                  # xor pair, pair2
+    ('5FB5800055', '+1 +2 +3 +4 +5'),                        # shl pair, 0xHH
+    ('5FBD89', '+1 +2 +3'),                                  # shl pair, pair2
+    ('5FB6800055', '+1 +2 +3 +4 +5'),                        # shr pair, 0xHH
+    ('5FBE89', '+1 +2 +3'),                                  # shr pair, pair2
+    ('5FAD80', '+1 +2 +3'),                                  # inc pair
+    ('5FAE80', '+1 +2 +3'),                                  # dec pair
+    ('5FB780', '+1 +2 +3'),                                  # not pair
+    ('6008', '+1 r8040'),                                    # jmp t, pair
+    ('6408', '+1 +2'),                                       # jmp t, pair
+    ('6822', '+1 r8022'),                                    # jmp t, :label
+    ('6C22', '+1 +2'),                                       # jmp t, :label
+    ('7006', '+1 +6'),                                       # jmr t, :label
+    ('7406', '+1 +2'),                                       # jmr t, :label
+    ('7840', '+1 r4040'),                                    # jmr t, r
+    ('7C40', '+1 +2'),                                       # jmr t, r
+    ('E1001122', '+1 +2 +3 +4 r5125'),                       # jrx t, :label
+    ('E1401122', '+1 +2 +3 +4'),                             # jrx t, :label
+    ('E288', '+1 +2 r3fc1'),                                 # jrx t, pair
+    ('E2C8', '+1 +2'),                                       # jrx t, pair
+    ('A81122', '+1 +2 +3 w9000=03 w8fff=40 w8ffe=c0 r1122'), # cal :label
+    ('A080', '+1 +2 w9000=02 w8fff=40 w8ffe=c0 r8040'),      # cal pair
+    ('A91122', '+1 +2 +3 w9000=03 w8fff=40 w8ffe=c0 r5124'), # clr :label
+    ('A184', '+1 +2 w9000=02 w8fff=40 w8ffe=c0 r3fc2'),      # clr pair
+    ('B0', 'r9001 r9002 r9003 r1234'),                       # ret
+    ('F0', ''),                                              # kil
+    ('C040', '+1 +2'),                                       # in r, #0xH
+    ('C851', '+1 +2'),                                       # in r, #r2
+    ('D814', '+1 +2'),                                       # out #r, r2
+    ('D155', '+1 +2'),                                       # out #r, 0xHH
+    ('E34011', '+1 +2 r8221 +3'),                            # mov r, #[xsxi+0xHH]
+    ('E3410033', '+1 +2 +3 r8243 +4'),                       # mov r, #[xsxi+0xHHHH]
+    ('E34280', '+1 +2 r8290 +3'),                            # mov r, #[xsxi+r2]
+    ('E34390', '+1 +2 r0312 +3'),                            # mov r, #[xsxi+pair2]
+    ('E38411', '+1 +2 r8221 r8222 +3'),                      # mov pair, #[xsxi+0xHH]
+    ('E3850033', '+1 +2 +3 r8243 r8244 +4'),                 # mov pair, #[xsxi+0xHHHH]
+    ('E38680', '+1 +2 r8290 r8291 +3'),                      # mov pair, #[xsxi+r2]
+    ('E38790', '+1 +2 r0312 r0313 +3'),                      # mov pair, #[xsxi+pair2]
+    ('E34811', '+1 +2 w8221=40 +3'),                         # mov #[xsxi+0xHH], r
+    ('E3490033', '+1 +2 +3 w8243=40 +4'),                    # mov #[xsxi+0xHHHH], r
+    ('E34A80', '+1 +2 w8290=40 +3'),                         # mov #[xsxi+r2], r
+    ('E34B90', '+1 +2 w0312=40 +3'),                         # mov #[xsxi+pair2], r
+    ('E38C11', '+1 +2 w8221=80 w8222=40 +3'),                # mov #[xsxi+0xHH], pair
+    ('E38D0033', '+1 +2 +3 w8243=80 w8244=40 +4'),           # mov #[xsxi+0xHHHH], pair
+    ('E38E80', '+1 +2 w8290=80 w8291=40 +3'),                # mov #[xsxi+r2], pair
+    ('E38F90', '+1 +2 w0312=80 w0313=40 +3'),                # mov #[xsxi+pair2], pair
+    ('E48011', '+1 +2 +3'),                                  # mov pair, [xsxi+0xHH]
+    ('E4810033', '+1 +2 +3 +4'),                             # mov pair, [xsxi+0xHHHH]
+    ('E48280', '+1 +2 +3'),                                  # mov pair, [xsxi+r2]
+    ('E48390', '+1 +2 +3'),                                  # mov pair, [xsxi+pair2]
+    ('E5001155', '+1 +2 +3 w8221=55 +4'),                    # mov #[xsxi+0xHH], 0xHH
+    ('E501003355', '+1 +2 +3 +4 w8243=55 +5'),               # mov #[xsxi+0xHHHH], 0xHH
+    ('E5028055', '+1 +2 +3 w8290=55 +4'),                    # mov #[xsxi+r2], 0xHH
+    ('E5039055', '+1 +2 +3 w0312=55 +4'),                    # mov #[xsxi+pair2], 0xHH
+    ('E510111122', '+1 +2 +3 +4 w8221=11 w8222=22 +5'),      # mov #[xsxi+0xHH], 0xHHHH
+    ('E51100331122', '+1 +2 +3 +4 +5 w8243=11 w8244=22 +6'), # mov #[xsxi+0xHHHH], 0xHHHH
+    ('E512801122', '+1 +2 +3 +4 w8290=11 w8291=22 +5'),      # mov #[xsxi+r2], 0xHHHH
+    ('E513901122', '+1 +2 +3 +4 w0312=11 w0313=22 +5'),      # mov #[xsxi+pair2], 0xHHHH
+    ('E608', '+1 +2'),                                       # mov xsxi, pair
+    ('E618', '+1 +2'),                                       # mov pair, xsxi
+    ('E860', '+1 r8040 w8102=00 +0'),                        # cpl esei
+    ('E960', '+1 r0342 w0404=00 +0'),                        # cpr esei
+    ('EA60', '+1 w8102=00 +0'),                              # fil esei
+]
+# What lies above the stack pointer for the forms that read it.
+FRAMES = {'pop': [PUSH, 0x77], 'ret': [CALL, 0x12, 0x34]}
+# The same for operands that go another way: (bytes, CPU, frame, accesses, the line on stderr has this).
+OTHER_ACCESSES = [
+    ('B0', isa.CPU_BC8183, [PUSH, 0x12, PUSH, 0x34], 'r9001 r9003 r9002 r9004 r1234', ''),
+    ('B0', isa.CPU_BC8183, [PUSH, 0x12], 'r9001 r9003', 'single push frame'),
+    ('B0', isa.CPU_BC8183, [0x33], 'r9001', 'no call or push frame'),
+    ('8F', isa.CPU_BC8183, [], 'w8fff=10 w9000=4000', 'is not a byte'),
+    ('1F10', isa.CPU_BC8183, [], '+1 r0011', ''),                           # mov pc, 0x10
+    ('24F0', isa.CPU_BC8183, [], '+1 +2', ''),                              # mov ci, pc
+    ('34A0', isa.CPU_BC8183, [], '+1 +2', ''),                              # no such pair
+    ('4A40', isa.CPU_BC8183, [], '+1 +2', ''),
+    ('640A', isa.CPU_BC8183, [], '+1 +2', ''),
+    ('5F0080', isa.CPU_BC8183, [], '+1 +2 +3 +4 +5 +0 +1 +0', 'unknown 16-bit ALU code'),
+    ('EF', isa.CPU_BC8186, [], '', 'unknown sub-opcode'),
+    ('E3A000', isa.CPU_BC8186, [], '+1', 'does not accept the operand byte a0'),
+    ('E3A3', isa.CPU_BC8186, [], '+1', 'does not accept the operand byte a3'),
+    ('E342F0', isa.CPU_BC8186, [], '+1 +2', 'does not accept the operand byte f0'),
+    ('E4A000', isa.CPU_BC8186, [], '+1', 'does not accept the operand byte a0'),
+    ('E5F000', isa.CPU_BC8186, [], '+1', 'does not accept the operand byte f0'),
+    ('E6F0', isa.CPU_BC8186, [], '+1', 'does not accept the operand byte f0'),
+    ('E800', isa.CPU_BC8186, [], '+1', 'does not accept the operand byte 00'),
+    # a bc8183 stops on what only the bc8186 has
+    ('E34011', isa.CPU_BC8183, [], '+0 +1 +2 +3 +4 +5', 'is a bc8186 instruction'),
+    ('2420', isa.CPU_BC8183, [], '+1 +0', 'register ei'),
+    ('3420', isa.CPU_BC8183, [], '+1 +2 +0', 'pair esei'),
+    ('4240', isa.CPU_BC8183, [], '+1 +2 +0', 'pair esei'),
+    ('5FAD20', isa.CPU_BC8183, [], '+1 +2 +3 +0 +0', 'pair esei'),
+    ('5FA0201234', isa.CPU_BC8183, [], '+1 +2 +3 +4 +5 +2 +0', 'pair esei'),
+    ('6002', isa.CPU_BC8183, [], '+1 +0 +0', 'pair esei'),
+    ('6402', isa.CPU_BC8183, [], '+1 +0 +2', ''),
+    ('82', isa.CPU_BC8183, [], '+0', 'register ei'),
+    ('92', isa.CPU_BC8183, [PUSH, 0x05], 'r9002 +0', 'register ei'),
+    ('A020', isa.CPU_BC8183, [], '+1 +0', 'pair esei'),
+    ('E282', isa.CPU_BC8183, [], '+1 +0', 'pair esei'),
+    ('C021', isa.CPU_BC8183, [], '+1 +0', 'register ei'),
+    ('D821', isa.CPU_BC8183, [], '+1 +0', 'register ei'),
+]
+
+
+class AccessOrderTests(unittest.TestCase):
+    """A bus other than the 64 KB `MemBus` sees each access once and in the order it always had."""
+
+    def start(self, code, cpu_name, frame, size=FULL):
+        cpu = make_cpu(code, HOME, cpu_name, LogBus(size))
+        put(cpu.membus, STACK + 1, frame)
+        cpu.membus.log.clear()
+        return cpu
+
+    def test_every_form(self):
+        seen = set()
+        for text, accesses in ACCESSES:
+            code = list(bytes.fromhex(text))
+            form = isa.form_for_bytes(bytes(code))
+            seen.add(form.key)
+            for cpu_name in CPUS if form.cpu == isa.CPU_BC8183 else BC8186_ONLY:
+                for size in (FULL, FULL + 1):
+                    with self.subTest(form=form.syntax, code=text, cpu=cpu_name, size=hex(size)):
+                        cpu = self.start(code, cpu_name, FRAMES.get(form.key, []), size)
+                        self.assertEqual(step(cpu), ('', ''))
+                        self.assertEqual(cpu.membus.text(), accesses)
+        self.assertEqual([form.key for form in isa.FORMS if form.key not in seen], [], 'forms without a case')
+
+    def test_other_operands_and_stops(self):
+        for text, cpu_name, frame, accesses, stop in OTHER_ACCESSES:
+            with self.subTest(code=text, cpu=cpu_name, frame=frame):
+                cpu = self.start(list(bytes.fromhex(text)), cpu_name, frame)
+                out, err = step(cpu)
+                self.assertEqual((out, bool(err)), ('', bool(stop)))
+                self.assertIn(stop, err)
+                self.assertEqual(cpu.membus.text(), accesses)
+
+    def test_a_call_through_a_number_that_names_no_pair(self):
+        frame = '+1 +2 w9000=02 w8fff=40 w8ffe=c0'
+        for text in ('A0A0', 'A1A0'):
+            for cpu_name in CPUS:
+                with self.subTest(code=text, cpu=cpu_name):
+                    cpu = self.start(list(bytes.fromhex(text)), cpu_name, [])
+                    self.assertRaises(TypeError, step, cpu)
+                    # the report of the exception reads the stack afterwards
+                    self.assertEqual(cpu.membus.text().split()[:5], frame.split())
+
+
+class WideBusStackTests(unittest.TestCase):
+    """Above 64 KB the stack bounds let SS:SI pass 0xffff: it wraps, as SS holds 8 bits."""
+
+    def test_pop_and_ret_wrap_the_stack_pointer(self):
+        for code, stack, frame, target in (
+                ([op(isa.OP_POP, DI)], 0xfffe, [PUSH, 0x77], HOME + 1),
+                ([op(isa.OP_RET)], 0xfffd, [CALL, 0x12, 0x34], 0x1234),
+                ([op(isa.OP_RET)], 0xfffc, [PUSH, 0x12, PUSH, 0x34], 0x1234)):
+            for cpu_name in CPUS:
+                with self.subTest(code=bytes(code).hex(), stack=hex(stack), cpu=cpu_name):
+                    cpu = make_cpu(code, HOME, cpu_name, PlainBus(FULL + 1), stack)
+                    for offset, byte in enumerate(frame):
+                        cpu.membus.write_byte(stack + 1 + offset, byte)
+                    self.assertEqual(step(cpu), ('', ''))
+                    self.assertEqual((cpu.pc.get(), cpu.ss.get(), cpu.si.get()), (target, 0, 0))
+
+    def test_a_stopped_pop_puts_the_stack_pointer_back(self):
+        cpu = make_cpu([op(isa.OP_POP, isa.REG_EI)], HOME, isa.CPU_BC8183, PlainBus(FULL + 1), 0xfffe)
+        self.assertIn('names the bc8186 register ei', step(cpu)[1])
+        self.assertEqual((cpu.ss.get(), cpu.si.get()), (0xff, 0xfe))
+
+
+class StackCheckTests(unittest.TestCase):
+    def test_a_stack_access_inside_memory_does_not_call_stack_fault(self):
+        def refuse(*args):
+            raise AssertionError('called')
+        for code, frame in (([op(isa.OP_PSH, CI)], []), ([op(isa.OP_PSH, PC)], []), ([op(isa.OP_POP, DI)], [PUSH, 1]),
+                            ([op(isa.OP_CAL, isa.CAL_DIRECT), 0x12, 0x34], []), ([op(isa.OP_RET)], [CALL, 0x12, 0x34]),
+                            ([op(isa.OP_RET)], [PUSH, 0x12, PUSH, 0x34])):
+            for cpu_name in CPUS:
+                for name, bus in BUSES.items():
+                    with self.subTest(code=bytes(code).hex(), frame=frame, cpu=cpu_name, bus=name):
+                        cpu = make_cpu(code, 0x20, cpu_name, bus())     # a PC that fits a byte
+                        put(cpu.membus, STACK + 1, frame)
+                        cpu.stack_fault = refuse
+                        self.assertEqual(step(cpu), ('', ''))
+                        self.assertFalse(cpu.kill)
 
 
 class SmallBusFaultTests(unittest.TestCase):
