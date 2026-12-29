@@ -57,6 +57,7 @@ python bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 d      # any 2nd argument turns on 
 | `--max-instructions N` | stop with exit code 3 after `N` instructions (at least 1) without a halt |
 | `--random-seed N` | seed the port `0x5` random generator with `N` (decimal or `0x` hex, at least 0; a bad value is exit 2), so a run is reproducible. Without it the generator is seeded from the system |
 | `--machine NAME` | the machine profile, `bc64+` (the default) or `bc64`; see [Machine profiles](#machine-profiles). An unknown name is a usage error (exit 2) |
+| `--protect-rom[=warn\|stop]` | optional ROM write protection (off by default, see [Memory](#memory)): `warn` (the default when no mode is given) prints the address, PC and value on stderr and lets the write proceed; `stop` halts the CPU cleanly without writing. An unknown mode is a usage error (exit 2) |
 | `-h`, `--help` | list the options |
 
 All options are optional and can be combined.
@@ -84,8 +85,8 @@ CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [Featu
 ### Console and headless mode
 
 - **Console** (the default when stdin is a terminal and none of the headless options below is given): the keyboard is
-  read with raw `getch`, and the disk and tape names are asked on the console. `--machine`, `--random-seed` and the
-  trace word do not change this.
+  read with raw `getch`, and the disk and tape names are asked on the console. `--machine`, `--random-seed`,
+  `--protect-rom` and the trace word do not change this.
 - **Headless** (any of `--disk-a`, `--disk-b`, `--no-floppy`, `--tape-dir`, `--input`, `--output` or
   `--max-instructions` is given, or stdin is not a terminal): keys come from
   `--input FILE`, or from stdin when it is piped or redirected (`< keys.txt`). Printer output
@@ -138,7 +139,7 @@ CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [Featu
 
 | Code | Meaning |
 |---|---|
-| 0 | the CPU halted (`KIL`, a stack access outside memory, a memory access refused by the bus (an address outside memory or a non-byte value), an unknown `EXT` sub-opcode, an unknown 16-bit ALU code, a missing implied pair on the bc8186, a form the machine's CPU lacks, a bc8186 register or pair on a bc8183, or a bc8186 frame or block instruction with a bad operand byte; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
+| 0 | the CPU halted (`KIL`, a stack access outside memory, a memory access refused by the bus (an address outside memory, a non-byte value, or a protected ROM write with `--protect-rom=stop`), an unknown `EXT` sub-opcode, an unknown 16-bit ALU code, a missing implied pair on the bc8186, a form the machine's CPU lacks, a bc8186 register or pair on a bc8183, or a bc8186 frame or block instruction with a bad operand byte; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
 | 1 | an exception in the emulator (the CPU prints the address and stack, Python the traceback) |
 | 2 | usage error (argparse message, e.g. `--max-instructions 0` or an unknown `--machine` name) |
 | 3 | `--max-instructions` reached without a halt (message on stderr, no dump) |
@@ -327,7 +328,34 @@ When a fix lands, the test reports an unexpected success: remove its decorator t
 - One flat address space with 16-bit addresses: 65,536 bytes (`0x0000`–`0xffff`). Three
   constants in `bc64/bc64_machine.py` name it: the memory size `0x10000`, the top address `0xffff` and the
   stack top `0xfffe`.
-- There is no ROM write protection. The OS image is just loaded into RAM at `0x0000`.
+- By default there is no ROM write protection: the OS image is loaded into ordinary RAM at
+  `0x0000`. Optional write protection (`--protect-rom[=warn|stop]`, #36) is implemented in
+  `MemBus` (`src/bc64/bc64_mem.py`) as a debugging aid:
+  - **`warn`** (also selected by bare `--protect-rom`): prints
+    `MEM at XXXX: write of 0xVV to protected ROM at 0xAAAA` to stderr (and the debug trace when
+    trace is on) and lets the write proceed.
+  - **`stop`**: refuses the write with `MemoryAccessError`, leaves the protected byte unchanged,
+    and stops the CPU cleanly (`MEM at XXXX: write of 0xVV to protected ROM at 0xAAAA, CPU
+    stopped`, exit 0, `bc64.dmp`).
+  - **Ranges**: derived from `<rom_stem>.map`, or `bcos.map` in the ROM's directory when present,
+    covering `org` up to the first `var_*` label inside the image (falling back to `user_mem` when
+    no `var_*` label is present, else `end`) while excluding the bcOS slots written legitimately at
+    run time:
+    - table slot `0x14` (`os_metatab + 0x28`, `0x0034–0x0035`), which bdos redirects to
+      `bdio_fatal` at start-up and restores on `bcos` (D19);
+    - table slot `0x37` (`os_bdiocall_slot`, `0x007a–0x007b`), which bdos fills with `bdio_call`
+      at start-up (G1);
+    - the bcOS variables (`var_*` labels, `0x0d12–0x0d3c` in bcOS 1.3, up to `user_mem` at
+      `0x0d3d`).
+    When no `.map` file is found beside the ROM, the bcOS 1.3 default ranges apply:
+    `0x0000–0x0033`, `0x0036–0x0079` and `0x007c–0x0d11` (leaving `0x0034–0x0035`, `0x007a–0x007b`,
+    `0x0d12–0x0d3c` and `0x0d3d` onwards writable). If a discovered `.map` file is malformed, has
+    invalid `org`/`end` bounds, or has a nonzero `org` (since `bc64` always loads ROM images at
+    `0x0000`), the emulator reports the map path on stderr and exits with code 2.
+  - Start-up writes (loading the ROM via `import_rom` and installing `KIL` at `0xffff` via
+    `write_top_kil`) bypass write protection; all CPU stores and floppy DMA writes are checked once
+    running. As with other `MEM` stops (E20), `XXXX` is `PC` at the write (for `mov #pair, r`, `PC`
+    has already advanced to the next instruction because of prefetch).
 - At startup the CPU stack pointer `SS:SI` is `0xfffe`, and the emulator writes `0xff` (`KIL`)
   at `0xffff` after the ROM load. Jumping to `0xffff`, or running into it, halts the CPU.
 - The CPU stack grows downwards from `0xfffe`. A stack instruction (`PSH`, `POP`, `CAL`, `RET`)

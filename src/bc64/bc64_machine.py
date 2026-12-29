@@ -1,3 +1,4 @@
+import contextlib
 import bc818x_isa
 from bc64 import bc64_io
 from bc64 import bc818x_cpu
@@ -30,10 +31,11 @@ def get_machine(name):
 
 
 class Bc64:
-    def __init__(self, env, debug, no_floppy=False, random_seed=None, machine=DEFAULT_MACHINE):
+    def __init__(self, env, debug, no_floppy=False, random_seed=None, machine=DEFAULT_MACHINE,
+                 protect_rom=None, rom_ranges=None):
         self.profile = get_machine(machine)
         self.instructions_executed = None
-        self.mem = bc64_mem.MemBus(env, MEMORY_SIZE)
+        self.mem = bc64_mem.MemBus(env, MEMORY_SIZE, rom_protect=protect_rom, rom_ranges=rom_ranges)
         self.keyboard = bc64_io.TerminalKeyboard(env)
         self.printer = bc64_io.TerminalPrinter(env)
         self.taperecorder = bc64_io.TapeRecorder(env)
@@ -56,7 +58,10 @@ class Bc64:
 
     def write_top_kil(self):
         """Start-up step: 0xffff is ordinary RAM holding KIL, so running off the end of memory halts."""
-        self.mem.write_byte(TOP_ADDRESS, bc818x_isa.TOP_OF_MEMORY_KIL)
+        bypass = (self.mem.bypass_rom_protection()
+                  if hasattr(self.mem, 'bypass_rom_protection') else contextlib.nullcontext())
+        with bypass:
+            self.mem.write_byte(TOP_ADDRESS, bc818x_isa.TOP_OF_MEMORY_KIL)
 
     def run(self, max_instructions=None, stop_at=None):
         """Return True on halt, False on reaching stop_at or max_instructions.
@@ -75,11 +80,15 @@ class Bc64:
 
 
 def import_rom(file, env, mem):
-    fhandle = env.open_file_to_read(file)
-    i = 0
-    byte = env.read_byte(fhandle)
-    while len(byte) > 0:
-        mem.write_byte(i, ord(byte))
-        i += 1
-        byte = env.read_byte(fhandle)
-    env.close_file(fhandle)
+    bypass = mem.bypass_rom_protection() if hasattr(mem, 'bypass_rom_protection') else contextlib.nullcontext()
+    with bypass:
+        fhandle = env.open_file_to_read(file)
+        try:
+            i = 0
+            byte = env.read_byte(fhandle)
+            while len(byte) > 0:
+                mem.write_byte(i, ord(byte))
+                i += 1
+                byte = env.read_byte(fhandle)
+        finally:
+            env.close_file(fhandle)

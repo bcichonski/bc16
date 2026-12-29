@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import bcos_rom
+from bc64 import bc64_mem
 import ftool_mkdisc
 import ftool_text
 
@@ -88,6 +89,10 @@ class LinkedRomTests(unittest.TestCase):
         self.assertLess(loop - start, 0x10)
         # IN a, #0x0 (opcode OP_IN, port 0) is the first instruction after the pushes
         self.assertEqual(self.build.image[loop - self.build.org:][:2], bytes([0xc0, 0x10]))
+
+    def test_default_rom_protect_ranges_match_built_bcos_map(self):
+        map_path = os.path.join(self.folder, bcos_rom.MAP_NAME)
+        self.assertEqual(bc64_mem.rom_ranges_from_map(map_path), bc64_mem.DEFAULT_ROM_RANGES)
 
 
 class SourceTests(unittest.TestCase):
