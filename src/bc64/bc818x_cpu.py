@@ -175,14 +175,38 @@ class InstructionTable(UserDict):
 class BusData:
     """Loads and stores of the CPU on a bus that is not the 64 KB `MemBus` (`Bc818x.bind_memory`, #303)."""
 
-    def __init__(self, membus):
+    def __init__(self, membus, cpu=None):
         self.membus = membus
+        self.cpu = cpu
+        self._write_for_cpu = (
+            membus.write_byte_for_cpu
+            if isinstance(membus, bc64_mem.MemBus) and membus.rom_protect is not None
+            else None
+        )
 
     def __getitem__(self, addr):
         return self.membus.read_byte(addr)
 
     def __setitem__(self, addr, val):
-        self.membus.write_byte(addr, val)
+        if self._write_for_cpu is not None:
+            self._write_for_cpu(addr, val, self.cpu)
+        else:
+            self.membus.write_byte(addr, val)
+
+
+class BusWriteData:
+    """Loads straight from the 64 KB `MemBus` bytearray; stores go through `write_byte_for_cpu` (ROM protection)."""
+
+    def __init__(self, membus, cpu):
+        self.membus = membus
+        self.mem = membus.mem
+        self.cpu = cpu
+
+    def __getitem__(self, addr):
+        return self.mem[addr]
+
+    def __setitem__(self, addr, val):
+        self.membus.write_byte_for_cpu(addr, val, self.cpu)
 
 
 class BusCode:
@@ -274,14 +298,19 @@ class Bc818x:
         """How the handlers reach memory (#303): `code[addr]` fetches, `mem[addr]` loads and stores.
 
         On the 64 KB `MemBus` both are its bytearray itself: every address a handler forms is inside it, so
-        no access can be refused, only the value of a store (`store`). The bytearray and the list `cells` are
-        bound into the handlers when the CPU is made, so neither may be replaced later. Any other bus is reached
-        through `read_byte` and `write_byte` by an adapter, with the refusals where they always were."""
+        no access can be refused, only the value of a store (`store`). When ROM write protection is enabled on
+        that bus, loads and fetches still read the bytearray directly while stores go through `write_byte`.
+        The bytearray and the list `cells` are bound into the handlers when the CPU is made, so neither may be
+        replaced later. Any other bus is reached through `read_byte` and `write_byte` by an adapter, with the
+        refusals where they always were."""
         membus = self.membus
         self.fetch_can_fault = not (type(membus) is bc64_mem.MemBus and membus.size == 0x10000)
         if self.fetch_can_fault:
-            self.mem = BusData(membus)
+            self.mem = BusData(membus, self)
             self.code = BusCode(membus, self)
+        elif membus.rom_protect is not None:
+            self.mem = BusWriteData(membus, self)
+            self.code = membus.mem
         else:
             self.mem = self.code = membus.mem
 
@@ -920,7 +949,23 @@ class Bc818x:
 
     def make_OUT(self, low):
         cells, masks, set_flags = self.cells, self.masks, self.set_flags
+        protected_bus = self.membus if (
+            isinstance(self.membus, bc64_mem.MemBus) and self.membus.rom_protect is not None
+        ) else None
         if low & bc818x_isa.OUT_REGISTER:
+            if protected_bus is not None:
+                def out_register():
+                    byte = self.fetch_at(cells[REG_PC] + 1)
+                    regno1 = byte >> 4
+                    regno2 = byte & 0xf
+                    port = cells[regno1] & masks[regno1]
+                    val = cells[regno2] & masks[regno2]
+                    set_flags(regno2, val)
+                    with protected_bus.active_cpu(self):
+                        self.iobus.write_byte(port, val)
+                    self.fetch_at(cells[REG_PC] + 1)
+                return out_register
+
             def out_register():
                 byte = self.fetch_at(cells[REG_PC] + 1)
                 regno1 = byte >> 4
@@ -932,6 +977,15 @@ class Bc818x:
                 self.fetch_at(cells[REG_PC] + 1)
             return out_register
         regno = low & bc818x_isa.OUT_PORT_MASK
+
+        if protected_bus is not None:
+            def out_imm():
+                val = self.fetch_at(cells[REG_PC] + 1)
+                port = cells[regno] & masks[regno]
+                with protected_bus.active_cpu(self):
+                    self.iobus.write_byte(port, val)
+                self.fetch_at(cells[REG_PC] + 1)
+            return out_imm
 
         def out_imm():
             val = self.fetch_at(cells[REG_PC] + 1)
