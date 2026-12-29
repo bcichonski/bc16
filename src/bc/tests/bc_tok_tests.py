@@ -392,7 +392,7 @@ class CliTests(unittest.TestCase):
         self.write('bad.tok', 'stale')
         res = self.bc('--tok', 'bad.b')
         self.assertEqual(1, res.returncode)
-        self.assertIn('bad.b: error:', res.stderr)
+        self.assertIn('bad.b:1:1: error:', res.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'bad.tok')))
 
     def test_tok_with_obj_or_btap_rejected(self):

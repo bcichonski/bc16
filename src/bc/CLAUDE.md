@@ -8,6 +8,7 @@ Reference: `docs/03-compiler.md` covers the language, operators and libraries.
 ```bash
 cd src && python3 bc/bc.py bdos/ls.b              # -> bdos/ls.basm, prints one summary line
 cd src && python3 bc/bc.py --verbose bdos/ls.b    # same, plus the trace and bdos/ls.genb (preprocessed source)
+cd src && python3 bc/bc.py --source-comments bdos/ls.b   # ; file:line comments before the code (flat or --obj; not with --tok or --ir)
 cd src && ./bcc bdos/ls                           # compile + assemble -> bdos/ls.btap (no .genb, quiet compiler)
 bcc bdos/ls                                       # same via the console command (`pip install -e .`), any directory
 cd src/bc && python3 -m unittest discover -s tests -t . -p "*_tests.py"   # grammar and codegen tests
@@ -25,7 +26,8 @@ cd src && python3 bc81asmc/bc81asmc.py --dump bc/runtime.o     # print the objec
 ```
 
 `bcc` runs `winpty python` when `winpty` is on `PATH` (Git Bash) and `python3` otherwise.
-Compiler errors go to stderr as `<file>: error: <message>` with exit code 1; see `bc_log.py`.
+Compiler errors go to stderr as `<file>:<line>:<col>: error: <message>`, then the source line and a caret; without a location
+they are `<file>: error: <message>`. Exit code 1. See `bc_log.py` and `bc_source.py`.
 
 `src/bc/code_size.csv` is the committed code-size log: header `date,program,start,bytes,basm_sha`, append-only,
 and the latest row per program is its expected state. `basm_sha` is a hash of the generated `.basm`, so a change of
@@ -43,6 +45,18 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
 
 - `bc_log.py` is the compiler's only output channel: trace (stdout, `--verbose` only), the summary
   line (stdout) and errors/warnings (stderr). `bc.py` and `bc_ast.py` never call `print` directly.
+- `bc_source.py` (#28, C34): `SourceMap` has one entry per preprocessed line (file, original line and text, and the
+  `#define` replacements to undo for columns); `lookup(index)` returns a `Location`. `bc.py` builds it with
+  `preprocess_with_map()`; `preprocess()` still returns only the text. `syntax_error_message` is the assembler's wording
+  rule. Only `bc.py` imports this module: `bc_ast`, `bc_grammar`, `bc_log`, `bc_labels` and `bc_stdlib` must not, because
+  `scripts/measurements/precedence_audit.py` loads them from an older ref.
+- Positions (#28): `labelled()` in `bc_grammar.py` keeps the deepest failure and sets `Instruction.position` (text index of the
+  node's first character), a plain attribute outside equality, the constructor and `str()`. A new check reports with
+  `Context.add_error(message, position)` or `Context.add_warning(message, position)`, passing the node's position (as
+  `get_variable(name, self.position)` does). A node with no position gives the unlocated form. `Context.errors` keeps the bare
+  message texts.
+- `--source-comments` (#28): `Context.source_comments` makes `emit_source_comment(position)` write `; <file>:<line>` before each
+  function and each statement that emits code. It goes through `Context.emit`, never through an op, so the IR is unchanged.
 - `bc.py preprocess()` handles `#include` (resolved relative to the **main** file's
   directory; in object mode `#include X.b` reads `X.h` and links `X` (C13), or with no `X.h` pastes the part `X.b`, whose
   lines count as main-file lines (C31, `read_directive`); a cycle is an error), `#define` (token replace: name = first token, value = rest of line; whole identifiers

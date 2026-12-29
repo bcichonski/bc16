@@ -71,6 +71,9 @@ def _number(text):
     if HEX.fullmatch(text):
         value = int(text[2:], 16)
     elif DECIMAL.fullmatch(text):
+        # No leading zeroes. Reject oversized decimals before Python's int digit limit.
+        if len(text) > len(str(MAX_WORD)):
+            raise TokError('number {0} is above 0xffff'.format(text))
         value = int(text)
     else:
         raise TokError('malformed number {0}'.format(text))

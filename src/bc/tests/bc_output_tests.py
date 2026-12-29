@@ -60,7 +60,7 @@ class OutputTests(unittest.TestCase):
     def test_undeclared_variable_reported_once_on_stderr(self):
         res = self.run_bc('byte main() { x <- 1; return 1; }\n')
         self.assertEqual(res.returncode, 1)
-        self.assertEqual(res.stderr.count('prog.b: error: Undeclared variable x'), 1)
+        self.assertEqual(res.stderr.count('prog.b:1:15: error: Undeclared variable x'), 1)
         self.assertNotIn('Traceback', res.stderr)
         self.assertNotIn('Undeclared', res.stdout)
         self.assertFalse(os.path.exists(self.path('prog.basm')))
@@ -68,7 +68,7 @@ class OutputTests(unittest.TestCase):
     def test_undeclared_variable_verbose_keeps_traceback(self):
         res = self.run_bc('byte main() { x <- 1; return 1; }\n', '--verbose')
         self.assertEqual(res.returncode, 1)
-        self.assertEqual(res.stderr.count('prog.b: error: Undeclared variable x'), 1)
+        self.assertEqual(res.stderr.count('prog.b:1:15: error: Undeclared variable x'), 1)
         self.assertIn('Traceback', res.stderr)
 
     def test_undeclared_variable_verbose_has_no_type_error(self):
@@ -82,7 +82,7 @@ class OutputTests(unittest.TestCase):
         res = self.run_bc('byte main() { return 1; }\n@@@\n')
         self.assertEqual(res.returncode, 1)
         lines = res.stderr.splitlines()
-        self.assertRegex(lines[0], r'^prog\.b: error: syntax error at preprocessed line 2, column \d+: expected ')
+        self.assertRegex(lines[0], r'^prog\.b:2:1: error: syntax error: expected ')
         self.assertEqual(lines[1], '@@@')
         self.assertEqual(lines[2], '^')
         self.assertEqual(len(lines), 3)
@@ -94,7 +94,7 @@ class OutputTests(unittest.TestCase):
         res = self.run_bc('@@@\nbyte main() { return 1; }\n')
         self.assertEqual(res.returncode, 1)
         lines = res.stderr.splitlines()
-        self.assertRegex(lines[0], r'^prog\.b: error: syntax error at preprocessed line 1, column 1: expected ')
+        self.assertRegex(lines[0], r'^prog\.b:1:1: error: syntax error: expected ')
         self.assertEqual(lines[1], '@@@')
         self.assertEqual(lines[2], '^')
         self.assertNotIn('Traceback', res.stderr)

@@ -1073,15 +1073,15 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Purpose:** a build of many programs should print one line per program, and a compile error
   should be easy to find among the output.
 - **Rationale:** the trace was printed on every run (4,532 lines for `bdos.b`), so it buried
-  the one line that matters. Errors use the A6 `file:line:col: error:` form, so #28 only has to
-  add locations. They go to stderr with exit code 1, the same as the assembler (#14).
+  the one line that matters. Errors use the A6 `file:line:col: error:` form, with the source line and a
+  caret since #28 (C34). They go to stderr with exit code 1, the same as the assembler (#14).
 - **Usage:**
   - without flags, a successful compile prints one line on stdout, `bc: <infile> -> <outfile>`;
   - `--verbose` prints the trace on stdout, as before, and writes `<name>.genb`;
-  - an error or warning is one stderr line, `<file>: error: <message>` (with `:<line>:<col>` once
-    known); the compile exits 1 and writes no `.basm`. A traceback is printed only with `--verbose`;
-  - a parse error gives the line and column in the preprocessed source, since mapping to the
-    original file is #28;
+  - an error or warning is a stderr header, `<file>: error: <message>` (with `:<line>:<col>` once
+    known), then the source line and a caret when it is located; the compile exits 1 and writes no `.basm`.
+    A traceback is printed only with `--verbose`;
+  - a located error gives the original file, line and column, not the preprocessed text (#28, C34);
   - `bcc` runs the compiler without `--verbose`, so it writes no `.genb`.
 - **Trade-offs:** `bcc` no longer leaves a `.genb` behind; `bc.py --verbose` gives one. The trace
   keeps its old free-form text, so it is for people to read, not for tools to parse.
@@ -1914,6 +1914,37 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - a version bump changes the banner, the header, the ROM file name and `os_version` together (extends G9 and G12).
 - **Trade-offs:** discs built with a bdos that needs the new version do not boot on the ROM of an older release. Old discs still
   boot on the new ROM. Slots `0x35`–`0x36` stay free.
+
+### C34. Host diagnostics show the original file, line and column; `--source-comments` names the source lines (#28)
+
+- **Decision.** A located error or warning uses the A6 form `<file>:<line>:<col>: error: <message>`, followed by the source
+  line and a caret. The preprocessor builds a source map with one entry per preprocessed line: the file, the original line
+  number and text, and how columns map after `#define` substitution. The map is passed explicitly: `preprocess_with_map()`
+  (`bc.py`) returns the text and the map, `preprocess()` stays a wrapper that returns the text, and `compile()` takes the
+  map and the source-comment flag as keyword arguments. No module-level state holds them (D-2).
+- **Deepest failure.** A grammar rule label (`labelled()` in `bc_grammar.py`) replaces parsy's expected list only when the
+  rule failed at its own first character. Otherwise the deeper failure is kept, so a missing `;` is reported at the end of
+  its line, not at the start of the enclosing function (D-3).
+- **Positions on nodes.** The grammar gives each node the text index of its first character, in `Instruction.position`.
+  It is a plain attribute: not a constructor argument, not part of equality and not in `str()`, so the tests that build nodes
+  positionally still compare them by value. `Context.add_error` and `Context.add_warning` take that position. A node without
+  one, or a compile without a map, gives the unlocated form.
+- **Wording.** `bc_source.syntax_error_message` uses the assembler's rule: with at most five expected items the message lists
+  them, otherwise it names the unexpected token, end of line or end of file. The join error keeps its own text. `bc` keeps its
+  own copy and does not import `bc81asmc_diag` (D-5).
+- **Flag.** `--source-comments` (off by default, flat or `--obj`) writes `; <file>:<line>` before each function and each
+  statement that emits code, through `Context.emit`, so the IR and the bytes are unchanged (D-6). With `--tok` or `--ir` it
+  is a usage error, exit code 2.
+- **Scope (D-1, flagged deviation).** No BC64 change. BCC and BCC2 already print the file and line of the error, but not the
+  column or the caret; BCC3 names the `.IR` file and the function, with no line. The column and caret for BCC and BCC2 are
+  left for a follow-up issue.
+- **Constraints.** `bc_ast`, `bc_grammar`, `bc_log`, `bc_labels` and `bc_stdlib` do not import `bc_source`, because
+  `scripts/measurements/precedence_audit.py` loads them from an older git ref. The parser still recurses deeply, so the
+  positions do not lower the depth that `sys.setrecursionlimit(2000)` allows.
+- **Rationale.** The owner prefers explicit values to hidden state (D-2), and the grammar's labels were hiding the true
+  location of a syntax error (D-3).
+- **Trade-offs:** the map costs one entry per preprocessed line. A `#define` value inside a line maps to the first character
+  of the name, so a position in a long substituted value is coarse.
 
 ---
 
