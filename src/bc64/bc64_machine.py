@@ -58,18 +58,19 @@ class Bc64:
         """Start-up step: 0xffff is ordinary RAM holding KIL, so running off the end of memory halts."""
         self.mem.write_byte(TOP_ADDRESS, bc818x_isa.TOP_OF_MEMORY_KIL)
 
-    def run(self, max_instructions=None):
-        """Run until KIL. Returns True on KIL, False when max_instructions was reached first.
+    def run(self, max_instructions=None, stop_at=None):
+        """Return True on halt, False on reaching stop_at or max_instructions.
         With a limit, instructions_executed holds the count of this run however it ends (None for an unlimited run)."""
         self.instructions_executed = None
-        if max_instructions is None:
+        if max_instructions is None and stop_at is None:
             self.cpu.run()
             return True
         cpu = self.cpu
         try:
-            return cpu.run_slice(max_instructions)
+            return cpu.run_slice(max_instructions, stop_at)
         finally:
-            self.instructions_executed = cpu.executed
+            if max_instructions is not None:
+                self.instructions_executed = cpu.executed
             cpu.flush_debug()
 
 

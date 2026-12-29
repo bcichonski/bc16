@@ -115,6 +115,8 @@ This keeps E6's intent ("feels like a slow 8-bit machine") as a setting rather t
 **Owner, 2026-12-15: not planned.** No disassembler, monitor, debugger or profiler is built in bc64+ or BC128;
 the items below are kept as a description only. Snapshots (5) can return on their own if the e2e time asks for them.
 
+Exception (owner, 2026-12-29): #271, the CPU window of the web console, is built for this one issue, because the owner asked for its delivery after the cut. It shows the registers, the flags and one decoded instruction, and has Step and Run to address. The cut itself stands for everything else.
+
 The debugging story is scattered today: an all-or-nothing `cpudebug.log`, `bc64.dmp` on exit, the planned web tool
 windows (#270–#273) and the planned disassembler (#178). bc64-2 adds `brk` and banked memory, which make it worse
 without a debugger. Proposal, in order:

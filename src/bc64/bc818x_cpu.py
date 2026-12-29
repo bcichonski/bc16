@@ -25,6 +25,11 @@ KEPT_BY_ZCNO = ~(ZERO_FLAG | CARRY_FLAG | NEGATIVE_FLAG | OVERFLOW_FLAG)
 ZN_FLAGS = tuple(ZERO_FLAG if val == 0 else NEGATIVE_FLAG if val & 0x80 else 0 for val in range(0x100))
 
 
+def check_stop_address(address):
+    if type(address) is not int or not 0 <= address <= 0xffff:
+        raise ValueError("stop address must be an integer from 0 to 0xffff")
+
+
 def hi(b):
     return (b >> 4) & 0xf
 
@@ -1806,26 +1811,34 @@ class Bc818x:
         finally:
             self.flush_debug()
 
-    def run_slice(self, limit):
+    def run_slice(self, limit, stop_at=None):
         """One run or slice: the start context, instructions until KIL or `limit` of them (None: no limit),
         the KILL line.
 
-        True on KIL, False when `limit` came first. The caller flushes the trace. The fast loop runs
+        True on KIL, False on reaching `stop_at` after a step or exhausting the limit.
+        The caller flushes the trace. The fast loop runs
         unless the trace is on or `run_next_opcode` is replaced, on the instance or on the class."""
         self.executed = 0
+        if stop_at is not None:
+            check_stop_address(stop_at)
         self.inc_pc(0)
         self.print_context()
         fast = not self.debug and self.run_next_opcode == ORIGINAL_STEP.__get__(self)
-        loop = self.run_fast if fast else self.run_traced
+        if stop_at is None:
+            loop = self.run_fast if fast else self.run_traced
+        else:
+            loop = partial(self.run_fast_to if fast else self.run_traced, stop_at=stop_at)
         if limit is None:
             self.run_to_halt(loop)
-        elif not loop(limit):
+        else:
+            loop(limit)
+        if not self.kill:
             return False
         self.print_debug(f"====================== KILL at {self.cells[REG_PC]:04x}")
         return True
 
     def run_to_halt(self, loop):
-        """`loop` in chunks until KIL. Going on to the next chunk is no new start: no refetch, no context."""
+        """`loop` in chunks until KIL or the stop address. Going on to the next chunk is no new start: no refetch, no context."""
         earlier = 0
         try:
             while not loop(UNLIMITED_CHUNK):
@@ -1856,7 +1869,28 @@ class Bc818x:
         finally:
             self.executed = done
 
-    def run_traced(self, limit):
+    def run_fast_to(self, limit, stop_at):
+        """Like run_fast, but finish the chunk on a PC match as well as a halt."""
+        handlers, cells = self.handlers, self.cells
+        count = 0
+        try:
+            while not self.kill:
+                if count >= limit:
+                    return False
+                byte = self.nextbyte
+                try:
+                    handlers[byte]()
+                except Exception as error:
+                    if not self.miss_stop(byte, error):
+                        raise
+                count += 1
+                if cells[REG_PC] == stop_at:
+                    return True
+            return True
+        finally:
+            self.executed = count
+
+    def run_traced(self, limit, stop_at=None):
         """`run_next_opcode` once per instruction, which writes the trace and keeps replacements working."""
         count = 0
         try:
@@ -1865,6 +1899,8 @@ class Bc818x:
                     return False
                 self.run_next_opcode()
                 count += 1
+                if stop_at is not None and self.cells[REG_PC] == stop_at:
+                    return True
             return True
         finally:
             self.executed = count

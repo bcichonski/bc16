@@ -93,8 +93,28 @@ a { color: var(--link); }
 .chip { font-family: var(--mono); border-radius: 12px; padding: 3px 10px; }
 .chips-note { color: var(--running); font-size: 13px; margin-left: auto; min-width: 0; overflow-wrap: anywhere; }
 .side-slot { display: flex; flex-direction: column; gap: 12px; }
-.drives, .help { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; }
-.drives h2, .help h2 { font-size: 15px; margin: 0 0 6px; color: var(--ink); }
+.cpu, .drives, .help { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; }
+.cpu h2, .drives h2, .help h2 { font-size: 15px; margin: 0 0 6px; color: var(--ink); }
+#cpu-button:disabled { opacity: 1; }
+.cpu { font-size: 14px; }
+.cpu p { margin: 6px 0; }
+#cpu-name { font: 14px var(--mono); }
+#cpu-running { color: var(--running); }
+#cpu-values { font: 14px/1.5 var(--mono); }
+#cpu-values.dimmed { color: var(--dim); }
+#cpu-registers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px 6px; }
+#cpu-registers span { white-space: pre; }
+#cpu-registers span:first-child { grid-column: 1 / -1; }
+#cpu-flags, #cpu-bytes { margin-top: 6px; white-space: pre-wrap; }
+#cpu-bytes { border-top: 1px solid var(--line); padding-top: 6px; }
+#cpu-controls, #cpu-target { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.cpu button { padding: 4px 8px; }
+.cpu button[aria-disabled="true"] { color: var(--dim); border-color: var(--line); cursor: not-allowed; background: var(--paper); }
+#cpu-address { width: 9ch; font: 14px var(--mono); color: var(--ink); background: var(--paper);
+  padding: 4px 6px; border: 1px solid var(--dim); border-radius: 4px; }
+#cpu-address::placeholder { color: var(--dim); }
+#cpu-address:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+#cpu-error { color: var(--error); }
 .help h3 { font-size: 14px; margin: 10px 0 4px; color: var(--ink); }
 .help ul { margin: 0; padding-left: 18px; }
 .help p { margin: 6px 0; }
@@ -118,7 +138,7 @@ code, kbd { color: var(--ink); font-family: var(--mono); }
   .terminal-frame { padding: 2px 1px; }
 }
 
-/* narrow windows: the drives and help panels sit below the paper at full width */
+/* narrow windows: the side panels sit below the paper at full width */
 @media (max-width: 960px) {
   .main { flex-direction: column; align-items: stretch; }
   .screen, .side-slot { flex: 0 0 auto; width: 100%; }

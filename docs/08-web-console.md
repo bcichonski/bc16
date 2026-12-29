@@ -266,6 +266,9 @@ onmessage = (e) => {            // keys, pause, resume, reset, insert/eject disc
   page stays smooth in any case, because the CPU runs off the main thread. The slice length only
   sets how fast Pause and type-ahead take effect.
 - Output is sent once per slice as one `Uint8Array` and written to xterm in one call.
+- A slice can carry a stop address (#271): `machine.step(slice, stop_at)` ends after the instruction that brings PC
+  there and returns the status `"stopped"`; the worker then pauses and clears the address. The worker owns the armed
+  address, beside its `paused` flag; the slice loop is unchanged when none is armed.
 
 ### 3.4 Keys and output
 
@@ -457,12 +460,12 @@ inserted") confirms it.
   directly. The keys go through the same type-ahead buffer, so it needs no special path.
 - `?seed=N` gives reproducible random numbers.
 
-### 4.7 Tool windows (extensions, later)
+### 4.7 Tool windows (extensions)
 
-The MVP is the terminal plus the drive panel. Debug views come later as **extensions**, each its
+The MVP is the terminal plus the drive panel. Debug views come as **extensions**, each its
 own small issue, and none of them is needed for the AC:
 
-- **CPU window:** registers, flags, PC with the disassembled instruction (from `bc818x_isa`),
+- **CPU window** (built, #271): registers, flags, PC with the disassembled instruction (from `bc818x_isa`),
   step / run to address;
 - **memory view:** a hex dump of the 64 KB with the memory map regions (bcOS, bdos, file buffers,
   user program, stack) marked, refreshed when the machine pauses or waits;
@@ -476,6 +479,15 @@ state) whenever it is not inside `step()`. `WebMachine` gets read-only `inspect_
 when the first extension needs them, tested on CPython like the rest. Each view is a panel that
 docks beside or under the terminal and asks for snapshots while it is open; a closed panel costs
 nothing.
+
+**What #271 built, and what a later window reuses.** The shared part is the pull-only `snapshot` message: the page sends
+`{type: "snapshot", view}`, the worker answers `{type: "snapshot", view, data}` between slices with the JSON of
+`WebMachine.inspect_<view>()` (read-only, plain values only). `app.js` keeps a map of the open windows and routes the answer
+and every `state` message to an open window only, so a closed window costs nothing; a failing snapshot is a notice and never
+stops a running machine. A new window adds a view name, an `inspect_*` method and its own page script (`src/web/cpu.js` is the
+model), plus a toolbar button registered with `registerTool`. The CPU window adds two more messages, `step` and `run_to`
+(an address, or `null` to cancel), and a `run_to` field in `state`. The rules are in
+[E21](specs/memory/design-decisions.md).
 
 ## 5. Testing
 

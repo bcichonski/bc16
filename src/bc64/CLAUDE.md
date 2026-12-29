@@ -3,7 +3,7 @@
 Reference: `docs/01-emulator.md`. The entry point is `src/bc64.py`, the console front end: it parses
 the options, runs the machine and dumps memory to `bc64.dmp` on exit. The machine is in
 `src/bc64/bc64_machine.py`: it wires the bus, loads the ROM image at `0x0000` and runs the CPU. The browser-side
-machine is `src/bc64/bc64_web.py` (stdlib only: slices, `wait` on the keyboard, prompt detection; E19). The tests
+machine is `src/bc64/bc64_web.py` (stdlib only: slices, `wait` on the keyboard, prompt detection; E19; a stop address and `inspect_cpu` for the CPU window, E21). `bc818x_disasm.py` decodes one instruction from the ISA table. The tests
 live in `src/bc64/tests/` (`src/tests/test_ftool.py` for `ftool.py`).
 
 ## Commands (from `src/`)

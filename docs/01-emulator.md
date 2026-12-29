@@ -13,6 +13,7 @@ The BC64 is a made-up 8-bit computer that exists only as a Python emulator. It h
 | `bc64/bc64_mem.py` | `MemBus`, a flat `bytearray` memory |
 | `bc64/bc64_io.py` | `IOBus` and the devices: keyboard, printer, tape recorder, clock, random generator, floppy drive |
 | `bc64/bc64_env.py` | host abstraction: console I/O (raw `getch`), files, debug log |
+| `bc64/bc818x_disasm.py` | decodes one instruction at an address to text, from the ISA table (`decode`); used by `WebMachine.inspect_cpu` for the CPU window, no listing and no labels |
 | `bc64/bc64_web.py` | browser-side machine (stdlib only): runs in slices, stops in `wait` on the keyboard, key map, prompt detection, media changes at a prompt ([E19](specs/memory/design-decisions.md)) |
 
 Older generations are frozen as GitHub Releases, tagged `bc16-v1.0` (bc8181/8182 CPU, 16 KB, tape only) and
@@ -203,6 +204,7 @@ printer output with a golden file. They are the `test_e2e_*.py` modules in `src/
 | `test_e2e_machine_profiles.py` | identical monitor session on both profiles, normal boot on `bc64+` and clean stop on `bc64` |
 | `test_e2e_bc8186_exec.py` | compiled B on the normal build, including recursion, nested calls and bdio boundaries |
 | `test_e2e_layout_shift.py` | the bdos scenarios and the smoke session on a disc with a grown `HELLOWRD.PRG`; proves layout changes need no golden edit |
+| `test_cpu_run_to.py`, `test_web_run_to.py`, `test_web_inspect.py`, `test_disasm.py` (in `src/bc64/tests/`) | the run with a stop address in the CPU and in `WebMachine.step`, `inspect_cpu`, and the one-instruction decoder (the decoder also against the assembler, in `src/bc81asmc/tests/bc81asmc_disasm_tests.py`) |
 | `test_e2e_web.py` | the web machine ([`bc64_web.py`](#web-machine-bc64_webpy)) on the built system: sliced equals scripted runs, prompt states, a disc hot swap without reset, and the rewind guard |
 
 The harness is `src/tests/e2e_harness.py`. For each scenario it:
@@ -729,6 +731,15 @@ Pyodide. It runs the same machine as the console in slices, and it never blocks 
   The statuses are `"running"` (the slice ended), `"wait"` (the program reads the keyboard with no key
   queued) and `"halted"` (a `KIL`, or an empty-stack `RET`; sticky). `drain()` returns the printer
   bytes buffered since the last call. The results do not depend on the slice size.
+- `step(n, stop_at)` takes an optional stop address (an integer from `0x0000` to `0xffff`, else `ValueError`). The run
+  ends **after** the instruction that brings PC to that address, so the instruction there has not run yet, and the status
+  is the fourth value `"stopped"`. At least one instruction runs before the comparison, halt beats stop, and a wait is a
+  wait, never a stop. A stop address uses its own run loop in the CPU (`run_slice(limit, stop_at)`); without it the fast
+  loop runs unchanged. The machine keeps no target: the caller passes the address on every slice.
+- `inspect_cpu()` is read-only and works in every state: it returns plain numbers, strings and lists with the CPU name, every
+  register by name (PC included), the flags Z, C, N, O (the bits the conditions test, not the value of `F`) and the
+  instruction at PC (address, bytes, text, decoded or not). The text follows the assembler's syntax; a byte that matches
+  no form is `.db 0xHH`. The decoder is `bc64/bc818x_disasm.py`.
 - `type_keys(data)` queues host keys for the keyboard port. Host keys map to machine bytes: CR, LF and
   CR LF (also split across two calls) give one `0x0d`; `0x7f` and `0x08` give `0x08`; Tab and printable
   ASCII are kept; arrow and function-key sequences (`ESC [ …`, `ESC O …`), OSC/DCS strings ending in
@@ -742,7 +753,9 @@ Pyodide. It runs the same machine as the console in slices, and it never blocks 
 The e2e test `src/tests/test_e2e_web.py` runs the machine on the real built system, compares sliced and
 scripted runs, checks the prompt states and a disc hot swap, and checks the rewind guard.
 
-The browser page of the web console is `src/web/` (`index.html`, `app.js`, `worker.js`, `style.css`, and `fonts/`, the IBM Plex Mono font with its OFL licence). `app.js` runs the page, the drive picker and the xterm terminal; the terminal is sized to 80 columns for every window width from 432 px up, and the print head and paper scroll are decorative and off under reduced motion. `worker.js` is a module worker: it hosts Pyodide, loads the site assets into it, keeps the disc groups and the user uploads, and drives `WebMachine` in slices, so the page never blocks on the machine. `scripts/make_web.py` copies the page into the site root beside `bc64py.zip`, `rom/`, `discs/`, `fonts/` and `manifest.json`, and writes each disc's group (System, Source or Work) into the manifest. The release-suite test `scripts/tests/test_web_site.py` checks that layout from stand-in build outputs, without a browser: local references resolve, and external URLs are https and version-pinned. The xterm script and stylesheet also carry integrity and crossorigin. The Pyodide runtime is loaded from a version-pinned https URL with no integrity metadata (no SRI). The page itself is checked by hand in Chrome.
+The browser page of the web console is `src/web/` (`index.html`, `app.js`, `cpu.js`, `worker.js`, `style.css`, and `fonts/`, the IBM Plex Mono font with its OFL licence). `app.js` runs the page, the drive picker and the xterm terminal; the terminal is sized to 80 columns for every window width from 432 px up, and the print head and paper scroll are decorative and off under reduced motion. `worker.js` is a module worker: it hosts Pyodide, loads the site assets into it, keeps the disc groups and the user uploads, and drives `WebMachine` in slices, so the page never blocks on the machine. `scripts/make_web.py` copies the page into the site root beside `bc64py.zip`, `rom/`, `discs/`, `fonts/` and `manifest.json`, and writes each disc's group (System, Source or Work) into the manifest. The release-suite test `scripts/tests/test_web_site.py` checks that layout from stand-in build outputs, without a browser: local references resolve, and external URLs are https and version-pinned. The xterm script and stylesheet also carry integrity and crossorigin. The Pyodide runtime is loaded from a version-pinned https URL with no integrity metadata (no SRI). The page itself is checked by hand in Chrome.
+
+The **CPU window** (#271, `src/web/cpu.js`) is a toolbar toggle that opens a panel beside the terminal (under it at 960 px or less). It shows the registers, the flags, and the address, bytes and text of the instruction at PC, and has *Step* (one instruction) and *Run to* (a hex address; the run stops there and pauses). Both work while the machine is paused or waiting. *Step* on a keyboard `IN` with no key queued executes nothing and says so: type a key and step again. An armed address stays armed while the machine waits for a key (so arm an address at `A>`, type `ls`, and the run stops in `ls`), and is cleared by *Pause*, *Reset*, *Cancel* and by closing the window. The window pulls state with the `snapshot` message (`view: "cpu"`) once when it opens and once per non-running state; with the window closed the page sends no `snapshot`, `step` or `run_to`, so the speed is unchanged.
 
 ## How to build and run the web console
 
@@ -766,6 +779,8 @@ python3 -m http.server -d dist/web
 
 Open `http://localhost:8000/` in Chrome (the server prints the port). At power-on the page boots `os.bdd` in drive A and
 `utils.bdd` in drive B, and you get the `A>` prompt. Keys typed in the terminal go to the machine like on the console.
+*CPU* in the toolbar opens the CPU window (registers, flags, the instruction at PC, *Step* and *Run to*); see
+[Web machine](#web-machine-bc64_webpy).
 
 The drive picker groups the discs into **System** (the release discs), **Source** (the `src*` source discs from
 `./makesrcdisc`) and **Work** (`work.bdd`, blanks and uploads). *Upload…* in the picker inserts your own disc image into
@@ -1034,8 +1049,13 @@ What is left is one Python call per instruction and, on the 16-bit ALU, several.
 
 **Tracing and debugging ideas** (not scheduled): a ring buffer of the last N instructions dumped on an exception or
 `KIL` instead of the all-or-nothing `cpudebug.log`; trace filters (address range, a `cal` to a label); labels from the
-`.map` files in traces; breakpoints, single-step and memory dumps (the web console tool windows #271–#273 are the planned
-form of this); the disassembler #178.
+`.map` files in traces; breakpoints, single-step and memory dumps (single-step and run to an address exist in the CPU window of
+the web console, #271; the other web console tool windows, #272 and #273, are the planned form of the rest); the disassembler #178.
+
+**Web console CPU window (#271).** The stop address has its own run loop, so with the window closed the web machine runs the
+unchanged fast loop. Measured in Chrome on 2026-12-29 (Playwright, ten `ls` pasted at `A>`, 12 alternating pairs, window never
+opened): median 800,627 instructions/s on the site of `df5847e` and 801,600 on this branch, ratio 1.001; the spread of the
+base was 6.2 % (IQR/median), so the limit used was 0.938.
 
 **When to revisit:** when the e2e tiers or the web console become too slow to be practical, or when a next CPU
 generation adds work per instruction (a display device, timers). The bc64-2 analysis

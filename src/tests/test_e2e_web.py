@@ -292,5 +292,34 @@ class WebRewindGuardTests(WebEquivalenceBase):
         self.assertEqual(keys, [])
 
 
+class WebInspectTests(WebEquivalenceBase):
+    def test_step_at_shell_prompt_and_run_back_to_keyboard_in(self):
+        m = self.machine()
+        boot = self.run_to_wait(m, random.Random(RANDOM_SEED))
+        self.assertTrue(boot.endswith(b"A>"))
+        self.assertEqual(m.at_prompt(), "shell")
+        readstr_loop, _ = bc64_web.read_map_addresses(BCOS_MAP)
+        prompt = m.inspect_cpu()
+        self.assertEqual(prompt["registers"]["pc"], readstr_loop)
+        self.assertEqual(prompt["instruction"], {
+            "address": readstr_loop, "bytes": [0xc0, 0x10],
+            "text": "in a, #0x0", "decoded": True,
+        })
+
+        m.type_keys(b"l")
+        self.assertEqual(m.step(1)[0], bc64_web.STATUS_RUNNING)
+        after = m.inspect_cpu()
+        self.assertEqual(after["registers"]["a"], ord("l"))
+        self.assertEqual(after["registers"]["pc"], readstr_loop + len(prompt["instruction"]["bytes"]))
+        self.assertEqual(after["instruction"]["text"], "mov cs, a")
+
+        status, _ = m.step(MAX_STEPS, stop_at=readstr_loop)
+        self.assertEqual(status, bc64_web.STATUS_STOPPED)
+        stopped = m.inspect_cpu()
+        self.assertEqual(stopped["registers"]["pc"], readstr_loop)
+        self.assertEqual(stopped["instruction"], prompt["instruction"])
+        self.assertEqual(m.step(1)[0], bc64_web.STATUS_WAIT)
+
+
 if __name__ == "__main__":
     unittest.main()

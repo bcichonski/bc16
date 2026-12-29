@@ -11,6 +11,9 @@
 //     {type: "keys", data: Uint8Array}        typed or pasted bytes (UTF-8)
 //     {type: "pause"} / {type: "resume"}
 //     {type: "reset"}
+//     {type: "snapshot", view: "cpu"}        inspect between slices (other views ignored)
+//     {type: "step"}                         one instruction while paused or waiting
+//     {type: "run_to", address}              0..65535 while paused or waiting, null cancels anytime
 //     {type: "swap", drive: "A"|"B", disc: name}  or  {type: "swap", drive, blank: true}
 //     {type: "eject", drive: "A"|"B"}
 //     {type: "download", drive: "A"|"B"}
@@ -21,10 +24,12 @@
 //     {type: "progress", text}
 //     {type: "ready", discs: [names], rom: version, commit, buildDate}
 //     {type: "out", data: Uint8Array}         printer bytes of one slice
-//     {type: "state", status, prompt, drives: {A, B}, discs: [names], changed: [names],
+//     {type: "snapshot", view: "cpu", data}  answer with registers, flags and instruction
+//     {type: "state", status, prompt, run_to, drives: {A, B}, discs: [names], changed: [names],
 //             groups: {name: "system"|"source"|"work"}}
 //         status: "running" | "wait" | "paused" | "halted" | "error"
 //         prompt: "shell" | "monitor" | null (only set in "wait")
+//         run_to: armed address or null
 //         drives.A / drives.B: disc name or "" (empty drive)
 //     {type: "stats", ips}                    instructions per second (running only)
 //     {type: "halted", pc}
@@ -68,6 +73,7 @@ const DISC_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // implicitly, so no PyProxy is created per slice. Bytes cross the boundary as
 // latin-1 strings (one code unit per byte).
 const PY_GLUE = `
+import json
 import sys
 if CODE_DIR not in sys.path:
     sys.path.insert(0, CODE_DIR)
@@ -97,11 +103,17 @@ def power_off():
     _machine = None
 
 
-def step(n):
+def snapshot(view):
+    if view == "cpu":
+        return json.dumps(_machine.inspect_cpu())
+    return None
+
+
+def step(n, stop_at=None):
     """Run one slice; returns the status, keeps the drained output for take_out()."""
     global _out
     try:
-        status, out = _machine.step(int(n))
+        status, out = _machine.step(int(n), stop_at)
     finally:
         # output of a failing slice is still shown
         _out = _machine.drain().decode("latin-1")
@@ -193,6 +205,7 @@ let loadState = "idle";      // idle | loading | done | failed
 
 let status = "loading";      // running | wait | halted | error (paused is a flag)
 let paused = false;
+let stopAddress = null;      // kept across keyboard waits
 let prompt = null;
 let generation = 0;          // bumped by power-on; a slice loop exits when it changes
 let loopGeneration = -1;     // generation of the active slice loop (-1 = none)
@@ -241,6 +254,7 @@ function postState() {
   post({
     type: "state",
     status: statusForPage(),
+    run_to: stopAddress,
     prompt: !paused && status === "wait" ? prompt : null,
     drives: { A: drives.A, B: drives.B },
     discs: sessionDiscs.slice(),
@@ -375,7 +389,7 @@ async function load() {
       try {
         pyodide.runPython(PY_GLUE, { globals: namespace });
         glue = {};
-        for (const name of ["power_on", "power_off", "step", "take_out", "type_keys",
+        for (const name of ["power_on", "power_off", "snapshot", "step", "take_out", "type_keys",
           "clear_keys", "at_prompt", "insert_disc", "pc", "sync", "drive_paths"]) {
           glue[name] = namespace.get(name);
         }
@@ -453,15 +467,8 @@ async function runLoop(myGeneration) {
   try {
     while (myGeneration === generation && status === "running" && !paused) {
       const t0 = performance.now();
-      let result;
-      try {
-        result = glue.step(slice);
-      } catch (error) {
-        flushOutput();
-        runError(error);
-        return;
-      }
-      flushOutput();
+      const result = executeSlice(slice);
+      if (result === null) return;
       const dt = performance.now() - t0;
       const drivesChanged = syncDrives();
       if (result === "running") {
@@ -476,17 +483,7 @@ async function runLoop(myGeneration) {
         await yieldToEvents();
         continue;
       }
-      resetStats();
-      if (result === "wait") {
-        status = "wait";
-        prompt = glue.at_prompt() || null;
-      } else {
-        status = "halted";
-        prompt = null;
-        post({ type: "halted", pc: glue.pc() });
-      }
-      checkChanged(false);
-      postState();
+      finishSlice(result);
       return;
     }
     if (myGeneration === generation && paused && status === "running") {
@@ -498,6 +495,39 @@ async function runLoop(myGeneration) {
   } finally {
     if (loopGeneration === myGeneration) loopGeneration = -1;
   }
+}
+
+function executeSlice(n) {
+  let result;
+  try {
+    result = stopAddress === null ? glue.step(n) : glue.step(n, stopAddress);
+  } catch (error) {
+    flushOutput();
+    runError(error);
+    return null;
+  }
+  flushOutput();
+  return result;
+}
+
+// Drives have been read back. A single Step finishes here even on "running".
+function finishSlice(result) {
+  resetStats();
+  prompt = null;
+  status = result === "stopped" ? "running" : result;  // paused is a separate flag
+  if (result === "stopped") {
+    paused = true;
+    notice("Stopped at 0x" + stopAddress.toString(16).padStart(4, "0"));
+    stopAddress = null;
+  } else if (result === "wait") {
+    if (paused) notice("Waiting for input. Type a key and step again.");
+    else prompt = glue.at_prompt() || null;
+  } else if (result === "halted") {
+    stopAddress = null;
+    post({ type: "halted", pc: glue.pc() });
+  }
+  checkChanged(false);
+  postState();
 }
 
 function flushOutput() {
@@ -529,6 +559,7 @@ function recordStats(instructions, ms) {
 }
 
 function runError(error) {
+  stopAddress = null;
   status = "error";
   prompt = null;
   try {
@@ -802,8 +833,52 @@ function keys(message) {
   }
 }
 
+function snapshot(message) {
+  if (message.view !== "cpu") return;
+  try {
+    const data = JSON.parse(glue.snapshot(message.view));
+    post({ type: "snapshot", view: message.view, data });
+  } catch (error) {
+    // Inspection must never turn a running machine into a run error.
+    notice("Snapshot failed: " + lastLine(errorText(error)));
+  }
+}
+
+function canStep() {
+  return loopGeneration === -1 && (status === "wait" || (paused && status === "running"));
+}
+
+function step() {
+  if (!canStep()) return;
+  stopAddress = null;
+  paused = true;
+  const result = executeSlice(1);
+  if (result === null) return;
+  syncDrives();
+  finishSlice(result);
+}
+
+function cancelRunTo() {
+  if (stopAddress === null) return;
+  stopAddress = null;
+  postState();
+}
+
+function runTo(message) {
+  const address = message.address;
+  if (address === null) return cancelRunTo();
+  if (!canStep() || !Number.isInteger(address) || address < 0 || address > 0xffff) return;
+  stopAddress = address;
+  paused = false;
+  status = "running";
+  prompt = null;
+  postState();
+  startLoop();
+}
+
 function pause() {
   if (paused || loadState !== "done") return;
+  stopAddress = null;
   paused = true;
   if (status !== "running") {
     // not slicing (wait / halted / error): nothing to stop
@@ -814,7 +889,8 @@ function pause() {
 }
 
 function resume() {
-  if (!paused) return;
+  if (!paused) return cancelRunTo();
+  stopAddress = null;
   paused = false;
   if (status === "wait" || status === "running") {
     // always restart slicing: keys queued while paused run with no extra keypress,
@@ -830,6 +906,7 @@ function resume() {
 
 function reset() {
   if (loadState !== "done") return;
+  stopAddress = null;
   try {
     glue.sync();
   } catch (error) {
@@ -845,6 +922,9 @@ function reset() {
 }
 
 const handlers = {
+  snapshot,
+  step,
+  run_to: runTo,
   keys,
   pause,
   resume,

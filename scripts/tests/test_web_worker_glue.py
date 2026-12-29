@@ -124,5 +124,34 @@ class DrivePathTests(unittest.TestCase):
         self.assertEqual(self.glue["drive_paths"](), "\n")
 
 
+class SnapshotTests(unittest.TestCase):
+    def test_cpu_snapshot_is_inspect_cpu_as_json(self):
+        import json
+
+        glue = load_glue()
+        glue["_machine"].computer.cpu.a.set(0x5a)
+        data = glue["snapshot"]("cpu")
+        self.assertIsInstance(data, str)
+        self.assertEqual(json.loads(data), glue["_machine"].inspect_cpu())
+
+    def test_unknown_view_is_ignored(self):
+        glue = load_glue()
+        self.assertIsNone(glue["snapshot"]("unknown"))
+
+
+class RunToTests(unittest.TestCase):
+    def test_stop_keeps_slice_output_for_take_out(self):
+        glue = load_glue()
+        machine = glue["_machine"]
+        machine.computer.mem.write_byte(0, 0x00)  # NOP
+        machine.computer.mem.write_byte(1, 0xf0)  # KIL
+        machine.env.write_char(ord("Z"))
+        self.assertEqual(glue["step"](10, 1), "stopped")
+        self.assertEqual(glue["pc"](), 1)
+        self.assertEqual(glue["take_out"](), "Z")
+        self.assertEqual(glue["take_out"](), "")
+        self.assertEqual(glue["step"](1), "halted")
+
+
 if __name__ == "__main__":
     unittest.main()

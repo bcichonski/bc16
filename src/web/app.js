@@ -71,6 +71,32 @@ let scrollPending = false;  // rows below the cursor are being scrolled up befor
 let scrollbackCapacity = 0; // rows + scrollback never decreases: no printed line is trimmed on a resize
 let haltedPc = null;      // PC reported by the last "halted" message
 
+// ---------------------------------------------------------------- tool windows
+
+const toolButtons = [];
+const openTools = new Map();
+
+function registerTool(view, tool) {
+  const button = $(view + "-button");
+  const panel = $(button.getAttribute("aria-controls"));
+  toolButtons.push(button);
+  button.addEventListener("click", () => {
+    const state = lastState || { status: "loading" };
+    if (panel.hidden) {
+      panel.hidden = false;
+      openTools.set(view, tool);
+      tool.open(state);
+    } else {
+      openTools.delete(view);
+      tool.close(state);
+      panel.hidden = true;
+    }
+    button.setAttribute("aria-expanded", String(!panel.hidden));
+  });
+}
+
+registerTool("cpu", createCpuWindow());
+
 // ---------------------------------------------------------------- worker
 
 function send(message, transfer) {
@@ -101,6 +127,7 @@ const handlers = {
   // output is written at once; the print head and paper scroll only follow it (never hold it back)
   out: (m) => { if (term) term.write(m.data); },
   state: onState,
+  snapshot: (m) => openTools.get(m.view)?.snapshot(m.data),
   stats: (m) => { els.ips.textContent = formatRate(m.ips); },
   halted: (m) => {
     if (term) term.write("\r\n[machine halted — press Reset]\r\n");
@@ -131,6 +158,7 @@ function showLoading(text) {
 
 function showLoadError(message, detail, reloadOnRetry) {
   ready = false;
+  for (const button of toolButtons) button.disabled = true;
   els.overlay.hidden = false;
   els.frame.classList.add("overlaid");
   els.overlay.classList.add("failed");
@@ -208,6 +236,7 @@ function showHalted() {
 
 function onReady(message) {
   ready = true;
+  for (const button of toolButtons) button.disabled = false;
   els.overlay.hidden = true;
   els.frame.classList.remove("overlaid");
   const commit = message.commit ? message.commit.slice(0, 7) : "";
@@ -220,6 +249,7 @@ function onReady(message) {
 
 function onState(message) {
   lastState = message;
+  for (const tool of openTools.values()) tool.state(message);
   if (message.status !== "error") clearRunError();
   if (message.status !== "halted") haltedPc = null;
   switch (message.status) {

@@ -13,7 +13,7 @@ Next: the rest of step 1.7, then step 1.8 ([#304](https://github.com/bcichonski/
 The owner's order (2026-12-14): **first bc64+**, the same 64 KB machine with the bc8186 CPU, BASM and BCC for it, and
 improvements and bug fixes; **then BC128**, the banked memory, designed with bc64+'s measured sizes. The owner's cut
 (2026-12-15): no separate bc64 1.1 release before bc64+, no profiler, no disassembler or debugger; the new compiler and
-assembler versions are for the bc8186 only; the emulator speed-up stays.
+assembler versions are for the bc8186 only; the emulator speed-up stays. One exception (owner, 2026-12-29): the web console CPU window #271 is built.
 
 ```
  phase 1                           phase 2                    phase 3          phase 4
