@@ -33,6 +33,7 @@ DEFAULT_TIMEOUT = 600
 FLOOR_RATE = 40000
 UPDATE_ENV = "BC64_UPDATE_GOLDEN"
 MACHINE_ENV = "BC64_E2E_MACHINE"
+STACK_MARKS_ENV = "BC64_E2E_STACK_MARKS"
 EXIT_INSTRUCTION_LIMIT = 3
 TAIL = 3000
 DIFF_CAP = 4000
@@ -108,6 +109,8 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
     drive (D14) never stops at the "Disk B name:" prompt.
     tape_dir: pass a temp tape directory (--tape-dir). no_floppy: pass --no-floppy (no disks).
     inspect: optional callable(paths) run before cleanup; paths has "tmp", "a", "b", "tape".
+    When BC64_E2E_STACK_MARKS names a directory, paths["stack_marks"] is the session's JSON file there.
+    An emulator that ends without writing marks (it never ran the machine) leaves no file.
     seed: optional int passed as --random-seed (reproducible port 0x05 random numbers).
     timeout: minimum wall seconds before the emulator subprocess is stopped (default 600); the real
     ceiling is wall_ceiling(max_instructions, timeout), so it grows with a large instruction budget.
@@ -145,6 +148,14 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
                 with open(os.path.join(paths["tape"], name), "wb") as handle:
                     handle.write(data)
             cmd += ["--tape-dir", paths["tape"]]
+        marks_dir = os.environ.get(STACK_MARKS_ENV)
+        if marks_dir:
+            # Reserve the name across parallel workers. The child runs in a different directory.
+            prefix = re.sub(r"[^a-zA-Z0-9_-]", "_", scenario)[:120]
+            fd, path = tempfile.mkstemp(dir=marks_dir, prefix=prefix + "-", suffix=".json")
+            os.close(fd)
+            paths["stack_marks"] = path
+            cmd += ["--stack-marks", path]
         env = dict(os.environ, **extra_env) if extra_env else None
         wall = wall_ceiling(max_instructions, timeout)
         try:
@@ -155,6 +166,12 @@ def run_session(scenario, session, rom=ROM, disks=None, tape_dir=False, no_flopp
                 "scenario %r stopped by the wall limit (%.0f s; instruction budget %s allows %.0f s at the "
                 "floor rate of %d instructions per second); the host process hung."
                 % (scenario, wall, max_instructions, max_instructions / FLOOR_RATE, FLOOR_RATE)) from None
+        finally:
+            # Drop a reserved name the emulator never wrote to; a partly written file stays, as an error to see.
+            marks = paths.get("stack_marks")
+            if marks and os.path.exists(marks) and os.path.getsize(marks) == 0:
+                os.remove(marks)
+                del paths["stack_marks"]
         actual = read_bytes(output) if os.path.exists(output) else b""
         if result.returncode == EXIT_INSTRUCTION_LIMIT:
             raise AssertionError(

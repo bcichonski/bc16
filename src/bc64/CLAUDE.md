@@ -20,6 +20,8 @@ printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --
 The default `bc64+` runs the built discs and owns the e2e goldens. Both profiles run the ROM and boot loader.
 On `bc64`, the first bc8186 instruction of the built BDOS.SYS stops the CPU (G20).
 
+`--stack-marks FILE` writes session marks as JSON for `scripts/measurements/stack_depths.py` (E22, #304).
+
 The trace costs much time: with it on (the `d` argument) the CPU writes and flushes the registers after every
 instruction, about 34,000 instructions/s as measured for #303, against about 1.3 M without it.
 

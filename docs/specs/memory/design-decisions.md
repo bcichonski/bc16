@@ -782,6 +782,16 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Trade-offs:** the window does not refresh while the machine runs (live values would need polling). The decoder (`bc818x_disasm.py`) is not a disassembler tool: one instruction, no listing, no labels.
 - **Related:** E19 (the keyboard wait and rewind), G14 (the ISA table), the owner's rule of explicit over hidden state.
 
+### E22. Opt-in stack marks for bc64+ (#304)
+- **Purpose:** measure bdos and program stack use without changing guest code or adding checks to normal execution.
+- **Rationale:** `--stack-marks FILE` installs wrappers on the first-byte handlers for `psh`, `cal`/`clr`, `ret` and `E6`. They read registers after a successful instruction. Without the option the decode table stays untouched.
+- **Usage:**
+  - ABI v2 mirrors `sys_stackhead` in `xsxi`. Observe `mov xsxi, pp` to see head changes without watching every store or looking up the cell in each image. Heads below `0x6000` belong to bdos, heads at or above it to the program.
+  - A call to `0x6000` after bdos starts opens a program window. A call to `0x0008` with `F = 0x37` opens a bdos call window. Track `sssi` minima with and without nested calls. A return above the saved entry level closes each window it leaves, including on fatal escape.
+  - At the first head write the image is still intact. Match its exclusive end and CRC-32 against the built `.prg` files because tests can reuse a disc name for a different image.
+- **Trade-offs:** the marks depend on the current memory map and call convention. The bc8183 lacks `xsxi`. Observed depths cannot bound recursion on other inputs.
+- **Related:** G2, D13, D19, [measurement method and results](../../01-emulator.md#bdos-size-and-stack-depths).
+
 ---
 
 ## Assembler (`src/bc81asmc/`)

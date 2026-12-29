@@ -3,6 +3,7 @@
 from bc64.bc64_machine import Bc64, MACHINES, DEFAULT_MACHINE, import_rom, MEMORY_SIZE, TOP_ADDRESS, STACK_TOP
 from bc64 import bc64_env
 import argparse
+import json
 import sys
 
 EXIT_OK = 0
@@ -43,6 +44,8 @@ def build_parser():
     parser.add_argument('--input', metavar='FILE',
                         help='file with the keystrokes to type; "-" reads stdin (the default when stdin is piped)')
     parser.add_argument('--output', metavar='FILE', help='file receiving a copy of every printer byte')
+    parser.add_argument('--stack-marks', metavar='FILE',
+                        help='write CPU stack and bdos variable-stack marks as JSON when the run ends')
     parser.add_argument('--max-instructions', metavar='N', type=positive_int,
                         help='stop with exit code 3 after N instructions without a halt')
     parser.add_argument('--random-seed', metavar='N', type=seed_int,
@@ -90,10 +93,18 @@ def main(argv):
         if args.rom is not None:
             import_rom(args.rom, env, computer.mem)
         computer.write_top_kil()
+        marks = None
+        if args.stack_marks is not None:
+            from bc64.bc64_marks import StackMarks
+            marks = StackMarks(computer.cpu)
         try:
             halted = computer.run(args.max_instructions)
         except bc64_env.EndOfInput:
             return EXIT_OK
+        finally:
+            if marks is not None:
+                with env.open_file_to_write(args.stack_marks) as handle:
+                    env.write_bytes(handle, json.dumps(marks.finish()).encode('utf-8'))
         if not halted:
             print(f"bc64: stopped after {args.max_instructions} instructions without a halt", file=sys.stderr)
             return EXIT_LIMIT

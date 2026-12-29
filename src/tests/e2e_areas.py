@@ -41,6 +41,7 @@ AREAS = ("emulator", "assembler", "compiler", "bcos", "bdos", "bcc64")
 MODULE_AREA = {
     "test_e2e_harness": "emulator",
     "test_e2e_machine_profiles": "emulator",
+    "test_e2e_stack_marks": "emulator",
     "test_e2e_toolchain": "compiler",
     "test_e2e_return": "compiler",
     "test_e2e_frame": "compiler",
@@ -353,6 +354,7 @@ def _basm_lib(*stems):
 MODULE_USES = {
     # emulator
     "test_e2e_harness": _uses(programs=("ls", "cat", "helloworld"), discs=(_OS,), pins=_TESTB),
+    "test_e2e_stack_marks": _uses(programs=("ls",)),
     "test_e2e_machine_profiles": _uses(programs=("ls", "cat", "helloworld"), pins=_TESTB),
     # the hot swap checks file names in the catalogs of utils.bdd, work.bdd and bcc.bdd (names only, never
     # sizes or contents): their manifests are its pins

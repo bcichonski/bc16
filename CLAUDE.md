@@ -21,6 +21,7 @@ holds its whole stack, and each component has its own `CLAUDE.md` with its speci
 component, and update it in the same change when behaviour changes. `docs/07-toolchain-design.md` and
 `docs/08-web-console.md` explain the design behind the toolchain and the web console. `docs/analysis/` holds the
 bc64-2 analysis (the next machine generation): a proposal, not a plan of record. Run `python3 scripts/measurements/baseline.py` after a build for the bc64+ workloads (#301).
+Run `python3 scripts/measurements/stack_depths.py` after a build for the bc64+ BDOS.SYS split and stack depths (`--stack-marks FILE`, #304).
 The #299 bc64 baseline and the comparison are in `docs/01-emulator.md`.
 
 **Standing design decisions** (the ABI, memory map, register convention, error codes, and

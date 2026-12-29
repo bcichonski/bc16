@@ -92,7 +92,8 @@ bcos 0x37 (os_metatab entry at 0x007a): bdio_call() - allows to call every bdio 
 0x0dd2..0x0dfe - shell command prompt buffer (programs read their arguments from here)
 0x0e00..0x0e7f - bdos boot sector at boot, later temporary sector buffer
 0x0e80..0x0eff - catalog scan sector buffer
-0x0f00..0x450d - bdos 1.1 shell + bdio (end 0x450e in bdos.map), followed by its variable stack
+0x0f00..0x424f - [bdos 1.1](../../docs/01-emulator.md#bdos-size-and-stack-depths) shell + bdio + libraries (13,136 bytes, end 0x4250 in bdos.map)
+0x4250..0x5bff - 6,576 bytes available for the bdos variable stack
 0x5c00..0x5dff - buffers for buffered file io (128 bytes per handle)
 0x5e00..0x5eff - used-sector map built by fcreate (256 bytes, one bit per sector)
 0x5f00..0x5fcf - unused

@@ -4,9 +4,9 @@ Part of the [bc64-2 analysis](README.md). This page is the order of work across 
 the page that explains it and links its issue. The issues of phases 1 and 2 were filed on 2026-12-15
 ([#299](https://github.com/bcichonski/bc16/issues/299)–[#311](https://github.com/bcichonski/bc16/issues/311)). The owner's decisions are in [README.md](README.md#decisions-for-the-owner).
 
-**Status on 2026-12-29:** phase 1 is under way. Steps 1.1–1.6 and 1.9 are done ✅ (#299 PR #313, #215 PR #314, #300 PR #320,
-#301 PR #328, #302, #303 PR #336, #318). In step 1.7 #63 (PR #316), #70 (PR #317), #205 (PR #321), #319 (PR #324), #239 (PR #326), #45 (D22) and #46 are done.
-Next: the rest of step 1.7, then step 1.8 ([#304](https://github.com/bcichonski/bc16/issues/304)). Phases 2–4 are not started.
+**Status on 2026-12-29:** phase 1 is under way. Steps 1.1–1.6, 1.8 and 1.9 are done ✅ (#299 PR #313, #215 PR #314, #300 PR #320,
+#301 PR #328, #302, #303 PR #336, #304, #318). In step 1.7 #63 (PR #316), #70 (PR #317), #205 (PR #321), #319 (PR #324), #239 (PR #326), #45 (D22) and #46 are done.
+Work continues on step 1.7. Phases 2–4 are not started.
 
 ## The shape of the route
 
@@ -33,7 +33,7 @@ Why this order:
 
 1. **The CPU before the memory.** bc64+ changes every program's code, so `BDOS.SYS`, the toolchain passes and the apps
    get new sizes. BC128's layout (what fits in bdos's bank, how big the common area is) depends on those sizes and on
-   stack depths nobody has measured yet. Doing the CPU first turns those guesses into numbers.
+   the stack depths measured on bc64+ in step 1.8.
 2. **Experiments before commitments.** The frame instructions are tried on the host first (experiment A) with budgets
    written down; only what met its budget goes into BASM and BCC. The numbers are the emulator's total guest
    instructions and the code sizes, which exist today; no profiler is built. The emulator speed-up runs alongside and
@@ -57,7 +57,7 @@ Same memory map, new CPU. Every bc64 program runs unchanged (M2).
 | 1.5 ✅ | [#302](https://github.com/bcichonski/bc16/issues/302) | **Done (2026-12-28).** The bc8186 and both assemblers support `cpl esei`, `cpr esei` and `fil esei`. Each byte takes one execution. `std` uses them for `memcpy`, `mfill` and hence `mzero`. The bcOS ROM keeps its loops. `E7` and `5F D_` remain reserved for signed support. | [01](01-machine.md#block-copy-and-fill), [measurements](../01-emulator.md#performance) |
 | 1.6 ✅ | [#303](https://github.com/bcichonski/bc16/issues/303) | emulator performance pass (stretch 5–10× natively, browser measured separately), byte-identical goldens. **Done (PR #336):** registers and flags as ints, a 256-entry decode table, inline fetch, a fast loop without tracing, 16-entry port lists; about 1.3 M instructions/s natively and 0.6–0.65 M in Chrome, [measurements](../01-emulator.md#performance) | [02](02-emulator.md#1-a-performance-pass-prerequisite) |
 | 1.7 | — | improvements and bug fixes: the PRE `#define` hash (#249 ✅ BCC and BASM, sum of all name bytes, [measurements](../06-bcc64.md#pre-lookup-measurements-249)), `ren` and the small utilities (#45 ✅ D22, #46 ✅, help pages), the bcOS version call (#35, done in bcOS 1.3), BLINK sections and host diagnostics (#236, #28 ✅ host part: the original file, line, column and caret; the BC64 column and caret are left out of #28, D-1, follow-up #337; #230), open bugs and test hygiene (#239 ✅ PR #326, #63 ✅ PR #316, #70 ✅ PR #317, #205 ✅ PR #321, #319 ✅ PR #324; the deferred rows of the #319 test review: #322, the runtime trace of `MODULE_USES` uses: #323), web console polish (#264–#269, #289; the `.bdd` part of #264 came with #295, PR #296) | |
-| 1.8 | [#304](https://github.com/bcichonski/bc16/issues/304) | **measurements for BC128**: `BDOS.SYS` size as bc8186 code (shell and bdio separately), bdos's variable-stack and CPU-stack depth, every program's CPU-stack depth (a low-water mark of `sssi` kept by the test harness, not a profiler) | [01](01-machine.md#memory-bc128) |
+| 1.8 ✅ | [#304](https://github.com/bcichonski/bc16/issues/304) | **Done (2026-12-29).** [bc64+ measurements](../01-emulator.md#bdos-size-and-stack-depths) cover the 13,136 B `BDOS.SYS` image, both bdos stacks and every disc program's CPU stack. The observed peaks of 90 B for bdos variables and 154 B for the session CPU stack support the M7 proposals for the owner | [01](01-machine.md#memory-bc128) |
 | 1.9 ✅ | [#318](https://github.com/bcichonski/bc16/issues/318) | **Done (2026-12-29, G25).** BASM matches the host on all 30 frame forms, including all four offsets for `E3`–`E5` and both directions of `E6`. Host `bc` and BCC3 emit short `E5` constant stores. B has no `&x`, so `E4` is assembly only. Compiler use of long, register and pair offsets and `mov pp, xsxi` still needs M5 measurements. | [04](04-basm.md), [05](05-bcc.md#2-code-generation-for-the-bc8186), [measurements](../01-emulator.md#performance) |
 | 1.10 | [#327](https://github.com/bcichonski/bc16/issues/327) | the host `bc` Python API defaults to the bc8186 like its CLI, and the compiler unit tests that still pin the bc8183 templates and the C21 entries move to the bc8186 forms; the bc8183 set is removed or kept with a reason; images byte-identical (follow-up of #301 D-6, owner, 2026-12-28) | [05](05-bcc.md#2-code-generation-for-the-bc8186) |
 
