@@ -140,8 +140,8 @@ the assembler takes no char immediates.
    sector by sector through DMA into `0x0f00…`, then jumps to `0x0f00`. On error it prints `err.`
    and halts. The boot sector ends with the disc signature `BD 05 01 01`.
    The last sector is one byte of the boot sector, at offset `0x3d`. `ftool mkdisc` sets it to
-   `0x20` + (sectors of `BDOS.SYS`) − 1 (D22). The current `BDOS.SYS` (13,838 bytes, 109 sectors)
-   gives `0x8c` (track 8 sector 12), so the loader reads 109 sectors, not 160. The plain
+   `0x20` + (sectors of `BDOS.SYS`) − 1 (D22). The current `BDOS.SYS` (13,136 bytes, 103 sectors)
+   gives `0x86` (track 8 sector 6), so the loader reads 103 sectors. The plain
    `src/bdos/boot.sector` keeps `0xbf` and reads the whole slot (160 sectors = 20 KB).
 3. bdos start-up:
    1. **ROM check** (first, before `bdio_install()`): bdos reads the word at `0x0074` (slot `0x34`). `0x0000` means a ROM without the version
@@ -166,7 +166,7 @@ in the repo writes a raw replacement (D22).
 | `0x0dd2–0x0dfe` | shell command-line buffer (45 bytes). **Programs read their arguments from here** |
 | `0x0e00–0x0e7f` | temporary sector buffer (the boot sector is loaded here at boot) |
 | `0x0e80–0x0eff` | catalog scan sector buffer |
-| `0x0f00–0x450d` | `BDOS.SYS`: shell + bdio code (`0x360e` bytes, 13,838; the end is `0x450e` in `bdos.map`), followed by its B variable stack. 5,874 bytes are free up to `0x5c00` |
+| `0x0f00–0x424f` | [`BDOS.SYS`](01-emulator.md#bdos-size-and-stack-depths) occupies 13,136 bytes (`0x3350`) including shell, bdio and libraries. Its B variable stack starts at `__end` (`0x4250` in `bdos.map`), with 6,576 bytes free up to `0x5c00` |
 | `0x5c00–0x5dff` | per-handle 128-byte buffers for buffered I/O (write handle, then 3 read handles) |
 | `0x5e00–0x5eff` | used-sector map built by `fcreate`, 256 bytes, one bit per sector (see Allocation) |
 | `0x5f00–0x5fcf` | unused |

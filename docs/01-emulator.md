@@ -56,6 +56,7 @@ python bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 d      # any 2nd argument turns on 
 | `--output FILE` | file that receives a copy of every printer byte |
 | `--max-instructions N` | stop with exit code 3 after `N` instructions (at least 1) without a halt |
 | `--random-seed N` | seed the port `0x5` random generator with `N` (decimal or `0x` hex, at least 0; a bad value is exit 2), so a run is reproducible. Without it the generator is seeded from the system |
+| `--stack-marks FILE` | write one JSON object with [stack marks](#bdos-size-and-stack-depths) when the session ends, including on end of input, instruction limit or exception |
 | `--machine NAME` | the machine profile, `bc64+` (the default) or `bc64`; see [Machine profiles](#machine-profiles). An unknown name is a usage error (exit 2) |
 | `--protect-rom[=warn\|stop]` | optional ROM write protection (off by default, see [Memory](#memory)): `warn` (the default when no mode is given) prints the address, PC and value on stderr and lets the write proceed; `stop` halts the CPU cleanly without writing. An unknown mode is a usage error (exit 2) |
 | `-h`, `--help` | list the options |
@@ -86,7 +87,7 @@ CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [Featu
 
 - **Console** (the default when stdin is a terminal and none of the headless options below is given): the keyboard is
   read with raw `getch`, and the disk and tape names are asked on the console. `--machine`, `--random-seed`,
-  `--protect-rom` and the trace word do not change this.
+  `--stack-marks`, `--protect-rom` and the trace word do not change this.
 - **Headless** (any of `--disk-a`, `--disk-b`, `--no-floppy`, `--tape-dir`, `--input`, `--output` or
   `--max-instructions` is given, or stdin is not a terminal): keys come from
   `--input FILE`, or from stdin when it is piped or redirected (`< keys.txt`). Printer output
@@ -322,6 +323,96 @@ There are no known failures now. Known bugs are marked as `expectedFailure` test
 their issue, so they show as expected failures, not failures.
 
 When a fix lands, the test reports an unexpected success: remove its decorator then.
+
+## BDOS size and stack depths
+
+On **bc64+**, the deepest session used **154 B** of CPU stack while BCC2 compiled `cp`.
+The bdos variable stack reached **90 B**. Each depth is the **maximum reached, not a worst case**.
+Recursion depends on the input. In particular, BCC2's stack use varies with the nesting of the source it compiles.
+
+### Reproducing the measurements
+
+Run `python3 scripts/measurements/stack_depths.py` from the repo root after a build.
+The default (`--tier quick`) runs the e2e quick tier plus every slow module with `_corpus_` in its
+name in full, to include deeper compiler inputs. Use `--tier full` for the whole tier or `--jobs N`
+to set the worker count. `--keep DIR` saves marks in a new or empty directory. `--from DIR` reads
+saved marks against the current build. `--size-only` skips the sessions.
+
+These tables come from the default run on **2026-12-29**, with `200a1d257f7d` as the base commit
+for #304. **253 sessions** matched the built `bdos.prg`. The **12 left out** never started bdos
+and had no bdos image.
+
+The script sets `BC64_E2E_STACK_MARKS` to an existing directory. The harness adds `--stack-marks FILE`
+to each `run_session` command with a unique file name starting with the scenario. Sessions outside
+`run_session` produce no marks (`test_bc64_smoke`, `test_e2e_machine_profiles`, `test_e2e_rom`,
+`test_e2e_rom_protect` and the in-process `test_e2e_web`). Other sessions cover their disc programs.
+
+### Linked image
+
+The script assigns each span in `bdos.map` from one global symbol to the next (or `__end`)
+to the object defining the first symbol. The entry stub and cells before the first function
+count towards the shell. Shared library code counts once under libraries. The last two rows
+show room in a proposed BC128 bank. The bcOS routine copies are an estimate.
+
+| Component | Bytes | Objects (bytes) |
+| --- | ---: | --- |
+| shell | 1966 | BDOS.O (1950), BDOSA.O (16) |
+| bdio | 9805 | BDIO.O (8923), BDIOA.O (311), BDIOH.O (571) |
+| libraries | 1365 | RUNTIME.O (244), STD.O (30), STDA.O (104), STDIOA.O (258), STRINGS.O (621), STRINGSA.O (108) |
+| BDOS.SYS | 13136 | |
+| Free in 16384 B | 3248 | |
+| Free after estimated 512 B of bcOS copies | 2736 | |
+
+### Stack marks
+
+The emulator records absolute pointers. It tracks the lowest `sssi` and watches writes to `xsxi`,
+which mirrors the ABI v2 variable-stack head. The first head gives the image end before the entry
+stub changes the image. The script matches this end and the image CRC-32 against the built files.
+The bc8183 lacks `xsxi`, so it supplies no heads or image identities.
+
+| Observed maximum | Bytes | Scenario |
+| --- | ---: | --- |
+| bdos variable stack | 90 | alloc_gap_ls |
+| bdos CPU, shell | 48 | bdos_fatal_escape |
+| bdos CPU, in a call | 59 | bdos_fatal_escape |
+| Session CPU, total | 154 | bcc2_corpus_cp |
+
+- **bdos variable stack** is the highest bdos head minus the image end (`__end`). It excludes
+  arguments stored past the head for routines without a frame.
+- **Shell** is total CPU depth after bdos starts while no program runs, including bdio work the shell calls directly.
+- **In a call** measures down from `sssi` just after `cal :os_metacall` to `0x0008` with `F = 0x37`.
+- **Total** is `0xfffe` minus the lowest `sssi` during the session or program run. It includes the
+  shell's outstanding frames and nested bdos calls. The session total sizes the BC128 common area.
+- **Own** measures down from `sssi` just after the call to the program at `0x6000`, including its bdos calls.
+  **Own without bdos** uses the same entry level and excludes time inside those calls.
+
+### CPU stack by program
+
+Each run is one program invocation. All PRGs in the five disc manifests ran. Identical images
+on several discs share a row. The “other programs” row groups runs without a matching image.
+Each depth column has its own maximum. **Deepest scenario** names a run with the largest total.
+For BCC2, `bcc2_corpus_cp` gave 154 B total and 142 B own, while `bcc2_corpus_texted` gave
+123 B own without bdos.
+
+| Program | Discs | Runs | Total B | Own B | Own B without bdos | Deepest scenario |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| BASM.PRG | basm | 77 | 90 | 78 | 59 | basm_disc_headers |
+| BASM2.PRG | basm | 42 | 96 | 84 | 54 | basm_lib_5 |
+| BCC.PRG | bcc | 48 | 100 | 88 | 58 | bcc_corpus_bdioh |
+| BCC2.PRG | bcc | 35 | 154 | 142 | 123 | bcc2_corpus_cp |
+| BCC3.PRG | bcc | 33 | 105 | 93 | 63 | bcc3_corpus_bdioh |
+| BLINK.PRG | bcc | 16 | 83 | 71 | 47 | bcc3_link_texted |
+| CALC.PRG | utils | 8 | 54 | 42 | 42 | calc_bad |
+| CAT.PRG | os, bcc, basm | 22 | 81 | 69 | 44 | bdos_cmdtable |
+| CHA.PRG | os | 9 | 81 | 69 | 38 | bdos_cmdtable |
+| CP.PRG | os, bcc, basm | 34 | 81 | 69 | 38 | bdos_cmdtable |
+| FORMAT.PRG | os | 16 | 84 | 72 | 39 | bdos_format_confirmed |
+| HELLOWRD.PRG | os, utils | 10 | 47 | 35 | 35 | bc_obj_run |
+| LS.PRG | os, bcc, basm | 63 | 81 | 69 | 41 | bdos_cmdtable |
+| RM.PRG | os, bcc, basm | 24 | 81 | 69 | 38 | bdos_cmdtable |
+| TEXTED.PRG | utils, bcc | 26 | 81 | 69 | 54 | basm_workflow_texted |
+| THEODORE.PRG | utils | 5 | 56 | 44 | 33 | theodore_big |
+| other programs |  | 38 | 87 | 75 | 65 | shared_modules_ac1_run |
 
 ## Memory
 

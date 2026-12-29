@@ -15,7 +15,7 @@ Part of the [bc64-2 analysis](README.md). The machine underneath is [01-machine.
 
 **bdos 1.1** (`src/bdos/`, reference [05-bdos.md](../05-bdos.md)):
 
-- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (13.5 KB, `0x0f00–0x450d`), all B except the loader and
+- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (13,136 B, `0x0f00–0x424f`), all B except the loader and
   the entry stub (D1, D13);
 - BFS: a flat catalog of 16-byte entries (8 per sector, at most 248 files), contiguous files of at most 255 sectors
   (32,640 B), attributes `SRWX`, no dates; a new file goes into the largest free gap (D12);
@@ -164,10 +164,10 @@ areas with the hard disc; directories only if the owner wants them.
 - #45 ✅ (D22): the boot loader reads `BDOS.SYS`'s real length instead of 160 sectors (`mkdisc` sets the last sector). The kernel diet took 27 bytes (13,865 → 13,838); `BDOS.SYS` gets smaller with the bc8186
   (frame-relative code is 0–2 bytes shorter per variable access).
 - On BC128, bdos moves into bank 7 and runs in slot 0 for each call; its buffers, descriptor tables and the command
-  line move to a common area at the top of bank 3, and bdos keeps its own copies of the ~0.5 KB of bcOS routines it
-  uses. Programs for that layout get `0x4000` up to the common area, about 45.5 KB. The layout, the room in each bank
-  and the open margin (~0.8 KB for bdos's variable stack) are in [01-machine.md](01-machine.md#memory-bc128); bc64+'s
-  measurements (roadmap step 1.8) decide whether the shell stays in bank 7.
+  line move to a common area at the top of bank 3. After an estimated 512 B of bcOS routine copies, bank 7
+  would have about 2,736 B for a variable stack that reached 90 B in the [bc64+ sessions](../01-emulator.md#bdos-size-and-stack-depths).
+  The [M7 proposals for the owner](01-machine.md#memory-bc128) keep the shell in bank 7 and reserve 2 KB
+  for the common area. A program start of `0x4000` would leave 47,104 B contiguous.
 - #46 (done): the debug leftovers are removed, and the owner's rule is no debug prints in committed code, active or
   commented out, with no `DEBUG` define (rule in `src/bdos/CLAUDE.md`).
 
