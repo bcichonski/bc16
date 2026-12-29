@@ -37,7 +37,7 @@ emulator: it can run the machine at a fixed emulated speed when the user wants (
 
 ### 1. A performance pass (prerequisite)
 
-**Done (#303, PR #PR-303).** All six rows below are built, in one PR (a flagged deviation from "one change per PR"), each
+**Done (#303, PR #336).** All six rows below are built, in one PR (a flagged deviation from "one change per PR"), each
 measured alone; what each gave and what the story gave in total is in
 [01-emulator.md](../01-emulator.md#performance). The proposal as written:
 
