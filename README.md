@@ -258,7 +258,7 @@ and the build scripts. Building from source needs `pip install -e .` (it install
 | OS | bdos 1.1: boot loader, the bdio file layer, a shell with a search path over both drives, the BFS file system (flat catalog, contiguous files) ([docs/05-bdos.md](docs/05-bdos.md)) |
 | Language | B 1.5: `word`/`byte`, C operator precedence, `if`/`else`/`while`/`return`, block scopes, raw-byte `asm` ([docs/03-compiler.md](docs/03-compiler.md)) |
 | Programs | system utilities `ls`, `cp`, `rm`, `cat`, `cha`, `format`; apps TextEd 1.2, calc 1.1, theodore 1.1; the toolchain BASM, BLINK, BCC, BCC2, BCC3 ([docs/06-bcc64.md](docs/06-bcc64.md)) |
-| Emulator | Python (only `parsy` for the host tools), about 0.5 M instructions per second; the same code runs in the browser under Pyodide |
+| Emulator | Python (only `parsy` for the host tools), about 1.3 M instructions/s natively and 0.6–0.65 M in Chrome; the same code runs in the browser under Pyodide |
 
 ## roadmap (done)
 

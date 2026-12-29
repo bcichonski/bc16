@@ -434,19 +434,30 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   `open`/`print`/`input` directly.
 - **Trade-offs:** an extra layer for trivial calls.
 
-### E3. Opcode dispatch on the high nibble; each handler advances `PC` itself
-- **Purpose:** a simple, table-driven decoder that matches the instruction encoding.
-- **Rationale:** with 16 opcodes in the high nibble, the low nibble and later bytes are
-  sub-operations. Variable-length instructions mean only the handler knows the length.
+### E3. Opcode dispatch on the full first byte; a handler fetches its own bytes and moves `PC` once
+- **Purpose:** a table-driven decoder that stays one readable source and pays no per-instruction overhead it can avoid
+  (#303; before it the dispatch was on the high nibble and every byte went through `inc_pc`).
+- **Rationale:** what the first byte says (register, condition, mode, operation) can be settled once, when the table is
+  built. Variable-length instructions mean only the handler knows the length.
 - **Usage:**
-  - `create_instructions()` maps nibble → `op_*`;
-  - handlers read `self.nextbyte` and call `inc_pc(n)` for each consumed byte (prefetch
-    convention);
+  - `create_instructions()` builds 256 handlers from `make_<NAME>(low)` for the names of `src/bc818x_isa.py` (G14):
+    small factory functions, no generated source and no `exec` (D-7). `instructions` is the 16-entry view by high
+    nibble; assigning an entry replaces the 16 handlers of that nibble. `op_<NAME>` runs the base handler, never the
+    active one, so a guard around it does not recurse;
+  - register state is the list `cells` and the flag bits one int beside it; `Register` and `FlagsRegister` are views
+    for tests and tools. `membus.mem` and `cells` are bound into the handlers and may not be replaced after the CPU is
+    built;
+  - **`F` has two values** (D-5): conditions test the flag bits; a write to `F` changes only `F`, and the next flag
+    update replaces it with the bits. One shared int would make `mov f, ...` change jumps;
+  - **the prefetch rule** (D-6): `nextbyte` holds the next byte at every instruction boundary. `mov #pair, r` prefetches
+    before its store; the other writing instructions prefetch after. Reading the opcode at dispatch would change what a
+    program does that overwrites its next instruction;
+  - `run_next_opcode` stays the public step (D-8): a run uses the fast loop unless the trace is on or that method is
+    replaced;
   - the 16-bit ALU extension sits under `CLC` with low nibble `F`;
-  - new instructions go into a free sub-code or `EXT` (`0xE`), never a new top-level
-    nibble;
-  - the nibble values themselves come from `src/bc818x_isa.py` (G14).
-- **Trade-offs:** handlers are easy to get off-by-one; tests per opcode are mandatory.
+  - new instructions go into a free sub-code or `EXT` (`0xE`), never a new top-level nibble.
+- **Trade-offs:** the common handlers repeat the fetch inline, so they are longer and easy to get off-by-one; tests per
+  opcode are mandatory, and `scripts/measurements/cpu_digest.py` compares two trees byte for byte.
 
 ### E4. The CPU stack is tagged
 - **Purpose:** the stack can be inspected and dumped, and `RET` works as an indirect jump.
@@ -477,18 +488,18 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Trade-offs:** a wrong byte sequence leaves the device in an intermediate state; a reset
   command is the only recovery.
 
-### E6. The emulator is intentionally slow; speed is not a goal
-- **Purpose:** keep the emulator simple and readable rather than fast.
-- **Rationale:** the BC64 should feel like a slow 8-bit machine (about 0.5 M
-  instructions/s natively since #200, half that under Pyodide), and clear code matters more than throughput.
+### E6. The emulator is fast where the source stays readable; speed is not a gate
+- **Purpose:** keep the emulator simple and readable first, and fast enough that the e2e tiers and the web console are
+  practical (#303, D-14; until then the decision was that the emulator is intentionally slow).
+- **Rationale:** compiles of the self-hosted toolchain took minutes, and later machines add work per instruction. The
+  feel of a slow 8-bit machine is no longer a property of slow code; it becomes a later speed setting
+  (`docs/analysis/02-emulator.md`, speed control). The pass gave about 1.3 M instructions/s natively and 0.6–0.65 M in Chrome.
 - **Usage:**
+  - stay in plain Python with no dependency (G10): no JIT, Cython or generated source;
   - don't optimise the CPU or the devices as part of an unrelated story;
-  - the measured hot spots and possible speed-ups are kept in the "Performance"
-    section of `docs/01-emulator.md` (moved from the retired `docs/analysis/01-emulator.md`);
-  - revisit only when automated end-to-end runs or the web console become impractically
-    slow.
-- **Trade-offs:** long automated runs take longer; a web build on WebAssembly will be
-  slower still.
+  - the design and the measurements are in the "Performance" section of `docs/01-emulator.md`;
+  - no test asserts wall time.
+- **Trade-offs:** repeated code in the hot handlers (E3); the web build stays slower than the native one.
 
 ### E7. Headless mode runs the emulator from the command line with scripted input and output
 - **Purpose:** a script can drive a whole bcOS session (boot a disc, type commands, capture the

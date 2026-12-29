@@ -20,7 +20,8 @@ printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_2_0.b81 --
 The default `bc64+` runs the built discs and owns the e2e goldens. Both profiles run the ROM and boot loader.
 On `bc64`, the first bc8186 instruction of the built BDOS.SYS stops the CPU (G20).
 
-The trace costs time: the per-instruction debug context is built only with the trace on (the `d` argument), and a run without it is about 2.7× faster.
+The trace costs much time: with it on (the `d` argument) the CPU writes and flushes the registers after every
+instruction, about 34,000 instructions/s as measured for #303, against about 1.3 M without it.
 
 `src/bc81asmc/tests/bc81asmc_opcode_agreement_tests.py` checks the CPU against the assembler for every opcode form.
 Known bugs are `expectedFailure` tests that name their issue; they show as expected failures,
@@ -62,9 +63,15 @@ see `docs/01-emulator.md`.
 
 ## How it works
 
-- `bc8183_cpu.py` decodes on the **high nibble** of the first byte (`create_instructions`).
-  Sub-operations are in the low nibble and the following bytes. `CLC` with low nibble `F` is
-  the bc8183 16-bit ALU (group `A` arithmetic, group `B` binary).
+- `bc8183_cpu.py` decodes on the **full first byte** (#303, E3): `create_instructions` builds a 256-entry table from
+  `make_<NAME>(low)`; `instructions` is its 16-entry view by high nibble. Sub-operations are in the following bytes.
+  `CLC` with low nibble `F` is the bc8183 16-bit ALU (group `A` arithmetic, group `B` binary).
+- The CPU works on plain ints: the list `cells` (registers, then the flag bits). `Register`/`FlagsRegister` are views
+  for tests and tools. Conditions test the flag bits, not `F`. `membus.mem` and `cells` are bound into the handlers and
+  may not be replaced after the CPU is built.
+- Handlers fetch inline: read from `code` at PC + n, move PC once, leave the next byte in `nextbyte`. `mov #pair, r`
+  prefetches before its store, other writers after. `run_fast` runs unless the trace is on or `run_next_opcode` is
+  replaced (`run_traced`). Check a behaviour-neutral change with `scripts/measurements/cpu_digest.py`.
 - The bc8186 (experiment A, #215, G21) adds the registers `ei xi es xs` (`2 3 6 7`), the pairs `esei xsxi` and the frame
   instructions `E3`-`E6` (`run_frame`, `frame_*` in `bc8183_cpu.py`, off the `jrx` path; the tables of the miss paths are
   built in `create_register_tables`). A bc8183 stops cleanly on them (`foreign_register_stop`). Keep a bc8183 program's

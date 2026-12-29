@@ -66,19 +66,10 @@ class Bc64:
             self.cpu.run()
             return True
         cpu = self.cpu
-        count = 0
         try:
-            cpu.inc_pc(0)
-            cpu.print_context()
-            while not cpu.kill:
-                if count >= max_instructions:
-                    return False
-                cpu.run_next_opcode()
-                count += 1
-            cpu.print_debug(f"====================== KILL at {cpu.pc.get():04x}")
-            return True
+            return cpu.run_slice(max_instructions)
         finally:
-            self.instructions_executed = count
+            self.instructions_executed = cpu.executed
             cpu.flush_debug()
 
 

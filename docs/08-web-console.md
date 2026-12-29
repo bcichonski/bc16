@@ -58,6 +58,9 @@ under a second and `ls` at 1–3 s. The emulator is slow on purpose (G10, "Perfo
 [01-emulator.md](01-emulator.md#performance)), so this is acceptable. The spike measured it in Chrome; the
 result is in the next subsection: about 2 times slower, inside the estimate.
 
+The figures of this section and of the spike predate the emulator performance pass (#303). The current Chrome
+figures are in [01-emulator.md, Performance](01-emulator.md#performance).
+
 ### Measured under Pyodide (spike #263, 2026-12-10)
 
 The spike lives on the unmerged branch `ai/spike/263-pyodide-worker` (commit b5f4eea), folder

@@ -252,15 +252,25 @@ class TapeRecorder(IODevice):
         self.insert(None)
 
 class IOBus:
+    # Ports 0-15 can hold a device; an entry is None when empty. The register forms of IN and OUT can name
+    # any number, so reads and writes check the range.
+    PORT_COUNT = 16
     def __init__(self):
-        self.in_ports = { }
-        self.out_ports = { }
+        self.in_ports = [None] * IOBus.PORT_COUNT
+        self.out_ports = [None] * IOBus.PORT_COUNT
     def add_device(self, device):
-        self.in_ports[device.io_port] = device.read_byte
-        self.out_ports[device.io_port] = device.write_byte
+        port = device.io_port
+        if not isinstance(port, int) or not 0 <= port < IOBus.PORT_COUNT:
+            raise ValueError('device port %r is outside 0-%d' % (port, IOBus.PORT_COUNT - 1))
+        self.in_ports[port] = device.read_byte
+        self.out_ports[port] = device.write_byte
     def read_byte(self, port):
+        if not 0 <= port < IOBus.PORT_COUNT or self.in_ports[port] is None:
+            raise KeyError(port)
         return self.in_ports[port]()
     def write_byte(self, port, val):
+        if not 0 <= port < IOBus.PORT_COUNT or self.out_ports[port] is None:
+            raise KeyError(port)
         self.out_ports[port](val)
 
 class Clock(IODevice):

@@ -41,7 +41,7 @@ and [compiler changes](05-bcc.md#2-code-generation-for-the-bc8186).
 | Language | B 1.5 | unsigned `word`/`byte`, C precedence, blocks; no `for`, `break`, arrays, structs, signed numbers |
 | Toolchain on the host | `bc` 1.5, `bc81asmc`, `blink.py`, `ftool` | the reference for everything on the machine |
 | Toolchain on the BC64 | BASM + BASM2, BLINK, BCC + BCC2 + BCC3 | each pass 20–26 KB; byte-identical to the host; `helloworld` compiles in 15 M instructions, `texted.b` in 362 M (880 s) |
-| Emulator | Python, Pyodide in the browser | about 0.5 M instructions/s natively, 0.25 M in Chrome |
+| Emulator | Python, Pyodide in the browser | about 0.5 M instructions/s natively, 0.25 M in Chrome (since #303: about 1.3 M instructions/s natively and 0.6–0.65 M in Chrome) |
 | Apps | TextEd 1.2 (line editor), calc 1.1, theodore 1.1 | all line-based |
 
 ## Short answers
