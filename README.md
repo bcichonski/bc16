@@ -1,7 +1,7 @@
 I have always wanted to build 8bit computer, as i am to lazy to work with hardware, this is the closest thing to that. Ultimate goal is to have a language compiler working for it.
 
 **That goal is reached.** The current machine, the **BC64**, runs its own toolchain: the B compiler (three passes), the
-assembler and the linker run on the BC64 itself and build its programs (`bc64-v1.0`). It also runs in a web browser
+assembler and the linker run on the BC64 itself and build its programs (since `bc64-v1.0`). It also runs in a web browser
 (the [web console](docs/01-emulator.md#how-to-build-and-run-the-web-console), live at
 <https://bcichonski.github.io/bc16/> once Pages is enabled).
 
@@ -130,9 +130,10 @@ Every machine generation is a tagged GitHub Release with a zip. The tags are:
 |---|---|---|
 | `bc16-v1.0` | BC16 (tape only) | `bd2498a` |
 | `bc32-v1.0` | BC32 (adds clock, random generator, floppy drive) | `6304761` |
-| `bc64-v0.1` | BC64 preview (the current machine; bc64 tags start at `v0.1`, and pre-1.0 means in progress) | the merge commit of #109, tagged by the owner |
-| `bc64-v1.0` | BC64 (the current machine; first full release, the toolchain runs on the BC64) | a `master` commit, tagged by the owner |
+| `bc64-v0.1` | BC64 preview (bc64 tags start at `v0.1`, and pre-1.0 means in progress) | the merge commit of #109, tagged by the owner |
+| `bc64-v1.0` | BC64 (bc8183 CPU; first full release, the toolchain runs on the BC64) | a `master` commit, tagged by the owner |
 | `bc64-v1.0-emu-v2.0`, `bc64-v1.0-emu-v2.1` | BC64 v1.0 software with the emulator of the web console (`bc64_machine.py`, `bc64_web.py`, #275–#279, #6) | the merge commit of #294, tagged by the owner |
+| `bc64-v2.0` | bc64+ (the current machine: the BC64 with the bc8186 CPU) | a `master` commit, tagged by the owner |
 | `bc-v0.5` | an early tag that already existed | |
 
 What the zips contain:
@@ -150,7 +151,7 @@ What the zips contain:
 anywhere). Output goes to `dist/` unless `--out DIR` is given:
 
 ```bash
-python3 scripts/make_release.py bc64 --tag bc64-v1.0      # dist/bc64-v1.0.zip, from HEAD
+python3 scripts/make_release.py bc64 --tag bc64-v2.0      # dist/bc64-v2.0.zip, from HEAD
 python3 scripts/make_release.py legacy bc16               # dist/bc16-v1.0.zip
 python3 scripts/make_release.py legacy bc32               # dist/bc32-v1.0.zip
 python3 scripts/make_release.py notes bc16                # prints the release notes (the README "# BC16" section)
@@ -176,9 +177,9 @@ branch and `bc64-v*` tags. To build and run it locally, see
 The bc64 release is published by the repo owner. Optional dry run, then tag a `master` commit and push the tag:
 
 ```bash
-gh workflow run release.yml -f name=bc64-v1.0
-git tag bc64-v1.0 <master commit>
-git push origin bc64-v1.0
+gh workflow run release.yml -f name=bc64-v2.0
+git tag bc64-v2.0 <master commit>
+git push origin bc64-v2.0
 ```
 
 The two legacy releases are published once, by the repo owner:
@@ -196,58 +197,94 @@ gh release create bc32-v1.0 dist/bc32-v1.0.zip --title bc32-v1.0 --notes-file di
 ```
 
 # BC64
-## release notes: bc64-v1.0
-`bc64-v1.0` is the first full release of the BC64, after the `bc64-v0.1` preview. The machine can now build its own programs:
-the B compiler (three passes), the assembler and the linker run on the BC64 itself, from their own discs.
+## release notes: bc64-v2.0 (bc64+)
+`bc64-v2.0` is the first release of the **bc64+**: the BC64 with a new CPU, the **bc8186**. The bc8186 runs everything the
+old bc8183 runs and adds instructions for the work compiled programs do most: reaching local variables, and copying and
+filling memory. The operating system, the apps and the toolchain are rebuilt to use them.
+
+### What is the bc64+?
+
+| | BC64 (`bc64-v1.0`) | bc64+ (`bc64-v2.0`) |
+|---|---|---|
+| CPU | bc8183 | **bc8186**, a superset of the bc8183 |
+| Memory and devices | 64 KB, two 256 KB floppy drives, tape, clock, random generator | the same |
+| ROM | bcOS 1.2 | bcOS 1.3 |
+| Emulator profile | `--machine bc64` | `--machine bc64+` (the default) |
+
+New in the bc8186:
+- **Four registers**, `es`, `ei`, `xs` and `xi`, forming two 16-bit pairs: `esei` for general use and `xsxi`, the frame pointer.
+- **Frame instructions.** `mov` loads and stores a byte or a word directly at `#[xsxi+o]`, stores a constant there, or computes
+  the address. The offset can be a constant, a register or a pair. Most accesses to a local variable in a B program used to
+  call a runtime routine; now they are one instruction.
+- **Block instructions.** `cpl esei` copies a block from its first byte, `cpr esei` from its last (for overlapping blocks), and
+  `fil esei` fills one. Each repeats itself, one byte at a time, so no loop code is needed. The library's `memcpy`, `mfill` and
+  `mzero` use them.
+
+### How much faster is it?
+Instructions the machine executes for the same job, with the `bc64-v1.0` generation measured on 2026-12-21:
+
+| Job | BC64 | bc64+ | |
+|---|---:|---:|---:|
+| Boot to `A>` | 52,742 | 22,099 | 2.4× fewer |
+| Compile `texted.b` (`bcc`, `bcc2`, `bcc3`) | 368,865,750 | 82,824,659 | 4.5× fewer |
+| Link `BDOS.SYS` (`blink`) | 42,028,346 | 8,034,212 | 5.2× fewer |
+
+Not all of this is the CPU: the compilers generate better code, and `bcc` and `basm` look up `#define` names through a hash.
+Programs are smaller too; `BDOS.SYS` went from about 15.2 KB to 13.1 KB.
+
+Separately, the emulator itself is about 5× faster (#303), and that helps old programs as well. Both gains together took the
+`texted.b` compile from about 21 minutes to about one minute on the development machine.
+
+### Compatibility
+- **Old programs run on the bc64+.** The `bc64-v1.0` discs boot and run on it unchanged, with the old ROM or the new one.
+- **New programs need the bc64+.** The `bc64-v2.0` discs do not run on the bc8183: it stops at the first bc8186 instruction and
+  names it. They also need the bcOS 1.3 ROM from this zip; on an older ROM bdos says so and halts.
+- Both B compilers now generate bc8186 code only. The assembler `bc81asmc` can still target the old CPU with `--cpu bc8183`.
+- To run old discs on the old CPU, call the emulator directly from `src/`:
+  `python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --machine bc64`.
 
 ### Running it
-Unpack the zip, then `cd bc64-v1.0/src && ./run` (Python 3.10 or later is needed). At the `Disk A name:` prompt enter
+Unpack the zip, then `cd bc64-v2.0/src && ./run` (Python 3.10 or later is needed). At the `Disk A name:` prompt enter
 `os.bdd`, and at the `Disk B name:` prompt enter `utils.bdd`. Type `b:` to switch to the apps disc. To build programs on the
 machine, start it with `bcc.bdd` (or `basm.bdd`) in drive A and `work.bdd` (or a copy) in drive B.
 
 ### What is on the discs
 Every disc is logically double-sided: 128 tracks of 16 sectors of 128 bytes (256 KB), and every disc boots.
 - `os.bdd` (drive A): boot, bdos (`BDOS.SYS`), the system utilities `ls`, `cp`, `rm`, `format`, `cha` and `cat`,
-  the `hellowrd` sample and the sample file `TEST.B`. 1,608 sectors are free.
-- `utils.bdd` (drive B): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 1,723 sectors are free.
+  the `hellowrd` sample and the sample file `TEST.B`. 1,637 sectors are free.
+- `utils.bdd` (drive B): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 1,741 sectors are free.
 - `bcc.bdd` (drive A): the compiler disc. The compiler passes `bcc` (`.B` to `.TOK`), `bcc2` (`.TOK` to `.IR`) and `bcc3`
   (`.IR` to `.O`), the linker `blink` (`.O` to `.PRG`), the editor `texted`, the file tools `ls`, `cp`, `rm` and `cat`, the
-  runtime `RUNTIME.O`, the library objects (`std`, `stdio`, `strings`, `stdmem`, `bdostls`, `bdosargs`, `bdosh`, `bdioh`,
-  `random`) and their headers (`.H`, TextEd files). 787 sectors are free.
+  runtime, the library objects and their headers. 900 sectors are free.
 - `basm.bdd` (drive A): the assembler `basm` (`BASM.PRG`, pass 1, and `BASM2.PRG`, pass 2), the file tools `ls`, `cp`, `rm`
-  and `cat` and the nine library headers. 1,227 sectors are free.
+  and `cat` and the library headers. 1,258 sectors are free.
 - `work.bdd` (drive B): an empty disc for your own files (only the system files); 1,856 sectors are free.
 
 With `bcc.bdd` in A and a source `HELLO.B` on B, `bcc b:hello`, `bcc2 b:hello`, `bcc3 b:hello` and `blink b:hello` build
 `HELLO.PRG` on B; the shell searches the active drive, then the other one. The tools are described in `docs/06-bcc64.md`.
 
-### What changed since bc64-v0.1
-- Toolchain on the BC64: BASM (#119), BLINK (#105, #207) and the three compiler passes BCC, BCC2 and BCC3 (#106–#108, #209), with
-  the compiler, assembler and work discs (#129) and the shell search path over both drives (#128).
-- Host toolchain: BOF v1 object files and the frozen B calling convention (#113, #115, #121), the linker `blink.py` (#117),
-  libraries as `.h` + `.o` (#126), listings and symbol maps (#9), and every disc program and `BDOS.SYS` linked from objects.
-- B language 1.5: `return` anywhere in a function (#20), C-like operator precedence (#18), dead-code elimination (#16), smaller and
-  faster code (#211–#214), `/` and `%` check for a zero divisor and a runtime fatal returns to the shell (#136).
-- bdos: freed disc space is reused (#41), double-sided discs with 1,856 free sectors (#216), `cp`, `ls` and `format` fixes
-  (#73, #159, #158, #165, #166), shared argument parsing (#43); `malloc` no longer grows the heap into the stack (#282).
-- CPU, assembler and bcOS fixes: the v0.1 known limitations #53–#58, #64–#67 and #82 are fixed; bcOS has build-time asserts on its
-  contract addresses and 71 bytes of ROM headroom (#30, #31).
-
-The full list is in `docs/CHANGELOG.md`.
+### What else changed since bc64-v1.0
+- Toolchain: `basm` and `bc81asmc` assemble all bc8186 frame and block instructions (#300, #302, #318); `bcc3` and the host `bc`
+  generate bc8186 code (#301, #318); the host `bc` reports errors with file, line, column and a caret (#28).
+- bcOS 1.3: a version system call (#35), and `l <addr>` loads tapes correctly (#239).
+- bdos: the boot loader reads only the sectors `BDOS.SYS` uses (#45).
+- Emulator: machine profiles (`--machine`, #299), optional ROM write protection (`--protect-rom`, #36), stack measurements
+  (`--stack-marks`, #304), and bad memory accesses stop the CPU cleanly (#63).
+- Web console (since the `bc64-v1.0-emu` releases): a CPU window with registers, disassembly, step and run-to-address (#271).
 
 ### Toolchain on the host
 The zip also holds the B compiler (`bc`, `bcc`), the assembler (`bc81asmc`), the linker (`blink.py`), `ftool` (disc images)
 and the build scripts. Building from source needs `pip install -e .` (it installs `parsy`). The reference docs are listed in
-`docs/README.md`.
+`docs/README.md`; the new instructions are in `docs/02-assembler.md`.
 
 ### Known limitations
 - The compiler passes and the linker are run one by one; chaining them is planned (#132). The emulator is pure Python, so a
   large source takes a while to compile on the machine (`texted.b`: 66.75 s natively, 129.62 s in Chrome, measured for #303).
 - The B language has no `for`, `break`/`continue`, arrays, signed numbers or structs yet (#21, #22, #23, #25, #26).
+- B has no address operator, so the frame-address instruction is available in assembly only (#341).
 - BLINK links at most 254 sections (#236).
-- bcOS `l <addr>` reads the tape's saved address as the length (#239).
 
-## the machine at a glance (bc64-v1.0)
+## the machine at a glance (bc64-v2.0)
 
 | Part | What it is |
 |---|---|
@@ -281,7 +318,7 @@ The BC64 roadmap is complete:
 
 ## what's next: bc64-2
 
-The next generation is analysed in [docs/analysis/](docs/analysis/README.md): first **bc64+**, a **bc8186** CPU with
+The next generation is analysed in [docs/analysis/](docs/analysis/README.md): first **bc64+** (released as `bc64-v2.0`), a **bc8186** CPU with
 frame-relative addressing and block copy and fill, then **BC128** with banked memory, a pollable keyboard, a terminal screen and later a video card, a
 timer, a serial port for machine-to-machine links, bdos 2.0, faster assemblers and compilers, B 1.6–2.0, a BASIC for
 easy use, full-screen tools and games. The recommended route is in
