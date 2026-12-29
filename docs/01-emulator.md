@@ -503,8 +503,8 @@ dates are under [Performance](#performance).
 - **Most of the step from 4 to 13 MHz is the emulator (#303), not the CPU.** A bc8183 program should run at a similar
   MIPS on today's emulator; that was not measured.
 - **The bc8186 also needs fewer instructions for the same work:** the `BDOS.SYS` link takes 8.1 M instead of 42.0 M,
-  partly through better compiled code and the block instructions, which count as one instruction however many bytes
-  they move.
+  partly through better compiled code and the block instructions, which count as one instruction per byte and
+  need no loop code.
 
 ### Feature sets and the guard
 
