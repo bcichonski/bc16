@@ -1,5 +1,5 @@
 import unittest
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_mem
 from bc64 import bc64_env
 
@@ -15,7 +15,7 @@ class CpuTests(unittest.TestCase):
             i += 1
         mem.write_byte(0xff, 0xff) #ultimate KIL
         environment.debug = debug
-        return bc8183_cpu.Bc8183(mem, None, debug)
+        return bc818x_cpu.Bc818x(mem, None, debug)
     def test_MOV_opcodes_internal(self):
         if debug: print("test_MOV_opcodes_internal")
         #given

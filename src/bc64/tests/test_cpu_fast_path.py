@@ -3,12 +3,12 @@ trace when it is on, and the same flags semantics (including FlagsRegister.set()
 import random
 import unittest
 from unittest import mock
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_env
 from bc64 import bc64_io
 from bc64 import bc64_mem
 
-FR = bc8183_cpu.FlagsRegister
+FR = bc818x_cpu.FlagsRegister
 ALL_FLAGS = (FR.ZERO, FR.CARRY, FR.NEGATIVE, FR.OVERFLOW, FR.B4, FR.B5, FR.B6, FR.B7)
 
 # MOV F, 0xa5 writes F through regs (FlagsRegister.set); the following set_flag calls rebuild F from the
@@ -30,7 +30,7 @@ def create_cpu(code, debug):
     for i, b in enumerate(code):
         mem.write_byte(i, b)
     mem.write_byte(0xff, 0xff)  # ultimate KIL
-    return bc8183_cpu.Bc8183(mem, None, debug)
+    return bc818x_cpu.Bc818x(mem, None, debug)
 
 
 def state(cpu):
@@ -96,8 +96,8 @@ class Register:
 class DebugOffTests(unittest.TestCase):
     def test_debug_off_run_does_no_context_formatting(self):
         cpu = create_cpu(PROGRAM, False)
-        with mock.patch.object(bc8183_cpu.Bc8183, 'print_context', autospec=True) as print_context, \
-                mock.patch.object(bc8183_cpu.Bc8183, 'filelog', autospec=True) as filelog:
+        with mock.patch.object(bc818x_cpu.Bc818x, 'print_context', autospec=True) as print_context, \
+                mock.patch.object(bc818x_cpu.Bc818x, 'filelog', autospec=True) as filelog:
             cpu.run()
         # run() itself prints the context once before the loop (base behaviour); never per instruction.
         self.assertLessEqual(print_context.call_count, 1)
@@ -107,7 +107,7 @@ class DebugOffTests(unittest.TestCase):
     def test_debug_off_run_next_opcode_never_formats(self):
         cpu = create_cpu(PROGRAM, False)
         cpu.inc_pc(0)
-        with mock.patch.object(bc8183_cpu.Bc8183, 'print_context', autospec=True) as print_context:
+        with mock.patch.object(bc818x_cpu.Bc818x, 'print_context', autospec=True) as print_context:
             while not cpu.kill:
                 cpu.run_next_opcode()
         print_context.assert_not_called()

@@ -1,9 +1,9 @@
 """The bc8183 and bc8186 instruction sets: the single source of their encoding.
 
-Every number that encodes a bc8183 instruction is written here and nowhere else: register
+Every number that encodes an instruction is written here and nowhere else: register
 numbers, condition codes and the flag bits they test, the 16 opcode nibbles, the mode bits and
 sub-opcodes, the 8-bit and 16-bit ALU operation numbers, the CPU stack-frame tags and the KIL
-byte. The CPU (src/bc64/bc8183_cpu.py), the emulator (src/bc64.py) and the assembler
+byte. The CPU (src/bc64/bc818x_cpu.py), the emulator (src/bc64.py) and the assembler
 (src/bc81asmc/) import these names; they never write an opcode value themselves.
 
 `FORMS` describes every instruction form (one record per mnemonic and operand form) with its

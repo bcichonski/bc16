@@ -118,7 +118,7 @@ class Bc64ZipTests(ZipChecks, unittest.TestCase):
         return make_release.make_bc64(ROOT, cls.zip_root, out_dir, built_root=work)
 
     def test_holds_what_is_needed_to_run_and_build(self):
-        for name in ("src/bc64.py", "src/bc64/bc8183_cpu.py", "src/bc81asmc/bcOS/bcos_v1_3_0.b81",
+        for name in ("src/bc64.py", "src/bc64/bc818x_cpu.py", "src/bc81asmc/bcOS/bcos_v1_3_0.b81",
                      "src/os.bdd", "src/run", "src/bcc", "src/buildos", "src/makedisc",
                      "src/disc.bddmanifest", "src/ftool.py", "src/bc64_toolchain.py",
                      "src/bc/bc.py", "src/bc81asmc/bc81asmc.py", "src/bdos/bdos.b",

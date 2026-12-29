@@ -241,8 +241,8 @@ and the build scripts. Building from source needs `pip install -e .` (it install
 `docs/README.md`.
 
 ### Known limitations
-- The compiler passes and the linker are run one by one; chaining them is planned (#132). The emulator is slow by design, so a
-  large source takes minutes to compile on the machine.
+- The compiler passes and the linker are run one by one; chaining them is planned (#132). The emulator is pure Python, so a
+  large source takes a while to compile on the machine (`texted.b`: 66.75 s natively, 129.62 s in Chrome, measured for #303).
 - The B language has no `for`, `break`/`continue`, arrays, signed numbers or structs yet (#21, #22, #23, #25, #26).
 - BLINK links at most 254 sections (#236).
 - bcOS `l <addr>` reads the tape's saved address as the length (#239).
@@ -251,14 +251,14 @@ and the build scripts. Building from source needs `pip install -e .` (it install
 
 | Part | What it is |
 |---|---|
-| CPU | **bc8183** v1.6 (20261228): 8-bit accumulator `A` and flags `F`; register pairs `CS:CI`, `DS:DI` and the stack `SS:SI`; 16-bit add, sub, mul, div, mod, and, or, xor, shifts, not, inc, dec on the pairs; relative jumps `jmr` (7-bit) and `jrx` (15-bit) and the relative call `clr`; a tagged CPU stack; no interrupts. The default `bc64+` profile runs the **bc8186**: a superset with the registers `ei xi es xs`, the pairs `esei xsxi`, the frame `mov` forms `#[xsxi+o]` (short loads and stores in compiled B since #301) and the block instructions `cpl esei`, `cpr esei` and `fil esei` (#302). Reference: [docs/01-emulator.md](docs/01-emulator.md#the-bc8183-cpu), instruction set: [docs/02-assembler.md](docs/02-assembler.md#instruction-set) |
+| CPU | **bc8183** and **bc8186** v1.6 (20261228): 8-bit accumulator `A` and flags `F`; register pairs `CS:CI`, `DS:DI` and the stack `SS:SI`; 16-bit add, sub, mul, div, mod, and, or, xor, shifts, not, inc, dec on the pairs; relative jumps `jmr` (7-bit) and `jrx` (15-bit) and the relative call `clr`; a tagged CPU stack; no interrupts. The default `bc64+` profile runs the **bc8186**: a superset with the registers `ei xi es xs`, the pairs `esei xsxi`, the frame `mov` forms `#[xsxi+o]` (short loads and stores in compiled B since #301) and the block instructions `cpl esei`, `cpr esei` and `fil esei` (#302). Reference: [docs/01-emulator.md](docs/01-emulator.md#the-cpus-bc8183-and-bc8186), instruction set: [docs/02-assembler.md](docs/02-assembler.md#instruction-set) |
 | Memory | 64 KB: bcOS `0x0000–0x0d3d`, bdos `0x0d80–0x5fff` (with its file buffers), user programs from `0x6000` (40,958 bytes, shared with the stacks) |
 | Devices | terminal keyboard `0x0`, terminal printer `0x1`, tape recorder `0x2`, real-time clock `0x3`, random generator `0x5`, two floppy drives `0x8` (256 KB discs: 128 tracks × 16 sectors × 128 bytes, DMA) |
 | ROM | bcOS 1.3: the monitor, tape routines and the `os_metacall` system-call table ([docs/04-bcos.md](docs/04-bcos.md)) |
 | OS | bdos 1.1: boot loader, the bdio file layer, a shell with a search path over both drives, the BFS file system (flat catalog, contiguous files) ([docs/05-bdos.md](docs/05-bdos.md)) |
 | Language | B 1.5: `word`/`byte`, C operator precedence, `if`/`else`/`while`/`return`, block scopes, raw-byte `asm` ([docs/03-compiler.md](docs/03-compiler.md)) |
 | Programs | system utilities `ls`, `cp`, `rm`, `cat`, `cha`, `format`; apps TextEd 1.2, calc 1.1, theodore 1.1; the toolchain BASM, BLINK, BCC, BCC2, BCC3 ([docs/06-bcc64.md](docs/06-bcc64.md)) |
-| Emulator | Python (only `parsy` for the host tools), about 0.5 M instructions per second; the same code runs in the browser under Pyodide |
+| Emulator | Python (only `parsy` for the host tools), about 1.3 M instructions/s natively and 0.6–0.65 M in Chrome; the same code runs in the browser under Pyodide |
 
 ## roadmap (done)
 

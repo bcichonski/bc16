@@ -12,7 +12,7 @@ import io
 import unittest
 
 import bc818x_isa
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_env
 from bc64 import bc64_machine
 from bc64 import bc64_mem
@@ -20,7 +20,7 @@ from bc64 import bc64_mem
 MEMSIZE = 0x10000
 STEP_LIMIT = 1000
 BC8186 = bc818x_isa.CPU_BC8186
-FR = bc8183_cpu.FlagsRegister
+FR = bc818x_cpu.FlagsRegister
 KIL = 0xF0
 BASE = 0x1000           # xsxi in most tests
 FLAGS = 0x0A            # C and O set, Z and N clear: a frame op other than a load into `a` keeps them
@@ -31,7 +31,7 @@ def make_cpu(code, cpu=BC8186):
     mem = bc64_mem.MemBus(env, MEMSIZE)
     for i, b in enumerate(code):
         mem.write_byte(i, b)
-    return bc8183_cpu.Bc8183(mem, None, False, cpu=cpu)
+    return bc818x_cpu.Bc818x(mem, None, False, cpu=cpu)
 
 
 def set_pair(cpu, name, value):

@@ -6,15 +6,14 @@ debugging, the web console and the tests.
 
 ## Where it stands
 
-- `src/bc64.py` (console front end) and the package `src/bc64/`: `bc64_machine.py` (the machine), `bc8183_cpu.py` (the
+- `src/bc64.py` (console front end) and the package `src/bc64/`: `bc64_machine.py` (the machine), `bc818x_cpu.py` (the
   CPU), `bc64_mem.py`, `bc64_io.py` (six devices), `bc64_env.py` (host abstraction: console, scripted, files) and
   `bc64_web.py` (the browser machine: slices, the keyboard rewind, media at a prompt). The encoding lives once in
   `src/bc818x_isa.py` (G14). Reference: [01-emulator.md](../01-emulator.md).
 - It is pure Python with no dependency (G10), and runs unchanged under Pyodide in a module Web Worker (G19,
   [08-web-console.md](../08-web-console.md)).
-- **Speed: about 0.5 M instructions/s natively, 0.25 M in Chrome.** It is slow on purpose (E6), and the hot spots are known
-  ([01-emulator.md, Performance](../01-emulator.md#performance)): registers are objects normalised by a loop, the flags are
-  eight objects, and each instruction is several method calls deep.
+- **Speed: about 1.3 M instructions/s natively and 0.6–0.65 M in Chrome**
+  since the performance pass (#303); the same runs gave about 0.25–0.27 M natively and 0.13 M in Chrome before it. The design and the measurements are in [01-emulator.md, Performance](../01-emulator.md#performance).
 - **Tests:** the emulator suite (`src/bc64/tests/`, `src/tests/`), byte-exact e2e goldens of booted sessions in six areas,
   happy / quick / full tiers (G13). A full e2e run is about 8 minutes on 12 CPUs, the full suite about 50 minutes when every
   area runs.
@@ -28,15 +27,19 @@ Everything else in bc64-2 is built and tested *on* this emulator, and three of t
 - new devices that do work per instruction or per frame (a timer driven by emulated time, a video card that renders,
   a serial FIFO);
 - longer sessions: full-screen programs redraw the screen, games run continuously instead of waiting at `READSTR`;
-- the toolchain on the machine is already at its limit: compiling `texted.b` is 362 M instructions, 880 s natively
-  (measured in #108) and about twice that in the browser.
+- the toolchain on the machine is already at its limit: compiling `texted.b` was 362 M instructions, 880 s natively
+  (measured in #108, before the bc8186 and #303) and about twice that in the browser.
 
-So the deferred performance pass stops being optional. E6 still holds for the *feel* of the machine: the emulator can be
-fast and still run the machine at a fixed emulated speed when the user wants (see [Speed control](#4-speed-control)).
+So the deferred performance pass stopped being optional; it is done (#303). The *feel* of the machine does not need a slow
+emulator: it can run the machine at a fixed emulated speed when the user wants (see [Speed control](#4-speed-control)).
 
 ## Proposals
 
 ### 1. A performance pass (prerequisite)
+
+**Done (#303, PR #336).** All six rows below are built, in one PR (a flagged deviation from "one change per PR"), each
+measured alone; what each gave and what the story gave in total is in
+[01-emulator.md](../01-emulator.md#performance). The proposal as written:
 
 Target: **a stretch goal of 5–10× natively** (2.5–5 M instructions/s), without changing the public classes the tests
 use. The browser (Pyodide, about half the native speed) is measured separately, and neither number gates any later phase:
