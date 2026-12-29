@@ -536,24 +536,33 @@ class Bc818x:
             cells[REG_PC] = pc = pc & 0xffff
             self.nextbyte = code[pc]
             if oper16 is None:      # the length is known all the same: 5 bytes with the immediate word, else 3
-                self.unknown_alu16_stop(5 if immediate else 3)
+                self.alu16_stop(5 if immediate else 3)
                 return
-            if register_form and regno in implied:
-                high, index = implied[regno]
-                arg2 = cells[high] << 8 | cells[index]
+            if register_form:
+                if regno in implied:
+                    high, index = implied[regno]
+                    arg2 = cells[high] << 8 | cells[index]
+                elif self.cpu_name == bc818x_isa.CPU_BC8186:
+                    # The bc8183 still reports a foreign pair on the destination read (#215).
+                    pair = next((name for name, numbers in bc818x_isa.BC8186_PAIRS.items() if regno in numbers),
+                                f'pair number {regno:x}')
+                    self.alu16_stop(3, f'no implied second pair for {pair}')
+                    return
             oper16(regno, arg2)
         return clc16
 
-    def unknown_alu16_stop(self, length):
-        """A 16-bit ALU code (group and op) the CPU does not have: stop cleanly (#299, D-5).
+    def alu16_stop(self, length, reason=None):
+        """Stop on an unknown 16-bit ALU code (#299) or a missing implied pair (#315).
 
         Called with PC `length` bytes past the instruction (opcode, code, register byte and,
         in the immediate form, the 16-bit value). Like the unknown-EXT stop: one line on
         stderr and in the debug trace, PC back at the instruction, then `kill` (the machine
         halts as with KIL)."""
         start = (self.cells[REG_PC] - length) & 0xffff
-        mesg = 'CLC at {0:04x}: unknown 16-bit ALU code {1:02x} {2:02x}, CPU stopped'.format(
-            start, self.mem[start], self.mem[(start + 1) & 0xffff])
+        if reason is None:
+            reason = 'unknown 16-bit ALU code {0:02x} {1:02x}'.format(
+                self.mem[start], self.mem[(start + 1) & 0xffff])
+        mesg = f'CLC at {start:04x}: {reason}, CPU stopped'
         print(mesg, file=sys.stderr)
         self.print_debug(mesg)
         self.fetch_at(start)

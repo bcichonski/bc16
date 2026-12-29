@@ -137,7 +137,7 @@ CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [Featu
 
 | Code | Meaning |
 |---|---|
-| 0 | the CPU halted (`KIL`, a stack access outside memory, a memory access refused by the bus (an address outside memory or a non-byte value), an unknown `EXT` sub-opcode, an unknown 16-bit ALU code, a form the machine's CPU lacks, a bc8186 register or pair on a bc8183, or a bc8186 frame or block instruction with a bad operand byte; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
+| 0 | the CPU halted (`KIL`, a stack access outside memory, a memory access refused by the bus (an address outside memory or a non-byte value), an unknown `EXT` sub-opcode, an unknown 16-bit ALU code, a missing implied pair on the bc8186, a form the machine's CPU lacks, a bc8186 register or pair on a bc8183, or a bc8186 frame or block instruction with a bad operand byte; memory is dumped to `bc64.dmp`), or the input ended (no dump) |
 | 1 | an exception in the emulator (the CPU prints the address and stack, Python the traceback) |
 | 2 | usage error (argparse message, e.g. `--max-instructions 0` or an unknown `--machine` name) |
 | 3 | `--max-instructions` reached without a halt (message on stderr, no dump) |
@@ -504,10 +504,14 @@ on the pairs `csci`, `dsdi` and `af`. The assembler rejects every 16-bit ALU op 
 The register-register form has an implied second pair. The CPU reads only the first pair and
 uses `csci` → `dsdi`, `dsdi` → `csci` and `af` → `csci` as the second one. The assembler
 accepts only the implied pair as the second operand (`add csci, dsdi`, `add dsdi, csci`).
-This stays so on the bc8186 (D-9): the form ignores the second nibble, so the hand-encoded `5F A8 86` reads
-`dsdi`, not `esei`. With `esei` or `xsxi` as the first pair the form is not supported on the bc8186: it has no
-implied second pair and ends the run with an `exception at XXXX` error instead of a clean stop. This is a known
-limitation, a follow-up and not part of #215.
+Both CPUs ignore the second nibble, so the hand-encoded `5F A8 86` adds `dsdi` to `csci`.
+
+On the bc8186 a first pair with no implied partner stops the CPU at the instruction (#315).
+This includes `esei` (6 or 2) and `xsxi` (7 or 3). For example, `5F A8 68` reports
+`CLC at XXXX: no implied second pair for esei, CPU stopped` on stderr and in the trace.
+Registers, flags and memory stay unchanged. The CLI writes `bc64.dmp` and exits with code 0.
+The immediate and unary forms still accept both pairs. A bc8183 keeps its existing stop
+for a pair it lacks.
 
 A 16-bit ALU op with destination `af` (`add`/`sub`/`mul`/`div`/`mod`/`and`/`or`/`xor af, 0xHHHH`, `shl`/`shr af, 0xHH`, and `op af, csci`) reads `A:F` as one 16-bit value, `F` being the low byte. It stores bits 15–8 of the result in `A` and drops the low byte: `F` gets the `Z/N/C/O` flags of that op. `af` is allowed, but it is not meant for 16-bit arithmetic; use `csci` or `dsdi` ([E14](specs/memory/design-decisions.md)).
 
