@@ -1,7 +1,4 @@
-'''Short variable access (#214, C21): an access whose offset is in the entry set is one `cal :<entry>`; the
-entry in runtime.basm loads the encoded offset and runs its own copy of the shared stackvar8* routine.'''
-import contextlib
-import io
+"""Short frame accesses and the offset-specific entries still shipped in runtime.basm."""
 import os
 import re
 import shutil
@@ -9,13 +6,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-import bc
-import bc_ir
-from bc_ast import SHORT_VAR_ENTRIES, offset8, short_var_entry
-from bc_labels import strip_asm_comment
-from bc_grammar import program
+from bc_labels import asm_labels, strip_asm_comment
 from bc_stdlib import RUNTIME_PATH, runtime_fragments
 from tests.bc_codegen_tests import CodegenTestCase, compile_source, function_lines
 from tests.bc_runtime_tests import fragment_names
@@ -28,11 +20,14 @@ BLINK = os.path.join(SRC, 'blink.py')
 ENTRY_NAME = re.compile(r'^v[gs](8|16)_m?\d+$')
 
 
-def table_entries():
-    '''(routine, offset, entry name) of every entry in the compiler's table.'''
-    for routine, (_, lo, hi) in SHORT_VAR_ENTRIES.items():
-        for k in range(lo, hi + 1):
-            yield routine, k, short_var_entry(routine, k)
+def runtime_entries():
+    """Derive the shared routine and signed offset from each runtime entry's section name."""
+    for entry in runtime_fragments:
+        if ENTRY_NAME.match(entry.name):
+            prefix, offset = entry.name.split('_')
+            operation = 'gt' if prefix[1] == 'g' else 'st'
+            routine = 'stackvar8' + operation + prefix[2:]
+            yield routine, int(offset.replace('m', '-')), entry.name
 
 
 def instructions(text, label):
@@ -65,46 +60,52 @@ def entry_calls(lines):
 
 
 class TestShortForm(CodegenTestCase):
-    def test_byte_read_in_the_set_is_an_entry_call(self):
-        lines = code('byte main() { byte b; b <- 3; return b; }')               # b at 0 - 1
-        self.assertContiguous(lines, ['mov ci, 0x03', 'mov a, 0x81', 'cal :stackvar8st8', 'cal :vg8_m1'])
+    def test_byte_read_at_minus_one_clears_cs(self):
+        lines = code('byte main() { byte b; b <- 3; return b; }')
+        self.assertContiguous(lines, ['mov #[xsxi-0x01], 0x03', 'mov ci, #[xsxi-0x01]', 'mov cs, 0x00'])
         self.assertNotIn('cal :stackvar8gt8', lines)
 
-    def test_word_argument_store_in_the_set_is_an_entry_call(self):
+    def test_word_argument_store_at_zero(self):
         lines = code('word f(word p) { return p; } byte main() { f(7); return 0; }')
-        self.assertSequence(lines, ['mov ci, 0x07', 'cal :vs16_0', 'cal :FF0001'])
+        self.assertSequence(lines, ['mov #[xsxi+0x00], 0x0007', 'cal :FF0001'])
         self.assertNotIn('cal :stackvar8st16', lines)
 
-    def test_word_read_in_the_set_is_an_entry_call(self):
-        lines = code('byte main() { word a; a <- 0x0102; return a; }')          # a at 0 - 2
-        self.assertContiguous(lines, ['mov cs, 0x01', 'mov ci, 0x02', 'mov a, 0x82', 'cal :stackvar8st16',
-                                      'cal :vg16_m2'])
+    def test_word_read_at_minus_two(self):
+        lines = code('byte main() { word a; a <- 0x0102; return a; }')
+        self.assertContiguous(lines, ['mov #[xsxi-0x02], 0x0102', 'mov csci, #[xsxi-0x02]'])
         self.assertNotIn('cal :stackvar8gt16', lines)
 
-    def test_argument_stores_in_the_set_are_entry_calls(self):
+    def test_argument_stores_use_the_declared_widths(self):
         lines = code('word f(word p, byte q, word r) { return p; } byte main() { f(7, 8, 9); return 0; }')
-        self.assertSequence(lines, ['mov ci, 0x07', 'cal :vs16_0', 'mov ci, 0x08', 'cal :vs8_2',
-                                    'mov ci, 0x09', 'mov a, 0x03', 'cal :stackvar8st16', 'cal :FF0001'])
+        self.assertSequence(lines, ['mov #[xsxi+0x00], 0x0007', 'mov #[xsxi+0x02], 0x08',
+                                    'mov #[xsxi+0x03], 0x0009', 'cal :FF0001'])
 
-    def test_word_access_outside_the_set_keeps_the_five_byte_form(self):
-        lines = code('byte main() { word a; word b; b <- 1; a <- b; return a; }')   # a at -4, b at -2
-        self.assertSequence(lines, ['mov a, 0x82', 'cal :stackvar8st16', 'cal :vg16_m2',
-                                    'mov a, 0x84', 'cal :stackvar8st16', 'mov a, 0x84', 'cal :stackvar8gt16'])
+    def test_word_copy_between_frame_slots(self):
+        lines = code('byte main() { word a; word b; b <- 1; a <- b; return a; }')
+        self.assertSequence(lines, ['mov #[xsxi-0x02], 0x0001', 'mov csci, #[xsxi-0x02]',
+                                    'mov #[xsxi-0x04], csci', 'mov csci, #[xsxi-0x04]'])
 
-    def test_byte_access_outside_the_set_keeps_the_five_byte_form_for_reads_too(self):
-        lines = code('byte main() { byte a; byte b; b <- 1; return a; }')       # a at -2, b at -1
-        self.assertSequence(lines, ['mov a, 0x81', 'cal :stackvar8st8', 'mov a, 0x82', 'cal :stackvar8gt8'])
+    def test_adjacent_byte_slots_have_distinct_offsets(self):
+        lines = code('byte main() { byte a; byte b; b <- 1; return a; }')
+        self.assertSequence(lines, ['mov #[xsxi-0x01], 0x01', 'mov ci, #[xsxi-0x02]', 'mov cs, 0x00'])
 
-    def test_argument_store_outside_the_set_keeps_the_five_byte_form(self):
+    def test_variadic_argument_store_at_plus_six(self):
         lines = code('word v(word fmt) *** { return fmt; } byte main() { v(1, 2, 3); return 0; }')
-        self.assertSequence(lines, ['mov ci, 0x03', 'mov a, 0x06', 'cal :stackvar8st16'])   # 4th word -> +6
+        self.assertIn('mov #[xsxi+0x06], 0x0003', lines)
 
-    def test_byte_access_outside_the_set_keeps_the_five_byte_form(self):
-        decls = ''.join('word v{0}; '.format(i) for i in range(7))                # b at 0 - 15
+    def test_byte_access_at_minus_fifteen(self):
+        decls = ''.join('word v{0}; '.format(i) for i in range(7))
         lines = code('byte main() {{ byte b; {0}b <- 1; return b; }}'.format(decls))
-        self.assertSequence(lines, ['mov a, 0x8f', 'cal :stackvar8st8', 'mov a, 0x8f', 'cal :stackvar8gt8'])
+        self.assertSequence(lines, ['mov #[xsxi-0x0f], 0x01', 'mov ci, #[xsxi-0x0f]', 'mov cs, 0x00'])
 
-    def test_offsets_of_127_and_more_keep_the_long_form(self):
+    def test_loads_and_stores_use_frame_at_127_and_runtime_at_128(self):
+        decls = ''.join('word v{0}; '.format(i) for i in range(63))
+        lines = code('byte main() { byte a; byte b; ' + decls + 'a <- 1; b <- a; a <- b; return a; }')
+        far = ['mov ds, 0x00', 'mov di, 0x80', 'mov a, 0x01']
+        near = ['mov #[xsxi-0x7f], ci', 'mov ci, #[xsxi-0x7f]', 'mov cs, 0x00']
+        self.assertContiguous(lines, far + ['cal :stackvarget8'] + near + far + ['cal :stackvarset8'])
+
+    def test_word_access_at_minus_140_keeps_the_long_form(self):
         decls = ''.join('word v{0}; '.format(i) for i in range(70))               # 140 bytes: v0 at -140
         lines = code('byte main() {{ {0}v0 <- 1; return v0; }}'.format(decls))
         self.assertSequence(lines, ['mov ds, 0x00', 'mov di, 0x8c', 'mov a, 0x01', 'cal :stackvarset16',
@@ -112,91 +113,58 @@ class TestShortForm(CodegenTestCase):
         self.assertEqual([], entry_calls(lines))
 
 
-class TestEntryTable(unittest.TestCase):
-    def test_an_entry_is_named_after_its_offset(self):
-        self.assertEqual('vg8_m1', short_var_entry('stackvar8gt8', -1))
-        self.assertEqual('vs16_0', short_var_entry('stackvar8st16', 0))
-        self.assertEqual('vg16_m2', short_var_entry('stackvar8gt16', -2))
-
-    def test_a_routine_without_a_range_has_no_entry(self):
-        for routine in ('stackvar8gt16', 'stackvar8gt8', 'stackvar8st16', 'stackvar8st8'):
-            if routine not in SHORT_VAR_ENTRIES:
-                for k in range(-126, 127):
-                    self.assertIsNone(short_var_entry(routine, k))
-
-    def test_offsets_just_outside_a_range_have_no_entry(self):
-        for routine, (_, lo, hi) in SHORT_VAR_ENTRIES.items():
-            with self.subTest(routine=routine):
-                self.assertIsNotNone(short_var_entry(routine, lo))
-                self.assertIsNotNone(short_var_entry(routine, hi))
-                self.assertIsNone(short_var_entry(routine, lo - 1))
-                self.assertIsNone(short_var_entry(routine, hi + 1))
-
-    def test_ranges_stay_in_the_short_offset_range(self):
-        for routine, (_, lo, hi) in SHORT_VAR_ENTRIES.items():
-            self.assertTrue(-127 < lo <= hi < 127, routine)
-
-    def test_offset_encoding_sets_bit_7_for_negative_offsets(self):
-        self.assertEqual(0x00, offset8(0))
-        self.assertEqual(0x04, offset8(4))
-        self.assertEqual(0x83, offset8(-3))
-        self.assertEqual(0xfe, offset8(-126))
-
-
 class TestRuntimeEntries(unittest.TestCase):
-    '''D4: the compiler's table and runtime.basm agree.'''
-
     def setUp(self):
+        self.entries = list(runtime_entries())
+        self.assertTrue(self.entries, 'no short variable entry sections in runtime.basm')
         with open(RUNTIME_PATH, 'r', encoding='utf-8', newline=None) as f:
             lines = f.read().splitlines()
         first = min(i for i, line in enumerate(lines) if line.startswith('.sect'))
         self.globals = {line.split()[1] for line in lines[:first] if line.startswith('.global')}
 
-    def test_every_table_entry_is_a_global_section_loading_its_offset_then_the_shared_body(self):
-        for routine, k, name in table_entries():
+    def test_every_entry_is_a_global_section_loading_its_offset_then_the_shared_body(self):
+        for routine, k, name in self.entries:
             with self.subTest(entry=name):
                 entry = fragment(name)
-                self.assertIsNotNone(entry, 'no section ' + name)
+                self.assertIn(name, asm_labels(entry.text)[0])
                 self.assertIn(name, self.globals)
-                load = 'xor a' if k == 0 else 'mov a, 0x{0:02x}'.format(offset8(k))
+                self.assertLessEqual(abs(k), 0x7f)
+                encoded = abs(k) | (0x80 if k < 0 else 0)
+                load = 'xor a' if k == 0 else 'mov a, 0x{0:02x}'.format(encoded)
                 shared = [same_call(i) for i in instructions(fragment(routine).text, routine)]
                 self.assertEqual([load] + shared, instructions(entry.text, name))
 
     def test_entries_call_other_sections_with_absolute_calls(self):
-        for _, _, name in table_entries():
+        for _, _, name in self.entries:
             for line in instructions(fragment(name).text, name):
                 self.assertFalse(line.startswith(('clr ', 'jr')), '{0}: {1}'.format(name, line))
 
-    def test_no_entry_section_outside_the_table(self):
-        names = {name for _, _, name in table_entries()}
-        for f in runtime_fragments:
-            if ENTRY_NAME.match(f.name):
-                self.assertIn(f.name, names)
-
-    def test_no_section_copies_a_shared_body_outside_the_table(self):
-        names = {name for _, _, name in table_entries()}
-        bodies = {tuple(same_call(i) for i in instructions(fragment(r).text, r)): r for r in SHORT_VAR_ENTRIES}
+    def test_only_named_entries_copy_a_shared_body(self):
+        routines = {f.name for f in runtime_fragments if f.name.startswith('stackvar8')}
+        bodies = {tuple(same_call(i) for i in instructions(fragment(r).text, r)): r for r in routines}
         for f in runtime_fragments:
             ins = instructions(f.text, f.name)
-            if f.name not in names and ins and tuple(ins[1:]) in bodies and ins[0].split(',')[0] in ('mov a', 'xor a'):
-                self.fail('{0} copies {1} but is not in the table'.format(f.name, bodies[tuple(ins[1:])]))
+            if ins and ins[0].split(',')[0] in ('mov a', 'xor a') and tuple(ins[1:]) in bodies:
+                self.assertRegex(f.name, ENTRY_NAME, 'copies ' + bodies[tuple(ins[1:])])
 
     def test_an_entry_does_not_depend_on_its_shared_routine(self):
-        for routine, _, name in table_entries():
+        for routine, _, name in self.entries:
             self.assertNotIn(routine, fragment(name).deps, name)
 
 
 class TestEntryDeadCodeFlat(unittest.TestCase):
     def test_one_used_entry_is_kept_with_its_callees_and_no_other_entry(self):
-        present = fragment_names(compile_source('byte main() { byte b; return b; }'))
+        present = fragment_names(compile_source('byte main() { byte b; asm "cal :vg8_m1"; return b; }'))
         self.assertIn('vg8_m1', present)
         self.assertIn('stackoffsclc8', present)
         self.assertEqual({'vg8_m1'}, {n for n in present if ENTRY_NAME.match(n)})
         self.assertNotIn('stackvar8gt8', present)
 
-    def test_shared_routine_is_kept_when_the_five_byte_form_is_also_used(self):
-        present = fragment_names(compile_source('byte main() { byte b; b <- 1; return b; }'))
-        self.assertIn('stackvar8st8', present)                                   # b at -1: not in the set
+    def test_shared_routine_is_kept_when_also_called_from_asm(self):
+        source = ('byte main() { byte b; b <- 1; b; asm "mov a, 0x81"; asm "cal :stackvar8st8"; '
+                  'asm "cal :vg8_m1"; return b; }')
+        present = fragment_names(compile_source(source))
+        self.assertIn('stackvar8st8', present)
         self.assertIn('vg8_m1', present)
 
     def test_program_without_variables_keeps_no_entry(self):
@@ -241,25 +209,15 @@ class TestEntryDeadCodeObj(unittest.TestCase):
         with open(os.path.join(self.tmp, name + '.map'), encoding='utf8') as f:
             return {line.split()[2] for line in f if not line.startswith(';') and len(line.split()) == 3}
 
-    def link_labels_bc8183(self, name, source):
-        '''The bc8183 API path (#301: the CLI is bc8186 only): the object is compiled and assembled in
-        process for the bc8183, then linked with blink against runtime.o.'''
+    def link_labels_with_asm(self, name, source):
         self.write_source(name, source)
-        path = Path(self.tmp, name + '.b')
-        saved = (bc.codeSegment, bc.heapSegment, bc.codeLimit, list(bc.linkNames))
-        try:  # the compiler's #code/#heap globals do not leak into later in-process compiles
-            with contextlib.redirect_stdout(io.StringIO()):
-                text = bc.preprocess(bc.read_input_file(str(path)), False, self.tmp, True)
-                output = bc.compile(program.parse(text), False, True, cpu=bc_ir.CPU_BC8183)
-        finally:
-            bc.codeSegment, bc.heapSegment, bc.codeLimit, bc.linkNames[:] = saved
-        basm = path.with_name(name + '.obj.basm')
-        bc.save_output_file(basm, '; generated by bc from {0} - do not edit\n'.format(path.name) + output)
-        bc.assemble_object(basm, path.with_suffix('.o'), cpu=bc_ir.CPU_BC8183)
+        res = self.run_py(BC, '--obj', '--asm-extensions', name + '.b')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         return self.link_map(name)
 
     def test_one_used_entry_is_linked_and_no_other_entry(self):
-        labels = self.link_labels_bc8183('one', 'byte main()\n{\n    byte b;\n    return b;\n}\n')
+        source = 'byte main()\n{\n    byte b;\n    asm "cal :vg8_m1";\n    return b;\n}\n'
+        labels = self.link_labels_with_asm('one', source)
         self.assertIn('vg8_m1', labels)
         self.assertIn('stackoffsclc8', labels)
         self.assertEqual({'vg8_m1'}, {n for n in labels if ENTRY_NAME.match(n)})

@@ -3,10 +3,11 @@ prologue and back before each ret; call sites store the arguments at stackhead +
 nested in another call's arguments is wrapped by the bytes already stored.'''
 import contextlib
 import io
+import re
 import unittest
 from unittest import mock
 
-from bc_ast import FUNCTION_DECLARATION, SHORT_VAR_ENTRIES, CompilerError, Context, UndeclaredVariableError, short_var_entry
+from bc_ast import FUNCTION_DECLARATION, CompilerError, Context, UndeclaredVariableError
 from bc_grammar import program
 from tests.bc_codegen_tests import CodegenTestCase, compile_source, function_lines
 
@@ -60,8 +61,8 @@ class TestPrologueEpilogue(CodegenTestCase):
                            'byte d; d <- 0; return d; } byte main() { return f(1); }', 'f')
         # #212: w and c are in disjoint blocks and d comes after both, so all three share one slot
         self.assertEqual(body(lines)[:2], ['mov a, 0x03', 'cal :stackheadrll8'])   # a + max(w, c, d)
-        self.assertSequence(lines, ['mov a, 0x82', 'cal :stackvar8st16'])           # w at 1 - 3
-        self.assertSequence(lines, ['mov a, 0x82', 'cal :stackvar8gt8', 'mov a, 0x83', 'cal :stackheadrll8', 'ret'])
+        self.assertIn('mov #[xsxi-0x02], 0x0001', lines)   # w at 1 - 3
+        self.assertSequence(lines, ['mov ci, #[xsxi-0x02]', 'mov cs, 0x00', 'mov a, 0x83', 'cal :stackheadrll8', 'ret'])
 
     def test_every_return_gets_its_own_epilogue(self):
         lines = code_lines('byte f(byte a) { while (a) { if (a) { return 1; } a <- a - 1; } return 2; } '
@@ -74,7 +75,7 @@ class TestPrologueEpilogue(CodegenTestCase):
 
     def test_return_value_is_loaded_before_the_epilogue(self):
         lines = code_lines('word f(word a) { return a; } byte main() { return f(1); }', 'f')
-        self.assertEqual(lines[-4:], ['cal :vg16_m2',
+        self.assertEqual(lines[-4:], ['mov csci, #[xsxi-0x02]',
                                       'mov a, 0x82', 'cal :stackheadrll8', 'ret'])
 
     def test_large_frame_uses_long_forms(self):
@@ -85,7 +86,7 @@ class TestPrologueEpilogue(CodegenTestCase):
         self.assertSequence(lines, ['mov ds, 0x00', 'mov di, 0x8e', 'mov a, 0x01', 'cal :stackvarget16'])
         self.assertSequence(lines, ['mov ds, 0x00', 'mov di, 0x8c', 'mov a, 0x01', 'cal :stackvarset16'])
         # v69 at 140 - 142: short form
-        self.assertSequence(lines, ['mov a, 0x82', 'cal :stackvar8st16'])
+        self.assertIn('mov #[xsxi-0x02], csci', lines)
         self.assertEqual(lines[-9:], ['psh cs', 'psh ci', 'mov cs, 0x00', 'mov ci, 0x8e',
                                       'mov a, 0x01', 'cal :stackheadroll', 'pop ci', 'pop cs', 'ret'])
         self.assertEqual(2, len(moves(lines)))
@@ -114,42 +115,42 @@ class TestCallSites(CodegenTestCase):
         lines = code_lines(self.SOURCE + 'byte main() { word x; x <- 1; f(x, 2, 3); return 0; }', 'main')
         call = lines.index(next(line for line in lines if line.startswith('cal :FF')))
         self.assertSequence(lines[:call], [
-            'cal :vg16_m2', 'cal :vs16_0',                                              # x -> +0
-            'mov ci, 0x02', 'cal :vs8_2',                                                # 2 -> +2
-            'mov ci, 0x03', 'mov a, 0x03', 'cal :stackvar8st16'])                        # 3 -> +3
+            'mov csci, #[xsxi-0x02]', 'mov #[xsxi+0x00], csci',   # x -> +0
+            'mov #[xsxi+0x02], 0x02',
+            'mov #[xsxi+0x03], 0x0003'])
         self.assertEqual([2, len(lines) - 2], moves(lines))   # prologue and epilogue only
 
     def test_variadic_call_stores_the_count_word_first(self):
         lines = code_lines(self.SOURCE + 'byte main() { v(1, 2, 3); return 0; }', 'main')
         self.assertSequence(lines, [
-            'mov ci, 0x03', 'cal :vs16_0',                           # count word -> +0
-            'mov ci, 0x01', 'cal :vs16_2',                           # fmt -> +2
-            'mov ci, 0x02', 'mov a, 0x04', 'cal :stackvar8st16',
-            'mov ci, 0x03', 'mov a, 0x06', 'cal :stackvar8st16'])
+            'mov #[xsxi+0x00], 0x0003',                       # count word
+            'mov #[xsxi+0x02], 0x0001',                       # fmt
+            'mov #[xsxi+0x04], 0x0002',
+            'mov #[xsxi+0x06], 0x0003'])
         self.assertEqual([], moves(lines))
 
     def test_variadic_callee_frame_includes_the_count_word(self):
         lines = code_lines(self.SOURCE + 'byte main() { v(1); return 0; }', 'v')
         self.assertEqual(body(lines)[:2], ['mov a, 0x04', 'cal :stackheadrll8'])
-        self.assertSequence(lines, ['cal :vg16_m2'])                        # fmt at 2 - 4
+        self.assertSequence(lines, ['mov csci, #[xsxi-0x02]'])   # fmt at 2 - 4
 
     def test_call_as_first_argument_is_not_wrapped(self):
         lines = code_lines(self.SOURCE + 'byte main() { word x; x <- 1; f(g(x), 2, 3); return 0; }', 'main')
         self.assertEqual([2, len(lines) - 2], moves(lines))
-        self.assertSequence(lines, ['cal :vg16_m2', 'cal :vs16_0',
-                                    'cal :FG0001', 'cal :vs16_0'])
+        self.assertSequence(lines, ['mov csci, #[xsxi-0x02]', 'mov #[xsxi+0x00], csci',
+                                    'cal :FG0001', 'mov #[xsxi+0x00], csci'])
 
     def test_nested_call_is_wrapped_by_the_bytes_already_stored(self):
         lines = code_lines(self.SOURCE + 'byte main() { word x; x <- 1; f(x, 2, g(x)); return 0; }', 'main')
         self.assertSequence(lines, [
-            'cal :vs16_0',                                    # x -> +0
-            'cal :vs8_2',                                     # 2 -> +2
+            'mov #[xsxi+0x00], csci',                         # x -> +0
+            'mov #[xsxi+0x02], 0x02',                         # 2 -> +2
             'mov a, 0x03', 'cal :stackheadrll8',              # wrap: stackhead += 3
-            'mov a, 0x85', 'cal :stackvar8gt16',              # x at 0 - 2 - 3
-            'cal :vs16_0',                                    # g's argument -> +0 of the wrap
+            'mov csci, #[xsxi-0x05]',                         # x at 0 - 2 - 3
+            'mov #[xsxi+0x00], csci',                         # g's argument -> +0 of the wrap
             'cal :FG0001',
             'mov a, 0x83', 'cal :stackheadrll8',              # unwrap: stackhead -= 3
-            'mov a, 0x03', 'cal :stackvar8st16',              # result -> +3
+            'mov #[xsxi+0x03], csci',                         # result -> +3
             'cal :FF0002'])
         self.assertEqual(4, len(moves(lines)))
 
@@ -157,19 +158,19 @@ class TestCallSites(CodegenTestCase):
         lines = code_lines(self.SOURCE + 'byte main() { word x; x <- 1; v(5, g(x)); return 0; }', 'main')
         self.assertSequence(lines, [
             'mov a, 0x04', 'cal :stackheadrll8',              # count word + fmt stored
-            'mov a, 0x86', 'cal :stackvar8gt16',              # x at 0 - 2 - 4
+            'mov csci, #[xsxi-0x06]',                         # x at 0 - 2 - 4
             'cal :FG0001',
             'mov a, 0x84', 'cal :stackheadrll8',
-            'mov a, 0x04', 'cal :stackvar8st16'])
+            'mov #[xsxi+0x04], csci'])
 
     def test_doubly_nested_calls_shift_by_both_wraps(self):
         lines = code_lines(self.SOURCE + 'byte main() { word x; x <- 1; f(x, 2, f(x, 3, g(x))); return 0; }',
                            'main')
         self.assertSequence(lines, [
             'mov a, 0x03', 'cal :stackheadrll8',              # outer f: 3 bytes stored
-            'mov a, 0x85', 'cal :stackvar8gt16',              # x for the inner f
+            'mov csci, #[xsxi-0x05]',                         # x for the inner f
             'mov a, 0x03', 'cal :stackheadrll8',              # inner f: 3 bytes stored
-            'mov a, 0x88', 'cal :stackvar8gt16',              # x for g at 0 - 2 - 3 - 3
+            'mov csci, #[xsxi-0x08]',                         # x for g at 0 - 2 - 3 - 3
             'cal :FG0001',
             'mov a, 0x83', 'cal :stackheadrll8',
             'cal :FF0002',
@@ -192,38 +193,36 @@ class TestRecursion(CodegenTestCase):
         call = lines.index('cal :FFACT0001')
         first_ret = lines.index('ret')
         self.assertNotIn('cal :stackheadrll8', lines[first_ret:call])   # the call site moves nothing
-        self.assertSequence(lines[call - 2:call], ['cal :vs16_0'])
+        self.assertSequence(lines[call - 2:call], ['mov #[xsxi+0x00], csci'])
         rets = [i for i, line in enumerate(lines) if line == 'ret']
         for i in rets:
             self.assertEqual(lines[i - 2:i], ['mov a, 0x82', 'cal :stackheadrll8'])
         self.assertEqual(1 + len(rets), len(moves(lines)))
 
 
-
-ACCESS = {'cal :stackvar8st8': 'st', 'cal :stackvar8st16': 'st', 'cal :stackvar8gt8': 'gt', 'cal :stackvar8gt16': 'gt'}
-
-
-# #214: the runtime entries with the offset built in, e.g. 'cal :vs16_0' -> ('st', 0)
-ENTRY_ACCESS = {'cal :' + short_var_entry(routine, k): (ACCESS['cal :' + routine], k)
-                for routine, (_, lo, hi) in SHORT_VAR_ENTRIES.items() for k in range(lo, hi + 1)}
+FRAME = r'#\[xsxi([+-]0x[0-9a-f]{2})\]'
+LOAD = re.compile(r'mov (?:ci|csci), ' + FRAME)
+STORE = re.compile(r'mov ' + FRAME + r', (ci|csci|0x[0-9a-f]{2}(?:[0-9a-f]{2})?)')
 
 
 def accesses(lines):
-    """(kind 'st'/'gt', signed offset) of every variable access with |offset| < 127 (entry or 5-byte form), in order."""
+    '''(kind 'st'/'gt', signed offset) of each short frame access, in order.'''
     out = []
-    for i, line in enumerate(lines):
-        if line in ENTRY_ACCESS:
-            out.append(ENTRY_ACCESS[line])
-        elif line in ACCESS and lines[i - 1].startswith('mov a, 0x'):
-            a = int(lines[i - 1][len('mov a, '):], 16)
-            out.append((ACCESS[line], -(a & 0x7f) if a & 0x80 else a))
+    for line in lines:
+        if load := LOAD.fullmatch(line):
+            out.append(('gt', int(load[1], 16)))
+        elif store := STORE.fullmatch(line):
+            out.append(('st', int(store[1], 16)))
     return out
 
 
 def store_of(lines, value):
-    """The offset that the constant `value` (loaded as `mov ci, value`) is stored at."""
-    start = lines.index('mov ci, 0x{0:02x}'.format(value))
-    return next(offset for kind, offset in accesses(lines[start:]) if kind == 'st')
+    '''The signed frame offset of a byte or word constant store.'''
+    for line in lines:
+        store = STORE.fullmatch(line)
+        if store and store[2].startswith('0x') and int(store[2], 16) == value:
+            return int(store[1], 16)
+    raise AssertionError('no frame store of {0:#x}'.format(value))
 
 
 def frame_of(lines):
@@ -294,7 +293,7 @@ class TestBlockScopes(CodegenTestCase):
             lines = code_lines('byte f(byte a) { byte x; x <- 0x41; if (a) { word x; x <- 0x42; } return x; }' + MAIN, 'f')
         outer, inner = store_of(lines, 0x41), store_of(lines, 0x42)
         self.assertNotEqual(outer, inner)
-        self.assertIn('cal :stackvar8st16', lines)             # the inner x is the word
+        self.assertIn('mov #[xsxi-0x02], 0x0042', lines)             # the inner x is the word
         self.assertEqual(('gt', outer), accesses(lines)[-1])   # return x reads the outer byte again
         self.assertEqual(4, frame_of(lines))
 
@@ -343,13 +342,13 @@ class TestBlockScopes(CodegenTestCase):
                   'byte f(byte a) { if (a) { word x; x <- 1; h(x, 2, g(x)); } return a; }' + MAIN)
         lines = code_lines(source, 'f')
         self.assertSequence(lines, [
-            'cal :vs16_0',                                    # x -> +0 (#214 entry)
-            'cal :vs8_2',                                     # 2 -> +2
+            'mov #[xsxi+0x00], csci',                         # x -> +0
+            'mov #[xsxi+0x02], 0x02',                         # 2 -> +2
             'mov a, 0x03', 'cal :stackheadrll8',              # wrap: stackhead += 3
-            'mov a, 0x85', 'cal :stackvar8gt16',              # x at 1 - 3 - 3
+            'mov csci, #[xsxi-0x05]',                         # x at 1 - 3 - 3
             'cal :FG0001',
             'mov a, 0x83', 'cal :stackheadrll8',              # unwrap
-            'mov a, 0x03', 'cal :stackvar8st16'])
+            'mov #[xsxi+0x03], csci'])
 
     def test_block_local_in_a_large_frame_uses_the_long_form(self):
         decls = ''.join('word v{0}; '.format(i) for i in range(70))

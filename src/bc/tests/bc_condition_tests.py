@@ -156,7 +156,7 @@ class TestConditionZeroShortForms(ConditionShapeTestCase):
     def test_greater_equal_zero_never_jumps(self):
         lines = main_lines('byte main() { word x; x <- 1; if (x >= 0) { x <- 2; } return x; }')
         self.assertEqual([], jumps(lines))
-        self.assertIn('mov ci, 0x02', lines)
+        self.assertIn('mov #[xsxi-0x02], 0x0002', lines)
 
     def test_negated_greater_equal_zero_always_jumps(self):
         lines = main_lines('byte main() { word x; x <- 1; if (!(x >= 0)) { x <- 2; } return x; }')
@@ -431,7 +431,7 @@ class CpuConditionTests(unittest.TestCase):
         mem = bc64_mem.MemBus(env, MEMSIZE)
         for i, b in enumerate(data):
             mem.write_byte(start + i, b)
-        cpu = bc818x_cpu.Bc818x(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False, cpu='bc8186')
         cpu.pc.set(start)
         with contextlib.redirect_stdout(io.StringIO()):
             cpu.run()
