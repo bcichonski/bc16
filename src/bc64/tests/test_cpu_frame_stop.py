@@ -15,7 +15,7 @@ import tempfile
 import unittest
 
 import bc818x_isa
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_env
 from bc64 import bc64_mem
 
@@ -46,7 +46,7 @@ def make_cpu(code, cpu=BC8183):
     mem = bc64_mem.MemBus(env, MEMSIZE)
     for i, b in enumerate(code):
         mem.write_byte(i, b)
-    return bc8183_cpu.Bc8183(mem, None, False, cpu=cpu)
+    return bc818x_cpu.Bc818x(mem, None, False, cpu=cpu)
 
 
 def state(cpu):
@@ -104,7 +104,7 @@ class Bc8183FrameStopTests(unittest.TestCase):
     def test_jrx_still_runs_on_a_bc8183(self):
         # jrx z, +3 (E1 00 00 03) with Z set: lands on mov a, 0x07 at 0006.
         cpu = make_cpu([0xE1, 0x00, 0x00, 0x03, KIL, 0x00, 0x11, 0x07, KIL])
-        cpu.f.set_flag(bc8183_cpu.FlagsRegister.ZERO, 1)
+        cpu.f.set_flag(bc818x_cpu.FlagsRegister.ZERO, 1)
         self.assertEqual(step_to_kill(cpu), '')
         self.assertEqual(cpu.a.get(), 0x07)
 

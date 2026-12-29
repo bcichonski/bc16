@@ -152,13 +152,16 @@ def machine(program, events):
     from bc64.bc64_machine import Bc64
     from bc64.bc64_io import IOBus
     from bc64.bc64_mem import MemBus
-    from bc64.bc8183_cpu import Bc8183
+    try:
+        from bc64.bc818x_cpu import Bc818x
+    except ModuleNotFoundError:     # a tree from before the rename in #303
+        from bc64.bc8183_cpu import Bc8183 as Bc818x
 
     # Wire just the CPU and buses for Bc64.run, including nonstandard RAM sizes.
     m = Bc64.__new__(Bc64)
     m.mem = MemBus(None, program.size)
     m.io = IOBus()
-    m.cpu = Bc8183(m.mem, m.io, program.trace, cpu=program.cpu)
+    m.cpu = Bc818x(m.mem, m.io, program.trace, cpu=program.cpu)
     for port in (0, 1, 15):
         m.io.add_device(Device(port, m.cpu, events))
     for offset, byte in enumerate(program.code):
@@ -303,7 +306,8 @@ def main(argv=None):
                         help='include both real sessions (default if built)')
     args = parser.parse_args(argv)
     src = args.root.resolve() / 'src'
-    if not (src / 'bc64/bc8183_cpu.py').is_file() or not (src / 'bc818x_isa.py').is_file():
+    cpu_files = ('bc64/bc818x_cpu.py', 'bc64/bc8183_cpu.py')     # the second: before the rename in #303
+    if not any((src / name).is_file() for name in cpu_files) or not (src / 'bc818x_isa.py').is_file():
         parser.error(f'missing emulator tree at {src}')
     if args.programs < 0 or (args.steps is not None and args.steps < 0):
         parser.error('program count and number must be nonnegative')

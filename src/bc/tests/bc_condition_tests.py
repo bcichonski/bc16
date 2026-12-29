@@ -426,12 +426,12 @@ class CpuConditionTests(unittest.TestCase):
         cls.images = [(start, bytes.fromhex(data)) for start, data in json.loads(res.stdout)]
 
     def run_image(self, start, data):
-        from bc64 import bc64_env, bc64_mem, bc8183_cpu
+        from bc64 import bc64_env, bc64_mem, bc818x_cpu
         env = bc64_env.Environment(False)
         mem = bc64_mem.MemBus(env, MEMSIZE)
         for i, b in enumerate(data):
             mem.write_byte(start + i, b)
-        cpu = bc8183_cpu.Bc8183(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False)
         cpu.pc.set(start)
         with contextlib.redirect_stdout(io.StringIO()):
             cpu.run()

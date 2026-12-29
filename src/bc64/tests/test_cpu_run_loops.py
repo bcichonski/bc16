@@ -12,9 +12,9 @@ from unittest import mock
 import bc818x_isa as isa
 from bc64 import bc64_env
 from bc64 import bc64_machine
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64.bc64_web import NeedInput
-from bc64.bc8183_cpu import Bc8183
+from bc64.bc818x_cpu import Bc818x
 
 A, CI, CS, DI, DS = isa.REG_A, isa.REG_CI, isa.REG_CS, isa.REG_DI, isa.REG_DS
 EI, ES, PC = isa.REG_EI, isa.REG_ES, isa.REG_PC
@@ -100,10 +100,10 @@ def counting(computer):
 class LoopTestCase(unittest.TestCase):
     def only_fast(self):
         """Fails the test when the stepping loop is chosen."""
-        return mock.patch.object(Bc8183, 'run_traced', side_effect=AssertionError('stepping loop'))
+        return mock.patch.object(Bc818x, 'run_traced', side_effect=AssertionError('stepping loop'))
 
     def only_stepping(self):
-        return mock.patch.object(Bc8183, 'run_fast', side_effect=AssertionError('fast loop'))
+        return mock.patch.object(Bc818x, 'run_fast', side_effect=AssertionError('fast loop'))
 
 
 class SameResultTests(LoopTestCase):
@@ -149,7 +149,7 @@ class ReplacedStepTests(LoopTestCase):
             self.assertEqual(len(seen), PROGRAM_STEPS)
 
     def test_a_replaced_method_of_the_class_sees_every_instruction(self):
-        original = Bc8183.run_next_opcode
+        original = Bc818x.run_next_opcode
         for start in (lambda c: run(c), lambda c: run(c, 1000), lambda c: c.cpu.run()):
             seen = []
 
@@ -158,7 +158,7 @@ class ReplacedStepTests(LoopTestCase):
                 original(cpu)
 
             computer = make_machine(PROGRAM)
-            with mock.patch.object(Bc8183, 'run_next_opcode', step), self.only_stepping():
+            with mock.patch.object(Bc818x, 'run_next_opcode', step), self.only_stepping():
                 start(computer)
             self.assertEqual(len(seen), PROGRAM_STEPS)
 
@@ -260,7 +260,7 @@ class UnlimitedRunTests(LoopTestCase):
     """An unlimited run asks its loop for one chunk after another until the KIL."""
 
     def chunked(self, size):
-        return mock.patch.object(bc8183_cpu, 'UNLIMITED_CHUNK', size)
+        return mock.patch.object(bc818x_cpu, 'UNLIMITED_CHUNK', size)
 
     def messages(self, computer):
         """Records every trace message, also those a run without a trace drops."""

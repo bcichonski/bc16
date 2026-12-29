@@ -227,7 +227,7 @@ byte. It changes no register before the call (the target register is written onl
 instruction when a key arrives gives exactly the same result as a blocking call. The rule "only
 the keyboard may defer, and it has no state" is decision E19 (described in
 [01-emulator.md](01-emulator.md#web-machine-bc64_webpy)) and is guarded by a test (section 5). Every run or slice also starts with
-`inc_pc(0)` (`Bc8183.run_slice`), which fetches the byte at PC.
+`inc_pc(0)` (`Bc818x.run_slice`), which fetches the byte at PC.
 
 **`Bc64` moves into `src/bc64/bc64_machine.py`** (owner, 2026-12-09). In `src/`, `import bc64`
 finds the *package* `bc64/`, not `bc64.py`, so the web code cannot import the machine from the

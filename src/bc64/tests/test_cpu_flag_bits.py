@@ -10,7 +10,7 @@ import bc818x_isa as isa
 from bc64 import bc64_env
 from bc64 import bc64_io
 from bc64 import bc64_mem
-from bc64.bc8183_cpu import Bc8183, FlagsRegister
+from bc64.bc818x_cpu import Bc818x, FlagsRegister
 
 MEMSIZE = 0x400
 PORT = 0x5
@@ -47,7 +47,7 @@ def make_cpu(code, bits, regs=None, data=(), written_f=None):
         mem.write_byte(DATA + offset, byte)
     iobus = bc64_io.IOBus()
     iobus.add_device(Port())
-    cpu = Bc8183(mem, iobus, False, stack_top=STACK, cpu=isa.CPU_BC8186)
+    cpu = Bc818x(mem, iobus, False, stack_top=STACK, cpu=isa.CPU_BC8186)
     cpu.cs.set(DATA >> 8)
     cpu.ci.set(DATA & 0xff)
     for name, value in (regs or {}).items():

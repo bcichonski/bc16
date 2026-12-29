@@ -63,7 +63,7 @@ see `docs/01-emulator.md`.
 
 ## How it works
 
-- `bc8183_cpu.py` decodes on the **full first byte** (#303, E3): `create_instructions` builds a 256-entry table from
+- `bc818x_cpu.py` decodes on the **full first byte** (#303, E3): `create_instructions` builds a 256-entry table from
   `make_<NAME>(low)`; `instructions` is its 16-entry view by high nibble. Sub-operations are in the following bytes.
   `CLC` with low nibble `F` is the bc8183 16-bit ALU (group `A` arithmetic, group `B` binary).
 - The CPU works on plain ints: the list `cells` (registers, then the flag bits). `Register`/`FlagsRegister` are views
@@ -73,7 +73,7 @@ see `docs/01-emulator.md`.
   prefetches before its store, other writers after. `run_fast` runs unless the trace is on or `run_next_opcode` is
   replaced (`run_traced`). Check a behaviour-neutral change with `scripts/measurements/cpu_digest.py`.
 - The bc8186 (experiment A, #215, G21) adds the registers `ei xi es xs` (`2 3 6 7`), the pairs `esei xsxi` and the frame
-  instructions `E3`-`E6` (`run_frame`, `frame_*` in `bc8183_cpu.py`, off the `jrx` path; the tables of the miss paths are
+  instructions `E3`-`E6` (`run_frame`, `frame_*` in `bc818x_cpu.py`, off the `jrx` path; the tables of the miss paths are
   built in `create_register_tables`). A bc8183 stops cleanly on them (`foreign_register_stop`). Keep a bc8183 program's
   hot path free of any new check; the frame tests are `tests/test_cpu_frame.py` and `tests/test_cpu_bc8186_registers.py`.
 - bc8186 block instructions (`E8`–`EA`, #302, G24) use `block_ops` off the same `jrx` path. Execute one byte

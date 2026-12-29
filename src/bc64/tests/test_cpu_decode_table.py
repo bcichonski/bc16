@@ -13,7 +13,7 @@ from bc64 import bc64_env
 from bc64 import bc64_io
 from bc64 import bc64_mem
 from bc64.bc64_machine import Bc64
-from bc64.bc8183_cpu import Bc8183, FlagsRegister
+from bc64.bc818x_cpu import Bc818x, FlagsRegister
 
 MEMSIZE = 0x400
 AT = 0x0200
@@ -40,7 +40,7 @@ def op(opcode, low=0):
     return opcode << 4 | low
 
 
-def make_cpu(code=(), cpu=isa.CPU_BC8186, forms=isa.FORMS, make=Bc8183):
+def make_cpu(code=(), cpu=isa.CPU_BC8186, forms=isa.FORMS, make=Bc818x):
     mem = bc64_mem.MemBus(bc64_env.Environment(False), MEMSIZE)
     for offset, byte in enumerate(code):
         mem.write_byte(AT + offset, byte)
@@ -90,7 +90,7 @@ def operands(form):
     return [high << 4 | low for high, low in zip(nibbles[2::2], nibbles[3::2])]
 
 
-class TracingCpu(Bc8183):
+class TracingCpu(Bc818x):
     """Records which `make_<NAME>` made each handler, under the byte it was made for."""
 
     def __getattribute__(self, name):
@@ -298,7 +298,7 @@ class InstructionsViewTests(unittest.TestCase):
 
     def test_an_assigned_entry_takes_effect_in_continuous_runs(self):
         code = [op(isa.OP_NOP, 0x7), op(isa.OP_CLC, isa.ALU_INC), op(isa.OP_NOP), op(isa.OP_KIL)]
-        for name, run in (('Bc8183.run', lambda computer: computer.cpu.run()),
+        for name, run in (('Bc818x.run', lambda computer: computer.cpu.run()),
                           ('Bc64.run', lambda computer: computer.run()),
                           ('Bc64.run with a limit', lambda computer: computer.run(100))):
             with self.subTest(run=name):

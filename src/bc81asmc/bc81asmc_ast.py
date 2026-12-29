@@ -15,7 +15,7 @@ import re
 from bc81asmc_diag import Diagnostic
 
 
-class Bc8183:
+class Bc818x:
     """The assembler's view of the ISA: every attribute is a reference to bc818x_isa."""
     A = isa.REG_A
     CI = isa.REG_CI
@@ -112,7 +112,7 @@ class Bc8183:
 
     def OPER2OPCODE(self, oper):
         if oper.endswith("16"):
-            return Bc8183.CLC_EXT
+            return Bc818x.CLC_EXT
         return self.oper_opcodes[oper]
     
     def OPER2SUBCODE(self, oper):
@@ -121,7 +121,7 @@ class Bc8183:
     def TEST2OPCODE(self, test):
         return self.test_opcodes[test]
 
-ASMCODES = Bc8183()
+ASMCODES = Bc818x()
 
 # The bc8186 register and pair names (#215): accepted only by the forms of 2.4 in the plan, and only with
 # --cpu bc8186 (pass 1 rejects any use on a bc8183).
@@ -357,7 +357,7 @@ class INC(Instruction):
         context.emit_4bit(ASMCODES.CLC);
         context.emit_4bit(ASMCODES.CLC_INC);
 
-# 16-bit register pairs and the implied second pair the CPU derives (bc8183_cpu.py)
+# 16-bit register pairs and the implied second pair the CPU derives (bc818x_cpu.py)
 PAIR16_IMPLIED = dict(isa.ALU16_IMPLIED_PAIR_NAME)
 
 def check_pair16(reg, reg2=None):

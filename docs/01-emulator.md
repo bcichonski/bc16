@@ -8,7 +8,7 @@ The BC64 is a made-up 8-bit computer that exists only as a Python emulator. It h
 |---|---|
 | `bc64.py` | console front end: options, `main`, dumps memory on exit (`bc64.dmp`) |
 | `bc64/bc64_machine.py` | the machine: builds it (bus, devices, CPU), loads the ROM image, runs the CPU; importable as `from bc64.bc64_machine import Bc64, import_rom` |
-| `bc64/bc8183_cpu.py` | the CPU: registers, flags, instruction decoder, ALU, call stack, debug trace |
+| `bc64/bc818x_cpu.py` | the CPU: registers, flags, instruction decoder, ALU, call stack, debug trace |
 | `bc818x_isa.py` (in `src/`) | the bc818x instruction set as plain data: the single source of the encoding, shared with the assembler (G14) |
 | `bc64/bc64_mem.py` | `MemBus`, a flat `bytearray` memory |
 | `bc64/bc64_io.py` | `IOBus` and the devices: keyboard, printer, tape recorder, clock, random generator, floppy drive |
@@ -34,7 +34,7 @@ python bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 d      # any 2nd argument turns on 
 - With trace on, the CPU appends the registers after every instruction to `cpudebug.log` in
   the current directory. This file grows very large very fast.
 - When the CPU halts (`KIL`, a stack access outside memory, a memory access refused by the bus (see Memory), an unknown `EXT`
-  sub-opcode or an unknown 16-bit ALU code, or a form the machine's CPU lacks, see The bc8183 CPU), the whole memory is
+  sub-opcode or an unknown 16-bit ALU code, or a form the machine's CPU lacks, see The CPUs), the whole memory is
   written to `bc64.dmp`, 65,536 bytes.
 - On a terminal, keyboard input reads one character at a time with no echo (`msvcrt.getch` on
   Windows, `termios` raw mode elsewhere). In headless mode the keys come from the input instead
@@ -78,7 +78,7 @@ The two profiles differ only in the CPU. The bc8186 has the registers and frame 
 (#215, [The bc8186 additions](#the-bc8186-additions-215)) and [block copy and fill](#block-copy-and-fill-302). A
 program that runs on `bc64` runs on `bc64+` with byte-identical output and memory. `--machine` does not change I/O:
 it is not a headless option, so `python3 bc64.py ROM --machine bc64+` on a terminal is the console. What each
-CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [The bc8183 CPU](#feature-sets-and-the-guard).
+CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [Feature sets and the guard](#feature-sets-and-the-guard).
 
 ### Console and headless mode
 
@@ -345,7 +345,7 @@ When a fix lands, the test reports an unexpected success: remove its decorator t
   PC above `0xff` writes its push tag and stops with PC on the `PSH`; `mov #pair, pc` with PC above `0xff` stops with
   PC on the next instruction and memory unchanged.
 
-## The bc8183 CPU
+## The CPUs (bc8183 and bc8186)
 
 There are no interrupts. Instructions are 1–5 bytes long. The high nibble of the first byte
 is the opcode. The full instruction set and its encoding are in
@@ -951,7 +951,7 @@ instructions of `bcc b:texted`); 0 of 131,074 lines differ.
 
 Median wall seconds of the whole session, measured on 2026-12-28 and 2026-12-29 (before = `580a1b2`, after = the
 emulator of commit `7cf5051`, as first finished). The guest instructions are equal before and after in every run.
-Later review fixes changed `bc8183_cpu.py` (unlimited runs, single reads on foreign buses, a mask on `SS`, inline stack
+Later review fixes changed `bc818x_cpu.py` (unlimited runs, single reads on foreign buses, a mask on `SS`, inline stack
 checks), and the table was not repeated on the final code. On alternating 200,000-instruction slices of the
 `texted.b` compile, in both orders, the final code ran at 1.05 and 1.02 times the speed of `7cf5051`, while `7cf5051`
 against itself gave 1.05: no measurable difference.

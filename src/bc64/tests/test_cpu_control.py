@@ -18,7 +18,7 @@ import contextlib
 import io
 import unittest
 
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_env
 from bc64 import bc64_io
 from bc64 import bc64_mem
@@ -27,7 +27,7 @@ MEMSIZE = 0x400
 STACK_TOP = MEMSIZE - 1
 STEP_LIMIT = 1000
 
-CPU = bc8183_cpu.Bc8183
+CPU = bc818x_cpu.Bc818x
 FLAG_Z, FLAG_C, FLAG_N, FLAG_O = 0, 1, 2, 3
 FLAG_NAMES = {FLAG_Z: 'z', FLAG_C: 'c', FLAG_N: 'n', FLAG_O: 'o'}
 KIL = 0xff

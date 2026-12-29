@@ -66,12 +66,12 @@ class UpcharTests(unittest.TestCase):
 
     def run_upchar(self, a):
         '''(a, ci) after running upchar with input a on the CPU.'''
-        from bc64 import bc64_env, bc64_mem, bc8183_cpu
+        from bc64 import bc64_env, bc64_mem, bc818x_cpu
         env = bc64_env.Environment(False)
         mem = bc64_mem.MemBus(env, MEMSIZE)
         for i, b in enumerate(self.image):
             mem.write_byte(self.start + i, b)
-        cpu = bc8183_cpu.Bc8183(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False)
         cpu.a.set(a)
         cpu.pc.set(self.run_at)
         cpu.run()

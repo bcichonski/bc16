@@ -16,7 +16,7 @@ from bc64 import bc64_env
 from bc64 import bc64_io
 from bc64 import bc64_mem
 from bc64.bc64_web import WebMachine
-from bc64.bc8183_cpu import Bc8183
+from bc64.bc818x_cpu import Bc818x
 
 FULL = 0x10000
 SMALL = 0x100
@@ -92,7 +92,7 @@ def make_cpu(code, at, cpu=isa.CPU_BC8186, bus=None, stack=STACK, regs=None):
     port = Port()
     iobus = bc64_io.IOBus()
     iobus.add_device(port)
-    machine = Bc8183(bus, iobus, False, stack_top=stack, cpu=cpu)
+    machine = Bc818x(bus, iobus, False, stack_top=stack, cpu=cpu)
     port.cpu = machine
     machine.port = port
     for name, value in dict({'cs': DATA >> 8, 'ci': DATA & 0xff, 'ds': 0x81, 'di': 0x02}, **(regs or {})).items():
@@ -304,7 +304,7 @@ class DirectMemoryTests(unittest.TestCase):
                             ([CLC16, ALU16['inc'], CS << 4], False)):       # matched, but the CPU has it
             with self.subTest(code=bytes(code).hex()):
                 plain = make_cpu(code, HOME, isa.CPU_BC8183)
-                cpu = Bc8183(plain.membus, plain.iobus, False, stack_top=STACK, cpu=isa.CPU_BC8183, forms=forms)
+                cpu = Bc818x(plain.membus, plain.iobus, False, stack_top=STACK, cpu=isa.CPU_BC8183, forms=forms)
                 cpu.pc.set(HOME)
                 cpu.inc_pc(0)
                 self.refuse_bus(cpu)

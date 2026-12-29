@@ -6,7 +6,7 @@ debugging, the web console and the tests.
 
 ## Where it stands
 
-- `src/bc64.py` (console front end) and the package `src/bc64/`: `bc64_machine.py` (the machine), `bc8183_cpu.py` (the
+- `src/bc64.py` (console front end) and the package `src/bc64/`: `bc64_machine.py` (the machine), `bc818x_cpu.py` (the
   CPU), `bc64_mem.py`, `bc64_io.py` (six devices), `bc64_env.py` (host abstraction: console, scripted, files) and
   `bc64_web.py` (the browser machine: slices, the keyboard rewind, media at a prompt). The encoding lives once in
   `src/bc818x_isa.py` (G14). Reference: [01-emulator.md](../01-emulator.md).

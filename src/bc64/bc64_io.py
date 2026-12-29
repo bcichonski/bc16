@@ -1,4 +1,4 @@
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 import random
 import datetime
 
@@ -40,17 +40,17 @@ class TapeRecorder(IODevice):
     ERROR = 0x08
     DX = 0x1
     TX = 0x2
-    F_READY = bc8183_cpu.FlagsRegister.B4
-    F_TAPE4WRITE = bc8183_cpu.FlagsRegister.B6
-    F_TAPE4READ = bc8183_cpu.FlagsRegister.B7
-    F_MOVE = bc8183_cpu.FlagsRegister.B5
-    F_ERROR = bc8183_cpu.FlagsRegister.B3
-    F_DX = bc8183_cpu.FlagsRegister.B0
-    F_TX = bc8183_cpu.FlagsRegister.B1
+    F_READY = bc818x_cpu.FlagsRegister.B4
+    F_TAPE4WRITE = bc818x_cpu.FlagsRegister.B6
+    F_TAPE4READ = bc818x_cpu.FlagsRegister.B7
+    F_MOVE = bc818x_cpu.FlagsRegister.B5
+    F_ERROR = bc818x_cpu.FlagsRegister.B3
+    F_DX = bc818x_cpu.FlagsRegister.B0
+    F_TX = bc818x_cpu.FlagsRegister.B1
     HALF_BYTE = 0x80
 
     def __init__(self, env):
-        self.state = bc8183_cpu.FlagsRegister(0xff)
+        self.state = bc818x_cpu.FlagsRegister(0xff)
         self.state.set_flag(TapeRecorder.F_DX, 0x0)
         self.intstate = TapeRecorder.READY
         self.env = env

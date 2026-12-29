@@ -2,7 +2,7 @@ import contextlib
 import io
 import unittest
 
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_env
 from bc64 import bc64_io
 from bc64 import bc64_mem
@@ -98,7 +98,7 @@ class IOBusForeignPortStopTests(unittest.TestCase):
                 mem = bc64_mem.MemBus(env, 0x400)
                 for i, b in enumerate([0xc0, 0x10 | port, KIL]):
                     mem.write_byte(i, b)
-                cpu = bc8183_cpu.Bc8183(mem, bc64_io.IOBus(), False, 0x3ff)
+                cpu = bc818x_cpu.Bc818x(mem, bc64_io.IOBus(), False, 0x3ff)
                 cpu.inc_pc(0)
                 #when / then
                 with contextlib.redirect_stdout(io.StringIO()):

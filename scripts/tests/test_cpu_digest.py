@@ -37,7 +37,7 @@ class DigestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             src = Path(root) / 'src'
             (src / 'bc64').mkdir(parents=True)
-            (src / 'bc64/bc8183_cpu.py').touch()
+            (src / 'bc64/bc818x_cpu.py').touch()
             (src / 'bc818x_isa.py').touch()
             (src / 'tests').mkdir()
             rom = src / 'bc81asmc/bcOS/bcos_v99_0_0.b81'
@@ -132,7 +132,7 @@ class DigestTests(unittest.TestCase):
             self.assertIn('missing emulator tree', result.stderr)
             src = Path(root) / 'src'
             (src / 'bc64').mkdir(parents=True)
-            (src / 'bc64/bc8183_cpu.py').touch()
+            (src / 'bc64/bc818x_cpu.py').touch()
             (src / 'bc818x_isa.py').touch()
             result = run_tool('--root', root, '--sessions')
             self.assertNotEqual(0, result.returncode)

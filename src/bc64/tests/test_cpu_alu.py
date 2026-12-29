@@ -15,7 +15,7 @@ import contextlib
 import io
 import unittest
 
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_mem
 from bc64 import bc64_env
 
@@ -51,7 +51,7 @@ class AluTestBase(unittest.TestCase):
         code = list(code)
         for i, b in enumerate(code + [KIL]):
             mem.write_byte(i, b)
-        cpu = bc8183_cpu.Bc8183(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False)
         flags = regs.pop('flags', None)
         for name, val in regs.items():
             getattr(cpu, name).set(val)
@@ -317,8 +317,8 @@ class Alu16Tests(AluTestBase):
     # Div/mod by zero (#4 item 3, D8): no exception, the CPU keeps running.
     # The destination pair and Z/N/C stay as they were, O is set.
     def check_zero_divisor(self, code, flag_state, **regs):
-        flags = dict(zip((bc8183_cpu.FlagsRegister.ZERO, bc8183_cpu.FlagsRegister.CARRY,
-                          bc8183_cpu.FlagsRegister.NEGATIVE, bc8183_cpu.FlagsRegister.OVERFLOW),
+        flags = dict(zip((bc818x_cpu.FlagsRegister.ZERO, bc818x_cpu.FlagsRegister.CARRY,
+                          bc818x_cpu.FlagsRegister.NEGATIVE, bc818x_cpu.FlagsRegister.OVERFLOW),
                          flag_state))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -354,7 +354,7 @@ class Alu16Tests(AluTestBase):
                 self.check_zero_divisor([0x5f, 0xac, 0x80], state, ds=0, di=0)
 
     def test_nonzero_div_mod_clear_a_previously_set_overflow(self):
-        o = {bc8183_cpu.FlagsRegister.OVERFLOW: 1}
+        o = {bc818x_cpu.FlagsRegister.OVERFLOW: 1}
         for code in (self.imm(0xa, 0x3, 0x80, 2), self.imm(0xa, 0x4, 0x80, 5),
                      [0x5f, 0xab, 0x80], [0x5f, 0xac, 0x80]):
             with self.subTest(code=code):
@@ -368,7 +368,7 @@ class Alu16Tests(AluTestBase):
         mem = bc64_mem.MemBus(env, 0x0100)
         for i, b in enumerate(code):
             mem.write_byte(i, b)
-        cpu = bc8183_cpu.Bc8183(mem, None, False)
+        cpu = bc818x_cpu.Bc818x(mem, None, False)
         cpu.cs.set(0x01)
         cpu.run()
         self.assertEqual(cpu.di.get(), 0x22)
@@ -575,7 +575,7 @@ class CarryAndOverflowTests(AluTestBase):
         self.assertEqual(self.flags8([0x5e], 0x7f), (0x7e, (False, False, False, False)))
 
     def test_logic8_clear_a_preset_carry_and_overflow(self):
-        preset = {bc8183_cpu.FlagsRegister.CARRY: 1, bc8183_cpu.FlagsRegister.OVERFLOW: 1}
+        preset = {bc818x_cpu.FlagsRegister.CARRY: 1, bc818x_cpu.FlagsRegister.OVERFLOW: 1}
         for name, code in (('and', [0x52, 0xff]), ('or', [0x53, 0x01]),
                            ('xor', [0x54, 0x01]), ('not', [0x57])):
             with self.subTest(op=name):
@@ -618,12 +618,12 @@ class CarryAndOverflowTests(AluTestBase):
         self.assertEqual(self.flags16(self.imm16(2, 2), 0x8000), (0x0000, (True, True, False, True)))
 
     def test_mul16_in_range_clears_c_and_o(self):
-        preset = {bc8183_cpu.FlagsRegister.CARRY: 1, bc8183_cpu.FlagsRegister.OVERFLOW: 1}
+        preset = {bc818x_cpu.FlagsRegister.CARRY: 1, bc818x_cpu.FlagsRegister.OVERFLOW: 1}
         cpu = self.run_code(self.imm16(2, 2), cs=0x40, ci=0x00, flags=preset)
         self.assertEqual((self.pair(cpu), flags_of(cpu)), (0x8000, (False, False, True, False)))
 
     def test_div_mod16_clear_a_preset_carry_and_overflow(self):
-        preset = {bc8183_cpu.FlagsRegister.CARRY: 1, bc8183_cpu.FlagsRegister.OVERFLOW: 1}
+        preset = {bc818x_cpu.FlagsRegister.CARRY: 1, bc818x_cpu.FlagsRegister.OVERFLOW: 1}
         for op in (3, 4):
             with self.subTest(op=op):
                 cpu = self.run_code(self.imm16(op, 7), cs=0x00, ci=0x64, flags=preset)
@@ -631,7 +631,7 @@ class CarryAndOverflowTests(AluTestBase):
                 self.assertEqual((c, o), (0, 0))
 
     def test_div_mod16_by_zero_keep_carry(self):
-        preset = {bc8183_cpu.FlagsRegister.CARRY: 1}
+        preset = {bc818x_cpu.FlagsRegister.CARRY: 1}
         for op in (3, 4):
             with self.subTest(op=op):
                 cpu = self.run_code(self.imm16(op, 0), cs=0x00, ci=0x64, flags=preset)
@@ -639,7 +639,7 @@ class CarryAndOverflowTests(AluTestBase):
                 self.assertEqual((c, o), (1, 1))
 
     def test_logic16_clear_a_preset_carry_and_overflow(self):
-        preset = {bc8183_cpu.FlagsRegister.CARRY: 1, bc8183_cpu.FlagsRegister.OVERFLOW: 1}
+        preset = {bc818x_cpu.FlagsRegister.CARRY: 1, bc818x_cpu.FlagsRegister.OVERFLOW: 1}
         for name, code in (('and', [0x5f, 0xb2, 0x80, 0xff, 0xff]), ('or', [0x5f, 0xb3, 0x80, 0x00, 0x01]),
                            ('xor', [0x5f, 0xb4, 0x80, 0x00, 0x01]), ('not', [0x5f, 0xb7, 0x80])):
             with self.subTest(op=name):
@@ -710,8 +710,8 @@ class ShiftFlagTests(AluTestBase):
 
     def test_shl_by_zero_clears_c_and_o(self):
         cpu = self.run_code([0x55, 0x00], a=0x81,
-                            flags={bc8183_cpu.FlagsRegister.CARRY: 1,
-                                   bc8183_cpu.FlagsRegister.OVERFLOW: 1})
+                            flags={bc818x_cpu.FlagsRegister.CARRY: 1,
+                                   bc818x_cpu.FlagsRegister.OVERFLOW: 1})
         self.assertEqual(cpu.a.get(), 0x81)
         self.assertEqual(flags_of(cpu), (False, False, True, False))
 
@@ -734,7 +734,7 @@ class ShiftFlagTests(AluTestBase):
 
     def test_shr_by_zero_clears_preset_c(self):
         cpu = self.run_code([0x56, 0x00], a=0x80,
-                            flags={bc8183_cpu.FlagsRegister.CARRY: 1})
+                            flags={bc818x_cpu.FlagsRegister.CARRY: 1})
         self.assertEqual(cpu.a.get(), 0x80)
         self.assertEqual(flags_of(cpu), (False, False, True, False))
 
@@ -786,8 +786,8 @@ class ShiftFlagTests(AluTestBase):
                              (0x0f, (False, True, False, False)))
 
     def test_shift_by_register_zero_clears_c_and_o(self):
-        preset = {bc8183_cpu.FlagsRegister.CARRY: 1,
-                  bc8183_cpu.FlagsRegister.OVERFLOW: 1}
+        preset = {bc818x_cpu.FlagsRegister.CARRY: 1,
+                  bc818x_cpu.FlagsRegister.OVERFLOW: 1}
         for op in (5, 6):
             self.assertEqual(self.shift_reg(op, 0x81, 'ci', 0, flags=preset),
                              (0x81, (False, False, True, False)))
@@ -875,7 +875,7 @@ class ShiftFlagTests(AluTestBase):
 
     def test_shr16_by_zero_clears_c(self):
         cpu = self.run_code(self.imm16(6, 0, 0), cs=0x80, ci=0x01,
-                            flags={bc8183_cpu.FlagsRegister.CARRY: 1})
+                            flags={bc818x_cpu.FlagsRegister.CARRY: 1})
         self.assertEqual(self.pair(cpu), 0x8001)
         self.assertEqual(flags_of(cpu), (False, False, True, False))
 
@@ -898,7 +898,7 @@ class ShiftFlagTests(AluTestBase):
 class ShiftSignedOverflowTests(AluTestBase):
     """O after SHL/SHL16 is the signed overflow of `add x, x` (#161, E13);
     O after SHR/SHR16 is always 0 (logical shift)."""
-    OVF = bc8183_cpu.FlagsRegister.OVERFLOW
+    OVF = bc818x_cpu.FlagsRegister.OVERFLOW
 
     def run8(self, code, a, **regs):
         cpu = self.run_code(code, a=a, **regs)

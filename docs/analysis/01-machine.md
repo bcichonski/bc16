@@ -8,7 +8,7 @@ the devices. How the emulator implements it (speed, machine profiles, rendering,
 
 | Part | Today | Reference |
 |---|---|---|
-| CPU | **bc8183**, version 1.2 (20240814; the comment in `src/bc64/bc8183_cpu.py`). 8-bit `A` and `F`; three register pairs `CS:CI`, `DS:DI`, `SS:SI` (the stack); 16-bit ALU on the pairs (`add sub mul div mod and or xor shl shr not inc dec`); relative jumps `jmr` (7-bit) and `jrx` (15-bit), relative call `clr`; a **tagged** CPU stack (3 bytes per push or call); no interrupts | [01-emulator.md](../01-emulator.md#the-bc8183-cpu), [02-assembler.md](../02-assembler.md#instruction-set) |
+| CPU | **bc8183**, version 1.2 (20240814; the comment in `src/bc64/bc818x_cpu.py`). 8-bit `A` and `F`; three register pairs `CS:CI`, `DS:DI`, `SS:SI` (the stack); 16-bit ALU on the pairs (`add sub mul div mod and or xor shl shr not inc dec`); relative jumps `jmr` (7-bit) and `jrx` (15-bit), relative call `clr`; a **tagged** CPU stack (3 bytes per push or call); no interrupts | [01-emulator.md](../01-emulator.md#the-bc8183-cpu), [02-assembler.md](../02-assembler.md#instruction-set) |
 | Memory | 64 KB flat, all RAM. bcOS `0x0000–0x0d3d` (66 bytes of headroom up to `0x0d80`), bdos `0x0d80–0x5fff` (about 21 KB with its buffers), user programs `0x6000–0xfffe` (40,958 B shared with the CPU stack and the B variable stack) | [05-bdos.md](../05-bdos.md#memory-map-bc64-bdos-11) |
 | Keyboard, port `0x0` | `IN` **blocks** until a key arrives; no status bit, no extended keys | E19 |
 | Printer, port `0x1` | a byte stream to the host terminal; the status is always ready. Control bytes are passed through unchanged | |

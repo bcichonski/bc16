@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 import importlib.util
-from bc64 import bc8183_cpu
+from bc64 import bc818x_cpu
 from bc64 import bc64_env
 from bc64 import bc64_mem
 
@@ -48,7 +48,7 @@ def small_cpu(code, size=0x400):
     mem = bc64_mem.MemBus(env, size)
     for i, b in enumerate(code):
         mem.write_byte(i, b)
-    return bc8183_cpu.Bc8183(mem, None, False)
+    return bc818x_cpu.Bc818x(mem, None, False)
 
 
 def run(cpu, limit=100):

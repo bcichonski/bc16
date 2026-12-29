@@ -94,7 +94,7 @@ def load_average():
 
 
 def measure(m, name, counter):
-    from bc64.bc8183_cpu import Bc8183
+    from bc64.bc818x_cpu import Bc818x
 
     tool = WORKLOADS[name]
     a, b, stem, output = discs(m, name)
@@ -111,13 +111,13 @@ def measure(m, name, counter):
     load = load_average()
     plain = command()
     # Observe only the replay, keeping the same boot, disc copies and stop rules.
-    execute = Bc8183.run_next_opcode
+    execute = Bc818x.run_next_opcode
 
     def step(cpu):
         counter.step(cpu.pc.get(), cpu.get_addr(cpu.SI))
         return execute(cpu)
 
-    with patch.object(Bc8183, 'run_next_opcode', step):
+    with patch.object(Bc818x, 'run_next_opcode', step):
         command()
     counter.check()
     return (name, baseline.share(plain, boot), counter.instructions, counter.calls, plain.seconds - boot.seconds, load)

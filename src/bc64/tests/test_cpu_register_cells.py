@@ -11,7 +11,7 @@ import bc818x_isa as isa
 from bc64 import bc64_env
 from bc64 import bc64_io
 from bc64 import bc64_mem
-from bc64.bc8183_cpu import Bc8183, FlagsRegister, Register
+from bc64.bc818x_cpu import Bc818x, FlagsRegister, Register
 
 MEMSIZE = 0x400
 CPUS = (isa.CPU_BC8183, isa.CPU_BC8186)
@@ -45,7 +45,7 @@ def make_cpu(code, cpu=isa.CPU_BC8186, at=0, stack_top=MEMSIZE - 0x10, size=MEMS
     for offset, byte in enumerate(code):
         mem.write_byte((at + offset) & 0xffff, byte)
     iobus = bc64_io.IOBus()
-    machine = Bc8183(mem, iobus, False, stack_top=stack_top, cpu=cpu)
+    machine = Bc818x(mem, iobus, False, stack_top=stack_top, cpu=cpu)
     machine.device = CountingDevice()
     iobus.add_device(machine.device)
     machine.pc.set(at)

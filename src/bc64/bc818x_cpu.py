@@ -3,14 +3,14 @@ from collections import UserDict
 from functools import partial
 import bc818x_isa
 from bc64 import bc64_mem
-# The CPU works on plain ints: `Bc8183.cells[REG_x]` is the value of a register (#303).
+# The CPU works on plain ints: `Bc818x.cells[REG_x]` is the value of a register (#303).
 from bc818x_isa import (REG_A, REG_CI, REG_CS, REG_DI, REG_DS, REG_EI, REG_ES, REG_F, REG_PC, REG_SI, REG_SS,
                         REG_XI, REG_XS)
-# 8183 cpu version 1.6 (20261228): bc8186 block instructions cpl, cpr and fil (#302)
-# 8183 cpu version 1.5 (20261222): a bus refusal (MemoryAccessError) stops the CPU cleanly (#63)
-# 8183 cpu version 1.4 (20261221): bc8186 registers, pairs and frame instructions; a bc8183 stops cleanly on a
+# bc818x cpu version 1.6 (20261228): bc8186 block instructions cpl, cpr and fil (#302)
+# bc818x cpu version 1.5 (20261222): a bus refusal (MemoryAccessError) stops the CPU cleanly (#63)
+# bc818x cpu version 1.4 (20261221): bc8186 registers, pairs and frame instructions; a bc8183 stops cleanly on a
 # bc8186 register or pair (#215)
-# 8183 cpu version 1.3 (20261221): CPU feature sets and the form guard, clean stop on an unknown 5F code (#299)
+# bc818x cpu version 1.3 (20261221): CPU feature sets and the form guard, clean stop on an unknown 5F code (#299)
 # The flag bits are one int (#303), kept in the list `cells` one past the last register number a nibble can
 # name, next to the value of F but apart from it: a write to F changes F only, not what a condition tests.
 FLAG_BITS = REG_PC + 1
@@ -36,7 +36,7 @@ def lo(b):
 class Register:
     """A view of one int: position `index` of the list `cells` (#303).
 
-    The registers of a CPU are views of `Bc8183.cells`, for tests, tools and the web machine; the CPU
+    The registers of a CPU are views of `Bc818x.cells`, for tests, tools and the web machine; the CPU
     itself uses the ints. A register made without `cells` owns a list of its own."""
 
     def __init__(self, max_value, curr_value=0, cells=None, index=0):
@@ -116,7 +116,7 @@ class FlagsRegister(Register):
     """A view of F and of the flag bits, two ints in the list `cells` (#303).
 
     `get` and `set` read and write the value of F. `get_flag` reads the flag bits; `set_flag` changes one bit
-    and replaces F with the bits. The CPU's F is a view of `Bc8183.cells`; a flags register made without
+    and replaces F with the bits. The CPU's F is a view of `Bc818x.cells`; a flags register made without
     `cells` (the tape recorder) owns a list of its own."""
     ZERO = bc818x_isa.FLAG_ZERO
     CARRY = bc818x_isa.FLAG_CARRY
@@ -152,7 +152,7 @@ class FlagsRegister(Register):
 
 
 class InstructionTable(UserDict):
-    """`Bc8183.instructions`: opcode nibble -> handler, the 16-entry view of the active decode table (#303).
+    """`Bc818x.instructions`: opcode nibble -> handler, the 16-entry view of the active decode table (#303).
 
     Assigning an entry puts that handler on all 16 first bytes of the nibble in `handlers`."""
 
@@ -168,7 +168,7 @@ class InstructionTable(UserDict):
 
 
 class BusData:
-    """Loads and stores of the CPU on a bus that is not the 64 KB `MemBus` (`Bc8183.bind_memory`, #303)."""
+    """Loads and stores of the CPU on a bus that is not the 64 KB `MemBus` (`Bc818x.bind_memory`, #303)."""
 
     def __init__(self, membus):
         self.membus = membus
@@ -195,7 +195,7 @@ class BusCode:
         return byte
 
 
-class Bc8183:
+class Bc818x:
     A = bc818x_isa.REG_A
     CI = bc818x_isa.REG_CI
     DI = bc818x_isa.REG_DI
@@ -468,9 +468,9 @@ class Bc8183:
 
     def make_CLC(self, low):
         cells, code, alu, high_cell = self.cells, self.code, self.alu, self.high_cell
-        if low == Bc8183.CLC_EXT:
+        if low == Bc818x.CLC_EXT:
             return self.clc16_handler()
-        if low in (Bc8183.CLC_INC, Bc8183.CLC_DEC, Bc8183.CLC_NOT):
+        if low in (Bc818x.CLC_INC, Bc818x.CLC_DEC, Bc818x.CLC_NOT):
             unary = alu[low]
 
             def clc_unary():
@@ -478,11 +478,11 @@ class Bc8183:
                 self.nextbyte = code[pc]
                 unary(cells[REG_A], None)
             return clc_unary
-        if low & Bc8183.CLC_OP_RNO:
+        if low & Bc818x.CLC_OP_RNO:
             # The long register form 58 ro covers every op, including shl/shr: the op is in the second byte.
             # The short register form 5(o|8) r0 is a CPU-only alias that exists only for sub/and/or/xor
             # (o=1..4), because o|8 for shl/shr/not would be 0xD/0xE/0xF = inc/dec/EXT.
-            alias = None if low == Bc8183.CLC_OP_RNO else alu[low & (Bc8183.CLC_OP_RNO - 1)]
+            alias = None if low == Bc818x.CLC_OP_RNO else alu[low & (Bc818x.CLC_OP_RNO - 1)]
 
             def clc_register():
                 pc = cells[REG_PC]
@@ -509,11 +509,11 @@ class Bc8183:
         """(operation or None, takes an immediate, is the register form) of the second byte of 5F."""
         group, op = byte >> 4, byte & 0xf
         # As the CPU has always decoded them, a one-pair code is one that has all the bits of inc, dec or not.
-        if group == Bc8183.CLC_EXT_AR and any(byte & c == c for c in (Bc8183.CLC_INC16, Bc8183.CLC_DEC16)) \
-                or group == Bc8183.CLC_EXT_BIN and byte & Bc8183.CLC_NOT16 == Bc8183.CLC_NOT16:
+        if group == Bc818x.CLC_EXT_AR and any(byte & c == c for c in (Bc818x.CLC_INC16, Bc818x.CLC_DEC16)) \
+                or group == Bc818x.CLC_EXT_BIN and byte & Bc818x.CLC_NOT16 == Bc818x.CLC_NOT16:
             return self.alu16.get(byte), False, False
-        if op & Bc8183.CLC_OP_RNO:
-            return self.alu16.get(byte & ~Bc8183.CLC_OP_RNO), False, True
+        if op & Bc818x.CLC_OP_RNO:
+            return self.alu16.get(byte & ~Bc818x.CLC_OP_RNO), False, True
         return self.alu16.get(byte), True, False
 
     def clc16_handler(self):
@@ -586,7 +586,7 @@ class Bc8183:
         # Z/N describe the stored (8-bit) value and change only for A; C/O use the raw val (#54) and
         # change only when one is given. With neither, the flag bits and F are left alone.
         cells = self.cells
-        if regno == Bc8183.A:
+        if regno == Bc818x.A:
             stored = cells[REG_A] if val is None else val & 0xff
             bits = cells[FLAG_BITS] & KEPT_BY_ZN | ZN_FLAGS[stored]
         elif val is not None:
@@ -698,7 +698,7 @@ class Bc8183:
         """Push a value that may be PC; `psh` of an 8-bit register has the same writes inline."""
         cells = self.cells
         addr = cells[REG_SS] << 8 | cells[REG_SI]
-        self.mem[addr - 1] = Bc8183.STACKFRAME_TYPE_PUSH
+        self.mem[addr - 1] = Bc818x.STACKFRAME_TYPE_PUSH
         self.store(addr, val)
         addr -= 2
         cells[REG_SI] = addr & 0xff
@@ -709,7 +709,7 @@ class Bc8183:
 
     def make_PSH(self, low):
         cells, code, mem, masks, size = self.cells, self.code, self.mem, self.masks, self.membus.size
-        tag = Bc8183.STACKFRAME_TYPE_PUSH
+        tag = Bc818x.STACKFRAME_TYPE_PUSH
         if low not in self.byte_registers:
             def psh_other():
                 addr = cells[REG_SS] << 8 | cells[REG_SI]
@@ -778,7 +778,7 @@ class Bc8183:
     def make_CAL(self, low):
         """cal, and clr (relative: the address is a 15-bit sign-magnitude distance)."""
         cells, code, mem, high_pair, size = self.cells, self.code, self.mem, self.high_pair, self.membus.size
-        tag = Bc8183.STACKFRAME_TYPE_CALL
+        tag = Bc818x.STACKFRAME_TYPE_CALL
         direct = low & bc818x_isa.CAL_DIRECT
         relative = low & bc818x_isa.CAL_RELATIVE
         fetch_can_fault = self.fetch_can_fault
@@ -826,7 +826,7 @@ class Bc8183:
 
     def make_RET(self, low):
         cells, code, mem, size = self.cells, self.code, self.mem, self.membus.size
-        tag = Bc8183.STACKFRAME_TYPE_CALL
+        tag = Bc818x.STACKFRAME_TYPE_CALL
 
         def ret():
             addr = cells[REG_SS] << 8 | cells[REG_SI]
@@ -849,7 +849,7 @@ class Bc8183:
         """RET with fewer than three bytes above `addr` (SS:SI): no frame fits, so it always stops."""
         if self.stack_fault('RET', [addr + 1]):
             return
-        if self.mem[addr + 1] == Bc8183.STACKFRAME_TYPE_CALL:
+        if self.mem[addr + 1] == Bc818x.STACKFRAME_TYPE_CALL:
             needed = [addr + 2, addr + 3]
         else:
             needed = [addr + 2, addr + 3, addr + 4]
@@ -861,10 +861,10 @@ class Bc8183:
         if addr + 4 >= self.membus.size:
             self.stack_fault('RET', [addr + 2, addr + 3, addr + 4])
             return
-        if frametype != Bc8183.STACKFRAME_TYPE_PUSH:
+        if frametype != Bc818x.STACKFRAME_TYPE_PUSH:
             self.ret_stop('no call or push frame on top of the stack')
             return
-        if mem[addr + 3] != Bc8183.STACKFRAME_TYPE_PUSH:
+        if mem[addr + 3] != Bc818x.STACKFRAME_TYPE_PUSH:
             self.ret_stop('single push frame on top of the stack')
             return
         pc = mem[addr + 2] << 8 | mem[addr + 4]     # two frames type push
@@ -1566,32 +1566,32 @@ class Bc8183:
 
     def create_arithmetic_and_logical_unit(self):
         self.alu = {
-            Bc8183.CLC_ADD: self.alu_add,
-            Bc8183.CLC_SUB: self.alu_sub,
-            Bc8183.CLC_AND: self.alu_and,
-            Bc8183.CLC_OR: self.alu_or,
-            Bc8183.CLC_XOR: self.alu_xor,
-            Bc8183.CLC_SHL: self.alu_shl,
-            Bc8183.CLC_SHR: self.alu_shr,
-            Bc8183.CLC_NOT: self.alu_not,
-            Bc8183.CLC_INC: self.alu_inc,
-            Bc8183.CLC_DEC: self.alu_dec,
+            Bc818x.CLC_ADD: self.alu_add,
+            Bc818x.CLC_SUB: self.alu_sub,
+            Bc818x.CLC_AND: self.alu_and,
+            Bc818x.CLC_OR: self.alu_or,
+            Bc818x.CLC_XOR: self.alu_xor,
+            Bc818x.CLC_SHL: self.alu_shl,
+            Bc818x.CLC_SHR: self.alu_shr,
+            Bc818x.CLC_NOT: self.alu_not,
+            Bc818x.CLC_INC: self.alu_inc,
+            Bc818x.CLC_DEC: self.alu_dec,
         }
         self.alu16 = {
-            Bc8183.CLC_ADD16: self.alu_add16,
-            Bc8183.CLC_SUB16: self.alu_sub16,
-            Bc8183.CLC_MUL16: self.alu_mul16,
-            Bc8183.CLC_DIV16: self.alu_div16,
-            Bc8183.CLC_MOD16: self.alu_mod16,
-            Bc8183.CLC_INC16: self.alu_inc16,
-            Bc8183.CLC_DEC16: self.alu_dec16,
+            Bc818x.CLC_ADD16: self.alu_add16,
+            Bc818x.CLC_SUB16: self.alu_sub16,
+            Bc818x.CLC_MUL16: self.alu_mul16,
+            Bc818x.CLC_DIV16: self.alu_div16,
+            Bc818x.CLC_MOD16: self.alu_mod16,
+            Bc818x.CLC_INC16: self.alu_inc16,
+            Bc818x.CLC_DEC16: self.alu_dec16,
 
-            Bc8183.CLC_AND16: self.alu_and16,
-            Bc8183.CLC_OR16: self.alu_or16,
-            Bc8183.CLC_XOR16: self.alu_xor16,
-            Bc8183.CLC_SHL16: self.alu_shl16,
-            Bc8183.CLC_SHR16: self.alu_shr16,
-            Bc8183.CLC_NOT16: self.alu_not16
+            Bc818x.CLC_AND16: self.alu_and16,
+            Bc818x.CLC_OR16: self.alu_or16,
+            Bc818x.CLC_XOR16: self.alu_xor16,
+            Bc818x.CLC_SHL16: self.alu_shl16,
+            Bc818x.CLC_SHR16: self.alu_shr16,
+            Bc818x.CLC_NOT16: self.alu_not16
         }
 
     def set_reg(self, regno, val):
@@ -1604,7 +1604,7 @@ class Bc8183:
     
     def process_frame(self, cpustackstart, cpuframetype):
         lastcpustackstart = cpustackstart
-        if cpuframetype == Bc8183.STACKFRAME_TYPE_CALL:
+        if cpuframetype == Bc818x.STACKFRAME_TYPE_CALL:
             if cpustackstart + 2 < self.membus.size:
                 cpuframe = (self.membus.read_byte(cpustackstart + 1) << 8) | self.membus.read_byte(cpustackstart + 2)
                 cpustackstart += 3
@@ -1625,7 +1625,7 @@ class Bc8183:
     def print_cpu_stack(self):
         print(":::CPU stack:::")
         self.print_debug(":::CPU stack:::")
-        cpustackstart = self.get_addr(Bc8183.SS) + 1
+        cpustackstart = self.get_addr(Bc818x.SS) + 1
         lastcpustackstart = cpustackstart
         if(cpustackstart >= self.membus.size):
             print(":::empty:::")
@@ -1871,4 +1871,4 @@ class Bc8183:
 UNLIMITED_CHUNK = sys.maxsize
 
 # `run_slice` runs the fast loop only when `run_next_opcode` is still this one.
-ORIGINAL_STEP = Bc8183.run_next_opcode
+ORIGINAL_STEP = Bc818x.run_next_opcode
