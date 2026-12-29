@@ -33,19 +33,23 @@ def info(message):
     print(message)
 
 
-def _diagnostic(severity, message, line=None, col=None):
+def _diagnostic(severity, message, line, col, location):
     where = _state['source']
+    if location is not None:
+        where, line, col = location.file, location.line, location.column
     if line is not None:
         where = '{0}:{1}:{2}'.format(where, line, col if col is not None else 1)
     print('{0}: {1}: {2}'.format(where, severity, message), file=sys.stderr)
+    if location is not None:
+        error_context(location.text, col)
 
 
-def error(message, line=None, col=None):
-    _diagnostic('error', message, line, col)
+def error(message, line=None, col=None, *, location=None):
+    _diagnostic('error', message, line, col, location)
 
 
-def warning(message, line=None, col=None):
-    _diagnostic('warning', message, line, col)
+def warning(message, line=None, col=None, *, location=None):
+    _diagnostic('warning', message, line, col, location)
 
 
 def error_context(source_line, column):

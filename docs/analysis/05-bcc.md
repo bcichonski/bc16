@@ -23,8 +23,8 @@ Earlier bc64 measurements, before the [bc64+ rebuild](#2-code-generation-for-the
 | link `BDOS.SYS` | — | 133 s |
 
 What a user meets: four commands per build (`bcc`, `bcc2`, `bcc3`, `blink`; chaining is #132), minutes per real
-program, only the first error, error positions as TextEd line numbers (good) but the host `bc` reports preprocessed
-lines (#28), and a 254-section ceiling in BLINK that the compiler's own size is approaching (#236).
+program, only the first error, error positions as TextEd line numbers (good) but the host `bc` reported preprocessed
+lines until #28 (host part done), and a 254-section ceiling in BLINK that the compiler's own size is approaching (#236).
 
 ## The constraint that shapes everything: two compilers, one output
 
@@ -55,7 +55,7 @@ the errors, BLINK sections and runtime checks are bc64+ step 1.7.*
   on bc64+. [Lookup alone](../06-bcc64.md#pre-lookup-measurements-249) fell from 14.45 M to 0.14 M.
 - **Precompiled headers**: `BDIOH.HP` and friends, loaded with one read.
 - **Errors**: up to N errors per pass instead of the first one where recovery is cheap (BCC's lexer errors, BCC2's
-  undeclared names); the host `bc` reports the original file and line (#28), as BCC already does.
+  undeclared names); the host `bc` now reports the original file, line and column (#28, host part done); BCC and BCC2 give the file and line, without the column.
 - **BLINK sections** (#236): two-byte section numbers in BLINK's tables. The compiler is the first program likely to cross
   254; the fix is in BLINK and `blink.py` together.
 - **Runtime checks that end the program, not the machine** (#230): the D19 mechanism for the remaining halts.
@@ -128,7 +128,7 @@ machine becomes an evening, not a week. Proof: the tools built on the BC64 are b
 
 1. Record the three passes' total instructions on `texted.b` (done in #299).
 2. Ship bc8186 code generation in `bc` and BCC3 and measure the new runtime (#301, above).
-3. The PRE hash (done in #249), #236, #28, #230 (bc64+ step 1.7).
+3. The PRE hash (done in #249), #236, #28 (host part done; the BC64 column and caret are left out, D-1), #230 (bc64+ step 1.7).
 4. Peephole rules; `#optimize` (#172).
 5. Overlays and archives in BLINK and `blink.py` when a program needs them (the BASIC interpreter is the likely first).
 6. Self-hosting as the bc64-2 toolchain milestone.

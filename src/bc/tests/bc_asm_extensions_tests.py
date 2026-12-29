@@ -43,9 +43,9 @@ class CliTests(unittest.TestCase):
         return subprocess.run([sys.executable, BC] + list(args), cwd=self.tmp, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True)
 
-    def assert_error(self, res, statement):
+    def assert_error(self, res, statement, where='m.b:4:5'):
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-        self.assertIn('m.b: error: ', res.stderr)
+        self.assertIn(where + ': error: ', res.stderr)
         for text in (statement, "asm item, ...;", '.basm module', '#link', '--asm-extensions'):
             self.assertIn(text, res.stderr)
 
@@ -72,14 +72,14 @@ class CliTests(unittest.TestCase):
         self.write('m.b', INC_MAIN)
         self.write('inc.b', INC)
         res = self.bc('m.b')
-        self.assert_error(res, 'asm "mov a, 7"')
+        self.assert_error(res, 'asm "mov a, 7"', 'inc.b:3:5')
         self.assertFalse(self.exists('m.basm'))
 
     def test_included_file_obj_is_an_error(self):
         self.write('inc.b', INC)
         res = self.bc('--obj', 'inc.b')
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-        self.assertIn('inc.b: error: ', res.stderr)
+        self.assertIn('inc.b:3:5: error: ', res.stderr)
         self.assertIn('--asm-extensions', res.stderr)
         self.assertFalse(self.exists('inc.o'))
 

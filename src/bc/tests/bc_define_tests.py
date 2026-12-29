@@ -90,7 +90,7 @@ class TestDefineCli(unittest.TestCase):
                 f.write('#define NAME\nbyte main() { return 0; }\n')
             res = subprocess.run([sys.executable, BC, 'prog.b'], cwd=tmp, capture_output=True, text=True)
         self.assertEqual(1, res.returncode)
-        self.assertIn('prog.b: error:', res.stderr)
+        self.assertIn('prog.b:1:1: error:', res.stderr)
         self.assertNotIn('Traceback', res.stderr)
 
 

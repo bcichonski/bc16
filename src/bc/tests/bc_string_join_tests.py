@@ -154,7 +154,7 @@ class StringJoinTests(unittest.TestCase):
     def test_tok_the_error_line_is_the_line_that_breaks_the_rule(self):
         result, _ = self.compile('word main() {\n  puts("a"\n  b);\n}\n', ['--tok'])
         self.assertEqual(1, result.returncode)
-        self.assertIn('lit.b, line 3: ' + JOIN_ERROR, result.stderr)
+        self.assertIn('lit.b:3:3: error: ' + JOIN_ERROR, result.stderr)
 
 
 if __name__ == '__main__':

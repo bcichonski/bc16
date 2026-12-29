@@ -135,14 +135,14 @@ class Scope:
             scope = scope.prev_scope
         return scope
 
-    def add_variable(self, vartype, varname, funcparam = False, calltrace = ''):
+    def add_variable(self, vartype, varname, funcparam = False, calltrace = '', position = None):
         # #212 (D6): a redeclaration in this block is an error below, not a shadowing warning
         if self.block and self.funcparams.get(varname) is None and self.variables.get(varname) is None:
-            self.warn_if_shadowing(varname)
+            self.warn_if_shadowing(varname, position)
         if funcparam:
             if self.funcparams.get(varname) is not None:
                 self.context.add_error(
-                    'Function parameter {0} was already defined in this scope {1}'.format(varname, calltrace))
+                    'Function parameter {0} was already defined in this scope {1}'.format(varname, calltrace), position)
 
             # a local declaration also arrives here (VARIABLE_DECLARATION passes a text, not True): 'param' tells them apart
             self.funcparams[varname] = {
@@ -150,45 +150,47 @@ class Scope:
                 'type': vartype,
                 'offset': self.offset,
                 'startoffset': self.startoffset,
-                'param': funcparam is True
+                'param': funcparam is True,
+                'position': position
             }
         else:
             if self.variables.get(varname) is not None:
                 self.context.add_error(
-                    'Variable {0} was already defined in this scope'.format(varname))
+                    'Variable {0} was already defined in this scope'.format(varname), position)
 
             self.variables[varname] = {
                 'name': varname,
                 'type': vartype,
                 'offset': self.offset,
-                'startoffset': self.startoffset
+                'startoffset': self.startoffset,
+                'position': position
             }
 
-        self.offset += self.length(vartype)
+        self.offset += self.length(vartype, position)
         if self.in_frame():
             frame = self.frame_scope()
             frame.high = max(frame.high, self.offset)
 
-    def warn_if_shadowing(self, varname):
+    def warn_if_shadowing(self, varname, position = None):
         '''#212 (D6): a block's declaration hides an outer local or parameter of the same function; warn only.'''
         scope = self.prev_scope
         while scope is not None:
             found = scope.funcparams.get(varname)
             if found is not None and found['param']:
-                bc_log.warning('variable {0} shadows parameter {0}'.format(varname))
+                self.context.add_warning('variable {0} shadows parameter {0}'.format(varname), position)
                 return
             if found is not None or scope.variables.get(varname) is not None:
-                bc_log.warning('variable {0} shadows an outer variable'.format(varname))
+                self.context.add_warning('variable {0} shadows an outer variable'.format(varname), position)
                 return
             if scope.is_frame():
                 return
             scope = scope.prev_scope
 
-    def length(self, vartype):
+    def length(self, vartype, position = None):
         if vartype == 'word': return 2
         elif vartype == 'byte': return 1
         
-        self.context.add_error('Unknown type {0}'.format(vartype))
+        self.context.add_error('Unknown type {0}'.format(vartype), position)
 
     def _find_variable(self, varname):
         """Look the name up through this scope and the previous ones. Returns None when it is in no scope."""
@@ -206,14 +208,15 @@ class Scope:
                     'name' : res['name'],
                     'type' : res['type'],
                     'offset': res['offset'] - scopeoffset,
-                    'startoffset': self.startoffset
+                    'startoffset': self.startoffset,
+                    'position': res['position']
                 }
         return res
 
-    def get_variable(self, varname):
+    def get_variable(self, varname, position = None):
         res = self._find_variable(varname)
         if res is None:
-            self.context.add_error("Undeclared variable {0}".format(varname))
+            self.context.add_error("Undeclared variable {0}".format(varname), position)
             raise UndeclaredVariableError("Undeclared variable {0}".format(varname))
         return res
 
@@ -233,7 +236,11 @@ class Scope:
 
 class Context:
     def __init__(self, codeaddr = 0x0000, heapaddr = 0x3000, hardkill = True, codelimit = None, obj = False, asm_extensions = False,
-                 cpu = bc_ir.CPU_BC8183):
+                 cpu = bc_ir.CPU_BC8183, *, source_map = None, source_comments = False):
+        # source_map: text position of a node -> original location (lookup(position)); None: errors have no location
+        self.source_map = source_map
+        self.source_comments = source_comments
+        self.last_source_comment = None
         # cpu: the target CPU (bc.py always passes bc_ir.TARGET_CPU, the bc8186, #301; the API default bc8183 is the
         # frozen reference set, D-6). On the bc8186 the variable accesses use the frame templates
         # (bc_ir.BC8186_TEMPLATES) and the entry stubs set xsxi. The recorded ops are the same for both CPUs
@@ -321,15 +328,43 @@ class Context:
         return """mov ds, 0x{0:02x}
                 mov di, 0x{1:02x}""".format(hi(i16), lo(i16))
 
-    def add_error(self, message):
-        bc_log.error(message)
+    def source_location(self, position):
+        '''The original location of a text position (Instruction.position); None without a position or a map.'''
+        if position is None or self.source_map is None:
+            return None
+        return self.source_map.lookup(position)
+
+    def emit_source_comment(self, position):
+        if not self.source_comments:
+            return
+        location = self.source_location(position)
+        if location is None:
+            return
+        comment = '\n; {0}:{1}'.format(location.file, location.line)
+        if comment != self.last_source_comment:
+            self.emit(comment)
+            self.last_source_comment = comment
+
+    def emit_statement(self, statement):
+        if not isinstance(statement, (VARIABLE_DECLARATION, STATEMENT_COMMENT, CODE_BLOCK)):
+            self.emit_source_comment(statement.position)
+        statement.emit(self)
+
+    def add_error(self, message, position = None):
+        '''Reports an error and records its bare message. position: the `position` of the node to blame;
+        None for an error about the whole file.'''
+        bc_log.error(message, location = self.source_location(position))
         self.errors.append(message)
 
-    def add_variable(self, vartype, varname, funcparam = False, calltrace = ''):
-        self.scope.add_variable(vartype, varname, funcparam, calltrace)
+    def add_warning(self, message, position = None):
+        '''Reports a warning, located like an error; it does not stop the compile.'''
+        bc_log.warning(message, location = self.source_location(position))
 
-    def get_variable(self, varname):
-        return self.scope.get_variable(varname)
+    def add_variable(self, vartype, varname, funcparam = False, calltrace = '', position = None):
+        self.scope.add_variable(vartype, varname, funcparam, calltrace, position)
+
+    def get_variable(self, varname, position = None):
+        return self.scope.get_variable(varname, position)
 
     def get_variable_declared_only(self):
         self.scope.get_variable_declared_only()
@@ -419,12 +454,12 @@ class Context:
     ;depth {1}: STACKHEAD -= {0}""".format(scopeoffset, depth))
             self.op('LEAVE', scopeoffset)
 
-    def get_function_call_label(self, function_name):
+    def get_function_call_label(self, function_name, position = None):
         if self.obj:
             label = 'F_{0}'.format(function_name)  # G16: full name, case kept, no number
             if len(label) > MAX_SYMBOL_NAME:
                 self.add_error('Function {0}: the symbol {1} is longer than {2} characters'.format(
-                    function_name, 'F_' + function_name[:10] + '...', MAX_SYMBOL_NAME))
+                    function_name, 'F_' + function_name[:10] + '...', MAX_SYMBOL_NAME), position)
             return label
         if 'F_' + function_name in self.module_labels:
             return 'F_' + function_name  # flat (C14): the routine of a #link'ed .basm module
@@ -466,6 +501,10 @@ class Context:
         chunk = self.chunks[-1]
         chunk['code'][1] = len(self.basm)
         chunk['data'][1] = len(self.data)
+        if self.source_comments and not self.obj:
+            # Each flat chunk needs its own first comment until we know which functions survive.
+            chunk['last_source_comment'] = self.last_source_comment
+            self.last_source_comment = None
 
     def link_functions(self, entry):
         '''Keeps only the function chunks reachable from the entry code by :label references.
@@ -520,6 +559,14 @@ class Context:
             if not pending:
                 break
 
+        if self.source_comments:
+            # Two functions can share a source line. Suppress duplicates only between kept chunks.
+            previous = None
+            for i, (index, text) in enumerate(code_parts):
+                if index in kept:
+                    if previous and text.startswith(previous + '\n'):
+                        code_parts[i] = (index, text[len(previous):])
+                    previous = self.chunks[index]['last_source_comment']
         self.basm = ''.join(text for index, text in code_parts if index is None or index in kept)
         data = []
         pos = 0
@@ -626,6 +673,11 @@ class Context:
         return object_declarations(text, self.addr_directives, self.link_names, globals_, externs) + text
 
 class Instruction:
+    # Offset of the node's first character in the preprocessed text, set by the grammar. A plain attribute,
+    # not a dataclass field: it is no constructor argument and not part of equality or the text of a node.
+    # None for a node built by hand or by the compiler.
+    position = None
+
     def __str__(self):
         return "instruction"
 
@@ -655,7 +707,7 @@ class EXPRESSION_CONST_STR(Instruction):
 
     def emit(self, context):
         if len(self.value.encode('latin-1', 'replace')) > MAX_STRING_LITERAL:
-            context.add_error('string longer than {0} bytes'.format(MAX_STRING_LITERAL))
+            context.add_error('string longer than {0} bytes'.format(MAX_STRING_LITERAL), self.position)
         label = context.emit_data(self.value)
         context.op('LDSD' if context.hint_loaddsdi else 'LDS', self.value.encode('latin-1', 'replace'), ref = label)
         
@@ -669,7 +721,7 @@ class EXPRESSION_TERM(Instruction):
     def emit(self, context: Context):
         bc_log.trace('TERM {0}'.format(self.term))
         if isinstance(self.term, str):
-            var = context.get_variable(self.term)
+            var = context.get_variable(self.term, self.position)
             bc_log.trace('TERM {0} IS VAR {1}'.format(self.term, var))
             # the template picks the entry / short / long form from the offset (C21)
             context.op('LDVB' if var['type'] == 'byte' else 'LDVW', var['offset'])
@@ -701,7 +753,7 @@ class EXPRESSION_UNARY(Instruction):
             context.op('INV')
         else:
             context.add_error(
-                "Unknown unary operator '{0}'".format(self.operator))
+                "Unknown unary operator '{0}'".format(self.operator), self.position)
 
 
 oper2lib = {
@@ -985,7 +1037,7 @@ class VARIABLE_DECLARATION(Instruction):
 
     def emit(self, context):
         bc_log.trace('{0} {1};'.format(self.vartype, self.varname))
-        context.add_variable(self.vartype, self.varname, 'VAR DECL')
+        context.add_variable(self.vartype, self.varname, 'VAR DECL', position = self.position)
 
 @dataclass
 class VARIABLE_ASSIGNEMENT(Instruction):
@@ -997,12 +1049,12 @@ class VARIABLE_ASSIGNEMENT(Instruction):
 
     def emit(self, context: Context, funcCall = False):
         bc_log.trace('{0}={1};'.format(self.varname, self.expr))
-        variable_def = context.get_variable(self.varname)
+        variable_def = context.get_variable(self.varname, self.position)
         bc_log.trace('{0}'.format(variable_def))
         offset = variable_def['offset']
 
         if(variable_def['type'] != 'word' and variable_def['type'] != 'byte'):
-            self.context.add_error('Unknown type {0} in assignment'.format(variable_def['type']))
+            context.add_error('Unknown type {0} in assignment'.format(variable_def['type']), variable_def['position'])
         
         try:
             if funcCall: context.get_variable_declared_only()
@@ -1034,7 +1086,7 @@ class CODE_BLOCK(Instruction):
 
     def emit_statements(self, context):
         for statement in self.statements:
-            statement.emit(context)
+            context.emit_statement(statement)
 
 @dataclass
 class STATEMENT_IFELSE(Instruction):
@@ -1059,7 +1111,7 @@ class STATEMENT_IFELSE(Instruction):
             label2 = context.get_next_label()
             context.op('JMP', context.ir_label(label2), ref = label2)
             context.op('LABEL', context.ir_label(label), ref = label)
-            self.last.emit(context)
+            context.emit_statement(self.last)
             context.op('LABEL', context.ir_label(label2), ref = label2)
 
 @dataclass
@@ -1090,7 +1142,7 @@ class STATEMENT_ASM(Instruction):
         if not context.asm_extensions:
             context.add_error("asm \"{0}\" is not part of B 1.5: use the raw form 'asm item, ...;' "
                               "(numbers, :name, hi(:name), lo(:name)) or a .basm module (#link); "
-                              "the text form is a host-only extension behind --asm-extensions".format(self.expr))
+                              "the text form is a host-only extension behind --asm-extensions".format(self.expr), self.position)
             return
         # host-only text, no IR form (#131)
         context.text_asm.append(self.expr)
@@ -1117,7 +1169,7 @@ class STATEMENT_ASM_RAW(Instruction):
             if ASM_RAW_NUMBER.fullmatch(item):
                 value = int(item, 16) if item.startswith('0x') else int(item)
                 if value > 255:
-                    context.add_error("raw asm: {0} is out of range (0-255)".format(item))
+                    context.add_error("raw asm: {0} is out of range (0-255)".format(item), self.position)
                     ok = False
                 else:
                     items.append((0, value))
@@ -1127,7 +1179,7 @@ class STATEMENT_ASM_RAW(Instruction):
                 m = ASM_RAW_HILO.fullmatch(item)
                 items.append((2 if m.group(1) == 'hi' else 3, m.group(2)[1:]))
             else:
-                context.add_error("raw asm: unknown item '{0}' (expected a number 0-255, :name, hi(:name) or lo(:name))".format(item))
+                context.add_error("raw asm: unknown item '{0}' (expected a number 0-255, :name, hi(:name) or lo(:name))".format(item), self.position)
                 ok = False
         if ok:
             context.op('ASMB', tuple(items))
@@ -1162,7 +1214,7 @@ class EXPRESSION_CALL(Instruction):
     def emit(self, context: Context):
         function_data = context.get_function_data(self.function_name)
         if function_data is None:
-            context.add_error("Undeclared function {0}".format(self.function_name))
+            context.add_error("Undeclared function {0}".format(self.function_name), self.position)
             return
 
         context.push_scope('CALL')
@@ -1182,18 +1234,21 @@ class EXPRESSION_CALL(Instruction):
 
         paramno = 0
         for param in self.params:
+            # an argument without a declared parameter (variadic, or one too many) is its own declaration
+            declared_at = param.position
             try:
                 param_name = "?"
                 param_data = paramdata[paramno]
                 param_name = param_data['name']
                 paramtype = param_data['type']
+                declared_at = param_data.get('position')
             except:
                 if not paramstar:
-                    context.add_error('Unrecognized function {0} parameter {1}'.format(self.function_name, param_name))
+                    context.add_error('Unrecognized function {0} parameter {1}'.format(self.function_name, param_name), param.position)
                 paramtype = 'word';
                 param_name = 'P{0}'.format(paramno);
 
-            context.add_variable(paramtype, param_name, True, 'FCALL PARAM')
+            context.add_variable(paramtype, param_name, True, 'FCALL PARAM', declared_at)
             # a call nested in this argument must not move past the slot it is evaluated for (D3)
             context.scope.pending = context.scope.length(paramtype)
             varassignement = VARIABLE_ASSIGNEMENT(param_name, param)
@@ -1261,7 +1316,7 @@ class FUNCTION_DECLARATION(Instruction):
             module = context.module_labels.get('F_' + self.function_name) if not context.obj else None
             if module is not None:
                 context.add_error('Function {0} has a body, but its routine F_{0} is also defined by module {1}'.format(
-                    self.function_name, module))
+                    self.function_name, module), self.position)
                 return
             self.add_code(function_data, context)
             function_data['code'] = True
@@ -1271,12 +1326,13 @@ class FUNCTION_DECLARATION(Instruction):
         for param in self.params:
             params.append({
                 'name' : param.varname,
-                'type' : param.vartype
+                'type' : param.vartype,
+                'position' : param.position
             })
 
         function_data = {
             'name': self.function_name,
-            'label': context.get_function_call_label(self.function_name),
+            'label': context.get_function_call_label(self.function_name, self.position),
             'type': self.return_type,
             'params': params,
             'paramstar': False if self.star is None else len(self.star) > 0,
@@ -1295,7 +1351,7 @@ class FUNCTION_DECLARATION(Instruction):
             context.add_variable('word', paramname, True, 'FUNC DEF PARAMSTAR')
 
         for param in function_data['params']:
-            context.add_variable(param['type'], param['name'], True, 'FUNC DEF')
+            context.add_variable(param['type'], param['name'], True, 'FUNC DEF', param.get('position'))
 
     def frame_size(self, function_data):
         '''G16 v2 (#211): the frame of the function, known before its body is emitted: the hidden
@@ -1312,6 +1368,7 @@ class FUNCTION_DECLARATION(Instruction):
 
     def add_code(self, function_data, context):
         context.begin_chunk(function_data['name'])
+        context.emit_source_comment(self.position)
         context.emit("""
 ;FUNCTION {0}""".format(function_data['name']))
         context.op('FUNC', function_data['name'], 1 if context.is_global_function(function_data['name']) else 0,

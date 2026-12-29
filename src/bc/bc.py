@@ -10,8 +10,9 @@ from pathlib import Path
 import bc_log
 import bc_ir
 import bc_tok
+from bc_source import Location, SourceMap, syntax_error_message
 from bc_ast import *
-from bc_grammar import program
+from bc_grammar import JOIN_ERROR, program
 from parsy import ParseError, line_info_at
 from bc_labels import strip_asm_comment
 from bc_stdlib import RuntimeSourceError, parse_module
@@ -36,9 +37,11 @@ def read_input_file(fname):
     with open(fname, 'r', encoding='utf8') as file_handle:
         return file_handle.read()
 
-def compile(ast, verbose, obj=False, asm_extensions=False, *, cpu=bc_ir.CPU_BC8183):
+def compile(ast, verbose, obj=False, asm_extensions=False, *, cpu=bc_ir.CPU_BC8183, source_map=None, source_comments=False):
+    """The .basm text of the AST. With the SourceMap of its preprocessed text, errors and warnings are located."""
     bc_log.set_verbose(verbose)
-    context = Context(codeSegment, heapSegment, False, codeLimit, obj, asm_extensions, cpu=cpu)
+    context = Context(codeSegment, heapSegment, False, codeLimit, obj, asm_extensions, cpu=cpu,
+                      source_map=source_map, source_comments=source_comments)
     if not obj:
         context.module_labels, context.module_fragments = load_modules(linkNames)
     if obj:
@@ -233,25 +236,31 @@ def parse_define(line):
         return None
     return parts[0], parts[1].strip()
 
-def substitute_tokens(text, defines):
+def substitute_tokens(text, defines, replacements=None, offset=0):
     """Replaces whole identifier tokens (numbers are skipped whole); a value is not rescanned."""
     out = []
     pos = 0
     for match in TOKEN.finditer(text):
         token = match.group(0)
-        if token[0].isdigit():
+        if token[0].isdigit() or token not in defines:
             continue
+        value = defines[token]
+        if replacements is not None:
+            replacements.append((offset + match.start(), len(token), len(value)))
         out.append(text[pos:match.start()])
-        out.append(defines.get(token, token))
+        out.append(value)
         pos = match.end()
     out.append(text[pos:])
     return ''.join(out)
 
-def apply_defines(line, defines, asm_extensions=False):
+def apply_defines(line, defines, asm_extensions=False, *, replacements=None):
     """Applies #define substitution to one source line.
 
     Code gets whole-token replacement. String literals are left alone, except the one directly
     after the `asm` keyword. Char literals and `//` comments are left alone."""
+    def substitute(start, end):
+        return substitute_tokens(line[start:end], defines, replacements, start)
+
     out = []
     code_start = 0
     pos = 0
@@ -259,30 +268,34 @@ def apply_defines(line, defines, asm_extensions=False):
     while pos < length:
         c = line[pos]
         if c == "'" and pos + 2 < length and line[pos + 2] == "'":
-            out.append(substitute_tokens(line[code_start:pos], defines))
+            out.append(substitute(code_start, pos))
             out.append(line[pos:pos + 3])  # char literal: may hold a quote or a slash
             pos = code_start = pos + 3
         elif c == '/' and line.startswith('//', pos):
-            out.append(substitute_tokens(line[code_start:pos], defines))
+            out.append(substitute(code_start, pos))
             out.append(line[pos:])
             return ''.join(out)
         elif c == '"':
-            out.append(substitute_tokens(line[code_start:pos], defines))
+            out.append(substitute(code_start, pos))
             end = line.find('"', pos + 1)
             end = length if end < 0 else end + 1
             literal = line[pos:end]
             if asm_extensions and ENDS_WITH_ASM.search(''.join(out).rstrip()):
-                literal = substitute_tokens(literal, defines)
+                literal = substitute(pos, end)
             out.append(literal)
             pos = code_start = end
         else:
             pos += 1
-    out.append(substitute_tokens(line[code_start:], defines))
+    out.append(substitute(code_start, length))
     return ''.join(out)
 
 ADDR_SET_TRACE = {'codelimit': 'Code limit', 'code': 'Code segment', 'heap': 'Heap segment'}
 
-def read_directive(newline, defines, defaultdir, obj):
+def source_error(message, location):
+    bc_log.error(message, location=location)
+    sys.exit(1)
+
+def read_directive(newline, defines, defaultdir, obj, location=None):
     """The preprocessing directive on one stripped source line, with the checks shared by preprocess() and
     token mode (tokenize, --tok): None for a code line, else one of
         ('define',)                   the define is already in `defines` (redefinition warns, last wins)
@@ -292,24 +305,21 @@ def read_directive(newline, defines, defaultdir, obj):
                                       NAME.h: NAME.b is pasted as a part of the including module (C31)
         ('addr', KIND, VALUE)         #codelimit / #code / #heap, KIND 'codelimit' / 'code' / 'heap'
         ('comment',)                  a line starting with //
-    A malformed #define / #link or an object-mode #include NAME.b with neither NAME.h nor NAME.b is an error
-    (exit 1); a malformed address raises ValueError."""
+    Reports directive errors at the # and exits 1."""
     if(newline.startswith('#define')):
         parsed = parse_define(newline)
         if parsed is None:
-            bc_log.error('malformed #define (expected: #define NAME value): {}'.format(newline))
-            sys.exit(1)
+            source_error('malformed #define (expected: #define NAME value): {}'.format(newline), location)
         name, value = parsed
         if name in defines and defines[name] != value:
-            bc_log.warning("'{0}' redefined: '{1}' replaces '{2}'".format(name, value, defines[name]))
+            bc_log.warning("'{0}' redefined: '{1}' replaces '{2}'".format(name, value, defines[name]), location=location)
         defines[name] = value
         return ('define',)
 
     if(re.match(r'#link(\s|$)', newline)):
         parts = newline[len('#link'):].split()
         if len(parts) != 1 or IDENTIFIER.fullmatch(parts[0]) is None:
-            bc_log.error('malformed #link (expected: #link NAME): {}'.format(newline))
-            sys.exit(1)
+            source_error('malformed #link (expected: #link NAME): {}'.format(newline), location)
         return ('link', parts[0])
 
     if(newline.startswith('#include')):
@@ -328,25 +338,58 @@ def read_directive(newline, defines, defaultdir, obj):
             elif os.path.isfile(os.path.join(defaultdir, fname)):
                 part = True
             else:
-                bc_log.error('object mode: #include {0}: neither {1} nor {0} found'.format(fname, header))
-                sys.exit(1)
+                source_error('object mode: #include {0}: neither {1} nor {0} found'.format(fname, header), location)
         return ('include', fname, link, part)
 
-    if(newline.startswith('#codelimit')):
-        return ('addr', 'codelimit', int(newline[11:], 16))
-
-    if(newline.startswith('#code')):
-        return ('addr', 'code', int(newline[6:], 16))
-
-    if(newline.startswith('#heap')):
-        return ('addr', 'heap', int(newline[6:], 16))
+    for kind in ('codelimit', 'code', 'heap'):
+        if newline.startswith('#' + kind):
+            try:
+                return ('addr', kind, int(newline[len(kind) + 2:], 16))
+            except ValueError:
+                source_error('malformed address: {}'.format(newline), location)
 
     if(newline.startswith('//')):
         return ('comment',)
 
     return None
 
+def source_lines(content, filename, defaultdir, obj, defines):
+    """Walk includes in source order. Paths are relative to the main folder even in nested files."""
+    stack = [(filename, True, enumerate(content.splitlines(), 1))]
+    chain = [os.path.realpath(filename)] if filename is not None else [None]
+    while stack:
+        path, main, lines = stack[-1]
+        for number, line in lines:
+            location = Location.first(path, number, line) if filename is not None else None
+            newline = line.strip()
+            directive = read_directive(newline, defines, defaultdir, obj, location)
+            yield newline, directive, location, main
+            if directive is None or directive[0] != 'include':
+                continue
+            _, fname, _, part = directive
+            child = os.path.join(defaultdir, fname)
+            try:
+                real = os.path.realpath(child)
+                if real in chain:
+                    source_error('#include cycle through {}'.format(fname), location)
+                content = read_input_file(child)
+            except FileNotFoundError:
+                source_error('#include {} not found'.format(fname), location)
+            except (OSError, ValueError) as ex:
+                source_error('cannot read #include {0}: {1}'.format(fname, ex), location)
+            stack.append((child, part, enumerate(content.splitlines(), 1)))
+            chain.append(real)
+            break
+        else:
+            stack.pop()
+            chain.pop()
+
 def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
+    text, _ = preprocess_with_map(input, verbose, defaultdir, obj, asm_extensions, filename=None)
+    return text
+
+def preprocess_with_map(input, verbose, defaultdir, obj=False, asm_extensions=False, *, filename):
+    """Return (preprocessed text, SourceMap). The legacy string API has no filename or map."""
     bc_log.set_verbose(verbose)
     bc_log.trace('Preprocessing file')
 
@@ -358,24 +401,19 @@ def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
     addrDirectives.clear()
     irDirectives.clear()
 
-    lines = input.splitlines()
-    # True: a line of the main file or of one of its parts (C31), False: of an #included header
-    origins = [True] * len(lines)
-    chains = [()] * len(lines)  # the real paths of the files that #include the file of each line
-
+    source_map = SourceMap(filename) if filename is not None else None
     newlines = []
     neworigins = []
     defines = {}
-    i = 0
-    while(i < len(lines)):
-        newline = lines[i].strip()
-        directive = read_directive(newline, defines, defaultdir, obj)
-
+    for newline, directive, location, main in source_lines(input, filename, defaultdir, obj, defines):
         if directive is None:
-            newline = apply_defines(newline, defines, asm_extensions)
-            if(len(newline) > 0):
+            replacements = [] if source_map is not None else None
+            newline = apply_defines(newline, defines, asm_extensions, replacements=replacements)
+            if newline:
                 newlines.append(newline)
-                neworigins.append(origins[i])
+                neworigins.append(main)
+                if source_map is not None:
+                    source_map.add(newline, location, replacements)
         elif directive[0] == 'link':
             if directive[1] not in linkNames:
                 linkNames.append(directive[1])
@@ -389,15 +427,6 @@ def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
                     irDirectives.append(('LINK', (link,)))
                 bc_log.trace('Link {} (from #include {}.b)'.format(link, link))
             bc_log.trace('Including {0} {1}'.format('part' if part else 'file', fname))
-            path = os.path.join(defaultdir, fname)
-            real = os.path.realpath(path)
-            if real in chains[i]:
-                bc_log.error('#include cycle through {}'.format(fname))
-                sys.exit(1)
-            content = read_input_file(path).splitlines()
-            lines[i + 1:i + 1] = content
-            origins[i + 1:i + 1] = [part] * len(content)
-            chains[i + 1:i + 1] = [chains[i] + (real,)] * len(content)
         elif directive[0] == 'addr':
             kind, value = directive[1], directive[2]
             if kind == 'codelimit':
@@ -409,12 +438,10 @@ def preprocess(input, verbose, defaultdir, obj=False, asm_extensions=False):
             addrDirectives.append((kind, value))
             irDirectives.append(('ADDR', (bc_tok.ADDR_KINDS[kind], value)))
             bc_log.trace('{0} was set to 0x{1:04x}'.format(ADDR_SET_TRACE[kind], value))
-        i += 1
 
     mainFunctions.clear()
     mainFunctions.update(find_main_functions(newlines, neworigins))
-    return """
-""".join(newlines)
+    return '\n'.join(newlines), source_map
 
 def tokenize(infile, verbose=False, asm_extensions=False):
     """Token mode (--tok, #130): the `.TOK` bytes of `infile` and the files it #includes. The same
@@ -429,79 +456,65 @@ def tokenize(infile, verbose=False, asm_extensions=False):
     links = []
     items = []
 
-    def fail(path, number, message):
-        bc_log.error('{0}, line {1}: {2}'.format(path, number, message))
-        sys.exit(1)
-
-    def join_or_add(where, token, path, number):
-        # #260: adjacent string literals are one literal (first piece's file and line); a literal directly next
-        # to an identifier, number or char literal is an error. A LINK/ADDR item is the last item, so it ends a join.
-        last = items[-1][2] if items else None
+    def join_or_add(location, token):
+        # #260: a joined literal keeps its first piece's location. LINK/ADDR end a join.
+        last = items[-1][1] if items else None
         if last is not None and (token[0] == 'STR') != (last[0] == 'STR') and {token[0], last[0]} & {'ID', 'NUM'}:
-            fail(path, number, 'only string literals can be joined')
+            source_error(JOIN_ERROR, location)
         if last is not None and token[0] == 'STR' and last[0] == 'STR':
             joined = last[1] + token[1]
             if len(joined) > bc_tok.MAX_LITERAL:
-                fail(path, number, 'string longer than {0} bytes'.format(bc_tok.MAX_LITERAL))
-            items[-1] = items[-1][:2] + (('STR', joined),)
+                source_error('string longer than {0} bytes'.format(bc_tok.MAX_LITERAL), location)
+            items[-1] = (items[-1][0], ('STR', joined))
         else:
-            items.append(where + (token,))
+            items.append((location, token))
 
-    def walk(path, stack):
-        try:
-            content = read_input_file(path)
-        except (OSError, UnicodeDecodeError) as ex:
-            bc_log.error('cannot read {0}: {1}'.format(path, ex))
-            sys.exit(1)
-        name = os.path.basename(path).upper()
-        for number, line in enumerate(content.splitlines(), 1):
-            where = (name, number * 10)
-            newline = line.strip()
-            try:
-                directive = read_directive(newline, defines, defaultdir, True)
-            except ValueError:
-                fail(path, number, 'malformed address: {}'.format(newline))
-            if directive is None:
-                try:
-                    tokens = bc_tok.lex(apply_defines(newline, defines, asm_extensions))
-                except bc_tok.TokError as ex:
-                    fail(path, number, ex)
-                for token in tokens:
-                    join_or_add(where, token, path, number)
-            elif directive[0] == 'link' or (directive[0] == 'include' and directive[2] is not None):
-                link = directive[1] if directive[0] == 'link' else directive[2]
-                if link not in links:
-                    links.append(link)
-                    items.append(where + (('LINK', link),))
-                bc_log.trace('Link {}'.format(link))
-            if directive is not None and directive[0] == 'include':
-                child = os.path.join(defaultdir, directive[1])
-                if not os.path.isfile(child):
-                    fail(path, number, '#include {} not found'.format(directive[1]))
-                real = os.path.realpath(child)
-                if real in stack:
-                    fail(path, number, '#include cycle through {}'.format(directive[1]))
-                bc_log.trace('Including file {}'.format(directive[1]))
-                walk(child, stack + [real])
-            elif directive is not None and directive[0] == 'addr':
-                if directive[2] > 0xffff:
-                    fail(path, number, 'address above 0xffff: {}'.format(newline))
-                items.append(where + (('ADDR', (bc_tok.ADDR_KINDS[directive[1]], directive[2])),))
-
-    walk(infile, [os.path.realpath(infile)])
     try:
-        return bc_tok.encode(items)
-    except bc_tok.TokError as ex:
-        bc_log.error(str(ex))
-        sys.exit(1)
+        content = read_input_file(infile)
+    except (OSError, UnicodeDecodeError) as ex:
+        source_error('cannot read {0}: {1}'.format(infile, ex), None)
 
-def report_parse_error(input, ex, verbose):
-    (line, col) = line_info_at(input, ex.index)  # 0-based, in the preprocessed source
-    lines = input.splitlines()
-    expected = str(ex).rsplit(' at ', 1)[0]
-    bc_log.error('syntax error at preprocessed line {0}, column {1}: {2}'.format(line + 1, col + 1, expected))
-    bc_log.error_context(lines[line] if line < len(lines) else '', col + 1)
+    for newline, directive, location, _ in source_lines(content, infile, defaultdir, True, defines):
+        if directive is None:
+            try:
+                tokens = bc_tok.lex(apply_defines(newline, defines, asm_extensions))
+            except bc_tok.TokError as ex:
+                source_error(str(ex), location)
+            for token in tokens:
+                join_or_add(location, token)
+            continue
+        if directive[0] == 'link' or (directive[0] == 'include' and directive[2] is not None):
+            link = directive[1] if directive[0] == 'link' else directive[2]
+            if link not in links:
+                links.append(link)
+                items.append((location, ('LINK', link)))
+            bc_log.trace('Link {}'.format(link))
+        if directive[0] == 'include':
+            bc_log.trace('Including file {}'.format(directive[1]))
+        elif directive[0] == 'addr':
+            if directive[2] > 0xffff:
+                source_error('address above 0xffff: {}'.format(newline), location)
+            items.append((location, ('ADDR', (bc_tok.ADDR_KINDS[directive[1]], directive[2]))))
+
+    # encode consumes one item at a time. Keep its full origin until that item has been written.
+    current = None
+
+    def stream():
+        nonlocal current
+        for current, token in items:
+            yield os.path.basename(current.file).upper(), current.line * 10, token
+
+    try:
+        return bc_tok.encode(stream())
+    except bc_tok.TokError as ex:
+        source_error(str(ex), current)
+
+def report_parse_error(input, ex, verbose, source_map):
+    message = JOIN_ERROR if ex.expected == {JOIN_ERROR} else syntax_error_message(ex)
+    bc_log.error(message, location=source_map.lookup(ex.index))
     if verbose:
+        line, _ = line_info_at(input, ex.index)  # 0-based, in the preprocessed source
+        lines = input.splitlines()
         first = max(line - 2, 0)
         for i, errLine in enumerate(lines[first:line + 20], first):
             bc_log.stderr('ERR {0}: {1}'.format(i, errLine))
@@ -518,6 +531,8 @@ def main():
         help='Save btap file [OBSOLETE]')
     parser.add_argument('--obj', action='store_true',
         help='Write a BOF v1 object FILE.o (through FILE.obj.basm and bc81asmc --obj) for blink.py')
+    parser.add_argument('--source-comments', action='store_true',
+        help='Add ; file:line comments before functions and statements in the .basm (flat or --obj)')
     parser.add_argument('--asm-extensions', action='store_true',
         help='Host-only extension: accept the text form asm "..." (an error otherwise; not for shared code)')
     parser.add_argument('--tok', action='store_true',
@@ -531,6 +546,8 @@ def main():
         parser.error('--tok cannot be combined with --obj or --btap')
     if args.ir and (args.obj or args.tok or args.btap):
         parser.error('--ir cannot be combined with --obj, --tok or --btap')
+    if args.source_comments and (args.tok or args.ir):
+        parser.error('--source-comments cannot be combined with --tok or --ir')
     infile = args.infile
     verbose = args.verbose
     bc_log.configure(verbose, infile)
@@ -551,7 +568,8 @@ def main():
             irfile.unlink()  # no stale .ir is left behind when this run fails
     bc_log.trace('Reading input file {}'.format(infile))
     input = read_input_file(infile)
-    input = preprocess(input, verbose, os.path.dirname(infile), args.obj or args.ir, args.asm_extensions)
+    input, source_map = preprocess_with_map(input, verbose, os.path.dirname(infile), args.obj or args.ir,
+                                            args.asm_extensions, filename=infile)
     if(verbose and not args.ir):
         infilegen = Path(infile).with_suffix(".genb")
         bc_log.trace('Saving generated input file to {0}'.format(infilegen))
@@ -560,12 +578,13 @@ def main():
     try:
         ast = program.parse(input)
     except ParseError as ex:
-        report_parse_error(input, ex, verbose)
+        report_parse_error(input, ex, verbose, source_map)
         sys.exit(1)
 
     bc_log.trace('Generating code')
     # every build is bc8186 code (#301): flat and object mode; the .IR does not depend on the CPU
-    output = compile(ast, verbose, args.obj or args.ir, args.asm_extensions, cpu=bc_ir.TARGET_CPU)
+    output = compile(ast, verbose, args.obj or args.ir, args.asm_extensions, cpu=bc_ir.TARGET_CPU,
+                     source_map=source_map, source_comments=args.source_comments)
     source = Path(infile)
     if args.ir:
         try:
