@@ -241,8 +241,8 @@ and the build scripts. Building from source needs `pip install -e .` (it install
 `docs/README.md`.
 
 ### Known limitations
-- The compiler passes and the linker are run one by one; chaining them is planned (#132). The emulator is slow by design, so a
-  large source takes minutes to compile on the machine.
+- The compiler passes and the linker are run one by one; chaining them is planned (#132). The emulator is pure Python, so a
+  large source takes a while to compile on the machine (`texted.b`: 66.75 s natively, 129.62 s in Chrome, measured for #303).
 - The B language has no `for`, `break`/`continue`, arrays, signed numbers or structs yet (#21, #22, #23, #25, #26).
 - BLINK links at most 254 sections (#236).
 - bcOS `l <addr>` reads the tape's saved address as the length (#239).

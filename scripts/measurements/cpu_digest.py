@@ -14,12 +14,13 @@ import io
 import multiprocessing
 from pathlib import Path
 import random
+import runpy
 import shutil
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-BUILT = ('bc81asmc/bcOS/bcos_v1_2_0.b81', 'os.bdd', 'utils.bdd', 'bcc.bdd', 'work.bdd')
+DISCS = ('os.bdd', 'utils.bdd', 'bcc.bdd', 'work.bdd')
 SIZES = (0x10000, 0x400)
 BUDGET = 96
 
@@ -275,6 +276,19 @@ def select_tree(src):
     sys.path.insert(0, str(src))
 
 
+def missing_session_files(src):
+    missing = [path for path in DISCS if not (src / path).is_file()]
+    # Older ROMs can remain after a rebuild. Check the one the sessions load.
+    harness = src / 'tests/e2e_harness.py'
+    if harness.is_file():
+        rom = Path(runpy.run_path(str(harness))['ROM'])
+        if not rom.is_file():
+            missing.append(str(rom.relative_to(src)))
+    else:
+        missing.append('tests/e2e_harness.py')
+    return missing
+
+
 def batch(seed, numbers):
     return [program_line(generate(seed, n)) for n in numbers]
 
@@ -297,10 +311,17 @@ def main(argv=None):
         select_tree(src)
         print(program_line(generate(args.seed, args.steps), detail=True))
         return 0
-    missing = [path for path in BUILT if not (src / path).is_file()]
-    if args.sessions and missing:
-        parser.error('unbuilt tree, missing ' + ', '.join(missing))
-    sessions = ('calc', 'bcc') if not missing and args.sessions is not False else ()
+    sessions = ()
+    if args.sessions is not False:
+        select_tree(src)
+        missing = missing_session_files(src)
+        if missing:
+            message = 'unbuilt tree, missing ' + ', '.join(missing)
+            if args.sessions:
+                parser.error(message)
+            print('Skipping sessions: ' + message, file=sys.stderr)
+        else:
+            sessions = ('calc', 'bcc')
     # Fresh interpreters keep imports local to the selected tree. Start the
     # longest jobs first and consume all futures in submission order.
     try:

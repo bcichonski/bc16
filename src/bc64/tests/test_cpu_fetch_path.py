@@ -128,6 +128,8 @@ def pair_at(cpu, high, low):
 
 JRX, FRAME, ADDR, CONST = (op(isa.OP_EXT, sub) for sub in (
     isa.EXT_JRX_ADDR, isa.EXT_FRAME_MOV, isa.EXT_FRAME_ADDR, isa.EXT_FRAME_CONST))
+JRX_REG, XSXI, CPL, CPR, FIL = (op(isa.OP_EXT, sub) for sub in (
+    isa.EXT_JRX_REG, isa.EXT_FRAME_XSXI, isa.EXT_BLOCK_CPL, isa.EXT_BLOCK_CPR, isa.EXT_BLOCK_FIL))
 CLC16 = op(isa.OP_CLC, isa.CLC_EXT)
 ALU16 = isa.ALU16_CODES
 WORD_LOAD, WORD_STORE = isa.FRAME_WORD, isa.FRAME_WORD | isa.FRAME_STORE
@@ -295,6 +297,9 @@ class SmallBusFaultTests(unittest.TestCase):
     # The effect each instruction has had when only the fetch of the NEXT byte faults (none for the others).
     REGS = {'cs': 0x00, 'ci': 0x20, 'ds': 0x00, 'di': 0x30}
     STACK = 0x80
+    FILLED = range(0x20, 0x70)          # data, each byte its address + 0x80
+    # these read their operands with PC still on their first byte
+    PC_STAYS = (FRAME, ADDR, CONST, XSXI, CPL, CPR, FIL)
 
     def cases(self):
         yield [NOP], CPUS, {}
@@ -315,36 +320,75 @@ class SmallBusFaultTests(unittest.TestCase):
         yield [CLC16, ALU16['inc'], CS << 4], CPUS, {}
         yield [CLC16, ALU16['add'], CS << 4, 0, 1], CPUS, {}
         yield [JRX, isa.COND_Z << 4, 0x80, 0x10], CPUS, {}      # also for a jump taken
-        yield [op(isa.OP_PSH, CI)], CPUS, {isa.REG_SI: self.STACK - 2}
         yield [op(isa.OP_POP, DI)], CPUS, {isa.REG_SI: self.STACK + 2, DI: 0x00}
         yield [ADDR, CS << 4, 0x02], BC8186_ONLY, {CS: 0x82, CI: 0x12}
         yield [ADDR, CS << 4 | isa.FRAME_OFFSET_LONG, 0, 2], BC8186_ONLY, {CS: 0x82, CI: 0x12}
+        for condition in (isa.COND_Z, isa.COND_NZ):             # taken or not
+            yield [JRX_REG, (condition | isa.JRX_REGISTER_MARK) << 4 | CS], CPUS, {}
+        yield [op(isa.OP_IN, isa.IN_REGISTER), DI << 4 | A], CPUS, {DI: 0x5A}
+        yield [op(isa.OP_OUT, isa.OUT_REGISTER), A << 4 | CI], CPUS, {}
+        yield [XSXI, isa.FRAME_XSXI_SET << 4 | CS], BC8186_ONLY, {isa.REG_XS: 0x00, isa.REG_XI: 0x20}
+        yield [XSXI, isa.FRAME_XSXI_GET << 4 | DS], BC8186_ONLY, {DS: 0x82, DI: 0x10}
+
+    def cases_with_state(self):
+        """(bytes, CPUs, changed registers, changed memory, registers set before the step)."""
+        negative = 1 << isa.FLAG_NEGATIVE
+        yield [op(isa.OP_PSH, CI)], CPUS, {isa.REG_SI: self.STACK - 2}, {self.STACK - 1: PUSH, self.STACK: 0x20}, {}
+        yield [op(isa.OP_OUT, isa.OUT_REGISTER), CS << 4 | A], CPUS, {isa.REG_F: negative}, {}, {A: 0x85}
+
+        frame = {isa.REG_XS: 0x00, isa.REG_XI: 0x40}
+        offsets = (([0x02], isa.FRAME_OFFSET_SHORT, 0x42), ([0x82], isa.FRAME_OFFSET_SHORT, 0x3E),
+                   ([0x00, 0x02], isa.FRAME_OFFSET_LONG, 0x42), ([0x80, 0x02], isa.FRAME_OFFSET_LONG, 0x3E),
+                   ([CI << 4], isa.FRAME_OFFSET_REG, 0x60), ([CS << 4], isa.FRAME_OFFSET_PAIR, 0x60))
+        for offset, kind, at in offsets:
+            value = at | 0x80
+            for code, after, stored in (
+                    ([FRAME, A << 4 | kind], {A: value, isa.REG_F: negative}, {}),
+                    ([FRAME, DI << 4 | kind], {DI: value}, {}),
+                    ([FRAME, DS << 4 | WORD_LOAD | kind], {DS: value, DI: value + 1}, {}),
+                    ([FRAME, DI << 4 | isa.FRAME_STORE | kind], {}, {at: 0x30}),
+                    ([FRAME, DS << 4 | WORD_STORE | kind], {}, {at: 0x00, at + 1: 0x30})):
+                yield code + offset, BC8186_ONLY, after, stored, frame
+            yield [CONST, kind] + offset + [0x77], BC8186_ONLY, {}, {at: 0x77}, frame
+            # both bytes of a word constant are read before the first is written
+            yield [CONST, isa.FRAME_CONST_WORD << 4 | kind] + offset + [0x12, 0x34], BC8186_ONLY, {}, \
+                {at: 0x12, at + 1: 0x34}, frame
+
+        # a block instruction goes on to the next byte when the count is 0, before or after its one byte
+        last, none = {isa.REG_ES: 0, isa.REG_EI: 1, A: 0x77}, {isa.REG_ES: 0, isa.REG_EI: 0, A: 0x77}
+        for code, after, stored in ((CPL, {CI: 0x21, DI: 0x31}, {0x30: 0xA0}), (CPR, {}, {0x30: 0xA0}),
+                                    (FIL, {DI: 0x31}, {0x30: 0x77})):
+            yield [code, isa.BLOCK_OPERAND], BC8186_ONLY, {**after, isa.REG_EI: 0}, stored, last
+            yield [code, isa.BLOCK_OPERAND], BC8186_ONLY, {}, {}, none
 
     def test_a_fetch_that_leaves_memory_at_each_byte(self):
-        for code, cpus, effect in self.cases():
+        cases = [case + ({}, {}) for case in self.cases()] + list(self.cases_with_state())
+        for code, cpus, effect, stored, start in cases:
             for cpu_name in cpus:
                 for inside in range(1, len(code) + 1):
-                    with self.subTest(code=bytes(code).hex(), cpu=cpu_name, inside=inside):
+                    with self.subTest(code=bytes(code).hex(), cpu=cpu_name, inside=inside, start=start):
                         at = SMALL - inside
                         bus = bc64_mem.MemBus(bc64_env.Environment(False), SMALL)
+                        put(bus, self.FILLED.start, [address | 0x80 for address in self.FILLED])
                         cpu = make_cpu(code[:inside], at, cpu_name, bus, self.STACK, self.REGS)
-                        before, memory = registers(cpu), contents(bus)
+                        for number, value in start.items():
+                            cpu.regs[number].set(value)
+                        before, memory = registers(cpu), bytearray(contents(bus))
                         out, err = step(cpu)
-                        # a frame instruction reads its operands with PC still on its first byte
-                        pc = at if code[0] == ADDR and inside < len(code) else SMALL
+                        complete = inside == len(code)
+                        pc = at if code[0] in self.PC_STAYS and not complete else SMALL
                         self.assertEqual((out, err), (
                             '', 'MEM at {0:04x}: read outside memory at 0x100, CPU stopped\n'.format(pc)))
                         self.assertTrue(cpu.kill)
                         self.assertEqual(cpu.pc.get(), pc)
-                        after = registers(cpu)
-                        flags, flags_before = after.pop('flags'), before.pop('flags')
-                        done = effect if inside == len(code) else {}
-                        self.assertEqual(after, {**before, **done})
-                        if isa.REG_F not in done:
-                            self.assertEqual(flags, flags_before)
-                        if done and code[0] == op(isa.OP_PSH, CI):
-                            memory = memory[:self.STACK - 1] + bytes([PUSH, 0x20]) + memory[self.STACK + 1:]
-                        self.assertEqual(contents(bus), memory)
+                        if complete:
+                            before.update(effect)
+                            if isa.REG_F in effect:
+                                before['flags'] = tuple(effect[isa.REG_F] >> flag & 1 for flag in FLAG_NUMBERS)
+                            for address, value in stored.items():
+                                memory[address] = value
+                        self.assertEqual(registers(cpu), before)
+                        self.assertEqual(contents(bus), bytes(memory))
 
     def test_a_jump_out_of_memory_stops_at_its_target(self):
         for code, regs in (([op(isa.OP_JMP, isa.COND_Z | isa.JMP_SHORT), 0x10], {'cs': 0x02}),

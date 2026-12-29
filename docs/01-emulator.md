@@ -968,8 +968,9 @@ misses it. In Chrome the compile is at 5.1× and the link at 4.4×.
 
 **The Chrome compile figure is much less certain than the native one:** its ratio per pair is 4.8, 4.0 and 9.5
 (pairs 1, 2 and 2b; the link's four pairs give 4.26–4.77). The host was suspended for about 12 hours during the "before"
-run of pair 2 (wall time 42,731 s). The timings taken in the browser do not contain that time and lie between those of
-the other runs, so the run is kept, and an extra pair (2b) was run. Leaving pair 2 out would give a higher compile ratio,
+run of pair 2 (wall time 42,731 s). The timings taken in the browser do not contain that time. Its compile total, BCC,
+BCC2, link and boot times lie between those of the other "before" runs; its BCC3 time (140.69 s) is the lowest of the
+three (the others: 164.36 and 211.32 s). The run is kept, and an extra pair (2b) was run. Leaving pair 2 out would give a higher compile ratio,
 6.8× (link 4.5×); that is not the result reported here.
 
 **Runs and conditions.** Natively two runs per side of the compile and three of the link and the boot; in Chrome three

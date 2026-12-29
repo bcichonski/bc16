@@ -66,8 +66,8 @@ and [compiler changes](05-bcc.md#2-code-generation-for-the-bc8186).
 
 1. **A superset, not a new machine.** bc64 software, discs and tapes run unchanged on bc64-2; the emulator runs both
    generations (machine profiles).
-2. **Still an 8-bit machine** with 16-bit addresses, polled devices and no interrupts (G8), slow by design but with the
-   speed as a setting (E6).
+2. **Still an 8-bit machine** with 16-bit addresses, polled devices and no interrupts (G8), with the feel of a slow machine
+   as a speed setting, not as slow code (E6).
 3. **Every hardware change pays for itself in software in the same phase.**
 4. **One source of truth** for the encoding (G14), the ABI (G16) and the formats (G15), and byte-identical output
    between the host and the machine.

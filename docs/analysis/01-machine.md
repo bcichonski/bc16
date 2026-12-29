@@ -38,7 +38,7 @@ What the software built on it tells us about the hardware:
 - **A superset, not a new machine.** Every bc64 program, disc and tape runs unchanged on bc64-2. New instructions use
   free encodings only; new devices use free ports; existing devices keep their behaviour and gain features behind new
   commands or status bits. The bc64 software line (bc64-v1.x) keeps working on the new emulator.
-- **Still an 8-bit machine with 16-bit addresses**, still polled devices (G8), still slow by design (E6). The goal is a
+- **Still an 8-bit machine with 16-bit addresses**, still polled devices (G8); the feel of a slow machine is a speed setting, not slow code (E6). The goal is a
   machine that *feels* like a late-1980s 8-bit home computer: a screen with a cursor, a keyboard you can poll, a
   timer, more memory through banks, and a way to talk to another machine.
 - **Every hardware change pays for itself in software.** A change that no bdos call, tool, compiler template or game

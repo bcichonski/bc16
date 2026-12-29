@@ -54,8 +54,8 @@ A headless boot of `os.bdd` with the input `ls`, `exit`:
 | speed | ~187k instructions/s | (with a counting wrapper, so slightly low) |
 
 CPython on WebAssembly is usually 1.5 to 3 times slower than native, so the boot was expected
-under a second and `ls` at 1–3 s. The emulator is slow on purpose (G10, "Performance" in
-[01-emulator.md](01-emulator.md#performance)), so this is acceptable. The spike measured it in Chrome; the
+under a second and `ls` at 1–3 s. The emulator was slow on purpose then, so this was acceptable (the decision has
+changed since, E6). The spike measured it in Chrome; the
 result is in the next subsection: about 2 times slower, inside the estimate.
 
 The figures of this section and of the spike predate the emulator performance pass (#303). The current Chrome
@@ -168,8 +168,8 @@ This module lives in the emulator package, so it is tested by the emulator suite
 It has no browser imports.
 
 ```python
-class NeedInput(BaseException):          # BaseException: run_next_opcode re-raises Exception
-    pass                                 # with a printed stack dump; this must pass through quietly
+class NeedInput(BaseException):          # BaseException: the CPU reports and re-raises an Exception
+    pass                                 # with a stack dump; this must pass through quietly
 
 class WebEnvironment(Environment):       # file calls are inherited: they work on Pyodide's FS
     media_prompts = False                # the page inserts discs and tapes; the machine never asks
@@ -219,13 +219,15 @@ worker is single-threaded and `step()` is synchronous, so a swap is always appli
 bdos reads the catalog afresh for each command, so the next command sees the new disc. Typed but
 unsent characters on the prompt line do not matter: the buffer start is still the prompt's.
 
-**Why the rewind is safe.** Only `get_char` can raise `NeedInput`, inside `op_IN` on port 0.
-`op_IN` does exactly one `inc_pc(1)` before calling the device and changes no register before it,
-and `TerminalKeyboard.read_byte` is `ord(get_char())`, with no state. So re-running the
+**Why the rewind is safe.** Only `get_char` can raise `NeedInput`, inside an `IN` on port 0. The `IN` handler
+(`make_IN`) makes one `fetch_at(PC + 1)` before it calls the device: PC is on the port byte, and `nextbyte` holds that
+byte. It changes no register before the call (the target register is written only with the returned value), and
+`TerminalKeyboard.read_byte` is `ord(get_char())`, with no state. The web machine checks that the byte before PC is an
+`IN` on port 0 and moves PC back with `inc_pc(-1)`, which also makes `nextbyte` the opcode again. So re-running the
 instruction when a key arrives gives exactly the same result as a blocking call. The rule "only
 the keyboard may defer, and it has no state" is decision E19 (described in
-[01-emulator.md](01-emulator.md#web-machine-bc64_webpy)) and is guarded by a test (section 5). `Bc64.run` calls `cpu.inc_pc(0)` at the start of every slice, so
-`nextbyte` is refreshed after the rewind.
+[01-emulator.md](01-emulator.md#web-machine-bc64_webpy)) and is guarded by a test (section 5). Every run or slice also starts with
+`inc_pc(0)` (`Bc8183.run_slice`), which fetches the byte at PC.
 
 **`Bc64` moves into `src/bc64/bc64_machine.py`** (owner, 2026-12-09). In `src/`, `import bc64`
 finds the *package* `bc64/`, not `bc64.py`, so the web code cannot import the machine from the

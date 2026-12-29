@@ -1780,12 +1780,13 @@ class Bc8183:
 
     def run(self):
         try:
-            self.run_slice(sys.maxsize)
+            self.run_slice(None)
         finally:
             self.flush_debug()
 
     def run_slice(self, limit):
-        """One run or slice: the start context, instructions until KIL or `limit` of them, the KILL line.
+        """One run or slice: the start context, instructions until KIL or `limit` of them (None: no limit),
+        the KILL line.
 
         True on KIL, False when `limit` came first. The caller flushes the trace. The fast loop runs
         unless the trace is on or `run_next_opcode` is replaced, on the instance or on the class."""
@@ -1794,10 +1795,21 @@ class Bc8183:
         self.print_context()
         fast = not self.debug and self.run_next_opcode == ORIGINAL_STEP.__get__(self)
         loop = self.run_fast if fast else self.run_traced
-        if not loop(limit):
+        if limit is None:
+            self.run_to_halt(loop)
+        elif not loop(limit):
             return False
         self.print_debug(f"====================== KILL at {self.cells[REG_PC]:04x}")
         return True
+
+    def run_to_halt(self, loop):
+        """`loop` in chunks until KIL. Going on to the next chunk is no new start: no refetch, no context."""
+        earlier = 0
+        try:
+            while not loop(UNLIMITED_CHUNK):
+                earlier += self.executed
+        finally:
+            self.executed += earlier
 
     def run_fast(self, limit):
         """The handlers straight from the active table: no trace and no step method."""
@@ -1841,6 +1853,9 @@ class Bc8183:
         while not self.kill and not self.env:
             self.run_next_opcode()
 
+
+# The steps an unlimited run asks of a loop at a time: `range` and the step count stay in machine integers.
+UNLIMITED_CHUNK = sys.maxsize
 
 # `run_slice` runs the fast loop only when `run_next_opcode` is still this one.
 ORIGINAL_STEP = Bc8183.run_next_opcode

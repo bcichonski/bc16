@@ -19,6 +19,41 @@ def run_tool(*args):
 
 
 class DigestTests(unittest.TestCase):
+    def test_build_check_uses_selected_harness_rom_even_with_old_rom_present(self):
+        with tempfile.TemporaryDirectory() as root:
+            src = Path(root) / 'src'
+            rom = src / 'bc81asmc/bcOS/bcos_v42_5_7.b81'
+            rom.parent.mkdir(parents=True)
+            rom.with_name('bcos_v41_0_0.b81').touch()
+            (src / 'tests').mkdir()
+            (src / 'tests/e2e_harness.py').write_text(f'ROM = {str(rom)!r}\n')
+            for disc in ('os.bdd', 'utils.bdd', 'bcc.bdd', 'work.bdd'):
+                (src / disc).touch()
+            self.assertEqual([str(rom.relative_to(src))], digest.missing_session_files(src))
+            rom.touch()
+            self.assertEqual([], digest.missing_session_files(src))
+
+    def test_unbuilt_tree_warns_only_for_implicit_sessions(self):
+        with tempfile.TemporaryDirectory() as root:
+            src = Path(root) / 'src'
+            (src / 'bc64').mkdir(parents=True)
+            (src / 'bc64/bc8183_cpu.py').touch()
+            (src / 'bc818x_isa.py').touch()
+            (src / 'tests').mkdir()
+            rom = src / 'bc81asmc/bcOS/bcos_v99_0_0.b81'
+            (src / 'tests/e2e_harness.py').write_text(f'ROM = {str(rom)!r}\n')
+            args = ('--root', root, '--programs', '0')
+            result = run_tool(*args)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual('', result.stdout)
+            self.assertIn('Skipping sessions', result.stderr)
+            for name in (rom.name, 'os.bdd', 'utils.bdd', 'bcc.bdd', 'work.bdd'):
+                self.assertIn(name, result.stderr)
+            quiet = run_tool(*args, '--no-sessions')
+            self.assertEqual(0, quiet.returncode, quiet.stderr)
+            self.assertEqual('', quiet.stderr)
+            self.assertEqual('', quiet.stdout)
+
     def test_seed_repeats_in_order_and_replays_one_line(self):
         args = ('--seed', '734', '--no-sessions', '--programs', '150')
         first = run_tool(*args)

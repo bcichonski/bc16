@@ -12,6 +12,7 @@ from unittest import mock
 import bc818x_isa as isa
 from bc64 import bc64_env
 from bc64 import bc64_machine
+from bc64 import bc8183_cpu
 from bc64.bc64_web import NeedInput
 from bc64.bc8183_cpu import Bc8183
 
@@ -253,6 +254,59 @@ class SliceTests(LoopTestCase):
                     run(computer, size)
                 self.assertTrue(computer.cpu.kill)
                 self.assertEqual((di(computer), ci(computer)), (0, 1))
+
+
+class UnlimitedRunTests(LoopTestCase):
+    """An unlimited run asks its loop for one chunk after another until the KIL."""
+
+    def chunked(self, size):
+        return mock.patch.object(bc8183_cpu, 'UNLIMITED_CHUNK', size)
+
+    def messages(self, computer):
+        """Records every trace message, also those a run without a trace drops."""
+        return mock.patch.object(computer.cpu, 'print_debug', wraps=computer.cpu.print_debug)
+
+    def test_the_fast_loop_goes_on_to_the_kil(self):
+        whole = make_machine(PROGRAM)
+        run(whole)
+        for size in (1, 3, PROGRAM_STEPS - 1, PROGRAM_STEPS):
+            for start in (run, lambda c: c.cpu.run()):
+                with self.subTest(size=size):
+                    computer = make_machine(PROGRAM)
+                    with self.chunked(size), self.only_fast(), self.messages(computer) as written:
+                        start(computer)
+                    self.assertEqual(state(computer), state(whole))
+                    self.assertEqual(computer.cpu.executed, PROGRAM_STEPS)
+                    lines = [call.args[0] for call in written.call_args_list]
+                    self.assertEqual(sum(line.startswith('PC: ') for line in lines), 1)
+                    self.assertEqual(sum('KILL at' in line for line in lines), 1)
+
+    def test_the_stepping_loop_goes_on_to_the_kil_with_the_same_trace(self):
+        whole = make_machine(PROGRAM, True)
+        whole_trace = collect_trace(whole)
+        run(whole)
+        for size in (1, 3, PROGRAM_STEPS - 1, PROGRAM_STEPS):
+            with self.subTest(size=size):
+                computer = make_machine(PROGRAM, True)
+                trace = collect_trace(computer)
+                with self.chunked(size), self.only_stepping():
+                    self.assertEqual(run(computer), (True, '', ''))
+                self.assertEqual(state(computer), state(whole))
+                self.assertEqual(computer.cpu.executed, PROGRAM_STEPS)
+                self.assertEqual(trace, whole_trace)
+                # One start context and one per instruction.
+                self.assertEqual(sum(line.startswith('PC: ') for line in trace), PROGRAM_STEPS + 1)
+                self.assertEqual(sum('KILL at' in line for line in trace), 1)
+
+    def test_a_store_onto_the_next_instruction_at_a_chunk_boundary_runs_the_old_byte(self):
+        for debug in (False, True):
+            with self.subTest(debug=debug):
+                computer = make_machine(STORE_ONTO_NEXT, debug)
+                collect_trace(computer)
+                with self.chunked(STEPS_TO_STORE):
+                    run(computer)
+                self.assertTrue(computer.cpu.kill)
+                self.assertEqual((computer.cpu.di.get(), computer.cpu.ci.get()), (1, NEXT_AT))
 
 
 class EndingTests(LoopTestCase):
