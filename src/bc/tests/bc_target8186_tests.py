@@ -1,11 +1,7 @@
-"""Host `bc` targets the bc8186 (#301 T3): the bc8186 template set of the shipped build.
+"""The host API, CLI and IR expander emit bc8186 code.
 
-`bc.py` (flat and `--obj`) and `bc_ir.expand` emit bc8186 code: a variable access with |offset| <= 127 is one short
-frame instruction (`#[xsxi±0xHH]`, E3), from 128 it keeps the bc8183 long runtime form (M5, D-2); `ENTER`/`LEAVE`
-keep the one template (the runtime's head moves set `xsxi`, D-3); the object entry stub and the flat main entry set
-`xsxi` (E6) and push nothing; no `#link rt8186`; there is no `--cpu`. The recorded IR does not depend on the CPU, and
-the Python API keeps the bc8183 reference set as its default (D-6). Linked and flat programs run on an in-process
-bc8186 CPU (no ROM, no bdos). Nothing is printed.
+Check frame instructions through ±127, long runtime calls beyond that range, constant stores
+and stack head initialization. Run linked and flat programs on a bc8186 without ROM or bdos.
 """
 import contextlib
 import io
@@ -17,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import bc
 import bc_ir
@@ -31,9 +28,6 @@ ASM_DIR = os.path.join(SRC, 'bc81asmc')
 ASMC = os.path.join(ASM_DIR, 'bc81asmc.py')
 BLINK = os.path.join(SRC, 'blink.py')
 RUNTIME = os.path.join(SRC, 'bc', 'runtime.basm')
-BC8183 = bc_ir.CPU_BC8183
-BC8186 = bc_ir.CPU_BC8186
-
 MEMSIZE = 0x10000
 CODE = 0x6000
 DRIVER_AT = 0x0100
@@ -88,13 +82,13 @@ word main()
 PROGRAM_RESULT = 57 + 31 + 207
 
 
-def quiet_compile(source, cpu, obj=True, defaultdir='.'):
-    '''(.basm text, Context) of an in-process compile for `cpu` (object mode by default).'''
+def quiet_compile(source, obj=True, defaultdir='.'):
+    '''(.basm text, Context) of an in-process compile (object mode by default).'''
     saved = (bc.codeSegment, bc.heapSegment, bc.codeLimit, list(bc.linkNames))
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             text = bc.preprocess(source, False, defaultdir, obj=obj)
-            output = bc.compile(program.parse(text), False, obj=obj, cpu=cpu)
+            output = bc.compile(program.parse(text), False, obj=obj)
     finally:
         bc.codeSegment, bc.heapSegment, bc.codeLimit, bc.linkNames[:] = saved
     return output, bc.lastContext
@@ -124,7 +118,7 @@ def referenced(text):
 
 class TemplateTests(unittest.TestCase):
     def render(self, name, *payload):
-        return code_lines(bc_ir.render(name, payload, cpu=BC8186))
+        return code_lines(bc_ir.render(name, payload))
 
     def long_form(self, routine, offset):
         return ['mov ds, 0x{0:02x}'.format(abs(offset) >> 8), 'mov di, 0x{0:02x}'.format(abs(offset) & 0xff),
@@ -139,21 +133,18 @@ class TemplateTests(unittest.TestCase):
                 self.assertEqual(self.render('STVW', offset), ['mov {0}, csci'.format(operand)])
                 self.assertEqual(self.render('STVB', offset), ['mov {0}, ci'.format(operand)])
 
-    def test_offsets_from_128_keep_the_bc8183_long_runtime_form(self):
+    def test_offsets_from_128_use_the_long_runtime_form(self):
         for offset in (128, -128, 0x140, -0x140):
             for name, routine in (('LDVW', 'stackvarget16'), ('LDVB', 'stackvarget8'),
                                   ('STVW', 'stackvarset16'), ('STVB', 'stackvarset8')):
                 with self.subTest(offset=offset, op=name):
                     self.assertEqual(self.render(name, offset), self.long_form(routine, offset))
-                    self.assertEqual(bc_ir.render(name, (offset,), cpu=BC8186), bc_ir.render(name, (offset,)))
 
-    def test_the_long_form_starts_at_127_on_the_bc8183_and_128_on_the_bc8186(self):
-        self.assertFalse(bc_ir.is_long_offset(127, BC8186))
-        self.assertFalse(bc_ir.is_long_offset(-127, BC8186))
-        self.assertTrue(bc_ir.is_long_offset(128, BC8186))
-        self.assertTrue(bc_ir.is_long_offset(-128, BC8186))
-        self.assertFalse(bc_ir.is_long_offset(126, BC8183))
-        self.assertTrue(bc_ir.is_long_offset(127, BC8183))
+    def test_the_long_form_starts_at_magnitude_128(self):
+        self.assertFalse(bc_ir.is_long_offset(127))
+        self.assertFalse(bc_ir.is_long_offset(-127))
+        self.assertTrue(bc_ir.is_long_offset(128))
+        self.assertTrue(bc_ir.is_long_offset(-128))
 
     def test_a_short_frame_operand_beyond_127_is_an_error(self):
         for offset in (128, -128):
@@ -163,34 +154,29 @@ class TemplateTests(unittest.TestCase):
     def test_no_variable_access_calls_the_runtime_for_short_offsets(self):
         for offset in range(-127, 128):
             for name in ('LDVW', 'LDVB', 'STVW', 'STVB'):
-                self.assertNotIn('cal ', bc_ir.render(name, (offset,), cpu=BC8186))
+                self.assertNotIn('cal ', bc_ir.render(name, (offset,)))
 
     def test_enter_and_leave_keep_the_one_template(self):
-        for n in (0, 6, bc_ir.SHORT_MOVE_LIMIT - 1, bc_ir.SHORT_MOVE_LIMIT, 0x8c):
-            for name in ('ENTER', 'LEAVE'):
-                with self.subTest(n=n, op=name):
-                    self.assertEqual(bc_ir.render(name, (n,), cpu=BC8186), bc_ir.render(name, (n,)))
         self.assertEqual(self.render('ENTER', 6), ['mov a, 0x06', 'cal :stackheadrll8'])
-
-    def test_every_other_op_keeps_its_bc8183_template(self):
-        samples = {'u16': 0x1234, 's16': -3, 'u8': 1, 'name': 'x', 'sym': 0, 'label': 0, 'str': b'ab',
-                   'items': ((0, 1),)}
-        self.assertEqual(set(bc_ir.BC8186_TEMPLATES), {'LDVB', 'LDVW', 'STVB', 'STVW'})
-        for name, op in bc_ir.OPS.items():
-            if name in bc_ir.BC8186_TEMPLATES:
-                continue
-            payload = tuple(samples[kind] for kind in op.payload)
+        self.assertEqual(self.render('LEAVE', 6), ['mov a, 0x86', 'cal :stackheadrll8'])
+        for name, short, sign in (('ENTER', '0x7e', 'xor a'), ('LEAVE', '0xfe', 'mov a, 0x01')):
             with self.subTest(op=name):
-                self.assertEqual(bc_ir.render(name, payload, 'R', cpu=BC8186), bc_ir.render(name, payload, 'R'))
+                self.assertEqual(self.render(name, 0), [])
+                self.assertEqual(self.render(name, 126), ['mov a, ' + short, 'cal :stackheadrll8'])
+                for n in (127, 0x8c):
+                    self.assertEqual(self.render(name, n), [
+                        'psh cs', 'psh ci', 'mov cs, 0x00', 'mov ci, 0x{0:02x}'.format(n), sign,
+                        'cal :stackheadroll', 'pop ci', 'pop cs'])
 
-    def test_the_api_default_is_the_bc8183_reference_set(self):
-        self.assertEqual(bc_ir.render('LDVW', (-2,)), bc_ir.render('LDVW', (-2,), cpu=BC8183))
-        self.assertNotIn('xsxi', bc_ir.render('LDVW', (-2,)))
-        self.assertEqual(bc_ir.TARGET_CPU, BC8186)
-
-    def test_an_unknown_cpu_is_an_error(self):
-        with self.assertRaises(ValueError):
-            bc_ir.render('RET', cpu='bc9999')
+    def test_the_api_defaults_to_the_bc8186(self):
+        self.assertEqual(bc_ir.TARGET_CPU, 'bc8186')
+        self.assertFalse(bc_ir.is_long_offset(-127))
+        self.assertTrue(bc_ir.is_long_offset(-128))
+        self.assertEqual(code_lines(bc_ir.render('LDVW', (-2,))), ['mov csci, #[xsxi-0x02]'])
+        context = bc.Context(CODE, 0xf000, False)
+        context.op('LDVW', -2)
+        self.assertEqual(code_lines(context.basm), ['mov csci, #[xsxi-0x02]'])
+        self.assertIn('mov xsxi, csci', code_lines(bc.object_entry_text('F_main')))
 
 
 CONSTANT_PROGRAM = """#code 0x6000
@@ -210,7 +196,7 @@ word main()
 
 class ConstantStoreTests(unittest.TestCase):
     def assert_templates(self, ops, expected):
-        context = bc.Context(cpu=BC8186)
+        context = bc.Context()
         for name, payload in ops:
             context.op(name, *payload, ref='__irL0' if name == 'LABEL' else None)
         self.assertEqual(context.ir_loose, ops)
@@ -240,7 +226,7 @@ class ConstantStoreTests(unittest.TestCase):
                                       ['mov cs, 0x00', 'mov ci, 0x01'] + lines + ['mov #[xsxi-0x02], csci'])
 
     def test_comments_survive_fusion_but_host_assembly_prevents_it(self):
-        context = bc.Context(cpu=BC8186)
+        context = bc.Context()
         context.op('LDC', 1)
         context.emit('\n; comment')
         context.op('STVW', 0)
@@ -251,30 +237,24 @@ class ConstantStoreTests(unittest.TestCase):
         self.assertEqual(code_lines(context.basm), [
             'mov #[xsxi+0x00], 0x0001', 'mov cs, 0x00', 'mov ci, 0x02', 'not csci', 'mov #[xsxi+0x01], csci'])
 
-    def test_assignments_variadic_count_and_arguments_keep_the_reference_ir(self):
-        text, context = quiet_compile(CONSTANT_PROGRAM, BC8186)
-        old, reference = quiet_compile(CONSTANT_PROGRAM, BC8183)
-        self.assertEqual(bc_ir.encode_context(context), bc_ir.encode_context(reference))
+    def test_assignments_variadic_count_and_arguments_keep_both_ops_in_the_ir(self):
+        text, context = quiet_compile(CONSTANT_PROGRAM)
+        ops = next(f['ops'] for f in context.ir_functions if f['name'] == 'main')
+        call = ops.index(('CALL', ('v',)))
+        self.assertEqual(ops[call-10:call], [
+            ('LDC', (0x1234,)), ('STVW', (-2,)), ('LDC', (0xabcd,)), ('STVB', (-3,)),
+            ('LDC', (2,)), ('STVW', (0,)), ('LDC', (7,)), ('STVW', (2,)), ('LDC', (0x1234,)), ('STVW', (4,))])
         lines = section(text, 'F_main')
         call = lines.index('cal :F_v')
         self.assertEqual(lines[call-5:call], [
             'mov #[xsxi-0x02], 0x1234', 'mov #[xsxi-0x03], 0xcd',
             'mov #[xsxi+0x00], 0x0002', 'mov #[xsxi+0x02], 0x0007', 'mov #[xsxi+0x04], 0x1234'])
-        lines = section(old, 'F_main')
-        call = lines.index('cal :F_v')
-        self.assertEqual(lines[call-18:call], [
-            'mov cs, 0x12', 'mov ci, 0x34', 'mov a, 0x82', 'cal :stackvar8st16',
-            'mov cs, 0xab', 'mov ci, 0xcd', 'mov a, 0x83', 'cal :stackvar8st8',
-            'mov cs, 0x00', 'mov ci, 0x02', 'cal :vs16_0',
-            'mov cs, 0x00', 'mov ci, 0x07', 'cal :vs16_2',
-            'mov cs, 0x12', 'mov ci, 0x34', 'mov a, 0x04', 'cal :stackvar8st16'])
 
 
 class ProgramTextTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.text, cls.context = quiet_compile(PROGRAM, BC8186)
-        cls.old_text, cls.old_context = quiet_compile(PROGRAM, BC8183)
+        cls.text, _ = quiet_compile(PROGRAM)
 
     def test_short_accesses_are_frame_instructions_and_far_ones_the_long_form(self):
         refs = referenced(self.text)
@@ -309,44 +289,29 @@ class ProgramTextTests(unittest.TestCase):
     def test_the_object_entry_sets_xsxi_and_pushes_nothing(self):
         main = section(self.text, 'F_main')
         entry = main[:main.index('F_main:')]
-        start = entry.index('mov csci, :__end')
-        self.assertEqual(entry[start + 1], 'mov xsxi, csci')
-        self.assertFalse([line for line in entry if line.startswith(('psh', 'pop'))])
-        old_main = section(self.old_text, 'F_main')
-        old_entry = old_main[:old_main.index('F_main:')]
-        self.assertEqual([line for line in entry if line != 'mov xsxi, csci'], old_entry)
+        self.assertEqual(entry, [
+            'mov csci, :__end', 'mov xsxi, csci', 'mov dsdi, :sys_stackhead', 'cal :poke16',
+            'mov csci, :__heap', 'mov dsdi, :sys_heaphead', 'cal :poke16', 'cal :F_main', 'ret',
+            'sys_stackhead: .db 0x00, 0x00', 'sys_heaphead: .db 0x00, 0x00'])
 
     def test_the_flat_main_entry_sets_xsxi_after_the_head_is_computed(self):
-        flat, _ = quiet_compile(PROGRAM, BC8186, obj=False)
-        old_flat, _ = quiet_compile(PROGRAM, BC8183, obj=False)
+        flat, _ = quiet_compile(PROGRAM, obj=False)
         lines = code_lines(flat)
-        at = lines.index('add csci, dsdi')
-        self.assertEqual(lines[at + 1], 'mov xsxi, csci')
-        self.assertEqual(lines[at + 2:at + 4], ['mov dsdi, :sys_stackhead', 'cal :poke16'])
-        # the rest of the entry is the bc8183 one: only the xsxi line is added, and nothing is pushed
-        entry = lines[:lines.index('ret')]
-        old_lines = code_lines(old_flat)
-        self.assertEqual([line for line in entry if line != 'mov xsxi, csci'],
-                         old_lines[:old_lines.index('ret')])
-        self.assertFalse([line for line in entry if line.startswith(('psh', 'pop'))])
-
-    def test_the_recorded_ops_do_not_depend_on_the_cpu(self):
-        self.assertEqual(self.context.ir_functions, self.old_context.ir_functions)
-        self.assertEqual(bc_ir.encode_context(self.context), bc_ir.encode_context(self.old_context))
+        self.assertEqual(lines[:lines.index('ret') + 1], [
+            '.org 0x6000', 'mov dsdi, :sys_stackhead', 'mov cs, 0x00', 'mov ci, 0x02', 'add csci, dsdi',
+            'mov xsxi, csci', 'mov dsdi, :sys_stackhead', 'cal :poke16', 'mov dsdi, :sys_heaphead',
+            'mov cs, 0xf0', 'mov ci, 0x00', 'cal :poke16', 'cal :FMAIN0005', 'ret'])
 
 
 class CorpusIrTests(unittest.TestCase):
-    '''The bdos programs and libraries: the bc8186 compile records the IR of the bc8183 reference set.'''
-
-    def test_the_ir_of_every_corpus_source_is_the_reference_ir(self):
+    def test_corpus_sources_use_no_short_variable_routines_or_entries(self):
         for name in PROGRAMS + LIBRARIES:
             with open(os.path.join(BDOS, name + '.b'), encoding='utf8') as handle:
                 source = handle.read()
             with self.subTest(source=name):
-                new_text, new = quiet_compile(source, BC8186, defaultdir=BDOS)
-                _, old = quiet_compile(source, BC8183, defaultdir=BDOS)
-                self.assertEqual(bc_ir.encode_context(new), bc_ir.encode_context(old))
-                self.assertNotIn('stackvar8', new_text)
+                text, _ = quiet_compile(source, defaultdir=BDOS)
+                self.assertNotIn('stackvar8', text)
+                self.assertNotRegex(text, r'\bv[gs](?:8|16)_m?\d+\b')
 
 
 class CliTests(unittest.TestCase):
@@ -371,8 +336,26 @@ class CliTests(unittest.TestCase):
         with open(os.path.join(self.tmp, name), mode) as handle:
             return handle.read()
 
+    def test_default_compile_matches_cli_in_flat_and_object_mode(self):
+        with mock.patch.multiple(bc, codeSegment=bc.codeSegment, heapSegment=bc.heapSegment, codeLimit=None,
+                                 linkNames=[], linkDir=self.tmp, mainFunctions=set(), addrDirectives=[],
+                                 irDirectives=[], lastContext=None):
+            for name in ('prog', 'helloworld'):
+                source = self.read(name + '.b', 'r')
+                for obj in (False, True):
+                    with self.subTest(program=name, obj=obj):
+                        args = ['--obj'] if obj else []
+                        res = self.bc(*args, name + '.b')
+                        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                        output = self.read(name + ('.obj.basm' if obj else '.basm'), 'r')
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            text = bc.preprocess(source, False, self.tmp, obj=obj)
+                            compiled = bc.compile(program.parse(text), False, obj=obj)
+                        self.assertEqual(output.split('\n', 1)[1], compiled)
+
     def test_cpu_is_a_usage_error(self):
-        for cpu in (BC8183, BC8186):
+        # The compiler rejects --cpu even when asked for the former bc8183 target.
+        for cpu in ('bc8183', bc_ir.TARGET_CPU):
             with self.subTest(cpu=cpu):
                 res = self.bc('--cpu', cpu, '--obj', 'cat.b')
                 self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
@@ -385,7 +368,7 @@ class CliTests(unittest.TestCase):
         res = self.bc('--obj', 'prog.b')
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         text = self.read('prog.obj.basm', 'r')
-        self.assertEqual(text.split('\n', 1)[1], quiet_compile(PROGRAM, BC8186)[0])
+        self.assertEqual(text.split('\n', 1)[1], quiet_compile(PROGRAM)[0])
         self.assertIn('mov xsxi, csci', text)
         dump = run_py(self.tmp, ASMC, '--dump', 'prog.o')
         self.assertEqual(dump.returncode, 0, dump.stdout + dump.stderr)
@@ -398,16 +381,17 @@ class CliTests(unittest.TestCase):
         text = self.read('prog.basm', 'r')
         self.assertIn('#[xsxi', text)
         self.assertIn('mov xsxi, csci', text)
-        for cpu, code in ((BC8186, 0), (BC8183, 1)):
+        # The bc8183 assembler must reject the frame instructions in flat output.
+        for cpu, code in ((bc_ir.TARGET_CPU, 0), ('bc8183', 1)):
             with self.subTest(cpu=cpu), tempfile.TemporaryDirectory() as tmp:
                 shutil.copy(os.path.join(self.tmp, 'prog.basm'), tmp)
                 res = run_py(tmp, ASMC, '--cpu', cpu, 'prog.basm')
                 self.assertEqual(res.returncode, code, res.stdout + res.stderr)
 
-    def test_the_ir_is_the_reference_ir(self):
+    def test_the_cli_ir_matches_the_api(self):
         res = self.bc('--ir', 'prog.b')
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        _, context = quiet_compile(PROGRAM, BC8183)
+        _, context = quiet_compile(PROGRAM)
         self.assertEqual(self.read('prog.ir'), bc_ir.encode_context(context))
 
     def test_expanded_constant_stores_assemble_to_the_bytes_of_bc_obj(self):
@@ -477,7 +461,7 @@ class RunTests(unittest.TestCase):
 
     @staticmethod
     def assemble(path):
-        res = subprocess.run([sys.executable, '-c', ASSEMBLE, path, BC8186], cwd=ASM_DIR,
+        res = subprocess.run([sys.executable, '-c', ASSEMBLE, path, bc_ir.TARGET_CPU], cwd=ASM_DIR,
                              stdin=subprocess.DEVNULL, capture_output=True, text=True)
         assert res.returncode == 0, res.stdout + res.stderr
         start, data, labels = json.loads(res.stdout)
@@ -496,7 +480,7 @@ class RunTests(unittest.TestCase):
         for base, chunk in ((start, image), (driver_start, driver)):
             for i, value in enumerate(chunk):
                 mem.write_byte(base + i, value)
-        machine = bc818x_cpu.Bc818x(mem, None, False, cpu=BC8186)
+        machine = bc818x_cpu.Bc818x(mem, None, False, cpu=bc_ir.TARGET_CPU)
         machine.pc.set(driver_labels['run_prog'])
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
             machine.run()

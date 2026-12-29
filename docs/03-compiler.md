@@ -503,8 +503,8 @@ B has no address operator `&x`. The `&` operator is binary bitwise AND. The fram
 `E4` is assembly only ([#341](https://github.com/bcichonski/bc16/issues/341)).
 
 The Python API (`bc.compile`, `Context`, `bc_ir.render` and
-`object_entry_text`) retains the default `cpu='bc8183'` for tests of the frozen reference templates,
-including C21 short entries. No build uses that default.
+`object_entry_text`) has no `cpu` parameter (#327, G23). It gives the same bc8186 code as the `bc.py` CLI
+for the same source. The bc8183 template set and the C21 short entries were removed from the host; no build uses them.
 
 **Keeping the frame pointer current (ABI v2, G16).** Each program owns a `sys_stackhead` cell.
 It is authoritative. The callee restores its mirror `xsxi` before returning to B.

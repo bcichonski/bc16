@@ -51,10 +51,11 @@ class RuntimeFragmentTests(unittest.TestCase):
         self.assertNotIn('stackoffsclc8:', basm)
 
     def test_dependency_closure_is_emitted(self):
-        # a local variable is read/written through the stackvar* routines
-        basm = compile_source('byte main() { byte x; x = 1; return x; }')
+        # Place x beyond the short frame range so its read needs a runtime routine.
+        padding = ''.join('word v{0}; '.format(i) for i in range(64))
+        basm = compile_source('byte main() { byte x; ' + padding + 'x = 1; return x; }')
         present = fragment_names(basm)
-        self.assertTrue(any(n.startswith(('stackvar', 'vg', 'vs')) for n in present))
+        self.assertIn('stackvarget8', present)
         for fragment in runtime_fragments:
             if fragment.name in present:
                 for dep in fragment.deps:

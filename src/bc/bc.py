@@ -37,10 +37,10 @@ def read_input_file(fname):
     with open(fname, 'r', encoding='utf8') as file_handle:
         return file_handle.read()
 
-def compile(ast, verbose, obj=False, asm_extensions=False, *, cpu=bc_ir.CPU_BC8183, source_map=None, source_comments=False):
+def compile(ast, verbose, obj=False, asm_extensions=False, *, source_map=None, source_comments=False):
     """The .basm text of the AST. With the SourceMap of its preprocessed text, errors and warnings are located."""
     bc_log.set_verbose(verbose)
-    context = Context(codeSegment, heapSegment, False, codeLimit, obj, asm_extensions, cpu=cpu,
+    context = Context(codeSegment, heapSegment, False, codeLimit, obj, asm_extensions,
                       source_map=source_map, source_comments=source_comments)
     if not obj:
         context.module_labels, context.module_fragments = load_modules(linkNames)
@@ -583,7 +583,7 @@ def main():
 
     bc_log.trace('Generating code')
     # every build is bc8186 code (#301): flat and object mode; the .IR does not depend on the CPU
-    output = compile(ast, verbose, args.obj or args.ir, args.asm_extensions, cpu=bc_ir.TARGET_CPU,
+    output = compile(ast, verbose, args.obj or args.ir, args.asm_extensions,
                      source_map=source_map, source_comments=args.source_comments)
     source = Path(infile)
     if args.ir:
@@ -608,7 +608,7 @@ def main():
     if not verbose:
         bc_log.info('bc: {0} -> {1}'.format(infile, outfile))
 
-def assemble_object(basm, objfile, cpu=bc_ir.TARGET_CPU):
+def assemble_object(basm, objfile):
     """Runs `bc81asmc --obj` on the object-mode `.basm` and writes `objfile`. The assembler names the
     module after the file stem, so it assembles a copy named `STEM.basm` in a temp folder: the module is
     the source stem (blink finds `NAME.o` by `#link NAME`), not `STEM.OBJ`. Exits 1 on an assembler error.
@@ -617,7 +617,7 @@ def assemble_object(basm, objfile, cpu=bc_ir.TARGET_CPU):
         copy = os.path.join(tmp, objfile.stem + '.basm')
         shutil.copyfile(basm, copy)
         bc_log.trace('Assembling {0} -> {1}'.format(basm, objfile))
-        result = subprocess.run([sys.executable, ASMC, '--obj', '--cpu', cpu, copy], stdin=subprocess.DEVNULL,
+        result = subprocess.run([sys.executable, ASMC, '--obj', '--cpu', bc_ir.TARGET_CPU, copy], stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True)
         if result.returncode != 0:
             message = (result.stderr or result.stdout).replace(copy, str(basm)).strip()
