@@ -73,8 +73,11 @@ call numbers as dispatched by bdio_call (see bdioh.b and bdosh.b wrappers)
 ### random numbers (opt-in, bdos 1.1)
 0x1a: BDIO_RANDOM, wrapper random(max) in random.b (include after bdosh.b) - random word from port 0x05; max=0 returns the whole word, else word % max
 buffered I/O contract (return values, EOF, flush, buffer counter): see docs/05-bdos.md, section "Buffered I/O"
+### next shell command (#132, D23)
+0x1b: bdio_chain(Pcmdline) - copies one line for the next prompt. Returns 1..44 characters kept.
+An empty or longer line cancels the previous request and returns 0. Start-up and runtime fatal clear it.
 ### argument library (opt-in, utilities, #43)
-bdosargs.b: getdriveletter, getdrive, changeDriveIfNeeded, getswitch, argfile, printusage; include after bdostls.b. See docs/05-bdos.md, "Argument library".
+bdosargs.b: getdriveletter, getdrive, changeDriveIfNeeded, getswitch, getexactswitch, argfile, argcopy, argchain, printusage; include after bdostls.b. See docs/05-bdos.md, "Argument library".
 ### internal, used by the shell only (not available via bdio_call)
 bdio_ffindfile(Pfnameext) - find a sector in which catalog entry for given name and extension is located
 bdio_getfreesect() - returns next free sector to allocate
@@ -92,11 +95,12 @@ bcos 0x37 (os_metatab entry at 0x007a): bdio_call() - allows to call every bdio 
 0x0dd2..0x0dfe - shell command prompt buffer (programs read their arguments from here)
 0x0e00..0x0e7f - bdos boot sector at boot, later temporary sector buffer
 0x0e80..0x0eff - catalog scan sector buffer
-0x0f00..0x424f - [bdos 1.1](../../docs/01-emulator.md#bdos-size-and-stack-depths) shell + bdio + libraries (13,136 bytes, end 0x4250 in bdos.map)
-0x4250..0x5bff - 6,576 bytes available for the bdos variable stack
+0x0f00..0x432e - [bdos 1.1](../../docs/01-emulator.md#bdos-size-and-stack-depths) shell + bdio + libraries (13,359 bytes, end 0x432f in bdos.map)
+0x432f..0x5bff - 6,353 bytes available for the bdos variable stack
 0x5c00..0x5dff - buffers for buffered file io (128 bytes per handle)
 0x5e00..0x5eff - used-sector map built by fcreate (256 bytes, one bit per sector)
-0x5f00..0x5fcf - unused
+0x5f00..0x5f2c - pending shell command (BDIO_CHAINADDR, 45 bytes including NUL)
+0x5f2d..0x5fcf - unused
 0x5fd0..0x5fff - bdos heap and temporary file name buffer
 0x6000..[ST]   - user mem (programs are loaded and called here)
 [ST]..0xfffe   - cpu stack

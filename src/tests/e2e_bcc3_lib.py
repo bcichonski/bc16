@@ -57,7 +57,7 @@ def object_diff(expected, actual):
 
 def run_bcc3(scenario, name, ir, expected_sources=None, main=None, old_o=None, command=None,
              max_instructions=lib.SESSION_MAX_INSTRUCTIONS, timeout=600, launcher=None, extra_env=None):
-    """Put ir on B as NAME.IR (when not None) and run `bcc3 b:name` (or command).
+    """Put ir on B as NAME.IR (when not None) and run `bcc3 b:name -s` (no link; or command).
 
     expected_sources/main: when given, the text for the host oracle (bc --ir and bc --obj; ir None then takes the
     host's .ir). Returns (expected, o, names, out, seconds): the host .o bytes (None without a host source), the
@@ -86,7 +86,7 @@ def run_bcc3(scenario, name, ir, expected_sources=None, main=None, old_o=None, c
             h.disc_put(disk_b, upper + ".O", old_o, attributes=lib.ATTR_RW)
         session = os.path.join(tmp, "session.txt")
         with open(session, "wb") as handle:
-            handle.write((command or ("bcc3 b:%s" % name)).encode("ascii") + b"\nexit\n")
+            handle.write((command or ("bcc3 b:%s -s" % name)).encode("ascii") + b"\nexit\n")
         start = time.time()
         out = h.run_session(scenario, session, disks={"a": lib.BCC_DISK, "b": disk_b},
                             max_instructions=max_instructions, inspect=inspect, timeout=timeout,

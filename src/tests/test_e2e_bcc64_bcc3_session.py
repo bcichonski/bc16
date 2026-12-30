@@ -1,9 +1,9 @@
 """E2E: the full machine session (#108 T4, AC 3 and AC 6, D7, area bcc64).
 
 TextEd types the helloworld source on B (saved as HELLO.B, blank lines left out because an empty line ends the insert),
-then `bcc b:hello`, `bcc2 b:hello`, `bcc3 b:hello`, `blink b:hello`, `hello`. HELLO.O must equal the host `.o` of the same text.
-Budgets by counted sessions (#107 D6 method): compile share (session up to bcc3 minus the TextEd-only session) <= 30 M,
-link share (session with blink and hello minus the session up to bcc3) <= 15 M.
+then `bcc hello` alone runs bcc, bcc2, bcc3 and blink (#132), and `hello` runs. HELLO.O must equal the host `.o` of the same text.
+Budgets by counted sessions (#107 D6 method): compile share (session with `bcc hello -c` minus the TextEd-only one) <= 30 M,
+link share (session with the full chain and hello minus the `-c` session) <= 15 M.
 """
 import os
 import re
@@ -20,8 +20,8 @@ COMPILE_BUDGET = 30000000
 LINK_BUDGET = 15000000
 SOURCE_LINES = [line for line in lib.read_source("helloworld.b").decode("ascii").splitlines() if line.strip()]
 TEXTED = "b:\ntexted\ni 10 10\n" + "\n".join(SOURCE_LINES) + "\n\ns hello.b\nq\n"
-COMPILE = "bcc b:hello\nbcc2 b:hello\nbcc3 b:hello\n"
-LINK = "blink b:hello\nhello\n"
+COMPILE = "bcc hello -c\n"
+BUILD_AND_RUN = "bcc hello\nhello\n"
 REPORT = re.compile(rb"blink: HELLO -> HELLO\.PRG, (\d+) bytes, (\d+) sections kept, (\d+) dropped")
 
 
@@ -55,7 +55,7 @@ class Bcc3SessionTests(unittest.TestCase):
             _, expected = lib3.host_outputs(tmp, sources, "hello.b")
         _, texted_only = counted("bcc3_session_texted", TEXTED)
         _, to_bcc3 = counted("bcc3_session_bcc3", TEXTED + COMPILE)
-        out, full = counted("bcc3_session_full", TEXTED + COMPILE + LINK, inspect=keep)
+        out, full = counted("bcc3_session_full", TEXTED + BUILD_AND_RUN, inspect=keep)
         self.assertNotIn(b"error", out)
         self.assertEqual(3, out.count(b"ok"), h._tail(out))
         self.assertIsNotNone(kept["o"], "HELLO.O missing")

@@ -8,6 +8,7 @@ and headers from work.bdd. BASM reads the raw .BAS from utils.bdd and includes
 the header from basm.bdd on A. Net guest instructions and native seconds are the
 plain command session minus boot-and-exit on the same discs.
 Load is the one-minute host load average at the start of the command.
+The BCC sessions type `-s` (this pass only, no chain to the next pass); the BASM sessions type no switch.
 
 A separate stepped run counts F_pre_lookup from entry through return, including
 callees: the table walk and name comparisons on master, hashing, chain traversal
@@ -86,6 +87,13 @@ def discs(m, name):
     return os.path.join(m.h.SRC, 'basm.bdd'), disk, name, name.upper() + '.BAI'
 
 
+def typed_keys(name, stem):
+    """The keys of one measured session: the tool, the source name and `-s` for the BCC workloads, then exit."""
+    tool = WORKLOADS[name]
+    switch = ' -s' if tool == 'bcc' else ''
+    return ('%s b:%s%s\nexit\n' % (tool, stem, switch)).encode('ascii')
+
+
 def load_average():
     try:
         return '%.2f' % os.getloadavg()[0]
@@ -100,7 +108,7 @@ def measure(m, name, counter):
     a, b, stem, output = discs(m, name)
     boot = m.run(a, b, b'exit\n', baseline.BOOT_LIMIT)
     check_session(name + ' boot', boot, markers=(b'A>',), end=baseline.END_HALT)
-    keys = ('%s b:%s\nexit\n' % (tool, stem)).encode('ascii')
+    keys = typed_keys(name, stem)
 
     def command():
         result = m.run(a, b, keys, baseline.TEXTED_LIMIT)

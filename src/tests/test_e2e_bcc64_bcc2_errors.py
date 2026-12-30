@@ -84,7 +84,7 @@ class Bcc2ErrorTests(unittest.TestCase):
             # #247 (D11): a bcc2 delete leaves a catalog hole that hides the rows after it for the rest of the
             # session. The failing cases delete only the .IR they have just created (the last catalog entry), and
             # the shadowing case deletes its .TOK, so it runs last.
-            commands = [b"bcc2 b:" + name.encode() for name, _, _ in ERRORS] + [b"bcc2 b:shadow"]
+            commands = [b"bcc2 b:" + name.encode() for name, _, _ in ERRORS] + [b"bcc2 b:shadow -s"]
             with open(session, "wb") as handle:
                 handle.write(b"\n".join(commands) + b"\nexit\n")
             out = h.run_session("bcc2_errors", session, disks={"a": lib.BCC_DISK, "b": disk_b},

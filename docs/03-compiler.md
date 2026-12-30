@@ -467,9 +467,10 @@ cd src && ./bcl bdos/helloworld                       # the two commands above i
 - **No `main` is allowed.** A module without `main` is a valid object and needs no `#heap`; a link needs `F_main` in one of
   its modules, and `blink.py` reports the error then.
 - **Flat mode is unchanged** for a program with no `#link`ed module: without `--obj` the output is the same as before, and `bc81asmc` builds the same `.btap`. A `#link` that finds a module adds its used sections (C14).
-- **On the BC64 (#108).** `bcc3 [d:]name` (C29) turns the `.IR` of `bc --ir` into the `NAME.O` that this section describes, byte for
-  byte for the corpus; `bc --obj` is its oracle. The chain on the BC64 is `bcc`, `bcc2`, `bcc3`, then `blink` (see
-  [05-bdos.md](05-bdos.md#the-compiler-pass-3-bcc3)).
+- **On the BC64 (#108).** `bcc3 [d:]name -s` (C29) turns the `.IR` of `bc --ir` into the `NAME.O` that this section describes, byte for
+  byte for the corpus; `bc --obj` is its oracle. On the BC64, `bcc [d:]name` automatically runs `bcc2`, `bcc3` and
+  `blink` on success. Append `-c` to stop at the object for a library, or `-s` to any compiler pass to keep
+  its output for comparison with the host. See [the chain on the BC64](05-bdos.md#the-chain-on-the-bc64).
 
 To link a program: `python3 blink.py NAME [--lib DIR] [--map FILE]`, where `NAME.o` is the main object and the objects it needs
 (its libraries) are searched in its folder, then in `DIR` (default `src/bc/`, where `runtime.o` is; see
@@ -521,7 +522,7 @@ It is authoritative. The callee restores its mirror `xsxi` before returning to B
 ## Token stream: `bc --tok`
 
 `bc --tok file.b` lexes a program and the headers it includes, and writes `file.tok` beside the source. It is the
-`.TOK` stream that BCC must reproduce byte for byte. `BCC.PRG` on the BC64 (`bcc [d:]name`, #106, [C26](specs/memory/design-decisions.md#c26-bcc-pass-1-on-the-bc64-bcc-dname-writes-the-byte-identical-tok-106)) writes the same bytes for the
+`.TOK` stream that BCC must reproduce byte for byte. `BCC.PRG` on the BC64 (`bcc [d:]name -s`, #106, [C26](specs/memory/design-decisions.md#c26-bcc-pass-1-on-the-bc64-bcc-dname-writes-the-byte-identical-tok-106)) writes the same bytes for the
 corpus. The design rationale is in
 [07-toolchain-design.md](07-toolchain-design.md#tok-token-stream-bcc--bcc2) and the standing decision
 is [C25](specs/memory/design-decisions.md#c25-the-tok-token-stream-of-bc---tok-130).
@@ -621,12 +622,12 @@ the stream BCC2 must write and BCC3 must turn into the same `.o` as `bc --obj` (
 [07-toolchain-design.md](07-toolchain-design.md#ir-stack-machine-ir-bcc2--bcc3) and the standing decision
 is [C27](specs/memory/design-decisions.md#c27-the-ir-stack-machine-ir-of-bc---ir-131).
 
-`BCC2.PRG` on the BC64 (`bcc2 [d:]name`, #107, [C28](specs/memory/design-decisions.md#c28-bcc2-pass-2-on-the-bc64-bcc2-dname-writes-the-byte-identical-ir-107))
+`BCC2.PRG` on the BC64 (`bcc2 [d:]name -s`, #107, [C28](specs/memory/design-decisions.md#c28-bcc2-pass-2-on-the-bc64-bcc2-dname-writes-the-byte-identical-ir-107))
 reads the `.TOK` of `bcc` and writes the same `.IR` bytes for the corpus; the command and its errors are in
 [05-bdos.md](05-bdos.md#the-compiler-pass-2-bcc2). The differences from `bc --ir` (a char literal as a raw asm item, a `main`
 without `#heap`, and the hidden variadic count word, which a body cannot name) are listed in C28.
 
-`BCC3.PRG` on the BC64 (`bcc3 [d:]name`, #108, [C29](specs/memory/design-decisions.md#c29-bcc3-pass-3-on-the-bc64-bcc3-dname-writes-the-byte-identical-o-108))
+`BCC3.PRG` on the BC64 (`bcc3 [d:]name -s`, #108, [C29](specs/memory/design-decisions.md#c29-bcc3-pass-3-on-the-bc64-bcc3-dname-writes-the-byte-identical-o-108))
 reads the `.IR` of `bc --ir` and writes the object of `bc --obj` (the next section) with the same bytes for the corpus. It reads the
 `.IR` twice and deletes it on success; its command and errors are in [05-bdos.md](05-bdos.md#the-compiler-pass-3-bcc3), and the
 program in [06-bcc64.md](06-bcc64.md#the-compiler-pass-3-bcc3-bcc3b-bcc3h).

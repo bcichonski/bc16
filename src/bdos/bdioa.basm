@@ -101,6 +101,7 @@ F_bdio_run:
 F_bdio_install:
                 mov csci, :bdio_call
                 .def bdio_slotaddr, 0x007a
+                .def bdio_chainaddr, BDIO_CHAINADDR
                 .def bdio_fatalsp, BDIO_VAR_FATAL_SP
                 .def bdio_fatalsh, BDIO_VAR_FATAL_STACKHEAD
                 .def bdio_fatalorig, BDIO_VAR_FATAL_ORIG
@@ -123,6 +124,8 @@ bdio_install_slot: mov csci, :bdio_fatal
                 cal :poke16
                 mov cs, 0x00
                 mov ci, 0x00
+                mov dsdi, :bdio_chainaddr
+                mov #dsdi, ci
                 mov dsdi, :bdio_fatalsp
                 cal :poke16
                 ret
@@ -201,6 +204,8 @@ bdio_fatal_prog: cal :print_newline
                 mov si, ci
                 mov cs, 0x00
                 mov ci, 0x00
+                mov dsdi, :bdio_chainaddr
+                mov #dsdi, ci
                 mov dsdi, :bdio_fatalsp
                 cal :poke16
                 ret

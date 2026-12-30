@@ -10,7 +10,7 @@ of the toolchain on the machine is [07-toolchain-design.md](../07-toolchain-desi
 |---|---|---|
 | `bc` (Python, parsy) | host | the reference compiler for B 1.5: flat (`.basm`), object (`--obj`), `--tok`, `--ir`; dead-code elimination; the oracle every BC64 tool is tested against ([03-compiler.md](../03-compiler.md)) |
 | `blink.py` | host | the reference linker; links every disc program, `BDOS.SYS` and (with `--rom`) the bcOS ROM |
-| BCC, BCC2, BCC3 | BC64 | `.B` → `.TOK` → `.IR` → `.O`, each under 20 KB after #301, output byte-identical to the host's ([06-bcc64.md](../06-bcc64.md)) |
+| BCC, BCC2, BCC3 | BC64 | `.B` → `.TOK` → `.IR` → `.O`, each within the 30,640-byte budget, output byte-identical to the host's ([06-bcc64.md](../06-bcc64.md)) |
 | BLINK | BC64 | one program, two passes, dead-code elimination by section; at most 254 sections per link (#236) |
 
 Earlier bc64 measurements, before the [bc64+ rebuild](#2-code-generation-for-the-bc8186):
@@ -22,7 +22,7 @@ Earlier bc64 measurements, before the [bc64+ rebuild](#2-code-generation-for-the
 | compile `texted.b` (three passes) | 362 M | 880 s natively |
 | link `BDOS.SYS` | — | 133 s |
 
-What a user meets: four commands per build (`bcc`, `bcc2`, `bcc3`, `blink`; chaining is #132), minutes per real
+What a user meets: one command per build (`bcc hello`, #132), minutes per real
 program, only the first error, error positions as TextEd line numbers (good) but the host `bc` reported preprocessed
 lines until #28 (host part done), and a 254-section ceiling in BLINK that the compiler's own size is approaching (#236).
 
@@ -45,11 +45,10 @@ The recommendation is A, with B as the long-term direction once the emulator is 
 
 ### 1. Usability (no CPU change)
 
-*Owner, 2026-12-15: chaining and the build script are out of the route with the dropped bc64 1.1; the PRE hash,
-the errors, BLINK sections and runtime checks are bc64+ step 1.7.*
-
-- **Chaining (#132)**: `bcc hello` runs `bcc2`, `bcc3` and `blink` when each one succeeds (bdos 1.2's `bdio_chain`,
-  [03-bcos-bdos.md](03-bcos-bdos.md#1-process-chaining-scripts-redirection)). A flag stops after a pass (`bcc -c` = no link).
+- **Chaining is implemented (#132).** The owner reopened it on 2026-12-29. `bcc hello` runs `bcc2`,
+  `bcc3` and `blink` as each pass succeeds through [`bdio_chain`](03-bcos-bdos.md#1-process-chaining-scripts-redirection).
+  `bcc util -c` builds a library without linking. `bcc hello -s` runs just the first pass.
+  Return codes and build scripts (#44) remain outside the route (owner, 2026-12-15).
 - **Speed of PRE (done in #249).** BCC and BASM use the low six bits of the sum of all name bytes to select a chain.
   With the hash, chain walk and comparison in assembly, BCC on `ls.b` fell from 34.35 M to 19.40 M net instructions
   on bc64+. [Lookup alone](../06-bcc64.md#pre-lookup-measurements-249) fell from 14.45 M to 0.14 M.

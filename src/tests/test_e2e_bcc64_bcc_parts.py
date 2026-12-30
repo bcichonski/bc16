@@ -82,7 +82,7 @@ class BccPartsTests(unittest.TestCase):
                 h.disc_put(disk_b, name.upper(), ftool_text.encode_text(data)[0], attributes=lib.ATTR_RW)
             session = os.path.join(tmp, "session.txt")
             with open(session, "wb") as handle:
-                handle.write(b"bcc b:probe\nexit\n")
+                handle.write(b"bcc b:probe -s\nexit\n")
             out = h.run_session("bcc_parts_tok", session, disks={"a": lib.BCC_DISK, "b": disk_b},
                                 max_instructions=lib.SESSION_MAX_INSTRUCTIONS, inspect=inspect)
         self.assertIn(b"ok", out)
@@ -98,7 +98,7 @@ class BccPartsTests(unittest.TestCase):
     def test_probe_ir_equals_bc_ir(self):
         expected, ir, names, out, _ = lib2.run_bcc2(
             "bcc2_parts_chain", "probe", probe_sources(), "probe.b", chain=True,
-            command="bcc b:probe\nbcc2 b:probe")
+            command="bcc b:probe -s\nbcc2 b:probe -s")
         lib2.check_ir(self, expected, ir, names, out, "probe")
 
 

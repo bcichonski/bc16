@@ -63,7 +63,7 @@ def host_outputs(tmp, name, sources):
 
 
 def run_bcc3(scenario, name, ir, command=None):
-    """Puts ir on B as NAME.IR and runs `bcc3 b:name` (or command); returns (o bytes or None, B names, output)."""
+    """Puts ir on B as NAME.IR and runs `bcc3 b:name -s` (or command); returns (o bytes or None, B names, output)."""
     found = {}
     upper = name.upper()
 
@@ -79,7 +79,7 @@ def run_bcc3(scenario, name, ir, command=None):
             h.disc_put(disk_b, upper + ".IR", ir, attributes=lib.ATTR_RW)
         session = os.path.join(tmp, "session.txt")
         with open(session, "wb") as handle:
-            handle.write((command or ("bcc3 b:%s" % name)).encode("ascii") + b"\nexit\n")
+            handle.write((command or ("bcc3 b:%s -s" % name)).encode("ascii") + b"\nexit\n")
         out = h.run_session(scenario, session, disks={"a": lib.BCC_DISK, "b": disk_b},
                             max_instructions=lib.SESSION_MAX_INSTRUCTIONS, inspect=inspect)
     return found.get("o"), found["names"], out

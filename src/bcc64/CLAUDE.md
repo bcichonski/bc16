@@ -51,6 +51,9 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   Use only instruction forms BASM accepts in a bcc64 module. Check the object from BASM + BASM2 against `bc81asmc --obj`
   (for PRE, `test_e2e_basm_prea`). A module section that calls a B function names it `F_name` (C17).
 - Function names start with `basm_`, `basm2_` or `basmi_`. `main` is the entry point of each program and is not a library function.
+- Each compiler pass calls `argchain` after closing files and printing `ok` (D23). The shell runs
+  `bcc2`, `bcc3` and finally `blink` with an explicit input drive. Use `-c` after the name to skip
+  linking, or `-s` to isolate one pass for byte comparisons and measurements.
 - `bcc.b` and `bcc.h`: BCC.PRG (#106, C26), pass 1 of the compiler. Includes `std.b`, `bdosh.b`, `strings.b`, `bdostls.b`,
   `bdosargs.b`, `rdr.b` and `pre.b` (`pre_objmode` on: `#include X.b` is a `LINK`); `#link stdio`. Writes `NAME.TOK` (the `bc --tok` format, C25). Its memory map is in `bcc.h` and the code
   must end below `#heap 0xc800`. Function names start with `bcc_`. Its size is `bcc64/bcc` in `src/bc/code_size.csv`.
@@ -89,8 +92,8 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
   Measure before adding.
 - **BASM.PRG has 6,454 bytes of room and BASM2.PRG has 10,383** (#318, linked sizes 26,186 and 22,257).
-  BCC.PRG uses 19,254 of its 30,640-byte budget.
-  BCC3.PRG uses 18,078 of its 30,640-byte budget. See `docs/06-bcc64.md`, "Linked images and room (#318)".
+  BCC.PRG, BCC2.PRG and BCC3.PRG use 20,290, 18,904 and 19,022 bytes respectively, each with a
+  30,640-byte budget. See [linked sizes](../../docs/06-bcc64.md#linked-images-after-chaining-132).
   Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
 - `blink.b` and `blink.h`: BLINK.PRG (#105, C19). Includes only the bdos libraries (no RDR, PRE or BOFW). `src/blink.py` is its spec. The memory map
   is in `blink.h`; the code must end below `#heap 0xb400`. A change must be measured with `scripts/code_size.py` (row `bcc64/blink`).

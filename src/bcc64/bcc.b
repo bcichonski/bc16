@@ -17,7 +17,8 @@
 byte bcc_usage()
 {
     printusage("bcc: compile NAME.B to the token stream NAME.TOK (pass 1)",
-        "usage: bcc [d:]name", 0);
+        "usage: bcc [d:]name [-c|-s]",
+        "-c: do not link, -s: only this pass");
 }
 
 byte bcc_fail(word Ptext)
@@ -498,7 +499,8 @@ byte bcc_line(word P)
 
 byte bcc_pass(byte drive)
 {
-    //the compile; prints ok, or an error after which no NAME.TOK is left
+    //the compile; prints ok and returns BCC_OK, or BCC_ERR after an
+    //error, when no NAME.TOK is left
     word P;
     word Pend;
     word n;
@@ -576,9 +578,17 @@ byte bcc_pass(byte drive)
             bcc_put(BCC_T_EOF);
             bcc_flush();
             bcc_drive(1);
-            if(bdio_fclose(handle) = BDIO_FILE_DISC_FULL)
+            result <- bdio_fclose(handle);
+            if(result != handle)
             {
-                bcc_fail("disc full");
+                if(result = BDIO_FILE_DISC_FULL)
+                {
+                    bcc_fail("disc full");
+                }
+                else
+                {
+                    bcc_fail("cannot close file");
+                }
             }
             if(peek8(BCC_FAILED))
             {
@@ -588,16 +598,20 @@ byte bcc_pass(byte drive)
         }
         pre_close(BCC_PRE);
     }
-    if(peek8(BCC_FAILED) = 0)
+    if(peek8(BCC_FAILED))
     {
-        putsnl("ok");
+        return BCC_ERR;
     }
+    putsnl("ok");
+    return BCC_OK;
 }
 
 byte main()
 {
     word Pargs;
+    word Pswitch;
     byte drive;
+    byte option;
 
     upstring(BDIO_CMDPROMPTADDR);
     Pargs <- strnextword(BDIO_CMDPROMPTADDR);
@@ -608,9 +622,21 @@ byte main()
     }
 
     mzero(BCC_HASH, BCC_VARSEND - BCC_HASH);
+    //read the switch first: argfile ends the command line at the name
+    option <- getexactswitch(strnextword(Pargs), "CS");
     drive <- argfile(Pargs, BCC_NAME);
     memcpy(BCC_NAME, BCC_OUT, 8);
     memcpy("B  ", BCC_NAME + 8, 3);
     memcpy("TOK", BCC_OUT + 8, 3);
-    bcc_pass(drive);
+    //-s stops here, -c goes on to the next pass; BCC_BUF is free once the
+    //files are closed
+    if((bcc_pass(drive) = BCC_OK) && (option != 2))
+    {
+        Pswitch <- 0;
+        if(option)
+        {
+            Pswitch <- "-c";
+        }
+        argchain(BCC_BUF, "bcc2", drive, BCC_NAME, Pswitch);
+    }
 }

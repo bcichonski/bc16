@@ -5,6 +5,7 @@
 word bdio_call(byte subCode, word param1, word param2)
 byte bdio_setdrive(byte drive, byte silent)
 byte bdio_getdrive()
+byte bdio_chain(word Pcmdline)
 byte bdio_fbinopenr(word Pfnameext, byte mode)
 byte bdio_fbinopenw(word Pfnameext, byte mode)
 byte bdio_fbinread(byte fhandle, word Pmembuf, byte sectors)

@@ -13,7 +13,8 @@ Needs a built tree (cd src && ./buildos && ./buildtools && ./buildapps && ./make
 Every session runs alone, in this process, on temp copies of the discs (the tree is never written):
   1. boot to `A>`: ROM, A = os.bdd, B = a blank disc, no keys; the run ends at the end of the input;
   2. `texted.b` compile: A = bcc.bdd, B = work.bdd with TEXTED.B and its headers. `bcc`, `bcc2` and `bcc3` run as three
-     chained sessions (each starts from the B image the one before left); each pass's share is its session minus a
+     sessions, each one pass with the `-s` switch (so the pass does not chain on to the next one and each share
+     measures one pass); each starts from the B image the one before left. Each pass's share is its session minus a
      boot-and-`exit` session on the same discs (the #107 D6 difference method); the total is their sum;
   3. `BDOS.SYS` link: A = bcc.bdd, B = work.bdd with the four bdos objects; `b:`, `blink bdos`, `exit`; the share is
      the session minus a boot session with `b:` and `exit`.
@@ -97,6 +98,11 @@ def parse_args(argv):
     args = parser.parse_args(argv)
     args.workload = [name for name in WORKLOADS if name in (args.workload or WORKLOADS)]
     return args
+
+
+def pass_keys(command):
+    """The typed line of one compiler pass on texted: `-s` stops the chain after it, so each share is one pass."""
+    return ('%s b:texted -s\nexit\n' % command).encode('ascii')
 
 
 def share(session, boot):
@@ -314,7 +320,7 @@ def texted_workload(m, outputs=None, executed=None):
     total_seconds = 0.0
     total_executed = 0
     for command, output in PASSES:
-        result = m.run(m.bcc_disk, b_path, ('%s b:texted\nexit\n' % command).encode('ascii'), TEXTED_LIMIT)
+        result = m.run(m.bcc_disk, b_path, pass_keys(command), TEXTED_LIMIT)
         check_session('texted ' + command, result, markers=(b'A>',), files=(output,), ok_count=1, end=END_HALT)
         b_path = result.b_path
         if outputs is not None:

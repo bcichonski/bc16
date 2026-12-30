@@ -7,6 +7,8 @@
 //   and the headers it includes (the
 //                       main file's drive, then A), writes NAME.TOK on the same
 //                       drive and prints "ok".
+// On success it chains "bcc2 d:NAME" (bdio_chain); the switch -c after the name
+// is handed on (compile without the link), -s runs this pass only.
 // The extension of the argument is ignored. No argument prints the usage. The
 // .TOK format and its oracle are host
 // bc --tok (C25, docs/03-compiler.md "Token stream"): the output is

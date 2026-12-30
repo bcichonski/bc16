@@ -14,6 +14,11 @@ byte bdio_getdrive()
     return bdio_call(BDIO_GETDRIVE, 0x0000, 0x0000);
 }
 
+byte bdio_chain(word Pcmdline)
+{
+    return bdio_call(BDIO_CHAIN, Pcmdline, 0x0000);
+}
+
 byte bdio_fbinopenr(word Pfnameext, byte mode)
 {
     return bdio_call(BDIO_FBINOPENR, Pfnameext, mode);

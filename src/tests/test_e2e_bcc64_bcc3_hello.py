@@ -21,10 +21,10 @@ def counted_session(scenario, command, **kwargs):
 
 class Bcc3HelloTests(unittest.TestCase):
     def test_helloworld_equals_bc_obj_within_8_million_instructions(self):
-        # D8: BCC3's share = the session `b:` + `bcc3 b:hello` minus the same session without `bcc3`.
+        # D8: BCC3's share = the session `b:` + `bcc3 b:hello -s` minus the same session without `bcc3`.
         # An old .O (junk, 3 sectors) is on B and must be replaced (check_object: equal to the host's, zero padding
         # after it); its delete adds a few thousand instructions to the share, far below the limit.
-        (expected, o, names, out, _), both = counted_session("bcc3_hello_speed", "b:\nbcc3 b:hello",
+        (expected, o, names, out, _), both = counted_session("bcc3_hello_speed", "b:\nbcc3 b:hello -s",
                                                              old_o=bytes(range(256)) * 3)
         lib3.check_object(self, expected, o, names, out, "hello")
         _, boot_only = counted_session("bcc3_hello_boot_only", "b:")

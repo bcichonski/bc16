@@ -58,7 +58,8 @@ def link_session(case, scenario, programs, commands=(), via_bcc3=(), launcher=No
     """Link `programs` ([(B name, source file)], `hello` for helloworld.b) in one session; check each link.
 
     Returns (output, seconds). The expected image of a program is src/bdos/<file without .b>.prg. `commands` run after
-    all links. The programs in `via_bcc3` (and the libraries only they link) are compiled by bcc3 on B first.
+    all links. The programs in `via_bcc3` (and the libraries only they link) are compiled by bcc3 on B first
+    (`-s`: bcc3 does not chain to blink).
     """
     plans = [(name, file_name, closure(file_name)) for name, file_name in programs]
     compiled = []
@@ -93,7 +94,7 @@ def link_session(case, scenario, programs, commands=(), via_bcc3=(), launcher=No
                 else:
                     h.disc_put(disk_b, module.upper() + ".O", host_object(os.path.splitext(source)[0]),
                                attributes=lib.ATTR_RW)
-        keys = ["bcc3 b:%s" % module for module in compiled] + ["blink b:%s" % name for name, _, _ in plans] \
+        keys = ["bcc3 b:%s -s" % module for module in compiled] + ["blink b:%s" % name for name, _, _ in plans] \
             + list(commands)
         session = os.path.join(tmp, "session.txt")
         with open(session, "wb") as handle:

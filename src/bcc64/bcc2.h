@@ -6,6 +6,8 @@
 //   bcc2 [d:]name       reads NAME.TOK from drive d (default: the active
 //   drive), writes NAME.IR on the same drive,
 //                       deletes NAME.TOK and prints "ok".
+// On success it chains "bcc3 d:NAME" (bdio_chain); the switch -c after the name
+// is handed on (compile without the link), -s runs this pass only.
 // The extension of the argument is ignored. No argument prints the usage. The
 // .TOK format is host bc --tok (C25), the
 // .IR format and its oracle are host bc --ir (C27, docs/03-compiler.md

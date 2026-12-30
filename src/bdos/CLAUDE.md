@@ -25,12 +25,13 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81     # (or `bc64 ...`) boot; enter 
 - **Boot:** `boot.basm` (`.org 0x0e00`) reads sectors from `0x20` up to the last sector of
   BDOS.SYS to `0x0f00` and jumps there. `mkdisc` sets that last sector (D22); the plain
   `boot.sector` reads up to `0xbf`.
-- **`bdos.b`:** the shell `main`. It calls `bdio_install()`, which writes the `bdio_call` stub into bcOS slot `0x37`, then reads a
-  command line into `0x0dd2` and runs `NAME.PRG` at `0x6000`, from the active drive, else from the other
-  drive (from X for `X:NAME`). It `#include`s
+- **`bdos.b`:** the shell `main`. It calls `bdio_install()`, which writes the `bdio_call` stub into bcOS slot `0x37`, then takes a
+  pending line before reading keys (D23). It copies the line to `0x0dd2`, clears the pending buffer and
+  echoes the line before dispatch. It searches the active drive first, then the other drive on a miss
+  (only X for `X:NAME`), and runs `NAME.PRG` at `0x6000`. It `#include`s
   `bdio.b`, the actual I/O layer (`bdio.h` and `bdio.o` in the object build). Part files (#252, C31): `bdio.b` pastes `bdiocat.b`, `bdiofile.b` and `bdiorw.b` by `#include` (no `.h`), so the module is the same object; each file is at most 255 sectors.
 - **Fatal escape (D19):** `bdio_install` also redirects bcOS slot `0x14` (`fatal`) to `bdio_fatal` in `bdioa.basm`.
-  While a program runs, it ends the program and returns to the shell; the original is kept at `0x0dd0` and `bcos`
+  While a program runs, it discards the pending command, ends the program and returns to the shell; the original is kept at `0x0dd0` and `bcos`
   (`bdos.b`) puts it back.
 - **User programs** reach bdio only through `bdosh.b`. Its wrappers set `F=0x37`,
   `A=call`, `CSCI=param1`, `DSDI=param2` and call `os_metacall`. The stub `bdio_call`
@@ -69,8 +70,8 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81     # (or `bc64 ...`) boot; enter 
   `bdio_new_fdesc` does (the caller writes them into the file descriptor, the function reads them from there; the
   comment says where).
 - **New bdio call:**
-  1. add the number in `bdioh.b`;
-  2. add a branch in `bdio_dispatch` (`bdio.b`);
+  1. add the number in `bdioh.h`;
+  2. add a branch in `bdio_dispatch` (`bdiorw.b`, part of `bdio.b`);
   3. add a wrapper in `bdosh.b`;
   4. document it in `docs/05-bdos.md`.
 
@@ -81,7 +82,9 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81     # (or `bc64 ...`) boot; enter 
     (`0x5c00`). `bdos.b` sets `#codelimit 0x5c00`, so the assembler checks this at build time.
   - The used-sector map is `BDIO_USEDMAP_ADDR` (`0x5e00–0x5eff`, 256 bytes, `bdioh.b`). Only `bdio_fcat_scan`
     fills it, for `fcreate`; nothing else may use that range. It lies above the handle buffers and below the
-    heap (`#heap 0x5fd0`), and the bdos code must still end below `0x5c00`. `0x5f00–0x5fcf` is unused.
+    heap (`#heap 0x5fd0`), and the bdos code must still end below `0x5c00`. The linked image is 13,359 bytes (`__end` at `0x432f`).
+  - `BDIO_CHAINADDR` (`0x5f00–0x5f2c`) holds one pending command, including NUL. Keep the size equal
+    to `BDIO_CMDPROMPTLEN` (45 bytes). `0x5f2d–0x5fcf` is unused.
   - User programs are `#code 0x6000` (`BDIO_USERMEM`). Moving that means changing every
     program's `#code` line.
   - The `#heap` value is chosen per program. The build asserts every program's image ends below it.

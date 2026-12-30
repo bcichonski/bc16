@@ -47,7 +47,7 @@ class PreHashTests(unittest.TestCase):
                 h.disc_put(disk, main.upper(), ftool_text.encode_text(data)[0], attributes=lib.ATTR_RW)
             session = os.path.join(tmp, "session.txt")
             with open(session, "wb") as handle:
-                handle.write(b"bcc b:chains\nbcc b:empty\nexit\n")
+                handle.write(b"bcc b:chains -s\nbcc b:empty -s\nexit\n")
             out = h.run_session("pre_hash", session, disks={"a": lib.BCC_DISK, "b": disk},
                                 max_instructions=lib.SESSION_MAX_INSTRUCTIONS, inspect=inspect)
 

@@ -156,6 +156,20 @@ word bdio_random(word max)
     return value;
 }
 
+byte bdio_chain(word Pcmdline)
+{
+    // Replace the pending line even when this one is empty or too long.
+    byte len;
+    poke8(BDIO_CHAINADDR, NULLCHAR);
+    len <- strnlen8(Pcmdline, BDIO_CMDPROMPTLEN);
+    if(len = BDIO_CMDPROMPTLEN)
+    {
+        return 0;
+    }
+    memcpy(Pcmdline, BDIO_CHAINADDR, len + 1);
+    return len;
+}
+
 word bdio_dispatch(byte regA, word regCSCI, word regDSDI)
 {
     //the bdio calls of user programs: the bdio_call stub of bdioa (bcOS slot
@@ -253,6 +267,11 @@ word bdio_dispatch(byte regA, word regCSCI, word regDSDI)
     if(regA = BDIO_RANDOM)
     {
         result <- bdio_random(regCSCI);
+    }
+    else
+    if(regA = BDIO_CHAIN)
+    {
+        result <- bdio_chain(regCSCI);
     }
 
     return result;
