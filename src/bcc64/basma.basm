@@ -1,25 +1,20 @@
 ; basma.basm - assembly routines of basm.b (BASM, pass 1), one .sect each.
-; Written from the compiled bodies of the former B functions with asm text, so
-;   the bytes are the same: each parameter load is the mov a, off + cal
-;   :stackvar8gt16 pair the compiler emitted, then the asm lines, then ret.
+; Load word parameters directly from the B frame at xsxi.
 ; bc (flat build) pastes the sections a program uses (#link basma). The B side
 ;   keeps only the prototypes (basm.h). No blank lines: the assembler rejects
 ;   them.
 .global F_basm_scan
 .global F_basm_strip
-.extern stackvar8gt16
 .sect F_basm_scan
 ; basm_scan(Plist, Pword) - the position of the NUL-terminated Pword in the
 ;   blank-separated Plist, or 0xff (the hot loop)
 F_basm_scan:
-                mov a, 0x02
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x02]
                 psh cs
                 psh ci
                 mov a, 0x00
                 psh a
-                mov a, 0x00
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x00]
                 basm_scan_entry:
                 pop a
                 pop di
@@ -68,8 +63,7 @@ F_basm_scan:
 ; basm_strip(P) - cuts the ; comment (not inside quotes) and the blanks
 ;   before it (it reads every character of a line)
 F_basm_strip:
-                mov a, 0x00
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x00]
                 mov ds, cs
                 mov di, ci
                 mov a, 0x00

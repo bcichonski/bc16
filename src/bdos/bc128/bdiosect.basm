@@ -15,8 +15,7 @@ F_bdio_run:
                 cal :peek16
                 mov dsdi, :bdio_run_sh
                 cal :poke16
-                mov a, 0x00
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x00]
                 cal :com_run
                 mov dsdi, :bdio_run_sh
                 cal :peek16

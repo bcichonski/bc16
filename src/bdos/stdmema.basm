@@ -1,8 +1,7 @@
 ; stdmema.basm - assembly routines of stdmem.h (mhead of stdmem.b) and the
 ;   allocator helpers of stdmem.b (mseeknode, mstackptr: prototypes in
 ;   stdmem.b, not library API), one .sect per routine.
-; mhead was written from the compiled body of the former B function with asm
-;   text, so the bytes are the same.
+; mseeknode reads its size from the bc8186 frame at xsxi (ABI v2).
 ; Each routine hands back one value in csci; stdmem.b never reads a register
 ;   left by a B expression.
 ; bc (flat build) pastes the sections a program uses (#link stdmema); bc --obj
@@ -14,7 +13,6 @@
 .global F_mstackptr
 .extern mseek
 .extern peek16
-.extern stackvar8gt16
 .extern sys_heaphead
 .sect F_mhead
 F_mhead:
@@ -26,8 +24,7 @@ F_mhead:
 ;   gap fits (mseek's csci), or the terminal node when the heap end is reached
 ;   (mseek gives csci = dsdi = terminal node + 4, so csci - 4)
 F_mseeknode:
-                mov a, 0x00
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x00]
                 cal :mseek
                 psh cs
                 psh ci

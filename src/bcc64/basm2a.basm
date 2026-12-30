@@ -1,22 +1,17 @@
 ; basm2a.basm - assembly routine of basm2.b (BASM2, pass 2), one .sect.
-; Written from the compiled bodies of the former B functions with asm text, so
-;   the bytes are the same: each parameter load is the mov a, off + cal
-;   :stackvar8gt16 pair the compiler emitted, then the asm lines, then ret.
+; Load word parameters directly from the B frame at xsxi.
 ; bc (flat build) pastes the section a program uses (#link basm2a). The B side
 ;   keeps only the prototype (basm2.h). No blank lines: the assembler rejects
 ;   them.
 .global F_basm2_look
-.extern stackvar8gt16
 .sect F_basm2_look
 ; basm2_look(Pkey, Ptable) - the entry of Pkey (length, characters, NUL) in
 ;   the name table, or the end of the table (the hot loop)
 F_basm2_look:
-                mov a, 0x00
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x00]
                 psh cs
                 psh ci
-                mov a, 0x02
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x02]
                 basm2_look_entry:
                 pop di
                 pop ds

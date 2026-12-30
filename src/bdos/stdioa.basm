@@ -1,7 +1,6 @@
 ; stdioa.basm - assembly routines of stdio.h (console output and input
 ;   routines of stdio.b), one .sect per routine.
-; Written from the compiled bodies of the former B functions with asm text, so
-;   the bytes are the same.
+; Arguments are read directly from the bc8186 frame at xsxi (ABI v2).
 ; bc (flat build) pastes the sections a program uses (#link stdioa); bc --obj
 ;   + blink links STDIOA.o.
 ; The B side keeps only the prototype. No blank lines: the assembler rejects
@@ -30,41 +29,34 @@
 .extern printhex8
 .extern printstr
 .extern readstr
-.extern stackvar8gt16
-.extern stackvar8gt8
-.extern stackvar8st16
 .sect F_putdigit
 F_putdigit:
-                mov a, 0x00
-                cal :stackvar8gt8
-                mov a, ci
+                mov a, #[xsxi+0x00]
+                mov ci, a
                 cal :printhex4
                 ret
 .sect F_putb
 F_putb:
-                mov a, 0x00
-                cal :stackvar8gt8
-                mov a, ci
+                mov a, #[xsxi+0x00]
+                mov cs, 0x00
+                mov ci, a
                 cal :printhex8
                 ret
 .sect F_putc
 F_putc:
-                mov a, 0x00
-                cal :stackvar8gt8
+                mov a, #[xsxi+0x00]
                 mov cs, 0x01
                 mov ci, a
                 out #cs, a
                 ret
 .sect F_putw
 F_putw:
-                mov a, 0x00
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x00]
                 cal :printhex16
                 ret
 .sect F_putwnl
 F_putwnl:
-                mov a, 0x00
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x00]
                 cal :printhex16
                 cal :print_newline
                 ret
@@ -74,46 +66,33 @@ F_putnl:
                 ret
 .sect F_puts
 F_puts:
-                mov a, 0x00
-                cal :stackvar8gt16
-                mov ds, cs
-                mov di, ci
+                mov dsdi, #[xsxi+0x00]
+                mov cs, ds
                 cal :printstr
                 ret
 .sect F_putsnl
 F_putsnl:
-                mov a, 0x00
-                cal :stackvar8gt16
-                mov ds, cs
-                mov di, ci
+                mov dsdi, #[xsxi+0x00]
+                mov cs, ds
                 cal :printstr
                 cal :print_newline
                 ret
 .sect F_readsn
 F_readsn:
-                mov a, 0x00
-                cal :stackvar8gt16
-                psh cs
-                psh ci
-                mov a, 0x02
-                cal :stackvar8gt8
-                pop di
-                pop ds
+                mov dsdi, #[xsxi+0x00]
+                mov cs, 0x00
+                mov ci, #[xsxi+0x02]
                 cal :readstr
                 ret
 .sect F_printf
 F_printf:
-                mov a, 0x00
-                cal :stackvar8gt16
-                mov a, ci
+                mov a, #[xsxi+0x01]
                 dec a
                 mov ci, a
                 mov cs, 0x04
-                mov a, 0x00
-                cal :stackvar8st16
+                mov #[xsxi+0x00], csci
 printf_loop:
-                mov a, 0x02
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x02]
                 mov a, #csci
                 jrx z, :printf_end
                 sub PRINTF_FORMATCHAR
@@ -127,9 +106,7 @@ printf_frmt:
                 inc csci
                 mov a, #csci
                 jrx z, :printf_end
-                mov a, 0x02
-                cal :stackvar8st16
-                mov a, #csci
+                mov #[xsxi+0x02], csci
                 mov di, a
                 sub PRINTF_FORMATCHAR
                 jmr nz, :printf_nprc
@@ -156,23 +133,19 @@ printf_nnwl:
                 sub PRINTF_STRING
                 jrx nz, :printf_next
 printf_value:
-                psh di
-                mov a, 0x00
-                cal :stackvar8gt16
+; Keep the unsigned argument offset in ds and the directive in di.
+                mov csci, #[xsxi+0x00]
                 mov a, ci
-                jmr z, :printf_noarg
+                jmr z, :printf_next
                 dec a
                 mov ci, a
+                mov ds, cs
                 mov a, cs
-                psh a
                 add 0x02
                 mov cs, a
-                mov a, 0x00
-                cal :stackvar8st16
-                pop a
-                cal :stackvar8gt16
-                pop a
-                mov di, a
+                mov #[xsxi+0x00], csci
+                mov csci, #[xsxi+ds]
+                mov a, di
                 sub PRINTF_HEX8
                 jmr nz, :printf_nh8
                 mov a, ci
@@ -192,14 +165,10 @@ printf_nh16:
                 cal :printstr
                 xor a
                 jmr z, :printf_next
-printf_noarg:
-                pop a
 printf_next:
-                mov a, 0x02
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x02]
                 inc csci
-                mov a, 0x02
-                cal :stackvar8st16
+                mov #[xsxi+0x02], csci
                 xor a
                 jrx z, :printf_loop
 printf_end:
