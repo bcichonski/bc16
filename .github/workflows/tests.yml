@@ -134,6 +134,10 @@ jobs:
             src/bc64/testdata/
           if-no-files-found: warn
 
+      - name: Source discs (./makesrcdisc, the same build as pages.yml)
+        working-directory: src
+        run: ./makesrcdisc
+
       - name: Guard (no cpudebug.log)
         if: always()
         shell: bash
