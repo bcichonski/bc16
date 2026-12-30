@@ -42,6 +42,10 @@
 //                              starts with '-', else 0. Only the first two
 //                              characters are looked at; the NUL terminator
 //                              never matches (a bare "-" gives 0).
+// getexactswitch(Pword, Pletters)
+//                              getswitch for a word of exactly two characters
+//                              (a space or NUL follows); a longer word such as
+//                              "-silent" gives 0.
 // argfile(Pword, Pcatname)     parses one [d:]name.ext word: drive via
 //                              getdrive, skips the d: prefix, terminates the
 //                              word in place at its first space, writes the
@@ -49,6 +53,20 @@
 //                              bdio_fnormalize; returns the getdrive result.
 //                              Take the address of a later word with
 //                              strnextword BEFORE calling argfile.
+// argcopy(Pdest, Psrc, max)    copies at most max characters of Psrc, up to its
+//                              first space or NUL, and terminates the copy;
+//                              returns the address of the written NUL.
+// argchain(Pbuf, Pcmd, drive, Pname, Pswitch)
+//                              the counterpart of argfile: writes the command
+//                              line "cmd d:name[ switch]" to Pbuf and chains
+//                              it with bdio_chain (the shell runs it when the
+//                              program returns). Pcmd: at most 8 characters;
+//                              drive: BDIO_DRIVEA or BDIO_DRIVEB; Pname: a
+//                              catalog name, its 8 name characters are used
+//                              without the padding; Pswitch: 2 characters
+//                              ("-c"), or 0 for none. Pbuf is the caller's
+//                              work buffer of at least 23 bytes. Returns the
+//                              characters kept, 0 when nothing is chained.
 // printusage(Ptitle, Pline1, Pline2)
 //                              prints each non-zero string followed by a
 //                              newline, title first; 0 skips a line.
@@ -135,6 +153,23 @@ byte getswitch(word Pword, word Pletters)
     return result;
 }
 
+byte getexactswitch(word Pword, word Pletters)
+{
+    byte result;
+
+    result <- getswitch(Pword, Pletters);
+    // Nested, as && evaluates both sides: without a match Pword + 2 can be past
+    // the end of the command line. The mask gives 0 for a NUL and a space only.
+    if(result)
+    {
+        if(peek8(Pword + 2) & 0xdf)
+        {
+            result <- 0;
+        }
+    }
+    return result;
+}
+
 word argfile(word Pword, word Pcatname)
 {
     word result;
@@ -159,6 +194,40 @@ word argfile(word Pword, word Pcatname)
     bdio_fnormalize(Pword, Pcatname);
 
     return result;
+}
+
+word argcopy(word Pdest, word Psrc, byte max)
+{
+    byte char;
+
+    char <- peek8(Psrc);
+    while(max && char && (char != ' '))
+    {
+        poke8(Pdest, char);
+        Pdest <- Pdest + 1;
+        Psrc <- Psrc + 1;
+        max <- max - 1;
+        char <- peek8(Psrc);
+    }
+    poke8(Pdest, NULLCHAR);
+    return Pdest;
+}
+
+byte argchain(word Pbuf, word Pcmd, byte drive, word Pname, word Pswitch)
+{
+    word Pend;
+
+    Pend <- argcopy(Pbuf, Pcmd, 8);
+    poke8(Pend, ' ');
+    Pend <- argcopy(Pend + 1, getdriveletter(drive), 1);
+    poke8(Pend, ':');
+    Pend <- argcopy(Pend + 1, Pname, 8);
+    if(Pswitch)
+    {
+        poke8(Pend, ' ');
+        argcopy(Pend + 1, Pswitch, 2);
+    }
+    return bdio_chain(Pbuf);
 }
 
 byte printusage(word Ptitle, word Pline1, word Pline2)

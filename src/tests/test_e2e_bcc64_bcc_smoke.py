@@ -60,7 +60,7 @@ class BccSmokeTests(unittest.TestCase):
                 h.disc_put(disk_b, name.upper(), ftool_text.encode_text(data)[0], attributes=ATTR_RW)
             session = os.path.join(tmp, "session.txt")
             with open(session, "wb") as handle:
-                handle.write(b"bcc b:hello\nexit\n")
+                handle.write(b"bcc b:hello -s\nexit\n")
             out = h.run_session("bcc_smoke", session, disks={"a": BCC_DISK, "b": disk_b},
                                 max_instructions=MAX_INSTRUCTIONS, inspect=inspect)
         self.assertIn(b"\n\rok\n", out)

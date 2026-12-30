@@ -50,7 +50,8 @@ def host_tok(tmp, sources, main):
 
 def run_bcc(scenario, source_name, file_name, headers_on_b=True, old_tok=None,
             max_instructions=SESSION_MAX_INSTRUCTIONS, command=None, timeout=600):
-    """Compile file_name (source in src/bdos, copied as source_name.b) with BCC on the emulator.
+    """Compile file_name (source in src/bdos, copied as source_name.b) with BCC on the emulator (default command `bcc b:<name> -s`:
+    this pass only, nothing is chained).
 
     Returns (expected, actual, out, seconds): the host .tok bytes, the .TOK bytes read back from B (None when
     absent), the printer output and the wall seconds of the emulator session.
@@ -78,7 +79,7 @@ def run_bcc(scenario, source_name, file_name, headers_on_b=True, old_tok=None,
             h.disc_put(disk_b, source_name.upper() + ".TOK", old_tok, attributes=ATTR_RW)
         session = os.path.join(tmp, "session.txt")
         with open(session, "wb") as handle:
-            handle.write((command or ("bcc b:%s" % source_name)).encode("ascii") + b"\nexit\n")
+            handle.write((command or ("bcc b:%s -s" % source_name)).encode("ascii") + b"\nexit\n")
         start = time.time()
         out = h.run_session(scenario, session, disks={"a": BCC_DISK, "b": disk_b},
                             max_instructions=max_instructions, inspect=inspect, timeout=timeout)

@@ -9,7 +9,7 @@ machine) and [06-bcc64.md](06-bcc64.md) (the B sources of the tools, their sizes
 rules are design decisions G15 (object format), G16 (ABI), C16, C19, C20 and C25–C29 in
 [specs/memory/design-decisions.md](specs/memory/design-decisions.md).
 
-Everything on this page is delivered in `bc64-v1.0`. It was first written as the feasibility study
+The original toolchain shipped in `bc64-v1.0`. Command chaining came later in #132. This page began as the feasibility study
 `docs/analysis/07-self-hosted-compiler.md` (2026-11-09 to 2026-12-09) and moved here when that analysis was retired on
 2026-12-14; the plan, the estimates that measurements replaced and the risk list are left out, and are in git history.
 "Phase" and "step" numbers in the text refer to the self-hosting roadmap of that time (phase 2 = BASM, 3 = B objects and
@@ -20,7 +20,7 @@ numbers next to them are the stories in [CHANGELOG.md](CHANGELOG.md).
 
 | Question | Answer |
 |---|---|
-| How is a program built on the machine? | `bcc`, `bcc2`, `bcc3` and `blink` (one command each until chaining, #132): `.B` → `.TOK` → `.IR` → `.O` → `.PRG`, each pass a separate program that reads one file and writes one file |
+| How is a program built on the machine? | `bcc hello` runs BCC, BCC2, BCC3 and BLINK (#132). The files on the work disc progress from `.B` → `.TOK` → `.IR` → `.O` → `.PRG` |
 | Why three compiler programs? | a file holds at most 255 sectors (32,640 B), and user memory is 40,958 B shared with the stacks. Each pass has a hard budget of 30,640 B (C20); measured: BCC 20,836 B, BCC2 20,095 B, BCC3 20,390 B |
 | Why no assembly text between compiler and assembler? | generated assembly is bigger than a disc (`texted.basm` was 208 KB); BCC3 writes machine code from about 30 fixed templates |
 | How are B and assembly mixed? | assembly lives in `.basm` modules that follow the frozen B ABI (G16) and export `F_name`; B keeps only a raw-byte `asm` statement; both compile to BOF v1 objects that BLINK joins |
@@ -46,9 +46,9 @@ numbers next to them are the stories in [CHANGELOG.md](CHANGELOG.md).
  A>b:
  B>texted                 (write HELLO.B)
  B>bcc hello              HELLO.B (+ #include *.H) ──► HELLO.TOK
- B>bcc2 hello             HELLO.TOK ──► HELLO.IR    (deletes .TOK)
- B>bcc3 hello             HELLO.IR  ──► HELLO.O     (deletes .IR)
- B>blink hello            HELLO.O + A:RUNTIME.O + A:STD.O … ──► HELLO.PRG
+ B>bcc2 B:HELLO           HELLO.TOK ──► HELLO.IR    (deletes .TOK)
+ B>bcc3 B:HELLO           HELLO.IR  ──► HELLO.O     (deletes .IR)
+ B>blink B:HELLO          HELLO.O + A:RUNTIME.O + A:STD.O … ──► HELLO.PRG
  B>hello                  shell loads HELLO.PRG to 0x6000 and runs it
 ```
 
@@ -56,8 +56,8 @@ This is the plan of #209 (decision C20, decided by the owner 2026-12-03): exactl
 compiler programs, every one of them on the development disc with BLINK, the libraries and
 the headers, and **no disc swap** during a compile or a link. The development disc is
 `bcc.bdd` (D16) made double-sided by #216 (1,856 allocatable sectors instead of 832; see
-[which disc holds what](#which-disc-holds-what)). With `bdio_chain` (phase 5), `bcc hello` is
-the only command: each pass chains to the next when it succeeds.
+[which disc holds what](#which-disc-holds-what)). Type only `bcc hello` to build.
+The next three prompts show commands the shell echoes and runs automatically. Type `hello` to run the result.
 
 - The tools live on drive A and the work on drive B. The development disc has no room for
   the tools *and* a project's temporary files and output. Repeated compiles also eat space
@@ -84,7 +84,7 @@ the only command: each pass chains to the next when it succeeds.
 
 Exactly three passes, each its own `.PRG`, each reading one file and writing one file
 (decision C20, decided by the owner 2026-12-03). The first pass is named `BCC`, not `BCC1`:
-it's the command the user types, and with chaining (phase 5) it starts the other two. Each
+it's the command the user types to run all three passes and the linker. Each
 program has a hard budget of 30,640 B (see the [memory budget](#sizes)).
 
 | Pass | Reads | Writes | Holds in memory | Does |
@@ -319,7 +319,7 @@ A budget, in emulator instructions so it doesn't depend on the host (decision C2
 | compile `helloworld.b` (17 lines, plus `std.h` 11 and `stdio.h` 21) through BCC, BCC2 and BCC3, program loads included | **≤ 30 M instructions**: BCC ≤ 12 M, BCC2 ≤ 10 M, BCC3 ≤ 8 M | about 60 s |
 | link it with BLINK | **≤ 15 M instructions** | about 30 s |
 
-- **What is counted:** from the first command (`bcc hello`) to the prompt after BCC3, with
+- **What is counted:** from `bcc hello -c` to the prompt after BCC3, with
   the three program loads and runs; for the link, from `blink hello` to the prompt. There is
   no disc swap to leave out.
 - **Where it comes from:** BASM's first pass costs 100–140 k instructions per code line
@@ -348,21 +348,15 @@ There are two drives. **Drive A holds the development disc and is only read. Dri
 the work disc, and everything a project reads or writes is on it:** sources, headers of
 the project, temporary files, `.O` files and the `.PRG`. Both stay in their drives for a
 whole compile and link: **no disc swap** (decision C20, decided by the owner 2026-12-03).
-That needs logically double-sided discs (#216: 128 tracks, 1,856 allocatable sectors
-instead of 832); the compiler programs and the rest of the development disc don't fit on
-today's 832 sectors.
+The double-sided format (#216) provides 1,856 allocatable sectors per disc. The #132 build
+uses 987 of those on the compiler disc, more than the old single-sided capacity of 832.
 
-| Disc | Drive | Holds | Used (estimate) | Free (estimate) |
-|---|---|---|---|---|
-| development disc (`bcc.bdd`, D16; double-sided with #216) | A, always | boot, `BDOS.SYS`, `LS`, `CP`, `RM`, `TEXTED`, `BLINK`, the library `.O` and `.H` files (653 sectors today, measured) + `BCC`, `BCC2`, `BCC3` (519–647 sectors after #211–#214) | 1,172–1,300 of 1,856 | 556–684 |
-| work disc (`work.bdd`, D16; double-sided) | B, always | `*.B`, the project's own `*.H`, `*.TOK` and `*.IR` (temporary), `*.O`, `*.PRG` | – | 1,856 at the start |
+| Disc | Drive | Holds | Free sectors |
+|---|---|---|---:|
+| `bcc.bdd` (D16) | A | utilities, editor, BCC, BCC2, BCC3, BLINK, runtime, library objects and headers | 869 |
+| `work.bdd` (D16) | B | project sources and headers, temporary `.TOK` and `.IR` files, objects and programs | 1,856 at the start |
 
-The "used" column counts today's files at their size before the code-size step, so it is
-conservative. The development disc is never written during a build; the work disc always is.
-`BASM` (`BASM.PRG` and `BASM2.PRG`, about 480 sectors today) stays on its own disc,
-`basm.bdd` (D16), used in drive A when assembly modules are built: on the development disc
-it would not fit at the high estimate. Until #216 lands, the compiler's e2e tests may stage
-the programs on a scratch disc; #216 is in the exit of phase 3.1, before phase 4 ends.
+Use `basm.bdd` in A to build assembly modules with BASM and BASM2.
 
 Why this way, and not sources on the development disc or objects on a third disc:
 - **Space.** The development disc has room for the tools, not for a project: the peak of a
@@ -382,38 +376,33 @@ file named without a drive is looked up on the active drive. `#include` files an
 objects are searched on the main file's drive first, then on A.
 
 With the shell search path (#128, phase 3) the user works on B and the tools are found on A:
-`B>bcc hello`. Without it the same works from A with a prefix: `A>bcc b:hello`.
+`B>bcc hello`. From A, give the source drive explicitly with `A>bcc b:hello`.
 
 A project of two source files, start to finish:
 
 ```
 B>texted                    write HELLO.B and UTIL.B (and UTIL.H)
-B>bcc util                  UTIL.B ──► UTIL.TOK
-B>bcc2 util                 UTIL.TOK ──► UTIL.IR
-B>bcc3 util                 UTIL.IR ──► UTIL.O
-B>bcc hello                 … the same three passes ──► HELLO.O
-B>bcc2 hello
-B>bcc3 hello
-B>blink hello               HELLO.O + what it needs (UTIL.O, libraries from A) ──► HELLO.PRG
+B>bcc util -c               UTIL.B ──► UTIL.O
+B>bcc hello                 HELLO.B ──► HELLO.O + UTIL.O + libraries ──► HELLO.PRG
 B>hello
 ```
 
-From phase 5, `bcc hello` alone runs the three passes. The development disc stays in A and
-the work disc in B from the first command to the last.
+`HELLO.B` includes `UTIL.B` with a matching `UTIL.H`, so BLINK looks for `UTIL.O` on B.
+The library has no `main` and needs `-c`. Before rebuilding the program, run `rm hello.prg` on B.
 
 A very small program can be built on the development disc alone, in its free space. It's
 a fallback, not the way to work.
 
 ### What the compiler does
 
-**Command line:** `bcc [drive:]name`, then `bcc2` and `bcc3` with the same argument. The
-name has no extension. One call compiles **one main file**, `NAME.B`. A project with
-several source files compiles each one separately and links the `.O` files.
+**Command line.** `bcc [drive:]name [-c|-s]` builds one source file and links by default.
+`-c` stops at the object and `-s` stops after this pass. The same switches work when starting
+at `bcc2` or `bcc3`. Each pass supplies the input drive explicitly to the next one.
 
 **Input:** `NAME.B` and the `.H` files it includes, all in texted format. Including is
 nested at most 3 levels deep, the main file counted (3 read handles).
 
-**Output:** `NAME.O` on the drive of `NAME.B`. `NAME.TOK` and `NAME.IR` exist only during
+**Output:** `NAME.O` and, after linking, `NAME.PRG` on the drive of `NAME.B`. `NAME.TOK` and `NAME.IR` exist only during
 the compile: each pass deletes its input when it succeeds.
 
 BCC (lexer):
@@ -927,19 +916,18 @@ The limits are 32,640 bytes per file and about 38 KB of usable memory (40.9 KB m
 stacks). Three ways past them, from simplest:
 
 <a id="chaining"></a>
-**1. Chaining: several programs, run one after another.** This is how the toolchain itself
-works (BCC, BCC2, BCC3, then BLINK, then the program). Data passes between them in disc files.
-- **What's missing:** a program can't start another one. The proposal is a new bdio call,
-  `bdio_chain(Pcmdline)` (`0x1b`; `0x1a` is `random` now). It copies a command line into a small *next command*
-  buffer and returns. When the current program returns to the shell, the shell runs that
-  command line as if it had been typed.
-- No stack tricks are needed: the program ends normally, and only the shell loop changes.
-  The program loader (`bdio_execute`) stays shell-only.
-- **Extensions:** the buffer can hold several commands (`bcc hello; blink hello; hello`),
-  and a batch file with one command per line is the "script execution" item on the bdos
-  roadmap.
-- The shell command line (`0x0dd2`, 45 bytes) must survive until the next program reads
-  it. It already does.
+**1. Chaining (#132, D23).** Each program can leave one command for the shell. BCC, BCC2
+and BCC3 pass data through disc files. After closing its files and printing `ok`, each pass
+requests the next command and returns. BLINK ends the build. Running the result is a separate command.
+
+- `bdio_chain(Pcmdline)` (`0x1b`) copies up to 44 characters plus NUL into `0x5f00` and returns
+  the character count. Each call replaces the previous request. An empty or overlong line
+  cancels it and returns zero.
+- Before reading keys the shell copies the line to `0x0dd2`, clears the pending buffer and
+  echoes the command after the prompt. Normal command lookup applies. Only the shell calls
+  `bdio_load` and `bdio_run`, so each pass starts with fresh stacks.
+- A failed pass requests nothing. Start-up and runtime fatal recovery discard a pending line.
+  Return codes and batch scripts remain separate work (#44).
 
 **2. Overlays: one program, with parts loaded on demand.** This is the classic CP/M and
 Turbo Pascal technique.
@@ -971,7 +959,7 @@ That's why it's plan B: worth it only if plan A turns out not to be enough.
 
 **5. Hardware options** (not part of either plan; they change the machine): bank-switched
 memory behind an I/O port, or the bigger 80 × 32 discs of roadmap item 7. The bigger discs
-would remove the development-disc squeeze (the compiler disc `bcc.bdd` has 787 sectors free).
+would remove the development-disc squeeze (the compiler disc `bcc.bdd` has 869 sectors free).
 
 ## Measurements behind the design
 
@@ -1131,7 +1119,7 @@ All on the `bc64` branch at `c433c1e`, 2026-11-09, from `src/`:
   5,000,000 and 20,000,000, timed on the host: 9.95 s and 40.9 s, so about 0.49 million instructions
   per second. The BLINK link time is the wall time of its e2e test (boot, link, run a HELLO).
 - **Workloads (#299, #301, #318):** `scripts/measurements/baseline.py` (default `bc64+` since #301) runs three workloads in one
-  process on temp copies of the discs: a boot to `A>`, the `texted.b` compile as three chained passes (BCC, BCC2, BCC3)
+  process on temp copies of the discs: a boot to `A>`, the `texted.b` compile in three separate sessions (BCC, BCC2, BCC3, each with `-s`)
   and the `BDOS.SYS` link with BLINK. Each share is its session minus a boot-and-`exit` session on the same discs (the
   D6 difference method); the guest instructions come from the counted run loop, the seconds are the wall time of the
   session. A session that did not finish its work gives no number. The recorded table is in

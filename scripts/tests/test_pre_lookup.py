@@ -117,5 +117,29 @@ class SessionTests(unittest.TestCase):
         self.assertIn('F_pre_lookup', err.getvalue())
 
 
+
+class TypedKeysTests(unittest.TestCase):
+    def test_bcc_workloads_type_the_single_pass_switch(self):
+        self.assertEqual(b'bcc b:hello -s\nexit\n', pre_lookup.typed_keys('helloworld', 'hello'))
+        self.assertEqual(b'bcc b:ls -s\nexit\n', pre_lookup.typed_keys('ls', 'ls'))
+        self.assertEqual(b'bcc b:texted -s\nexit\n', pre_lookup.typed_keys('texted', 'texted'))
+
+    def test_basm_workloads_type_no_switch(self):
+        self.assertEqual(b'basm b:bdioa\nexit\n', pre_lookup.typed_keys('bdioa', 'bdioa'))
+        self.assertEqual(b'basm b:bdosha\nexit\n', pre_lookup.typed_keys('bdosha', 'bdosha'))
+
+    def test_measured_command_session_gets_the_switch(self):
+        runner = mock.Mock()
+        runner.run.side_effect = [baseline.SessionResult(100, 1, 'halt', b'A>'),
+                                  baseline.SessionResult(900, 6, 'halt', b'A>ok', ['LS.TOK']),
+                                  baseline.SessionResult(900, 6, 'halt', b'A>ok', ['LS.TOK'])]
+        counter = pre_lookup.LookupCounter(100, 200)
+        for pc, sp in [(100, 90), (200, 87), (110, 90)]:
+            counter.step(pc, sp)
+        with mock.patch.object(pre_lookup, 'discs', return_value=('a', 'b', 'ls', 'LS.TOK')):
+            pre_lookup.measure(runner, 'ls', counter)
+        self.assertEqual(b'bcc b:ls -s\nexit\n', runner.run.call_args_list[1].args[2])
+
+
 if __name__ == '__main__':
     unittest.main()

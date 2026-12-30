@@ -131,7 +131,7 @@ class Bcc2SmokeTests(unittest.TestCase):
             h.disc_put(disk_b, "SMOKE.TOK", tok, attributes=lib.ATTR_RW)
             session = os.path.join(tmp, "session.txt")
             with open(session, "wb") as handle:
-                handle.write(b"bcc2 b:smoke\nexit\n")
+                handle.write(b"bcc2 b:smoke -s\nexit\n")
             out = h.run_session("bcc2_smoke", session, disks={"a": lib.BCC_DISK, "b": disk_b},
                                 max_instructions=lib.SESSION_MAX_INSTRUCTIONS, inspect=inspect)
         self.assertIn(b"ok", out)
@@ -157,7 +157,7 @@ class Bcc2SmokeTests(unittest.TestCase):
             h.disc_put(disk_b, "SMOKE.TOK", tok, attributes=lib.ATTR_RW)
             session = os.path.join(tmp, "session.txt")
             with open(session, "wb") as handle:
-                handle.write(b"bcc2 b:smoke\nexit\n")
+                handle.write(b"bcc2 b:smoke -s\nexit\n")
             out = h.run_session("bcc2_smoke_statements", session, disks={"a": lib.BCC_DISK, "b": disk_b},
                                 max_instructions=lib.SESSION_MAX_INSTRUCTIONS, inspect=inspect)
         self.assertIn(b"SMOKE.B:", out)

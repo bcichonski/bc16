@@ -40,15 +40,16 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - bdio variables: `0x0d80`
   - shell command line: `0x0dd2`
   - boot sector: `0x0e00`
-  - bdos: `0x0f00`
+  - bdos: `0x0f00` (13,359 bytes, `__end` at `0x432f` in #132)
   - file buffers: `0x5c00` (`0x5c00–0x5dff`, 4 × 128 bytes)
   - used-sector map: `0x5e00–0x5eff` (256 bytes, one bit per sector, D12)
-  - `0x5f00–0x5fcf`: unused; heap `0x5fd0`, temporary file-name buffer `0x5fe0`
+  - pending shell command: `0x5f00–0x5f2c` (45 bytes, `BDIO_CHAINADDR`, D23)
+  - `0x5f2d–0x5fcf`: unused; heap `0x5fd0`, temporary file-name buffer `0x5fe0`
   - user programs: `0x6000`
   - CPU stack: from `0xfffe`, downwards
   - `0xffff`: `KIL` (reserved, the ultimate stop)
 
-  Constants live in `bdioh.b`, `boot.basm`, and each program's `#code`/`#heap`. A change
+  Constants live in `bdioh.h`, `boot.basm`, and each program's `#code`/`#heap`. A change
   to the map is a cross-cutting story: update all of them plus `docs/05-bdos.md`.
   The map is checked at build time: `boot.basm` asserts the boot sector size (`<= 0x0e80`), the
   compiler asserts every program's image ends below its `#heap` and `bdos.b` ends below `0x5c00`
@@ -1659,9 +1660,10 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Context:** `bc --tok` (C25) is the oracle. BCC has to match it byte for byte for the corpus (the 7 programs and 9 libraries
   of the compiler disc), within the code-size budget of C20 and the speed of the helloworld session.
 - **Decision:**
-  - **Command (D6):** `bcc [d:]name`, the argument as `basm` reads it (`bdosargs`); the extension is ignored. The source is
+  - **Command (D6):** `bcc [d:]name [-c|-s]`, the argument as `basm` reads it (`bdosargs`); the extension is ignored. The source is
     `NAME.B` on drive d (default the active drive), the output `NAME.TOK` on the same drive. No argument prints the usage
-    `usage: bcc [d:]name`. Success prints `ok`.
+    `usage: bcc [d:]name [-c|-s]`. Success prints `ok`.
+    It then chains `bcc2 D:NAME` (D23). `-c` travels with the command to skip linking. `-s` stops here.
   - **Object-mode include (D1):** PRE (shared with BASM) gets an opt-in object mode, which BCC turns on and BASM does not. With
     it, `#include X.b` reads `X.H` and gives a `LINK X` (C25 D2) before the header's lines, the spelling of the source. Other
     includes are read as given. BASM's behaviour is unchanged.
@@ -1675,7 +1677,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     `docs/06-bcc64.md`.
   - **Line length (D2, D14):** the corpus sources are reflowed to TextEd lines of at most 80 characters, and the host grammar
     accepts a line break after a binary operator; the code generated for every existing source is unchanged.
-- **Trade-offs:** BCC writes the `.TOK` only, so the compile cannot run on the BC64 yet (BCC2, BCC3 and chaining are later).
+- **Trade-offs:** Use `bcc [d:]name -s` to keep the `.TOK` that BCC2 consumes.
   Identifiers are interned over the whole compile, so the token bytes depend on the header order, as they do on the host.
   Because BDOS's delete leaves a catalog hole (#247), a failed compile with an old `NAME.TOK` can hide the files after it until
   the catalog is compacted. Fixed by #247 (D21).
@@ -1717,9 +1719,10 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   compiler-disc libraries, `bdio.b` excluded as BDOS-internal), within the 30,640-byte hard budget of C20 and within 10 M
   instructions for the BCC2 step of the helloworld session.
 - **Decision:**
-  - **Command (D10):** `bcc2 [d:]name`, the argument read as `bcc` reads it (`bdosargs`); the extension is ignored. The source is
+  - **Command (D10):** `bcc2 [d:]name [-c|-s]`, the argument read as `bcc` reads it (`bdosargs`); the extension is ignored. The source is
     `NAME.TOK` on drive d (default the active drive), the output `NAME.IR` on the same drive. No argument prints the usage
-    `usage: bcc2 [d:]name`. Success prints `ok`.
+    `usage: bcc2 [d:]name [-c|-s]`. Success prints `ok`.
+    It then chains `bcc3 D:NAME` (D23). `-c` travels with the command to skip linking. `-s` stops here.
   - **Two reads (D2):** read 1 writes the `LINK` and `ADDR` ops, collects one `SYM` per declared function (in declaration order,
     before the first `FUNC`), the frame sizes (the host's `frame_high_water` rule) and the global flags; read 2 parses the bodies
     and writes their ops as it reads them. No function's IR is held in memory. The main file is the file of the last `FILE`
@@ -1755,9 +1758,10 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   byte for the corpus (the seven programs and the nine compiler-disc libraries; `bdio.b` is left out as BDOS-internal, as in
   #106/#107), within the 30,640-byte hard budget of C20 and within the step budgets of the helloworld session.
 - **Decision:**
-  - **Command (D9, D10):** `bcc3 [d:]name`, the argument read as `bcc2` reads it; the extension is ignored. The source is
+  - **Command (D9, D10):** `bcc3 [d:]name [-c|-s]`, the argument read as `bcc2` reads it; the extension is ignored. The source is
     `NAME.IR` on drive d (default the active drive), the output `NAME.O` on the same drive. No argument prints
-    `usage: bcc3 [d:]name` and writes nothing. Success prints `ok` and deletes `NAME.IR`.
+    `usage: bcc3 [d:]name [-c|-s]` and writes nothing. Success prints `ok` and deletes `NAME.IR`.
+    It then chains `blink D:NAME` (D23). Either `-c` or `-s` stops at the object.
   - **Two reads (D2):** read 1 lays out the module: one symbol per `SYM` / `SYMA` in file order, the offset of every label in its
     section (each op counted by the expander's own size rules), and the LABEL numbers of the strings and of the local functions
     that a fix targets. Read 2 writes the object op by op. Only the strings of the open function are kept in memory.
@@ -2307,8 +2311,8 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
     `BDIO_VAR_FATAL_ORIG` (`0x0dd0`) and writes `bdio_fatal` into that slot, as it does for slot `0x37`;
   - `bdio_fatal` with no program running jumps to the saved original `fatal`: the output and the halt
     are as before. With a program running it prints `fatal error XX at AAAA` (AAAA is the caller of the
-    runtime `fatal`), restores `sys_stackhead` and the CPU stack pointer, clears the record and returns
-    as `bdio_run` does, so the shell prompt comes back;
+    runtime `fatal`), restores `sys_stackhead` and the CPU stack pointer, clears the record, discards any
+    pending command (D23) and returns as `bdio_run` does, so the shell prompt comes back;
   - when the shell leaves to bcOS (`bcos`), `bdos.b` puts the original slot back, so a later metacall
     `0x14` never enters an abandoned bdos image; `exit` halts anyway;
   - bcOS's own direct `cal :fatal` (monitor `q`, `os_end`, `os12_comperror`) does not use the slot and
@@ -2365,7 +2369,25 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - the planned entry carries the patched bytes, and the input file is never modified;
   - three guards against drift: an `.assert` in `boot.basm` fixes the address of the instruction, a unit test assembles the real `boot.basm` through `mkdisc`, and the e2e test counts the reads on the built disc;
   - someone who writes a new `BDOS.SYS` over the slot with `ftool importsector` must also import `bdos/boot.sector`, or rebuild the disc with `mkdisc`.
-- **Trade-offs:** the catalog still shows the 160-sector slot for `BDOS.SYS` (D8), so `ls -a` does not show the real length. The kernel must end below `0x5c00`; it ends at `0x450e`, which leaves 5,874 bytes. The kernel diet of #45 removed 27 bytes (13,865 → 13,838): the unused write to `0x0d90` in `bdio_new_fcat` (nothing reads it), an unused local, a needless copy and a result that is overwritten. The define `BDIO_VAR_FCAT_NEWENTRYADDR` stays, and `0x0d90` is reserved.
+- **Trade-offs:** the catalog still shows the 160-sector slot for `BDOS.SYS` (D8), so `ls -a` does not show the real length. The kernel must end below `0x5c00`; in #45 it ended at `0x450e`, leaving 5,874 bytes. The kernel diet of #45 removed 27 bytes (13,865 → 13,838): the unused write to `0x0d90` in `bdio_new_fcat` (nothing reads it), an unused local, a needless copy and a result that is overwritten. The define `BDIO_VAR_FCAT_NEWENTRYADDR` stays, and `0x0d90` is reserved.
+
+### D23. A program can leave one command for the next shell prompt (#132)
+- **Purpose.** One `bcc hello` builds `HELLO.PRG` even though each pass occupies the same program memory.
+- **Decision.** Only the shell loads and runs programs (`bdio_load`, `bdio_run`). Each pass closes its files,
+  prints `ok`, requests its successor and returns normally. Each program starts with fresh stacks.
+  The shell needs no return code to decide whether to continue.
+- **Storage.** The bdio variables below `0x0dd2` leave no room for another line. Reserve 45 bytes at
+  `0x5f00` between the used-sector map and the heap. This keeps the current arguments intact.
+- **Call.** `bdio_chain(Pcmdline)` (`0x1b`) replaces the pending line and returns the number of characters
+  copied, excluding NUL. Empty input or more than 44 characters clears the request and returns zero.
+  The last call wins. The call leaves the disc and `BDIO_VAR_LASTERROR` alone.
+- **Lifetime.** Before reading keys the shell copies the line to `0x0dd2`, clears the request, echoes
+  the line and dispatches it normally (D14). A load failure cannot retry it. Start-up and runtime fatal
+  recovery (D19) clear it too. A program can deliberately request itself again.
+- **Compiler.** BCC → BCC2 → BCC3 → BLINK, passing the source drive explicitly. Each pass checks the word
+  after the name for an exact match. Use `-c` to stop before linking (libraries have no `main`), or `-s` to run only
+  that pass (preserve intermediates for comparisons and measure one pass). BLINK still refuses an
+  existing `NAME.PRG`. Delete it before rebuilding.
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).

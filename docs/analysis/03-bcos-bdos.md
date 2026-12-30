@@ -15,11 +15,11 @@ Part of the [bc64-2 analysis](README.md). The machine underneath is [01-machine.
 
 **bdos 1.1** (`src/bdos/`, reference [05-bdos.md](../05-bdos.md)):
 
-- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (13,136 B, `0x0f00–0x424f`), all B except the loader and
+- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (13,359 B, `0x0f00–0x432e`), all B except the loader and
   the entry stub (D1, D13);
 - BFS: a flat catalog of 16-byte entries (8 per sector, at most 248 files), contiguous files of at most 255 sectors
   (32,640 B), attributes `SRWX`, no dates; a new file goes into the largest free gap (D12);
-- 1 write handle and 3 read handles, sector and buffered I/O, 15 bdio calls (`0x00`–`0x03`, `0x10`–`0x1a`);
+- 1 write handle and 3 read handles, sector and buffered I/O, 16 bdio calls (`0x00`–`0x03`, `0x10`–`0x1b`);
 - a shell with `help`, `a:`/`b:`, `bcos`, `exit`, and a search over both drives (D14); every command is a `.PRG` loaded
   at `0x6000`; a runtime fatal returns to the shell (D19);
 - utilities `ls cp rm cat cha format`; apps `texted calc theodore hellowrd`; the toolchain discs (D16).
@@ -28,13 +28,13 @@ What users and the toolchain hit:
 
 | Limit | Where it hurts | Issue |
 |---|---|---|
-| a program cannot start another one | `bcc`, `bcc2`, `bcc3`, `blink` are four commands; no scripts | #132, #44 |
+| no return codes or scripts | `bcc hello` builds one program, but a multi-module project still needs separate commands | #44 |
 | 32,640 B per file, 248 files, no dates | big sources and objects; no "newer than" for builds | #39 |
 | track/sector packing in the boot loader and bdio | blocks bigger media | #40 |
 | no load address in the catalog | every program runs at `0x6000`; no relocation | #42 |
 | 1 write handle | a tool that writes two files (a linker map, a listing) cannot | |
 | output goes only to the printer | no redirection to a file, no pager | |
-| `BDOS.SYS` has limited room before its buffers | about 5.9 KB free after #45 (D22): little room for new kernel features | #45 |
+| `BDOS.SYS` has limited room before its buffers | 6,353 bytes free after #132: little room for new kernel features | #45 |
 | no rename | `cp` + `rm` | |
 | debug leftovers, removed by #46 (no debug prints in committed code) | noise in output | done (#46) |
 | bcOS prints cryptic `error XX` | users need the docs | |
@@ -82,22 +82,20 @@ bcOS 2.0 is not possible; there the features go to bdos or a library instead (O1
 Several items change the disc format or the memory map, and doing them one by one would break discs and programs more
 than once. Group them:
 
-1. **Process items** (no format change): chaining and scripts, redirection, rename, more handles, the RAM disc, kernel diet.
+1. **Process items** (no format change): scripts, redirection, rename, more handles, the RAM disc, kernel diet.
 2. **The format change, once** (catalog v2 + linear sectors + load addresses), with a converter and a read path for v1
    discs.
 3. **Directories or user areas**, only with the hard disc.
 
 ### 1. Process: chaining, scripts, redirection
 
-*Owner, 2026-12-15: return codes, chaining and batch files are not in the route (the bc64 1.1 release of the earlier
-draft is dropped). The description stays for later.*
-
-- **Return codes and cleanup first.** Today `bdio_run` zeroes `CS:CI` on a normal return (it clears the fatal record), so
-  `main`'s value is lost. The first chaining step keeps the value as the error level and defines success, failure and
-  fatal cleanup (a fatal drops the rest of a chain and any open redirect). Chaining and scripts build on that.
-- **`bdio_chain(Pcmdline)`** (#132, design in [07-toolchain-design.md](../07-toolchain-design.md#programs-bigger-than-memory)):
-  a program stores the next command line and returns; the shell runs it as if it had been typed. `bcc hello` then runs
-  `bcc2`, `bcc3` and `blink`. The buffer can hold several commands separated by `;`.
+- **Chaining is implemented (#132, D23).** The owner reopened it on 2026-12-29.
+  [`bdio_chain`](../07-toolchain-design.md#chaining) leaves one line for the next prompt.
+  Each successful compiler pass requests its successor, so `bcc hello` runs through BLINK.
+  The shell clears the line before running it. A runtime fatal discards it.
+- **Return codes and scripts (#44)** remain outside the route (owner, 2026-12-15).
+  `bdio_run` still zeroes `CS:CI` on normal return when clearing the fatal record.
+  An error level for scripts would require preserving `main`'s result and defining fatal cleanup.
 - **Batch files** (#44): a `.BAT` (TextEd text) run line by line by the shell, with `%1`–`%9` arguments, `rem`, `echo`,
   `pause` and `if errorlevel n` (the last program's return value). Build scripts for the toolchain and `autoexec.bat` at
   boot come with it.
@@ -201,7 +199,7 @@ and `BDOS.SYS` to a disc, as `format` does today). The full list with the apps i
 
 | Version | Content | Needs |
 |---|---|---|
-| bdos 1.2 | `ren`, `term.h`, `#46`, `#45`, rebuilt as bc8186 code (chaining, scripts and return codes not in the route) | bc64+ |
+| bdos 1.2 | `ren`, `term.h`, `#46`, `#45`, rebuilt as bc8186 code (chaining done in #132, scripts and return codes outside the route) | bc64+ |
 | bdos 1.3 | redirection, two write handles, `fseek`, device names, `SER:` | the serial port for `SER:` only |
 | bdos for BC128 | the 128 layout: bdos in bank 7, the common area, own copies of the bcOS routines, data banks, RAM disc `M:` | BC128 |
 | bdos 2.0 | catalog v2 + linear sectors + load addresses (#39, #40, #42), converter | nothing new in hardware |
@@ -214,6 +212,6 @@ and `BDOS.SYS` to a disc, as `format` does today). The full list with the apps i
 | Risk | Mitigation |
 |---|---|
 | a format change strands discs and tests | one change, a read path for v1, a converter, `ftool` writing both; the e2e harness's catalog reader updated in the same story |
-| chaining and redirection interact with D19's fatal-escape state | design them together: the shell owns the next-command buffer and the redirect state, and a fatal clears both |
+| redirection must handle D19's fatal escape | clear redirect state on a fatal just as bdos already clears the pending command |
 | bdos grows past its buffers | the `#codelimit 0x5c00` assert already fails the build; measure after every story (`scripts/code_size.py`) |
 | a terminal-only feature makes the printer case unusable | every program that uses `term.h` checks the terminal bit and falls back to line output, or says it needs a screen |

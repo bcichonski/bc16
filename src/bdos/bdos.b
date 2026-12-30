@@ -215,7 +215,18 @@ byte main()
         drive <- bdio_getdrive();
         printdrive(drive);
         
-        promptlen <- readsn(BDIO_CMDPROMPTADDR, BDIO_CMDPROMPTLEN);
+        // Consume a chained line before running it or reading queued keys.
+        promptlen <- strnlen8(BDIO_CHAINADDR, BDIO_CMDPROMPTLEN);
+        if(promptlen)
+        {
+            memcpy(BDIO_CHAINADDR, BDIO_CMDPROMPTADDR, promptlen + 1);
+            poke8(BDIO_CHAINADDR, NULLCHAR);
+            putsnl(BDIO_CMDPROMPTADDR);
+        }
+        else
+        {
+            promptlen <- readsn(BDIO_CMDPROMPTADDR, BDIO_CMDPROMPTLEN);
+        }
         if(promptlen)
         {
             byte handled;

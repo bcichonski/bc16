@@ -89,7 +89,7 @@ class BccJoinTests(unittest.TestCase):
             session = os.path.join(tmp, "session.txt")
             names = [name for name, _ in JOINS] + [e[0] for e in ERRORS]
             with open(session, "wb") as handle:
-                handle.write(b"".join(b"bcc b:" + name.encode() + b"\n" for name in names) + b"exit\n")
+                handle.write(b"".join(b"bcc b:" + name.encode() + b" -s\n" for name in names) + b"exit\n")
             out = h.run_session("bcc_join", session, disks={"a": lib.BCC_DISK, "b": disk_b},
                                 max_instructions=MAX_INSTRUCTIONS, inspect=inspect)
 

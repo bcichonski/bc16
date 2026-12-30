@@ -140,8 +140,8 @@ the assembler takes no char immediates.
    sector by sector through DMA into `0x0f00…`, then jumps to `0x0f00`. On error it prints `err.`
    and halts. The boot sector ends with the disc signature `BD 05 01 01`.
    The last sector is one byte of the boot sector, at offset `0x3d`. `ftool mkdisc` sets it to
-   `0x20` + (sectors of `BDOS.SYS`) − 1 (D22). The current `BDOS.SYS` (13,136 bytes, 103 sectors)
-   gives `0x86` (track 8 sector 6), so the loader reads 103 sectors. The plain
+   `0x20` + (sectors of `BDOS.SYS`) − 1 (D22). The current `BDOS.SYS` (13,359 bytes, 105 sectors)
+   gives `0x88` (track 8 sector 8), so the loader reads 105 sectors. The plain
    `src/bdos/boot.sector` keeps `0xbf` and reads the whole slot (160 sectors = 20 KB).
 3. bdos start-up:
    1. **ROM check** (first, before `bdio_install()`): bdos reads the word at `0x0074` (slot `0x34`). `0x0000` means a ROM without the version
@@ -166,10 +166,11 @@ in the repo writes a raw replacement (D22).
 | `0x0dd2–0x0dfe` | shell command-line buffer (45 bytes). **Programs read their arguments from here** |
 | `0x0e00–0x0e7f` | temporary sector buffer (the boot sector is loaded here at boot) |
 | `0x0e80–0x0eff` | catalog scan sector buffer |
-| `0x0f00–0x424f` | [`BDOS.SYS`](01-emulator.md#bdos-size-and-stack-depths) occupies 13,136 bytes (`0x3350`) including shell, bdio and libraries. Its B variable stack starts at `__end` (`0x4250` in `bdos.map`), with 6,576 bytes free up to `0x5c00` |
+| `0x0f00–0x432e` | [`BDOS.SYS`](01-emulator.md#bdos-size-and-stack-depths) occupies 13,359 bytes (`0x342f`) including shell, bdio and libraries. Its B variable stack starts at `__end` (`0x432f` in `bdos.map`), with 6,353 bytes free up to `0x5c00` |
 | `0x5c00–0x5dff` | per-handle 128-byte buffers for buffered I/O (write handle, then 3 read handles) |
 | `0x5e00–0x5eff` | used-sector map built by `fcreate`, 256 bytes, one bit per sector (see Allocation) |
-| `0x5f00–0x5fcf` | unused |
+| `0x5f00–0x5f2c` | pending shell command (`BDIO_CHAINADDR`, 45 bytes including NUL, D23) |
+| `0x5f2d–0x5fcf` | unused |
 | `0x5fd0` | bdos heap; `0x5fe0` is a temporary file-name buffer |
 | `0x6000` | **user memory**: `.PRG` programs are loaded and run here (`#code 0x6000`) |
 | `… 0xfffe` | CPU stack, growing downwards from `0xfffe` |
@@ -359,7 +360,12 @@ In B, `#include bdosh.b` and use the wrappers:
 | `0x18` | `bdio_fbinbufread(h, Pbuf, bytes)` | buffered byte-count read (the length goes through `0x0d92`) | bytes copied, `1..length` (`0` = EOF, `length` 0, or not buffered) |
 | `0x19` | `bdio_fbinbufwrite(h, Pbuf, bytes)` | buffered byte-count write | bytes accepted (`length`; `0` = not buffered) |
 | `0x1a` | `random(max)` (`random.b`, needs `bdosh.b` first; see below) | hardware random number: reads port `0x05` twice (first byte high) | word in `0..max-1` (`max` = 0: the whole 16-bit word); never fails |
+| `0x1b` | `bdio_chain(Pcmdline)` | copy one NUL-terminated command line for the shell | characters kept (1–44), or 0 if nothing is pending |
 
+- **`0x1b` chaining (D23).** The last call wins. `BDIO_CHAIN` clears the old line first, so an empty string
+  cancels it and a line longer than 44 characters leaves nothing pending. The shell never runs a truncated line. The call
+  returns immediately without checking the command, accessing the disc or changing `BDIO_VAR_LASTERROR`.
+  Shell start-up (`bdio_install`) and a runtime fatal in the program (`bdio_fatal`) discard any pending line.
 - **`0x1a` random:** `BDIO_RANDOM` reads the emulator RNG port `0x05` twice and joins the bytes into a
   16-bit word. The word modulo `max` is returned (slight modulo bias), or the whole word when
   `max` = 0. It does not touch `BDIO_VAR_LASTERROR` or the disc. The wrapper `random(max)` lives in
@@ -442,7 +448,11 @@ halts. The program's memory may be corrupted and its open file handles are not c
 
 ## Shell
 
-The prompt shows the active drive, e.g. `A>`.
+The prompt shows the active drive, e.g. `A>`. Before reading keys, the shell checks for a command
+left by `bdio_chain`. It copies that line to `0x0dd2`, clears the pending buffer and echoes the line after
+the prompt, including a newline. Built-ins, drive changes and program lookup work exactly as for typed
+input. A missing or unloadable program reports the usual error once. Keys already typed wait until
+there is no pending command.
 
 | Input | Effect |
 |---|---|
@@ -504,7 +514,10 @@ commands with no drive prefix, so it keeps `bdostls.b` alone (D11).
 | `getdrive(Pword)` | a word starting with `A:` gives `BDIO_DRIVEA \| DRIVEPRESENT`, `B:` gives `BDIO_DRIVEB \| DRIVEPRESENT`; otherwise the active drive (`bdio_getdrive()`) without the flag |
 | `changeDriveIfNeeded(current, target, silent)` | switches to `target` when it differs from `current`; returns the drive that is now active |
 | `getswitch(Pword, Pletters)` | the `-x` option matcher: returns the 1-based position of the word's second character in the NUL-terminated list `Pletters` when the word starts with `-`, else 0. Only the first two characters are read, so a bare `-` gives 0. Each tool maps the position to its own mode and keeps its own precedence |
+| `getexactswitch(Pword, Pletters)` | `getswitch` for a word of exactly two characters (a space or NUL follows); a longer word such as `-silent` gives 0. The compiler passes use it, so they ignore an unknown switch |
 | `argfile(Pword, Pcatname)` | parses one `[d:]name.ext` word: returns the `getdrive` result, skips the `d:` prefix, ends the word in place at its first space (the rest of the line stays in the buffer), and writes the 11-character catalog name with `bdio_fnormalize`. A caller that needs a later word takes its address with `strnextword` before calling `argfile` on the earlier one |
+| `argcopy(Pdest, Psrc, max)` | copies up to `max` characters, stopping at a space or NUL. Adds a NUL and returns its address |
+| `argchain(Pbuf, Pcmd, drive, Pname, Pswitch)` | builds `cmd D:NAME[ switch]` in at least 23 caller-supplied bytes and returns the result of `bdio_chain`. Uses up to eight command characters, drive A or B, the unpadded catalog stem (up to eight characters) and a two-character switch or a null pointer |
 | `printusage(Ptitle, Pline1, Pline2)` | prints each non-zero string followed by a newline, title first; `0` skips a line |
 
 `DRIVEPRESENT` (`0x0100`) is defined once, in `bdosargs.b`.
@@ -545,9 +558,9 @@ Use `-h` for help in each tool. File arguments accept a drive prefix: `[d:]name.
 | `basm` | `basm [d:]name` | assembler pass 1 (`BASM.PRG`, on `basm.bdd`): reads `NAME.BAS`, writes `NAME.BAI` on the same drive. Silent on success. See "The assembler" below |
 | `basm2` | `basm2 [d:]name` | assembler pass 2 (`BASM2.PRG`, on `basm.bdd`): reads `NAME.BAI`, writes the object `NAME.O` on the same drive and deletes `NAME.BAI`. Silent on success |
 | `blink` | `blink [d:]name` | linker (`BLINK.PRG`, on `bcc.bdd`): links `NAME.O`, `RUNTIME.O` and the modules they need into `NAME.PRG`. Prints one report line. See "The linker" below |
-| `bcc` | `bcc [d:]name` | compiler pass 1 (`BCC.PRG`, on `bcc.bdd`): reads `NAME.B`, writes `NAME.TOK`. Prints `ok`. See "The compiler: `bcc`" below |
-| `bcc2` | `bcc2 [d:]name` | compiler pass 2 (`BCC2.PRG`, on `bcc.bdd`): reads `NAME.TOK`, writes `NAME.IR` and deletes `NAME.TOK`. Prints `ok`. See "The compiler, pass 2: `bcc2`" below |
-| `bcc3` | `bcc3 [d:]name` | compiler pass 3 (`BCC3.PRG`, on `bcc.bdd`): reads `NAME.IR`, writes the object `NAME.O` and deletes `NAME.IR`. Prints `ok`. See "The compiler, pass 3: `bcc3`" below |
+| `bcc` | `bcc [d:]name [-c\|-s]` | compiler pass 1 (`BCC.PRG`, on `bcc.bdd`): reads `NAME.B`, writes `NAME.TOK`. On success prints `ok` and normally chains `bcc2`. See "The compiler: `bcc`" below |
+| `bcc2` | `bcc2 [d:]name [-c\|-s]` | compiler pass 2 (`BCC2.PRG`, on `bcc.bdd`): reads `NAME.TOK`, writes `NAME.IR` and deletes `NAME.TOK`. On success prints `ok` and normally chains `bcc3`. See "The compiler, pass 2: `bcc2`" below |
+| `bcc3` | `bcc3 [d:]name [-c\|-s]` | compiler pass 3 (`BCC3.PRG`, on `bcc.bdd`): reads `NAME.IR`, writes the object `NAME.O` and deletes `NAME.IR`. On success prints `ok` and normally chains `blink`. See "The compiler, pass 3: `bcc3`" below |
 
 `fddtest` and `debug` are in the sources but are not built onto the disc. `basm` and `basm2` are on the assembler disc and `blink` on the compiler disc, not on the system or the utilities disc.
 
@@ -692,58 +705,55 @@ The only file that `blink` ever deletes is a `NAME.PRG` that it created itself.
 
 `bcc.bdd` is built by `./makedisc` from `src/bcc.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the other
 discs, then the utilities `LS`, `CP`, `RM`, `CAT` and `TEXTED`, the linker `BLINK`, the three compiler passes `BCC`, `BCC2` and `BCC3`, the runtime and library objects, and the library headers. The library
-files are read-only (`R`), so a build on drive A cannot change them. The table shows the earlier #108 build.
-In the #249 build `BCC.PRG` takes 157 sectors (19,979 bytes).
+files are read-only (`R`), so a build on drive A cannot change them. The table shows the #132 build.
 
 | File | Source | Attributes | Start (track/sector) | Length (sectors) |
 |---|---|---|---|---|
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
 | `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
-| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 34 |
-| `CP.PRG` | `bdos/cp.prg` | SRX | 14/2 | 37 |
-| `RM.PRG` | `bdos/rm.prg` | SRX | 16/7 | 32 |
-| `CAT.PRG` | `bdos/cat.prg` | SRX | 18/7 | 40 |
-| `TEXTED.PRG` | `bdos/texted.prg` | RX | 20/15 | 82 |
-| `BLINK.PRG` | `build/asm/blink.prg` | RX | 26/1 | 157 |
-| `BCC.PRG` | `build/asm/bcc.prg` | RX | 35/14 | 163 |
-| `BCC2.PRG` | `build/asm/bcc2.prg` | RX | 46/1 | 157 |
-| `BCC3.PRG` | `build/asm/bcc3.prg` | RX | 55/14 | 160 |
-| `RUNTIME.O` | `bc/runtime.o` | R | 65/14 | 16 |
-| `STD.O` | `bdos/std.o` | R | 66/14 | 4 |
-| `STDA.O` | `bdos/stda.o` | R | 67/2 | 3 |
-| `STDIO.O` | `bdos/stdio.o` | R | 67/5 | 5 |
-| `STDIOA.O` | `bdos/stdioa.o` | R | 67/10 | 6 |
-| `STRINGS.O` | `bdos/strings.o` | R | 68/0 | 14 |
-| `STRINGSA.O` | `bdos/stringsa.o` | R | 68/14 | 4 |
-| `STDMEM.O` | `bdos/stdmem.o` | R | 69/2 | 10 |
-| `STDMEMA.O` | `bdos/stdmema.o` | R | 69/12 | 2 |
-| `BDOSTLS.O` | `bdos/bdostls.o` | R | 69/14 | 5 |
-| `BDOSARGS.O` | `bdos/bdosargs.o` | R | 70/3 | 13 |
-| `BDOSH.O` | `bdos/bdosh.o` | R | 71/0 | 12 |
-| `BDOSHA.O` | `bdos/bdosha.o` | R | 71/12 | 1 |
-| `BDIOH.O` | `bdos/bdioh.o` | R | 71/13 | 8 |
-| `RANDOM.O` | `bdos/random.o` | R | 72/5 | 2 |
-| `STD.H` | `bdos/std.h` | R | 72/7 | 3 |
-| `STDIO.H` | `bdos/stdio.h` | R | 72/10 | 6 |
-| `STRINGS.H` | `bdos/strings.h` | R | 73/0 | 5 |
-| `STDMEM.H` | `bdos/stdmem.h` | R | 73/5 | 2 |
-| `BDOSTLS.H` | `bdos/bdostls.h` | R | 73/7 | 1 |
-| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 73/8 | 3 |
-| `BDOSH.H` | `bdos/bdosh.h` | R | 73/11 | 8 |
-| `BDIOH.H` | `bdos/bdioh.h` | R | 74/3 | 63 |
-| `RANDOM.H` | `bdos/random.h` | R | 78/2 | 1 |
+| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 30 |
+| `CP.PRG` | `bdos/cp.prg` | SRX | 13/14 | 33 |
+| `RM.PRG` | `bdos/rm.prg` | SRX | 15/15 | 28 |
+| `CAT.PRG` | `bdos/cat.prg` | SRX | 17/11 | 35 |
+| `TEXTED.PRG` | `bdos/texted.prg` | RX | 19/14 | 73 |
+| `BLINK.PRG` | `build/asm/blink.prg` | RX | 24/7 | 139 |
+| `BCC.PRG` | `build/asm/bcc.prg` | RX | 33/2 | 159 |
+| `BCC2.PRG` | `build/asm/bcc2.prg` | RX | 43/1 | 148 |
+| `BCC3.PRG` | `build/asm/bcc3.prg` | RX | 52/5 | 149 |
+| `RUNTIME.O` | `bc/runtime.o` | R | 61/10 | 17 |
+| `STD.O` | `bdos/std.o` | R | 62/11 | 3 |
+| `STDA.O` | `bdos/stda.o` | R | 62/14 | 3 |
+| `STDIO.O` | `bdos/stdio.o` | R | 63/1 | 3 |
+| `STDIOA.O` | `bdos/stdioa.o` | R | 63/4 | 6 |
+| `STRINGS.O` | `bdos/strings.o` | R | 63/10 | 11 |
+| `STRINGSA.O` | `bdos/stringsa.o` | R | 64/5 | 4 |
+| `STDMEM.O` | `bdos/stdmem.o` | R | 64/9 | 9 |
+| `STDMEMA.O` | `bdos/stdmema.o` | R | 65/2 | 2 |
+| `BDOSTLS.O` | `bdos/bdostls.o` | R | 65/4 | 4 |
+| `BDOSARGS.O` | `bdos/bdosargs.o` | R | 65/8 | 15 |
+| `BDOSH.O` | `bdos/bdosh.o` | R | 66/7 | 11 |
+| `BDOSHA.O` | `bdos/bdosha.o` | R | 67/2 | 2 |
+| `BDIOH.O` | `bdos/bdioh.o` | R | 67/4 | 7 |
+| `RANDOM.O` | `bdos/random.o` | R | 67/11 | 1 |
+| `STD.H` | `bdos/std.h` | R | 67/12 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 67/15 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 68/5 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 68/10 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 68/12 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 68/13 | 4 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 69/1 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 69/9 | 65 |
+| `RANDOM.H` | `bdos/random.h` | R | 73/10 | 1 |
 
-The positions and lengths are those of a build at the time of writing; `ls -a` shows the actual values. The 192 reserved
-sectors (boot, catalog, `BDOS.SYS`) and the files after them leave **797 free sectors** of the 1,856 allocatable ones, measured by
-`./makedisc` with the three compiler passes on the disc (`mkdisc: bcc.bdd: N free sectors`, printed after each build).
+After the 192 reserved sectors (boot, catalog, `BDOS.SYS`), the listed files use 987 of the 1,856 allocatable
+sectors, leaving **869 free sectors**. `./makedisc` prints the free count after each build. Use `ls -a` to check
+the positions and lengths on a running system.
 
 The object set is closed: every module that a library object needs (its `NEED` records, its `#link`s) is also on the disc. Not on it:
 `bdio`, `bdioa` and `bdosa` (BDOS-internal) and `fddtesta` (fddtest only). Each library header is a TextEd file (`kind=text`).
 `BLINK.PRG` (`build/asm/blink.prg`, attributes `RX`) is on it, built by `./buildasm` like the assembler programs (#105). The three
-compiler passes follow it: `BCC.PRG` (pass 1, 163 sectors, C26), `BCC2.PRG` (pass 2, 157 sectors, C28) and `BCC3.PRG`
-(`build/asm/bcc3.prg`, attributes `RX`, 20,390 bytes linked, 160 sectors, pass 3, #108, C29). The table above is the build
-at the time of writing; `ls -a` shows the values on a disc.
+compiler passes follow it. See [linked sizes](06-bcc64.md#linked-images-after-chaining-132) for byte counts before sector padding.
 
 ### The work disc (`work.bdd`)
 
@@ -766,33 +776,33 @@ the build still succeeds. The source discs are not part of `./makedisc` or the r
 other discs, then the file tools `LS`, `CP`, `RM` and `CAT` (from track 12, sector 0, D16), then `BASM.PRG` and `BASM2.PRG`. The two programs are built by `./buildasm`,
 which `./buildapps` calls, into the ignored folder `src/build/asm/` (`./bcl` links `basm.prg` and `basm2.prg` there, with the bdos library
 objects copied in, the bcc64 libraries built with `bc --obj` and `basma`, `basm2a` and `prea` assembled with `bc81asmc --obj`). The disc is not
-committed; it is in the bc64 release zip. The #249 linked images are 26,274 bytes for `BASM.PRG` and 22,578 bytes for `BASM2.PRG`.
-BASM has 4,864 bytes for PRE definitions, including the 128 bytes of chain heads. `bdioa` uses 4,083 bytes with `bdioh.h`.
+committed; it is in the bc64 release zip. The linked images are 26,186 bytes for `BASM.PRG` and 22,257 bytes for `BASM2.PRG`.
+BASM has 4,864 bytes for PRE definitions, including the 128 bytes of chain heads. `bdioa` uses 4,125 bytes with `bdioh.h`.
 
 The disc holds the boot sector, the catalog and `BDOS.SYS` as on `os.bdd`, then the table below. The positions and
-lengths are from the #249 build. The 605 sectors of the programs and headers after the 192 reserved ones
-leave **1,251 free sectors** of the 1,856 allocatable ones.
+lengths are from the #132 build. The 600 sectors of the programs and headers after the 192 reserved ones
+leave **1,256 free sectors** of the 1,856 allocatable ones.
 
 | File | Source | Attributes | Start (track/sector) | Length (sectors) |
 |---|---|---|---|---|
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
 | `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
-| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 31 |
-| `CP.PRG` | `bdos/cp.prg` | SRX | 13/15 | 34 |
-| `RM.PRG` | `bdos/rm.prg` | SRX | 16/1 | 29 |
-| `CAT.PRG` | `bdos/cat.prg` | SRX | 17/14 | 36 |
-| `BASM.PRG` | `build/asm/basm.prg` | RX | 20/2 | 206 |
-| `BASM2.PRG` | `build/asm/basm2.prg` | RX | 33/0 | 177 |
-| `STD.H` | `bdos/std.h` | R | 44/1 | 3 |
-| `STDIO.H` | `bdos/stdio.h` | R | 44/4 | 6 |
-| `STRINGS.H` | `bdos/strings.h` | R | 44/10 | 5 |
-| `STDMEM.H` | `bdos/stdmem.h` | R | 44/15 | 2 |
-| `BDOSTLS.H` | `bdos/bdostls.h` | R | 45/1 | 1 |
-| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 45/2 | 3 |
-| `BDOSH.H` | `bdos/bdosh.h` | R | 45/5 | 8 |
-| `BDIOH.H` | `bdos/bdioh.h` | R | 45/13 | 63 |
-| `RANDOM.H` | `bdos/random.h` | R | 49/12 | 1 |
+| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 30 |
+| `CP.PRG` | `bdos/cp.prg` | SRX | 13/14 | 33 |
+| `RM.PRG` | `bdos/rm.prg` | SRX | 15/15 | 28 |
+| `CAT.PRG` | `bdos/cat.prg` | SRX | 17/11 | 35 |
+| `BASM.PRG` | `build/asm/basm.prg` | RX | 19/14 | 205 |
+| `BASM2.PRG` | `build/asm/basm2.prg` | RX | 32/11 | 174 |
+| `STD.H` | `bdos/std.h` | R | 43/9 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 43/12 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 44/2 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 44/7 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 44/9 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 44/10 | 4 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 44/14 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 45/6 | 65 |
+| `RANDOM.H` | `bdos/random.h` | R | 49/7 | 1 |
 
 The nine headers are TextEd files (`kind=text`), so `#include stdio.h` in a source on drive B resolves on drive A (see
 [06-bcc64.md](06-bcc64.md)).
@@ -815,11 +825,12 @@ decision [C26](specs/memory/design-decisions.md#c26-bcc-pass-1-on-the-bc64-bcc-d
 ### Command
 
 ```
-bcc [d:]name      NAME.B -> NAME.TOK on the same drive, then prints ok
+bcc [d:]name [-c|-s]      NAME.B -> NAME.TOK on the same drive, then prints ok
 ```
 
 - `name` is the file name without its extension (an extension given is ignored). `d:` selects the drive; the default is the
-  active drive. With no argument `bcc` prints the usage line `usage: bcc [d:]name` and writes nothing.
+  active drive. With no argument `bcc` prints the usage line `usage: bcc [d:]name [-c|-s]` and writes nothing.
+- On success the shell runs `bcc2` next. `-c` passes on the request to skip linking. `-s` stops after this pass.
 - The headers that the source includes (`#include NAME.H`) are looked up on the source's drive, then on drive A.
 - A `NAME.TOK` left by an earlier run is deleted before the new one is created.
 
@@ -836,13 +847,13 @@ The format is `NAME.EXT:line: error: text`, the file and line of the offending l
 For a main file that is not found, the line is 0 (`CHR.B:0: error: file not found`). The errors are the reader's and the
 preprocessor's (`file not found`, `include nested too deep`, `define table full`, `malformed #define`, `unterminated string`,
 `unterminated char literal`, `character starts no token`, `malformed number`, `number above 0xffff`, `identifier table full`,
-`link table full`, `line too long`, `expanded line too long`, `disc full`, `cannot create file`). The first error stops the compile, every file is closed, and the unfinished `NAME.TOK` is
+`link table full`, `line too long`, `expanded line too long`, `disc full`, `cannot create file`, `cannot close file`). The first error stops the compile, every file is closed, and the unfinished `NAME.TOK` is
 deleted, so no `.TOK` is left behind.
 
 ### Limits
 
 - A line is at most 80 characters (TextEd lines); a preprocessed line at most 120. `#include` nests at most 3 levels.
-- `#define` table 5,632 bytes including the heads (`texted` needs 4,636 bytes for 166 defines); identifier table 5,120 bytes, 256 names of
+- `#define` table 5,632 bytes including the heads (`texted` needs 4,678 bytes for 168 defines); identifier table 5,120 bytes, 256 names of
   up to 15 characters (the corpus needs 160 identifiers); LINK list 256 bytes, 16 names. Numbers are at most `0xffff`.
 - Only `NAME.TOK` is written, and it is written through the buffered write handle.
 - **Deletes.** A failed compile deletes its unfinished `NAME.TOK`. A delete keeps the catalog compact (D21), so files listed
@@ -858,11 +869,12 @@ decision [C28](specs/memory/design-decisions.md#c28-bcc2-pass-2-on-the-bc64-bcc2
 ### Command
 
 ```
-bcc2 [d:]name     NAME.TOK -> NAME.IR on the same drive, deletes NAME.TOK, then prints ok
+bcc2 [d:]name [-c|-s]     NAME.TOK -> NAME.IR on the same drive, deletes NAME.TOK, then prints ok
 ```
 
 - `name` is the file name without its extension (an extension given is ignored). `d:` selects the drive; the default is the
-  active drive. With no argument `bcc2` prints the usage line `usage: bcc2 [d:]name` and writes nothing.
+  active drive. With no argument `bcc2` prints the usage line `usage: bcc2 [d:]name [-c|-s]` and writes nothing.
+- On success the shell runs `bcc3` next. `-c` passes on the request to skip linking. `-s` stops after this pass.
 - The `.TOK` is read twice: the first read collects the `LINK` and `ADDR` tokens, the declarations, the frame sizes and the
   global flags; the second reads the bodies and writes the IR. No function's IR is kept in memory.
 - A `NAME.TOK` that is not there is reported as `NAME.TOK:0: error: file not found`.
@@ -903,11 +915,12 @@ object is the one of [Object mode](03-compiler.md#object-mode-bc---obj), byte fo
 ### Command
 
 ```
-bcc3 [d:]name     NAME.IR -> NAME.O on the same drive, deletes NAME.IR, then prints ok
+bcc3 [d:]name [-c|-s]     NAME.IR -> NAME.O on the same drive, deletes NAME.IR, then prints ok
 ```
 
 - `name` is the file name without its extension (an extension given is ignored). `d:` selects the drive; the default is the
-  active drive. With no argument `bcc3` prints the usage line `usage: bcc3 [d:]name` and writes nothing.
+  active drive. With no argument `bcc3` prints the usage line `usage: bcc3 [d:]name [-c|-s]` and writes nothing.
+- By default the shell runs `blink` next. Either `-c` or `-s` stops at `NAME.O`.
 - The `.IR` is read twice (as `bcc2` reads its `.TOK`): the first read lays out the symbols and the labels, the second writes the
   object. A `NAME.O` left by an earlier run is deleted before the new one is created.
 - A `NAME.IR` that is not there is reported as `NAME.IR: error: file not found`.
@@ -954,15 +967,25 @@ compile can be run again after the cause is removed. On success `NAME.IR` is del
 
 ### The chain on the BC64
 
-With `bcc.bdd` in drive A and the source `HELLO.B` on the work disc in drive B, the four passes and the program run in turn:
+With `bcc.bdd` in A and a TextEd source `HELLO.B` on the work disc in B, type just one build command.
 
 ```
-A>bcc b:hello     HELLO.B -> HELLO.TOK on B, prints ok
-A>bcc2 b:hello    HELLO.TOK -> HELLO.IR, prints ok
-A>bcc3 b:hello    HELLO.IR -> HELLO.O, prints ok; HELLO.IR is gone
-A>blink b:hello   HELLO.O, RUNTIME.O and the library objects -> HELLO.PRG, prints the report line
-A>b:hello         the program runs
+A>bcc b:hello
 ```
+
+After each successful pass the shell echoes the next command and runs it automatically. You will see
+`bcc2 B:HELLO`, `bcc3 B:HELLO` and `blink B:HELLO`. The prompt stays on A. From B, `bcc hello`
+builds the same files and leaves B active. The build leaves `HELLO.O` and `HELLO.PRG` on B.
+Run the program separately with `b:hello`. **Before rebuilding, delete the old `HELLO.PRG`** with
+`rm b:hello.prg` (or `rm hello.prg` on B). Otherwise BLINK reports `HELLO.PRG exists, delete it first`.
+
+- **Library sources without `main` need `-c`**, e.g. `bcc b:util -c`. The compiler stops at `UTIL.O`.
+- **Use `-s` to inspect one pass.** For example, `bcc b:hello -s` leaves `HELLO.TOK`. Starting
+  `bcc2 b:hello` by hand resumes the chain through BLINK. Each pass recognises only the exact words
+  `-c` and `-s` immediately after the name. It ignores longer words such as `-silent`.
+- A pass requests its successor only after closing its files and printing `ok`. Usage or an error stops
+  the chain. A shadowing warning allows it to continue. BCC and BCC2 require the output close to return
+  the handle. Otherwise they report `disc full` or `cannot close file` and delete the unfinished output.
 
 `HELLO.O` equals the object of `bc --obj hello.b` on the host, and the linked `HELLO.PRG` runs the same as the host's image.
 

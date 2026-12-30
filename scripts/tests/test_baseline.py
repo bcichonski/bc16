@@ -111,5 +111,13 @@ class SizeTests(unittest.TestCase):
         self.assertEqual('linked image', baseline.size_kind('prg/basm'))
 
 
+
+class PassKeysTests(unittest.TestCase):
+    def test_each_compiler_pass_is_typed_with_the_single_pass_switch(self):
+        self.assertEqual(b'bcc b:texted -s\nexit\n', baseline.pass_keys('bcc'))
+        self.assertEqual(b'bcc2 b:texted -s\nexit\n', baseline.pass_keys('bcc2'))
+        self.assertEqual(b'bcc3 b:texted -s\nexit\n', baseline.pass_keys('bcc3'))
+
+
 if __name__ == '__main__':
     unittest.main()

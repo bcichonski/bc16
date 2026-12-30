@@ -217,9 +217,10 @@ without the other and the system breaks silently.
   - bdio variables: from `0x0d80`
   - shell command line: `0x0dd2`
   - boot sector: `0x0e00`
-  - bdos: `0x0f00`
+  - bdos: `0x0f00` (13,359 bytes, `__end` at `0x432f`)
   - file buffers: `0x5c00` (`0x5c00–0x5dff`)
   - used-sector map: `0x5e00–0x5eff` (256 bytes, `BDIO_USEDMAP_ADDR`)
+  - pending shell command: `0x5f00–0x5f2c` (45 bytes, `BDIO_CHAINADDR`, D23)
   - user programs: `0x6000`
   - CPU stack: grows down from `0xfffe`
   - `0xffff`: `KIL` (reserved, written by the emulator at start-up)

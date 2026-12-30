@@ -166,6 +166,8 @@
 #define BDIO_FDESCBUF_ADDR 0x5c00
 
 #define BDIO_CMDPROMPTADDR 0x0dd2
+// Both lines include the terminating NUL. Empty chain means read keys.
+#define BDIO_CHAINADDR 0x5f00
 #define BDIO_CMDPROMPTLEN 0x2d
 #define BDIO_TMP_SECTBUF 0x0e00
 #define BDIO_TAB_SCANSECTBUF 0x0e80
@@ -189,6 +191,7 @@
 #define BDIO_FBINBUFREAD 0x18
 #define BDIO_FBINBUFWRITE 0x19
 #define BDIO_RANDOM 0x1a
+#define BDIO_CHAIN 0x1b
 #define BDIO_RNG_PORT 0x05
 
 #define BDIO_FBINBUFREAD_ERROR 0x00

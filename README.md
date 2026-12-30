@@ -255,13 +255,15 @@ Every disc is logically double-sided: 128 tracks of 16 sectors of 128 bytes (256
 - `utils.bdd` (drive B): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 1,741 sectors are free.
 - `bcc.bdd` (drive A): the compiler disc. The compiler passes `bcc` (`.B` to `.TOK`), `bcc2` (`.TOK` to `.IR`) and `bcc3`
   (`.IR` to `.O`), the linker `blink` (`.O` to `.PRG`), the editor `texted`, the file tools `ls`, `cp`, `rm` and `cat`, the
-  runtime, the library objects and their headers. 900 sectors are free.
+  runtime, the library objects and their headers. 869 sectors are free.
 - `basm.bdd` (drive A): the assembler `basm` (`BASM.PRG`, pass 1, and `BASM2.PRG`, pass 2), the file tools `ls`, `cp`, `rm`
-  and `cat` and the library headers. 1,258 sectors are free.
+  and `cat` and the library headers. 1,256 sectors are free.
 - `work.bdd` (drive B): an empty disc for your own files (only the system files); 1,856 sectors are free.
 
-With `bcc.bdd` in A and a source `HELLO.B` on B, `bcc b:hello`, `bcc2 b:hello`, `bcc3 b:hello` and `blink b:hello` build
-`HELLO.PRG` on B; the shell searches the active drive, then the other one. The tools are described in `docs/06-bcc64.md`.
+With `bcc.bdd` in A and a TextEd source `HELLO.B` on B, type **`bcc b:hello`**. After each successful pass the shell
+runs the next command automatically (`bcc2`, `bcc3`, then `blink`). Run the result with `b:hello`. Before rebuilding,
+remove the old program with `rm b:hello.prg`. Use `bcc b:util -c` for a library or `bcc b:hello -s` for pass 1 alone.
+See [the compiler chain](docs/05-bdos.md#the-chain-on-the-bc64).
 
 ### What else changed since bc64-v1.0
 - Toolchain: `basm` and `bc81asmc` assemble all bc8186 frame and block instructions (#300, #302, #318); `bcc3` and the host `bc`
@@ -278,7 +280,7 @@ and the build scripts. Building from source needs `pip install -e .` (it install
 `docs/README.md`; the new instructions are in `docs/02-assembler.md`.
 
 ### Known limitations
-- The compiler passes and the linker are run one by one; chaining them is planned (#132). The emulator is pure Python, so a
+- The emulator is pure Python, so a
   large source takes a while to compile on the machine (`texted.b`: 66.75 s natively, 129.62 s in Chrome, measured for #303).
 - The B language has no `for`, `break`/`continue`, arrays, signed numbers or structs yet (#21, #22, #23, #25, #26).
 - B has no address operator, so the frame-address instruction is available in assembly only (#341).

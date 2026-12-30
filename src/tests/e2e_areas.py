@@ -59,6 +59,7 @@ MODULE_AREA = {
     "test_e2e_boot_reads": "bdos",
     "test_e2e_bdos": "bdos",
     "test_e2e_bdos_args": "bdos",
+    "test_e2e_bdos_chain": "bdos",
     "test_e2e_bdos_cmdtable": "bdos",
     "test_e2e_bdos_format": "bdos",
     "test_e2e_bdos_format_quick": "bdos",
@@ -121,6 +122,7 @@ MODULE_AREA = {
     "test_e2e_basm_disc_tools": "bcc64",
     "test_e2e_bcc64_blink": "bcc64",
     "test_e2e_bcc64_bcc_errors": "bcc64",
+    "test_e2e_bcc64_bcc_chain": "bcc64",
     "test_e2e_bcc64_pre_hash": "bcc64",
     "test_e2e_bcc64_blink_errors": "bcc64",
     "test_e2e_bcc64_blink_link": "bcc64",
@@ -383,6 +385,7 @@ MODULE_USES = {
     "test_e2e_boot_reads": _uses(pins=(DISC_MANIFESTS[_OS],) + _WORK_DISC),
     "test_e2e_bdos": _uses(programs=("ls", "cp", "rm", "cat", "helloworld"), discs=(_OS,), pins=_TESTB),
     "test_e2e_bdos_args": _uses(programs=("ls", "cp", "rm", "cat", "cha", "helloworld"), discs=(_OS, _UTILS)),
+    "test_e2e_bdos_chain": _uses(builds=_SHELL_LIBS, discs=(_OS,)),
     "test_e2e_bdos_cmdtable": _uses(programs=("ls", "cp", "rm", "cat", "cha", "format"), discs=(_OS, _UTILS)),
     "test_e2e_bdos_format": _uses(programs=("ls", "cp", "rm", "cat", "cha", "format", "helloworld"),
                                   discs=(_OS, _UTILS)),
@@ -461,6 +464,7 @@ MODULE_USES = {
     # bcc64: the compiler passes BCC, BCC2, BCC3 (A = bcc.bdd, B = work.bdd). The sources on B are TextEd files
     # written on the host (ftool_text, global); only a module that types `texted` runs TextEd.
     "test_e2e_bcc64_bcc_errors": _reads_work(_uses(programs=("bcc",), pins=_HEADERS)),
+    "test_e2e_bcc64_bcc_chain": _reads_work(_uses(programs=("bcc", "bcc2", "bcc3", "blink"), discs=(_BCC,))),
     "test_e2e_bcc64_pre_hash": _reads_work(_uses(programs=("bcc",), pins=_HEADERS)),
     "test_e2e_bcc64_bcc_smoke": _reads_work(_uses(programs=("bcc",), pins=("src/bdos/helloworld.b",) + _HEADERS)),
     "test_e2e_bcc64_bcc_hello": _bcc_corpus("bcc", "helloworld"),

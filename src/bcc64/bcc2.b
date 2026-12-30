@@ -16,7 +16,8 @@ byte bcc2_usage()
 {
     printusage("bcc2: compile the token stream NAME.TOK to the IR NAME.IR"
         " (pass 2)",
-        "usage: bcc2 [d:]name", 0);
+        "usage: bcc2 [d:]name [-c|-s]",
+        "-c: do not link, -s: only this pass");
 }
 
 byte bcc2_putcount(word P)
@@ -572,10 +573,11 @@ byte bcc2_close()
 
 byte bcc2_pass(byte drive)
 {
-    //the compile; prints ok, or an error after which no NAME.IR is left and
-    //NAME.TOK stays
+    //the compile; prints ok and returns BCC2_OK, or BCC2_ERR after an
+    //error, when no NAME.IR is left and NAME.TOK stays
     word E;
     byte handle;
+    byte result;
 
     poke8(BCC2_DRIVE, drive);
     if(bcc2_open() = BCC2_OK)
@@ -624,9 +626,17 @@ byte bcc2_pass(byte drive)
     bcc2_drive(1);
     if(peek8(BCC2_OOPEN))
     {
-        if(bdio_fclose(peek8(BCC2_OH)) = BDIO_FILE_DISC_FULL)
+        result <- bdio_fclose(handle);
+        if(result != handle)
         {
-            bcc2_fail("disc full");
+            if(result = BDIO_FILE_DISC_FULL)
+            {
+                bcc2_fail("disc full");
+            }
+            else
+            {
+                bcc2_fail("cannot close file");
+            }
         }
         if(peek8(BCC2_FAILED))
         {
@@ -638,17 +648,21 @@ byte bcc2_pass(byte drive)
         bdio_fdelete(BCC2_NAME);
     }
     bcc2_drive(0);
-    if(peek8(BCC2_FAILED) = 0)
+    if(peek8(BCC2_FAILED))
     {
-        putsnl("ok");
+        return BCC2_ERR;
     }
+    putsnl("ok");
+    return BCC2_OK;
 }
 
 byte main()
 {
     word Pargs;
     word Pd;
+    word Pswitch;
     byte drive;
+    byte option;
     byte i;
     byte char;
 
@@ -663,6 +677,8 @@ byte main()
     mzero(BCC2_STATE, BCC2_STATEEND - BCC2_STATE);
     mzero(BCC2_IDFN, BCC2_IDMAX);
     mzero(BCC2_IDSY, BCC2_IDMAX);
+    //read the switch first: argfile ends the command line at the name
+    option <- getexactswitch(strnextword(Pargs), "CS");
     drive <- argfile(Pargs, BCC2_NAME);
     memcpy(BCC2_NAME, BCC2_OUT, 8);
     memcpy("TOK", BCC2_NAME + 8, 3);
@@ -683,5 +699,15 @@ byte main()
     }
     memcpy(".TOK", Pd, 4);
     poke8(BCC2_FILE, (Pd - BCC2_FILE) + 3);
-    bcc2_pass(drive);
+    //-s stops here, -c goes on to the next pass; BCC2_OBUF is free once the
+    //files are closed
+    if((bcc2_pass(drive) = BCC2_OK) && (option != 2))
+    {
+        Pswitch <- 0;
+        if(option)
+        {
+            Pswitch <- "-c";
+        }
+        argchain(BCC2_OBUF, "bcc3", drive, BCC2_NAME, Pswitch);
+    }
 }

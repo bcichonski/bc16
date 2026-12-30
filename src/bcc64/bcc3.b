@@ -16,7 +16,8 @@
 byte bcc3_usage()
 {
     printusage("bcc3: compile the IR NAME.IR to the object NAME.O (pass 3)",
-        "usage: bcc3 [d:]name", 0);
+        "usage: bcc3 [d:]name [-c|-s]",
+        "-c: do not link, -s: only this pass");
 }
 
 byte bcc3_fail(word Ptext)
@@ -390,8 +391,8 @@ byte bcc3_close()
 
 byte bcc3_pass(byte drive)
 {
-    //the compile; prints ok, or an error after which no NAME.O is left and
-    //NAME.IR stays
+    //the compile; prints ok and returns BCC3_OK, or BCC3_ERR after an
+    //error, when no NAME.O is left and NAME.IR stays
     word P;
     byte i;
 
@@ -443,16 +444,19 @@ byte bcc3_pass(byte drive)
         bdio_fdelete(BCC3_NAME);
     }
     bcc3_drive(0);
-    if(peek8(BCC3_FAILED) = 0)
+    if(peek8(BCC3_FAILED))
     {
-        putsnl("ok");
+        return BCC3_ERR;
     }
+    putsnl("ok");
+    return BCC3_OK;
 }
 
 byte main()
 {
     word Pargs;
     byte i;
+    byte option;
 
     upstring(BDIO_CMDPROMPTADDR);
     Pargs <- strnextword(BDIO_CMDPROMPTADDR);
@@ -467,6 +471,8 @@ byte main()
     mfill(BCC3_RTNUM, BCC3_RTMAX << 1, 0xff);
     mfill(BCC3_LOFS, BCC3_LMAX << 1, 0xff);
     poke16(BCC3_CUR, BCC3_NONE);
+    //read the switch first: argfile ends the command line at the name
+    option <- getexactswitch(strnextword(Pargs), "CS");
     i <- argfile(Pargs, BCC3_NAME);
     memcpy(BCC3_NAME, BCC3_OUT, 8);
     memcpy("IR ", BCC3_NAME + 8, 3);
@@ -480,5 +486,9 @@ byte main()
         Pargs <- Pargs - 1;
     }
     poke8(Pargs, NULLCHAR);
-    bcc3_pass(i);
+    //-c and -s both stop here; BCC3_IN is free once the files are closed
+    if((bcc3_pass(i) = BCC3_OK) && (option = 0))
+    {
+        argchain(BCC3_IN, "blink", i, BCC3_NAME, 0);
+    }
 }

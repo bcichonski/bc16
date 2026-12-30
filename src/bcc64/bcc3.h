@@ -6,6 +6,8 @@
 //   bcc3 [d:]name       reads NAME.IR from drive d (default: the active drive),
 //   writes the object NAME.O on the same
 //                       drive, deletes NAME.IR and prints "ok".
+// On success it chains "blink d:NAME" (bdio_chain); the switch -c or -s after
+// the name stops here (no link).
 // The extension of the argument is ignored. No argument prints the usage. The
 // .IR format is host bc --ir (C27), the
 // object is the one host bc --obj writes (bc_ir.expand + bc81asmc --obj):

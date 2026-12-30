@@ -68,8 +68,8 @@ def run_bcc2(scenario, source_name, sources, main, old_ir=None, old_tok=None, co
     """Compile with BCC2 on the emulator.
 
     sources/main: the text for the host oracle. Without chain, tok (default the host's .TOK) is put on B as
-    NAME.TOK and the session is `bcc2 b:<name>`; with chain the sources are put on B as TextEd files and the
-    session is `bcc b:<name>` then `bcc2 b:<name>`. command overrides the session text (without the exit line).
+    NAME.TOK and the session is `bcc2 b:<name> -s` (this pass only); with chain the sources are put on B as TextEd files and
+    the caller gives the commands of both passes. command overrides the session text (without the exit line).
     Returns (expected, ir, names, out, seconds): the host .ir bytes, the NAME.IR bytes read back from B (None
     when absent), the catalog names of B, the printer output and the wall seconds of the emulator session.
     """
@@ -98,7 +98,7 @@ def run_bcc2(scenario, source_name, sources, main, old_ir=None, old_tok=None, co
             h.disc_put(disk_b, source_name.upper() + ".TOK", old_tok, attributes=lib.ATTR_RW)
         session = os.path.join(tmp, "session.txt")
         with open(session, "wb") as handle:
-            handle.write((command or ("bcc2 b:%s" % source_name)).encode("ascii") + b"\nexit\n")
+            handle.write((command or ("bcc2 b:%s -s" % source_name)).encode("ascii") + b"\nexit\n")
         start = time.time()
         out = h.run_session(scenario, session, disks={"a": lib.BCC_DISK, "b": disk_b},
                             max_instructions=max_instructions, inspect=inspect, timeout=timeout,

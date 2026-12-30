@@ -27,10 +27,10 @@ class Bcc2HelloTests(unittest.TestCase):
         # An old .IR (junk, 3 sectors) is on B in the chain session and must be replaced (check_ir: equal to the host's,
         # zero padding after it); its delete adds a few thousand instructions to the share, far below the limit.
         (expected, ir, names, out, _), both = counted_session(
-            "bcc2_hello_chain", "bcc b:hello\nbcc2 b:hello", old_ir=bytes(range(256)) * 3)
+            "bcc2_hello_chain", "bcc b:hello -s\nbcc2 b:hello -s", old_ir=bytes(range(256)) * 3)
         lib2.check_ir(self, expected, ir, names, out, "hello")
         self.assertNotIn("HELLO.TOK", names)
-        _, bcc_only = counted_session("bcc2_hello_bcc_only", "bcc b:hello")
+        _, bcc_only = counted_session("bcc2_hello_bcc_only", "bcc b:hello -s")
         self.assertLessEqual(both - bcc_only, lib2.BCC2_MAX_INSTRUCTIONS, "BCC2 share %d" % (both - bcc_only))
 
 

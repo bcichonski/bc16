@@ -18,8 +18,8 @@ printer port. Those two come first for that reason.
 | web console | the machine in Chrome, drive panel, download/upload of discs | browser |
 
 Everything reads a line at a time through bcOS `READSTR` and prints a stream: there is no cursor, no full screen and no
-key you can test without waiting for it. Programs are run one command at a time (no chaining, no scripts), and there is
-no rename, pager, search or debugger on the machine.
+key you can test without waiting for it. A program can leave one command for the shell (#132).
+The machine still lacks scripts, rename, a pager, search and a debugger.
 
 ## Tools
 
@@ -31,7 +31,7 @@ keyboard status and extended keys.
 | Tool | What | Notes |
 |---|---|---|
 | `ren` / `mv` | rename a file | a bdio call (catalog edit, [03-bcos-bdos.md](03-bcos-bdos.md#2-files-and-handles)) |
-| batch files | `.BAT` scripts, `autoexec.bat` | #44, with chaining #132; not in the route (owner, 2026-12-15) |
+| batch files | `.BAT` scripts, `autoexec.bat` | #44, together with return codes, stays outside the route (owner, 2026-12-15) |
 | `type` | print a TextEd file as plain text (no line numbers) | complements `cat -c` |
 | `find` | search a text in files (`find "word" *.b`) | wildcards in `bdosargs.b` are a small addition |
 | `dump` | hex and ASCII dump of a file with offsets (like `cat -b`, paged) | |
@@ -39,7 +39,7 @@ keyboard status and extended keys.
 | `defrag`, `chkdsk`, `diskcopy`, `sys` | disc maintenance | `defrag` closes the gaps D12 leaves; `chkdsk` checks the catalog against the used-sector map |
 | `mem` | free memory (and banks later) | |
 | `help` pages | `help ls` prints `LS.HLP` from the disc | text files instead of code: smaller programs |
-| `bcc` chaining | one command per build | #132; not in the route (owner, 2026-12-15) |
+| `bcc` chaining | one command per build | done in #132 (`bcc hello` runs through BLINK) |
 
 ### Needs the terminal and keys
 
