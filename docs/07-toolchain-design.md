@@ -535,8 +535,9 @@ frozen ABI. It is recorded as design decision [G16](specs/memory/design-decision
   the encoded offsets are negative.
 - **Arguments.** The caller stores them at `sys_stackhead` +n (past its own frame) and `cal`s,
   with no move. An argument's offset is the sum of the sizes of the arguments before it (byte 1,
-  word 2): `poke8(word Paddr, byte value)` finds `Paddr` at 0 and `value` at 2. An assembly
-  routine can still read them with the runtime: `mov a, 0x02` + `cal :stackvar8gt8`. A call nested
+  word 2): `poke8(word Paddr, byte value)` finds `Paddr` at 0 and `value` at 2. A hand-written
+  bc8186 routine reads them from the frame at `xsxi` (G26), for example `mov a, #[xsxi+0x02]`; the runtime form
+  `mov a, 0x02` + `cal :stackvar8gt8` still works. A call nested
   in an argument list is wrapped in `STACKHEAD += k` / `-= k` for the k bytes already stored.
 - **Variadic functions** (`printf(word PformatStr)***`): a hidden word with the number of
   arguments comes first (offset 0), then the fixed arguments, then the extra ones as

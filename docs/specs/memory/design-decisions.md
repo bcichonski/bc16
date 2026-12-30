@@ -40,7 +40,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - bdio variables: `0x0d80`
   - shell command line: `0x0dd2`
   - boot sector: `0x0e00`
-  - bdos: `0x0f00` (13,359 bytes, `__end` at `0x432f` in #132)
+  - bdos: `0x0f00` (13,204 bytes, `__end` at `0x4294` in #356)
   - file buffers: `0x5c00` (`0x5c00–0x5dff`, 4 × 128 bytes)
   - used-sector map: `0x5e00–0x5eff` (256 bytes, one bit per sector, D12)
   - pending shell command: `0x5f00–0x5f2c` (45 bytes, `BDIO_CHAINADDR`, D23)
@@ -52,7 +52,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **128 layout** ([D24](#d24-bdos-on-bc128-306), `src/bdos/bc128/layout.h`):
   - bank 0 at boot has bcOS at `0x0000`, the boot sector at `0x0e00` and the installer at `0x0f00`.
   - bank 7 in slot 0 has page 0 at `0x0000–0x027f` and the kernel at `0x0280–0x35f2`.
-    The variable stack starts at `__end` (`0x35f3`). The code limit is `0x3ad0`.
+    The variable stack starts at `__end` (`0x3558`). The code limit is `0x3ad0`.
     The used-sector map occupies `0x3ed0–0x3fcf` and the shell name buffer `0x3fd0–0x3fff`.
   - programs use `0x6000–0xf7ff` in slots 1–3. The start address `0x4000` is open (#307).
   - bank 3 stays in slot 3. The CPU stack grows down from `0xf9ff` to `0xf800`.
@@ -465,6 +465,33 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   10,383 bytes of [room](../../06-bcc64.md#linked-images-and-room-318). On bc64+, the `texted.b`
   compile fell from 84,103,765 to 82,824,659 guest instructions (−1.52 %) and the `BDOS.SYS` link
   from 8,193,783 to 8,034,212 (−1.95 %). See the [comparison with #301](../../01-emulator.md#performance).
+
+### G26. Hand-written bc8186 modules use frame instructions (#356)
+
+- **Rule.** A hand-written module that runs on the bc8186 reads its arguments with the frame forms of `xsxi` (G16, G25),
+  for example `mov csci, #[xsxi+0x00]` or `mov a, #[xsxi+0x02]`, and loads straight into the register the next call needs.
+  It does not call `stackvar8gt8/16` or `stackvar8st8/16`. The helpers stay in `runtime.basm` for bc8183 code and for the
+  host's long-offset forms (G16, "Short access"). G16's "assembly can also use the runtime" stays true; this decision says
+  what the modules do. Offsets and constants are literal hex (the host assembler rejects a `#define` name there).
+- **Kernel-boundary rule.** `xsxi` mirrors `sys_stackhead` only in code entered by a B call. Where the kernel enters or leaves
+  a program (`bdio_call`, `bdio_run`, `bdio_fatal`), `xsxi` may belong to the program or hold any value (a bc8183 binary of the
+  bc64 release), so those routines set `xsxi` from the bdos `sys_stackhead` before they use a frame access. In `bdio_call` the
+  three stores come after that set, and `a`, `csci` and `dsdi` survive it on the CPU stack.
+- **Register rule.** The returned `csci` is the same as before the conversion in every routine, also where no result is
+  documented (callers use it whole, C3): `putb` and `bdio_fddout` return `cs` = 0, `ci` = the byte, `putdigit` returns `cs` = 1,
+  `ci` = the digit, `puts` and `putsnl` return `cs` = the high byte of the address, `ci` = 1, and `poke8` returns the address.
+  `xsxi`, `sys_stackhead` and `sssi` are unchanged on return. `a`, `dsdi`, `esei` and the flags stay caller-saved (G16).
+- **Scope.** Applied to `stda`, `stdioa`, `stringsa`, `stdmema`, `bdosha`, `bdioa` and `bdiosect` in `src/bdos/` and to `basma`
+  and `basm2a` in `src/bcc64/`: none of them calls a `stackvar8*` helper any more. BASM and BASM2 assemble all of them to the
+  object `bc81asmc --obj` writes (`test_e2e_basm_lib_*`, `test_e2e_basm_prea`).
+- **`printf` deviation (D-10).** The old helper read the offset as sign-magnitude, so from the 63rd extra argument (offset
+  `0x80`) it printed garbage. The frame form reads the argument at `4 + 2·i` up to offset `0xfe`, as G16 defines it. No call
+  in the repository passes more than 6 extra arguments.
+- **Measurements (2026-12-30).** Against `origin/master` `0982d03`: `BDOS.SYS` 13,359 to 13,204 bytes (−1.16 %), the 128 kernel
+  image 14,579 to 14,424, the disc programs −1.7 % to −5.9 %, BCC, BCC2, BCC3, BLINK, BASM and BASM2 −0.4 % to −0.6 %. On bc64+
+  the `texted.b` compile fell from 83,203,726 to 55,191,007 guest instructions (−33.67 %), `ls -a b:` from 136,226 to 78,946 and
+  `cat -c` of a text file from 1,572,502 to 1,168,833. Tables and commands:
+  `docs/specs/plans/356-Asm-Modules-Bc8186-Frame-Instructions.sizes.md`.
 
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
@@ -1359,8 +1386,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `bc --obj` does not read modules: the prototypes become `.extern`, and the `#link` names are the object's `de` records
     (C13). `./buildos` assembles the bdos modules to `src/bdos/<name>.o` with `bc81asmc --obj`.
     `./buildasm` assembles the bcc64 modules to `src/build/asm/<name>.o`.
-- **Trade-offs:** the module routines are hand-written copies of the compiled bodies, so a change to a B body must be copied
-  into its module by hand, and the size record (`scripts/code_size.py`) shows any difference. Until #126 the flat paste is
+- **Trade-offs:** the module routines are hand-written (originally copies of the compiled bodies; since #356 they read their
+  arguments with frame instructions, G26), so a change to a B body must be carried into its module by hand, and the size record
+  (`scripts/code_size.py`) shows any difference. Until #126 the flat paste is
   how a disc program gets these routines, while the `--obj` build links the module objects, so one routine exists in two
   forms.
 - **Bridge:** this is a bridge until #126 links every program with blink. Then the flat paste of modules is no longer needed,
@@ -2606,8 +2634,8 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - **arguments:** the caller stores them at `sys_stackhead` +0, +1 or +2, …, which is past its own frame, and `cal`s, with no move
     (short frame stores or long runtime calls). An argument's offset is the sum of the sizes of the arguments before it (byte 1,
     word 2): in `poke8(word Paddr, byte value)`, `Paddr` is at 0 and `value` at 2. On entry the callee finds them at +n, and its
-    prologue then moves past them (they are its first F bytes). Assembly can also use the runtime: `mov a, 0x02` +
-    `cal :stackvar8gt8`;
+    prologue then moves past them (they are its first F bytes). Hand-written bc8186 assembly reads them with
+    frame instructions at `xsxi` (G26); the runtime helper `mov a, 0x02` + `cal :stackvar8gt8` still exists;
   - **own variables:** the frame layout is still "arguments first, then the locals, each at the sum of the sizes before it,
     counted from the frame base". The encoded offset of an own variable is negative, `offset - F` (the short form `0x80 | n` for
     n through 127 on bc8186, `stackvarget/set*` with `a = 0x01` for longer ones). The layout is positive from the frame base, but the code

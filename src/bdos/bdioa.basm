@@ -1,8 +1,7 @@
 ; bdioa.basm - assembly routines of bdio.b (FDD port, stack head getters,
 ;   program run, slot 0x37 + 0x14 install with the bdio_call entry stub and
 ;   the bdio_fatal escape), one .sect per routine.
-; Written from the compiled bodies of the former B functions with asm text, so
-;   the bytes are the same.
+; Arguments are read and written with frame instructions (#[xsxi+n], #356).
 ; bc (flat build) pastes the sections a program uses (#link bdioa); bc --obj +
 ;   blink links BDIOA.o.
 ; The B side keeps only the prototype. No blank lines: the assembler rejects
@@ -22,10 +21,6 @@
 .extern peek16
 .extern poke16
 .extern sys_stackhead
-.extern stackvar8gt8
-.extern stackvar8gt16
-.extern stackvar8st8
-.extern stackvar8st16
 .extern F_bdio_dispatch
 .extern print_newline
 .extern printstr
@@ -57,8 +52,8 @@ F_bdio_get_sysstackhead:
                 ret
 .sect F_bdio_fddout
 F_bdio_fddout:
-                mov a, 0x00
-                cal :stackvar8gt8
+                mov cs, 0x00
+                mov ci, #[xsxi+0x00]
                 mov a, ci
                 mov di, FDD_PORT
                 out #di, a
@@ -80,8 +75,7 @@ F_bdio_run:
                 mov ci, si
                 mov dsdi, :bdio_run_sp
                 cal :poke16
-                mov a, 0x00
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x00]
                 cal csci
                 mov dsdi, :sys_stackhead
                 cal :peek16
@@ -135,26 +129,27 @@ bdio_install_slot: mov csci, :bdio_fatal
 ;   v2, G16: the callee moves sys_stackhead by its own frame). While a B
 ;   function runs, sys_stackhead is the end of its frame, so +0.. is free
 ;   space. bdio_call has no frame, so sys_stackhead stays. Result in CSCI.
-;   It sets xsxi from bdos's sys_stackhead for the call and does not put the
-;   caller's xsxi back (only the promoted bc8186 forms: xsxi is never read);
-;   F_bdio_call (bdosha) reloads it from the caller's own head.
+;   On entry xsxi is the caller's (the program's head, or any value from a
+;   bc8183 program), so it is set from bdos's sys_stackhead before the first
+;   store; the arguments wait on the CPU stack meanwhile. The caller's xsxi
+;   is not put back; F_bdio_call (bdosha) reloads it from the caller's own
+;   head.
 bdio_call:      psh a
                 psh cs
                 psh ci
-                mov cs, ds
-                mov ci, di
-                mov a, 0x03
-                cal :stackvar8st16
-                pop ci
-                pop cs
-                mov a, 0x01
-                cal :stackvar8st16
-                pop ci
-                mov a, 0x00
-                cal :stackvar8st8
+                psh ds
+                psh di
                 mov dsdi, :sys_stackhead
                 cal :peek16
                 mov xsxi, csci
+                pop di
+                pop ds
+                pop ci
+                pop cs
+                pop a
+                mov #[xsxi+0x00], a
+                mov #[xsxi+0x01], csci
+                mov #[xsxi+0x03], dsdi
                 cal :F_bdio_dispatch
                 ret
 ; bdio_fatal: entered by bcOS for metacall 0x14 (fatal, A = code), not by a

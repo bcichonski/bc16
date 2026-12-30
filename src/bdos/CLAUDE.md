@@ -60,7 +60,7 @@ See [the memory map](../../docs/05-bdos.md#bc128-layout). Addresses below descri
   `#include bdioh.h`, `#include stdio.h` and `#link stdio` after its `.b` includes.
   The shared tool modules RDR, PRE and BOFW of the BC64 toolchain are not here: they are in `src/bcc64/` (C12).
 - **Library modules (`*a.basm`, #122):** the assembly routines of the libraries, one `.sect F_name` + `.global F_name`
-  per routine, written from the compiled bodies of the B functions they replace: `stda.basm` (`std.b`), `stdioa.basm`
+  per routine, hand-written for the bc8186 with frame instructions (G26): `stda.basm` (`std.b`), `stdioa.basm`
   (`stdio.b`, incl. `printf`), `stringsa.basm` (`strings.b`), `stdmema.basm` (`stdmem.b`), `bdosha.basm` (`bdosh.b`), `bdioa.basm`
   (`bdio.b`: FDD port output, program start, slot install and the `bdio_call` stub), `bdosa.basm` (`bdos.b`, incl. `bdos_halt`), `fddtesta.basm` (`fddtest.b`). The `.b` keeps a prototype and one `#link NAME`
   line. The routine list is in `docs/05-bdos.md` ("Library modules"). `./buildos` builds each module to `*.o`.
@@ -92,7 +92,7 @@ See [the memory map](../../docs/05-bdos.md#bc128-layout). Addresses below descri
     (`0x5c00`). `bdos.b` sets `#codelimit 0x5c00`, so the assembler checks this at build time.
   - The used-sector map is `BDIO_USEDMAP_ADDR` (`0x5e00–0x5eff`, 256 bytes, `bdioh.b`). Only `bdio_fcat_scan`
     fills it, for `fcreate`; nothing else may use that range. It lies above the handle buffers and below the
-    heap (`#heap 0x5fd0`), and the bdos code must still end below `0x5c00`. The linked image is 13,359 bytes (`__end` at `0x432f`).
+    heap (`#heap 0x5fd0`), and the bdos code must still end below `0x5c00`. The linked image is 13,204 bytes (`__end` at `0x4294`).
   - `BDIO_CHAINADDR` (`0x5f00–0x5f2c`) holds one pending command, including NUL. Keep the size equal
     to `BDIO_CMDPROMPTLEN` (45 bytes). `0x5f2d–0x5fcf` is unused.
   - User programs are `#code 0x6000` (`BDIO_USERMEM`). Moving that means changing every
@@ -117,9 +117,13 @@ See [the memory map](../../docs/05-bdos.md#bc128-layout). Addresses below descri
 - File names in the bdio API use the 11-character catalog form (`"LS      PRG"`).
   `bdio_fnormalize` (`bdostls.b`) converts from `name.ext`.
 - **New assembly routine in a library:** put it in the library's `*a.basm` as one `.sect F_name` with
-  `.global F_name` (label `F_name:`). Its bytes are the compiled body of the B function it replaces: compile the old
-  body with `bc`, copy the instructions (each parameter is the `mov a, off` + `cal :stackvar…` pair, each constant load
-  the same `mov` pair, then the asm lines, then `ret`). The `.b` keeps only the prototype. Other labels in the module
+  `.global F_name` (label `F_name:`). Read each parameter straight from the frame at `xsxi` (G26): the argument at
+  offset n is `#[xsxi+0xNN]`, for example `mov csci, #[xsxi+0x00]` for a word and `mov a, #[xsxi+0x02]` for a byte; load
+  into the register that the next call needs and keep no copy on the CPU stack. Offsets are literal hex. Never call
+  `stackvar8*`. Keep the `csci` that the routine returned before (callers use it whole, C3), and leave `xsxi` and
+  `sys_stackhead` balanced. Only where the kernel enters or leaves a program (`bdio_call`, `bdio_run`, `bdio_fatal`) is
+  `xsxi` not the head of the running code: there it must be set from the bdos `sys_stackhead` before the first access.
+  The `.b` keeps only the prototype. Other labels in the module
   must be unique in the flat image (prefix them with the routine name). No blank lines: bc81asmc rejects them.
 - **New library:** `X.h` + `X.b` (starts with `#include X.h`, then its dependency lines), a `bc --obj ./bdos/X.b` step in `buildos`, and `.gitignore`
   already ignores `*.o`/`*.prg`. A program uses it with `#include X.b`. Its stem is at most 8 characters (D16): `X.O` and `X.H` are disc names.

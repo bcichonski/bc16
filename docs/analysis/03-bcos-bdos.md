@@ -15,7 +15,7 @@ Part of the [bc64-2 analysis](README.md). The machine underneath is [01-machine.
 
 **bdos 1.1** (`src/bdos/`, reference [05-bdos.md](../05-bdos.md)):
 
-- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (13,359 B, `0x0f00–0x432e`), all B except the loader and
+- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (13,204 B, `0x0f00–0x4293`), all B except the loader and
   the entry stub (D1, D13);
 - BFS: a flat catalog of 16-byte entries (8 per sector, at most 248 files), contiguous files of at most 255 sectors
   (32,640 B), attributes `SRWX`, no dates; a new file goes into the largest free gap (D12);
@@ -34,7 +34,7 @@ What users and the toolchain hit:
 | no load address in the catalog | every program runs at `0x6000`; no relocation | #42 |
 | 1 write handle | a tool that writes two files (a linker map, a listing) cannot | |
 | output goes only to the printer | no redirection to a file, no pager | |
-| `BDOS.SYS` has limited room before its buffers | 6,353 bytes free after #132: little room for new kernel features | #45 |
+| `BDOS.SYS` has limited room before its buffers | 6,508 bytes free after #356: little room for new kernel features | #45 |
 | no rename | `cp` + `rm` | |
 | debug leftovers, removed by #46 (no debug prints in committed code) | noise in output | done (#46) |
 | bcOS prints cryptic `error XX` | users need the docs | |
@@ -165,7 +165,7 @@ areas with the hard disc; directories only if the owner wants them.
   and the shell can call bdio directly. Bank 0 is the fallback if bdos outgrows bank 7. During a bdos call,
   bank 7 would hide any shell buffers kept in bank 0.
 - On [`os128.bdd`](../05-bdos.md#bc128-layout), page 0 takes 516 bytes and the kernel takes
-  13,171 bytes. It can grow by 1,245 bytes while keeping 1 KB for the B variable stack.
+  13,016 bytes. It can grow by 1,400 bytes while keeping 1 KB for the B variable stack.
   The used-sector map and shell name buffer stay in bank 7.
 - The [2 KB common area](01-machine.md#memory-bc128) in bank 3 (`0xf800–0xffff`) holds the
   512-byte CPU stack below bdos data, including five file buffers. The switching code takes
