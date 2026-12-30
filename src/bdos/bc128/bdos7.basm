@@ -1,0 +1,68 @@
+; bdos7.basm - page 0 of bank 7 (#306): the system-call entry and table of
+;   bcOS, at the same addresses, for code that runs with bank 7 in slot 0.
+; The compiled bdos and the B runtime reach bcOS only by a call to 0x0008, so
+;   they need no change. The routines are copies linked from the bcOS modules
+;   (blink.py --rom --gc keeps the ones the table names and their helpers).
+; Slot 0x14 (fatal) and 0x2d (eject) lead to the common area. Slot 0x37 is
+;   filled by bdio_install of the kernel. Every other slot ends in the fatal
+;   escape with 0xce, the code of a removed bcOS call.
+#include bdioh.h
+#include bdosh.h
+                   .org 0x0000
+                   .def com_fatal, COM_FATAL
+                   .def com_eject, COM_EJECT
+os7_start:         xor a
+                   jmr z, :os7_noslot
+                   .db 0x00, 0x00, 0x00, 0x00
+os_metacall:       cal :os_call
+                   ret
+; 0x00
+os_metatab:        .db :print_newline, :os7_noslot, :printstr, :os7_noslot
+                   .db :printhex8, :printhex16, :os7_noslot, :os7_noslot
+; 0x08
+                   .db :os7_noslot, :os7_noslot, :os7_noslot, :os7_noslot
+                   .db :os7_noslot, :readstr, :os7_noslot, :os7_noslot
+; 0x10
+                   .db :os7_noslot, :upchar, :nextword, :os7_noslot
+                   .db :com_fatal, :os7_noslot, :os7_noslot, :os7_noslot
+; 0x18
+                   .db :str_len8, :os7_noslot, :os7_noslot, :os7_noslot
+                   .db :os7_noslot, :os7_noslot, :os7_noslot, :os7_noslot
+; 0x20
+                   .db :os7_noslot, :gt16, :gteq16, :eq16
+                   .db :os7_noslot, :os7_noslot, :os7_noslot, :os7_noslot
+; 0x28
+                   .db :os7_noslot, :os7_noslot, :os7_noslot, :os7_noslot
+                   .db :os7_noslot, :com_eject, :os7_noslot, :os7_noslot
+; 0x30
+                   .db :os7_noslot, :os7_noslot, :os7_noslot, :strncpy
+                   .db :os_version, :os7_noslot, :os7_noslot
+; 0x37
+os_bdiocall_slot:  .db :os7_noslot
+os7_noslot:        mov a, 0xce
+                   mov f, 0x14
+                   cal :os_metacall
+#link bcoslib
+#link bcosmem
+#link bcosmon
+                   .global os_metacall
+                   .global os_metatab
+                   .global os_bdiocall_slot
+                   .extern os_call
+                   .extern print_newline
+                   .extern printstr
+                   .extern printhex8
+                   .extern printhex16
+                   .extern readstr
+                   .extern upchar
+                   .extern nextword
+                   .extern str_len8
+                   .extern gt16
+                   .extern gteq16
+                   .extern eq16
+                   .extern strncpy
+                   .extern os_version
+; the contract addresses; the builder checks the end (BDOS7_CODE) at link
+                   .assert :os_metacall = 0x0008
+                   .assert :os_metatab = 0x000c
+                   .assert :os_bdiocall_slot = BCOSMETA_BDOSCALLADDR

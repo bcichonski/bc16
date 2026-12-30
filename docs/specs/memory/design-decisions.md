@@ -35,7 +35,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Purpose:** every component knows where the others live without a loader or relocation.
 - **Rationale:** relocatable executables and memory management are on the roadmap and need
   much more toolchain work. Fixed addresses keep the boot loader and shell tiny.
-- **Usage:**
+- **Legacy layout:**
   - bcOS: `0x0000`
   - bdio variables: `0x0d80`
   - shell command line: `0x0dd2`
@@ -49,7 +49,18 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - CPU stack: from `0xfffe`, downwards
   - `0xffff`: start-up `KIL` (last byte of bank 3 on `bc128`, E23)
 
-  Constants live in `bdioh.h`, `boot.basm`, and each program's `#code`/`#heap`. A change
+- **128 layout** ([D24](#d24-bdos-on-bc128-306), `src/bdos/bc128/layout.h`):
+  - bank 0 at boot has bcOS at `0x0000`, the boot sector at `0x0e00` and the installer at `0x0f00`.
+  - bank 7 in slot 0 has page 0 at `0x0000–0x027f` and the kernel at `0x0280–0x35f2`.
+    The variable stack starts at `__end` (`0x35f3`). The code limit is `0x3ad0`.
+    The used-sector map occupies `0x3ed0–0x3fcf` and the shell name buffer `0x3fd0–0x3fff`.
+  - programs use `0x6000–0xf7ff` in slots 1–3. The start address `0x4000` is open (#307).
+  - bank 3 stays in slot 3. The CPU stack grows down from `0xf9ff` to `0xf800`.
+    bdio variables, descriptors and fatal state start at `0xfa00`. The command line starts at `0xfa52`.
+    Sector buffers start at `0xfa80` and `0xfb00`. Five file buffers fill `0xfb80–0xfdff`.
+    The pending command uses `0xfe00–0xfe2c`. Common code has `0xfe40–0xfffe` and `KIL` stays at `0xffff`.
+
+  Legacy constants live in `bdioh.h`, `boot.basm`, and each program's `#code`/`#heap`. A change
   to the map is a cross-cutting story: update all of them plus `docs/05-bdos.md`.
   The map is checked at build time: `boot.basm` asserts the boot sector size (`<= 0x0e80`), the
   compiler asserts every program's image ends below its `#heap` and `bdos.b` ends below `0x5c00`
@@ -256,6 +267,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     `bc81asmc --obj` for every source, then `blink.py --rom bcos --out bcos_v1_3_0.b81 --map bcos.map --assert-file bcos.basm`
     (ROM link mode: no `RUNTIME`, no dead-code elimination, the image from the main object's `.org` section, then every module
     section in module order; host only, BLINK has no ROM mode, #252 D-13);
+  - **Bank 7 page 0 (#306).** The `.sect` directives in `bcoslib`, `bcosmem` and `bcosmon` split routines and data.
+    Plain `--rom` keeps every section. For `bdos7`, `blink.py --rom --gc` keeps only sections reachable
+    from the main object, including helpers used by the selected routines.
   - **contract checks:** the asserts that name only `bcos.basm`'s labels are checked by `--obj` already; one that names a
     module's label (`user_mem <= 0x0d80`) is a warning there and is checked by `--assert-file` at link. Any failed assert fails
     the link and writes no ROM;
@@ -823,7 +837,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   mirroring so every alias sees the change at once. The two window classes must keep compatible layouts.
   Reserving `F` limits the protocol to 15 banks. Empty ports raise `KeyError` on the flat machines, so
   software must know the chip is present before reading it.
-- **Related:** E1, E3, E20, G20, [memory bus chip](../../01-emulator.md#memory-bus-chip).
+- **Related:** E1, E3, E20, G20, [D24](#d24-bdos-on-bc128-306), [memory bus chip](../../01-emulator.md#memory-bus-chip).
 
 ---
 
@@ -2267,8 +2281,8 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 
 ### D16. The compiler, assembler and work discs; every text file on a disc is TextEd; library stems are at most 8 characters (#129)
 - **Purpose:** ready-made discs for working on the BC64: a compiler disc for drive A (the tools, the runtime and the library objects
-  and headers), the assembler disc with the library headers, and an empty work disc for drive B. The bc64 release zip ships all five
-  built discs (see Usage).
+  and headers), the assembler disc with the library headers, and an empty work disc for drive B. The bc64 release zip ships the five
+  legacy discs (see Usage).
 - **Rationale:** TextEd records are the official source format of the BC64 toolchain (owner, #129; an open item of
   the retired self-hosting roadmap). A disc holds no plain text, so one reader format serves every source on a disc. RDR's
   plain-text reading stays for host files and tests; only what goes on a disc is fixed. A library stem is at most 8 characters because
@@ -2285,8 +2299,8 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - manifest option `kind=text`: mkdisc encodes the host text file as a TextEd file, as `ftool importtext` does (D6, D10). Any encoding
     error is a `MkdiscError` naming the manifest line, raised before anything is written. `kind` is not allowed with `role=`, and no other
     `kind` value is accepted. Every text file on a disc is `kind=text`;
-  - `mkdisc` prints the free sectors of each disc it writes; `makedisc` builds all five images (`os.bdd`, `utils.bdd`, `bcc.bdd`,
-    `basm.bdd`, `work.bdd`) with no separate script;
+  - `mkdisc` prints the free sectors of each disc it writes; `makedisc` builds the five legacy images (`os.bdd`, `utils.bdd`, `bcc.bdd`,
+    `basm.bdd`, `work.bdd`) and then calls `build128` for `os128.bdd` (D24).
   - the bc64 release zip ships the five images as built outputs next to the ROM (`scripts/make_release.py` `BC64_BUILT_FILES`); a missing
     one is refused with the build hint;
   - BLINK and BCC are not on the compiler disc yet: each later story (#105, #106–#108) adds its program line to `bcc.bddmanifest`;
@@ -2327,7 +2341,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Rationale:** the owner asked that `fatal` escape to bdos and accepted that memory may be corrupted
   (#136). bdos loads and runs the program, so the shell is the place to return to. Outside bdos, and
   when no program runs, the old halt stays.
-- **Usage:**
+- **Legacy layout** (see [D24](#d24-bdos-on-bc128-306) for the BC128 escape):
   - `bdio_run` (`bdioa.basm`, D13) saves the CPU stack pointer (`ss:si`) in `BDIO_VAR_FATAL_SP`
     (`0x0dcc`) and bdos's `sys_stackhead` in `BDIO_VAR_FATAL_STACKHEAD` (`0x0dce`) before it calls the
     program. A non-zero saved stack pointer means a program runs; a normal return clears it;
@@ -2412,6 +2426,23 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   after the name for an exact match. Use `-c` to stop before linking (libraries have no `main`), or `-s` to run only
   that pass (preserve intermediates for comparisons and measure one pass). BLINK still refuses an
   existing `NAME.PRG`. Delete it before rebuilding.
+
+### D24. bdos on BC128 (#306)
+- **Purpose.** Let bdio use buffers in slots 1 and 2 while a program has data banks mapped there.
+- **Decision (owner, 2026-12-30).** Keep the shell with bdio in bank 7. Reserve the top 2 KB of bank 3
+  (`0xf800–0xffff`) as the common area. The shell shares libraries with bdio and can call it directly.
+  Switching out bank 0 would hide any shell strings and buffers kept there. Bank 0 is a fallback
+  if the kernel outgrows bank 7. The CPU stack lies below the common data so an overflow reaches
+  program memory first. The used-sector map and name buffer stay in bank 7 (G2).
+- **Boot.** The existing loader starts the installer in bank 0. It copies common code into bank 3
+  and fills bank 7 through slot 2. A separate link gives bank 7 a call table and copies of the
+  bcOS routines it needs (G18). This keeps the same runtime in both layouts.
+- **Calls.** Bank 0 slot `0x37` enters common code. It saves port `0x6`, selects bank 7 in slot 0,
+  repeats the call and restores the saved mapping (E23). The program runs with banks 0–3.
+  Return and fatal recovery (D19) restore banks 7, 1, 2, 3. Eject restores the original bcOS fatal slot.
+- **Build.** `build128` builds `os128.bdd` from staged sources. Add each new fixed address in
+  `bdioh.h` in the range `0x0d80–0x5fff` to `bc128/layout.h` too. Programs need the staged addresses.
+  The load address stays at `0x6000` pending #307. See the [BC128 layout](../../05-bdos.md#bc128-layout).
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).

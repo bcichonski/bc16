@@ -24,6 +24,7 @@ div16:       cal :os12_comperror
 ; OUT:  a - 1 if csci > dsdi
 ;       a - 0 otherwise
 ;       z - 1 iff a = 0 (last instruction sets a: xor a / mov a, 0x01)
+                   .sect gt16
 gt16:        mov a, cs
              sub ds
              jmr c, :gt16_false
@@ -43,6 +44,7 @@ gt16_true:   mov a, 0x01
 ; OUT:  a - 1 if csci >= dsdi
 ;       a - 0 otherwise
 ;       z - 1 iff a = 0 (last instruction sets a: xor a / mov a, 0x01)
+                   .sect gteq16
 gteq16:      mov a, cs
              sub ds
              jmr c, :gteq16_false
@@ -62,6 +64,7 @@ gteq16_false:xor a
 ; OUT:  a - 1 if csci == dsdi
 ;       a - 0 otherwise
 ;       z - 1 iff a = 0 (last instruction sets a: xor a / mov a, 0x01)
+                   .sect eq16
 eq16:       mov a, cs
             sub ds
             jmr nz, :gteq16_false
@@ -80,6 +83,7 @@ eq16_false: xor a
 ;        a - value to fill
 ; OUT:csci - address after which free memory begins
 ;     dsdi - address of the block after which is enough free memory
+                   .sect mfill
 mfill:      psh a
 mfill_loop: mov a, cs
             or ci
@@ -167,6 +171,7 @@ mem_cpy_end:pop a
 ;        a - length
 ; OUT: dsdi = desc + length + 1
 ;      csci = source + length
+                   .sect strncpy
 strncpy:    and a
             jmr z, :strncpy_ret
 strncpy_lop:psh a

@@ -412,8 +412,7 @@ did it. The owner's decisions (2026-12-14):
   (0–7); at reset banks 0–3 are in slots 0–3, which is exactly the bc64's 64 KB.
 - **Any bank can go into any slot** (as the MSX2 memory mapper did, unlike the ZX Spectrum 128's single switchable slot
   at the top). A bank may be mapped into two slots at once.
-- **BC128 comes after bc64+** ([08-roadmap.md](08-roadmap.md)): the owner will decide the final layout
-  using the bc64+ measurements below.
+- **BC128 comes after bc64+** ([08-roadmap.md](08-roadmap.md)). The [bc64+ measurements](../01-emulator.md#bdos-size-and-stack-depths) informed M7.
 
 ### The chip: two readable ports
 
@@ -434,13 +433,13 @@ did it. The owner's decisions (2026-12-14):
 
 ### Two layouts
 
-**Legacy (frozen).** The current system disc uses the reset mapping on `bc128`: bcOS, bdos at `0x0f00`, programs at
+**Legacy (frozen).** `os.bdd` uses the reset mapping on `bc128`: bcOS, bdos at `0x0f00`, programs at
 `0x6000`, the CPU stack from `0xfffe`. The CPU is the same bc8186 as on `bc64+`.
 
-**128.** bdos moves out of the low memory into bank 7 and runs in **slot 0** for the time of each call, so it sees all of
-the program's memory (slots 1–3) during every call, including data banks the program has mapped there:
+**128 (#306).** [`os128.bdd`](../05-bdos.md#bc128-layout) requires `--machine bc128`.
+A bdos call switches slot 0 to bank 7. The caller's buffers in slots 1 and 2 stay visible.
 
-| Slot | Normally | During a bdos call |
+| Slot | While a program runs | During a bdos call |
 |---|---|---|
 | 0 | bank 0: bcOS | **bank 7: bdos** |
 | 1, 2 | the program (banks 1, 2), or its data banks 4–6 | unchanged |
@@ -451,42 +450,44 @@ The rules that follow:
 - **Code that switches slot 0 lives outside slot 0**, in the common area: the bdos call stub (bcOS slot `0x37` points to
   it), the fatal escape (D19), a run trampoline (bank 0 into slot 0 before a program starts, bank 7 back when it
   returns) and an eject trampoline (back to the bcOS monitor). The stub saves the mapping it found and restores it.
-- **bdos has its own copies of the bcOS routines it uses**, so bank 7 needs no copy of bcOS. That is 15 functions, an estimated
-  0.5 KB (print, `readstr`, string, compare and memory routines; `mem_cpy` passes a parameter through bcOS's
-  `var_param16`, which the copy keeps inside bdos). The two others leave bdos: its own fatal calls the fatal escape
-  directly, and eject goes through the eject trampoline. The routines live in the bcOS modules `bcoslib.basm` and
-  `bcosmem.basm` (G18), so bdos can link the same sources.
-- **The install runs from bank 0** at boot, before bdos moves to bank 7, because bdos writes bcOS's table (slots `0x14`
-  and `0x37`), which it cannot see from bank 7.
-- **Nothing a program can point at stays in slot 0**: the command line moves to the common area (legacy programs keep
-  `0x0dd2`).
-- **The proposed load address is `0x4000`** (open in M7). Legacy programs (at `0x6000`, linked against `0x0dd2` and bdos's old
-  addresses) run only on the legacy layout; the shell refuses the wrong kind (a flag in the object and the program file).
+- **Page 0 in bank 7** has the same entry and table addresses as bcOS. It includes the dispatcher,
+  copies of routines for 13 slots and their helpers. The link uses `blink.py --rom --gc` (G18).
+- **The installer runs in bank 0.** It fills bank 7 through slot 2 and sets bcOS slots `0x14` and
+  `0x37` before common code switches slot 0. Programs read the command line at `0xfa52`.
+  The shell cannot detect legacy programs that still read `0x0dd2`.
 
-**Room in each 16 KB bank.** The [bc64+ measurements](../01-emulator.md#bdos-size-and-stack-depths)
-are from 2026-12-29. Commit `200a1d257f7d` is the base for #304. The sizes of the BC128 routine
-copies and switching code are estimates.
+**M7 — decided (owner, 2026-12-30)**
 
-| Bank | Holds | Room |
+The shell stays in bank 7. It shares libraries with bdio and calls it directly. In bank 0 its
+buffers and strings would disappear during a bdos call. Bank 0 is the fallback if bdos outgrows
+bank 7. The common area takes 2 KB at `0xf800–0xffff` in bank 3.
+
+**Measured layout.** The maps and files in `src/build/bdos128/` give these sizes (#306).
+
+| Bank | Contents | Space |
 |---|---|---|
-| 0 | bcOS `0x0000–0x0d3d` and its headroom to `0x0d80` | 3,456 B reserved, **12,928 B free** (`0x0d80–0x3fff`) |
-| 7 | `BDOS.SYS` **13,136 B** (shell 1,966 B, bdio 9,805 B, libraries 1,365 B), then bcOS routine copies and the bdos variable stack | 3,248 B free before copies, **about 2,736 B** after an estimated 512 B of copies. Variable stack reached **90 B** |
-| 3, top | bdio variables and descriptor tables (76), fatal-escape state (6), command line (45), sector buffers (256), file buffers (512), used-sector map (256), bdos heap and name buffer (48) = **1,199 B** of data. Stub, fatal escape and trampolines (estimated 200 B), CPU stack and one `KIL` byte | Proposed **2 KB** (`0xf800–0xffff`) leaves **about 648 B** for the CPU stack. Deepest session **154 B** (BCC2) |
+| 0 | bcOS at `0x0000–0x0d3d`. The 234-byte installer starts at `0x0f00`. | After installation, 12,928 bytes above the reserved first `0x0d80` bytes |
+| 7 | Page 0 at `0x0000` | 516 of 640 bytes |
+| 7 | Shell, bdio and libraries at `0x0280–0x35f2` | 13,171 bytes. Another 1,245 bytes fit before the code limit at `0x3ad0`. |
+| 7 | B variable stack from `0x35f3` up to the used-sector map | 2,269 bytes now, at least 1,024 at the code limit |
+| 7 | Used-sector map at `0x3ed0` and shell name buffer at `0x3fd0` | 256 and 48 bytes |
 
-**M7 proposals for the owner**
+| Common area in bank 3 | Contents | Bytes |
+|---|---|---:|
+| `0xf800–0xf9ff` | CPU stack | 512 |
+| `0xfa00–0xfa7f` | bdio variables and descriptors (76), fatal state (6), command line (45), spare byte | 128 |
+| `0xfa80–0xfb7f` | Two sector buffers | 256 |
+| `0xfb80–0xfdff` | Five file buffers, one for writing and four for reading | 640 |
+| `0xfe00–0xfe3f` | Pending command (45), spare space (19) | 64 |
+| `0xfe40–0xfffe` | Common code (257), spare space (190) | 447 |
+| `0xffff` | Start-up `KIL` | 1 |
 
-- **Keep the shell in bank 7.** Even after the estimated copies, the room for the variable stack
-  exceeds ten times its observed depth. Shared libraries count separately from the shell.
-- **Reserve 2 KB at the top of bank 3.** The estimated CPU stack space is over four times the deepest
-  session. The total already includes shell frames and nested calls. The bdos maxima of 48 B in the
-  shell and 59 B below a call's entry level are separate observations.
+The [legacy measurements](../01-emulator.md#bdos-size-and-stack-depths) reached 90 bytes for bdos
+variables and 154 bytes for the CPU stack. These are observations on bc64+, not upper bounds.
+The CPU stack grows down from the bottom part of the common area. An overflow reaches program
+memory first. The bdos data lie above the stack. The fixed buffer in `ls` leaves 384 stack bytes.
 
-If the owner chooses `0x4000` as the program start, this leaves `0x4000–0xf7ff`,
-**47,104 B (46 KB) contiguous**, plus banks 4–6 as 48 KB of data that bdos can read and write directly.
-
-The measured depths give no worst-case bound. Recursion is unlimited by the ABI, and a CPU stack
-overflow into bdos data could damage a disc. #306 should account for that risk when ordering the
-stack and data in the common area.
+Programs start at `0x6000`. **A move to `0x4000` remains open (#307).**
 
 **Free banks** (4–6, and whatever a 128 program does not map) can also hold a RAM disc `M:` (a bdos driver; the
 toolchain's `.TOK` and `.IR` never touch a floppy) and BLINK overlays.
@@ -641,7 +642,7 @@ addressing, which the hard disc needs anyway.
    (`mov` with `#[xsxi+o]`) under ABI v2; then BASM and BCC for the forms that pay; then the block ops `cpl`/`cpr`/`fil` (signed support has reserved encodings);
    ABI v3 and `enter`/`leave` only if the measurements after the prototype ask for them. Measure the sizes and stack
    depths BC128 depends on.
-2. **BC128**: the memory bus chip, the 128 layout (bdos in bank 7, the common area in bank 3, proposed program start `0x4000`),
+2. **BC128**: the memory bus chip, the 128 layout (bdos in bank 7, the common area in bank 3, program start `0x6000` pending #307),
    data banks for programs, the RAM disc.
 3. Alongside, from step 1: keyboard status and extended keys; the explicit screen mode with terminal control codes; the
    readable tick counter.

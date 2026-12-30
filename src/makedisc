@@ -38,4 +38,8 @@ echo building empty work disc from work.bddmanifest
 ./ftool mkdisc work.bddmanifest work.bdd
 check_exit_code $?
 
+echo building the 128 system disc from build128
+./build128
+check_exit_code $?
+
 echo done!

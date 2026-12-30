@@ -117,7 +117,7 @@ it just before the call.
 | `0x0000` | `os_start`: jump to `os_init` |
 | `0x0008` | `os_metacall` (the entry point for system calls) |
 | `0x000c` | `os_metatab`: 56 × 2-byte addresses |
-| `0x007a` | table entry `0x37`, the `bdio_call` slot that bdos fills in |
+| `0x007a` | table entry `0x37`, the bdio hook that bdos fills in |
 | after the table | `os_vartab`: pointers to `var_param16`, `var_user_mem`, `var_top_mem`, `var_promptbuf`, `var_oscall`, `var_oscalladdr`, `user_mem` |
 | … | strings, routines, variables |
 | `0x0d3d` | `user_mem`: last byte of the image (the end is `0x0d3e`), start of free RAM |
@@ -169,7 +169,12 @@ Register notation: `csci`/`dsdi` are 16-bit pairs, and `#dsdi` means "the buffer
 | `33` | `strncpy` | copy a string with a length limit |
 | `34` | `os_version` | `csci` = the ROM version: major in `cs`, minor in `ci` (1.3 = `0x0103`); `a` and `dsdi` are unchanged |
 | `35`–`36` | *(empty)* | |
-| `37` | **`bdio_call`** | written here by bdos at start-up (address `0x007a`) so that user programs can reach bdos through the same mechanism |
+| `37` | bdio hook | bdos fills `0x007a` with `bdio_call` on the legacy layout or the common call stub on the 128 layout |
+
+On the [BC128 layout](05-bdos.md#bc128-layout), the installer sets bank 0 slots `0x14` and `0x37`
+to common code in bank 3. Bank 7 has its own table at the same address. Its slot `0x37` holds
+`bdio_call`. The page 0 link uses `blink.py --rom --gc` to select sections from `bcoslib`,
+`bcosmem` and `bcosmon`. The ROM link keeps all sections.
 
 Slot `0x34` is `os_version`. A program that may run on bcOS 1.2 must read the word at `0x0074` (slot `0x34`, high byte first) before it calls
 it: bcOS 1.2 leaves that slot `0x0000`, and calling `0x0000` jumps to the reset entry, which loads bdos again. Call the slot only when the word is

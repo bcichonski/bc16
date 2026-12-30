@@ -48,9 +48,11 @@ section) and relocatable modules.
 
 - the module list is the main object `NAME`, then the `de` (NEED) names in first-seen order, as
   above, but there is no `RUNTIME` module and `F_main` is not needed;
-- the image starts at the main object's absolute section, which holds bytes; every section of
-  every module is kept (no dead-code elimination) and placed right after it in module-list order,
-  then section order. `__end` is defined (the address after the last placed byte), `__heap` is not;
+- the image starts at the main object's absolute section, followed by the kept relocatable
+  sections in module-list order, then section order. All sections are kept by default.
+  `--rom --gc` (`rom=True, gc=True`) keeps only the absolute section and the sections reachable
+  from it. Dropped sections contribute neither symbols to the map nor undefined-symbol errors;
+- `__end` is defined (the address after the last placed byte), `__heap` is not;
 - the program limits (32,640 bytes, `#heap`, `#codelimit`) do not apply and `#code` is ignored;
   an image end past 0xffff, an undefined symbol, a duplicate global, a jump out of range and any
   other absolute section (a second `.org` object) are errors;
@@ -183,7 +185,7 @@ class Link:
         self.name = name
         self.main_dir = main_dir
         self.lib_dir = lib_dir
-        self.rom = rom              # ROM link mode (G18): no RUNTIME, no DCE, image from the .org section
+        self.rom = rom              # ROM link mode (G18): no RUNTIME, image from the .org section
         self.out = out              # the output file chosen on the command line (ROM mode), or None
         self.modules = []
         self.globals = {}           # name -> Definition
@@ -412,6 +414,11 @@ def _mark(link):
     else:
         link.main_section = main.section
         roots.append(main.section)
+    _mark_reachable(link, roots)
+    _report_undefined(link, sections)
+
+
+def _mark_reachable(link, roots):
     work = []
     for s in roots:
         if not s.kept:
@@ -424,7 +431,6 @@ def _mark(link):
             if dest is not None and not dest.kept:
                 dest.kept = True
                 work.append(dest)
-    _report_undefined(link, sections)
 
 
 def _report_undefined(link, sections):
@@ -440,8 +446,8 @@ def _report_undefined(link, sections):
                 link.error('undefined symbol %s (used by module %s)' % (undefined, section.module.name))
 
 
-def _mark_rom(link):
-    """ROM mode: the entry is the main object's absolute section; every section is kept."""
+def _mark_rom(link, gc):
+    """The main object's absolute section is the entry and the only root with --gc."""
     sections = [s for m in link.modules for s in m.sections]
     main = link.modules[0]
     entry = next((s for s in main.sections if s.absolute), None)
@@ -453,8 +459,11 @@ def _mark_rom(link):
         if s.absolute and s is not link.entry:
             link.error('ROM link: %s at %04x is a second absolute section (only the main object '
                        'has one)' % (s.describe(), s.address))
-    for s in sections:
-        s.kept = True
+    if gc:
+        _mark_reachable(link, [entry] if entry is not None else [])
+    else:
+        for s in sections:
+            s.kept = True
     _report_undefined(link, sections)
 
 
@@ -491,25 +500,25 @@ def _layout(link):
 
 
 def _layout_rom(link):
-    """ROM mode: the main object's absolute section, then every SECTSTAT section in module-list
+    """ROM mode: the main object's absolute section, then each kept SECTSTAT section in module-list
     order, then section order. `__end` is the address after the last placed byte."""
     sections = [s for m in link.modules for s in m.sections]
     link.code = link.entry.address
-    order = [link.entry] + [s for s in sections if not s.absolute]
+    order = [link.entry] + [s for s in sections if s.kept and not s.absolute]
     address = link.code
     for s in order:
         s.address = address
         address += s.size
     link.size = address - link.code
     link.end = address
-    link.kept = order + [s for s in sections if s.absolute and s is not link.entry]
-    link.dropped = []
+    link.kept = order + [s for s in sections if s.kept and s.absolute and s is not link.entry]
+    link.dropped = [s for s in sections if not s.kept]
     for name, definition in link.globals.items():
         if definition.module is None:
             continue
         if definition.section is None:
             link.symbols[name] = definition.value
-        else:
+        elif definition.section.kept:
             link.symbols[name] = definition.section.address + definition.offset
     link.symbols[END_SYMBOL] = link.end
 
@@ -717,10 +726,10 @@ def resolve(link):
     return link
 
 
-def link_program(name, lib_dir=None, rom=False, out=None, asserts=None):
+def link_program(name, lib_dir=None, rom=False, out=None, asserts=None, gc=False):
     """The whole link in memory: `link_layout` then pass 2. `Link.image` holds the bytes; write
     them (`write_output`) only when `Link.ok`."""
-    return resolve(link_layout(name, lib_dir, rom, out, asserts))
+    return resolve(link_layout(name, lib_dir, rom, out, asserts, gc))
 
 
 def write_output(link):
@@ -774,8 +783,10 @@ def main(argv=None):
     parser.add_argument('--map', metavar='FILE', default=None,
                         help='also write the symbol map (bc81asmc --map format) to FILE on a clean link')
     parser.add_argument('--rom', action='store_true',
-                        help='ROM link mode (G18): no RUNTIME, every section kept, the image starts at the '
+                        help='ROM link mode (G18): no RUNTIME, the image starts at the '
                              'main object\'s .org section; writes NAME.b81 (or --out)')
+    parser.add_argument('--gc', action='store_true',
+                        help='with --rom, keep only sections reachable from the main object')
     parser.add_argument('--out', metavar='FILE', default=None,
                         help='the output file of a ROM link (default: NAME.b81 beside the main object)')
     parser.add_argument('--assert', dest='asserts', metavar='EXPR', action='append', default=[],
@@ -785,6 +796,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.out is not None and not args.rom:
         parser.error('--out needs --rom')
+    if args.gc and not args.rom:
+        parser.error('--gc needs --rom')
     asserts = [LinkAssert(text) for text in args.asserts]
     for path in args.assert_files:
         try:
@@ -792,7 +805,7 @@ def main(argv=None):
         except (OSError, UnicodeDecodeError) as e:
             sys.stderr.write(ERROR_PREFIX + 'cannot read %s: %s\n' % (path, e))
             return 1
-    link = link_program(args.name, args.lib, args.rom, args.out, asserts)
+    link = link_program(args.name, args.lib, args.rom, args.out, asserts, args.gc)
     if not link.ok:
         for message in link.errors:
             sys.stderr.write(message + '\n')
@@ -812,11 +825,14 @@ def main(argv=None):
     return 0
 
 
-def link_layout(name, lib_dir=None, rom=False, out=None, asserts=None):
+def link_layout(name, lib_dir=None, rom=False, out=None, asserts=None, gc=False):
     """Pass 1, mark, layout and size checks for main object `name` (a module name or a path,
     with or without `.o`). Returns a `Link`; `Link.errors` holds every error found.
-    `rom` selects the ROM link mode (G18) and `out` its output file; `asserts` is a list of
+    `rom` selects ROM mode (G18), `gc` trims unreachable ROM sections and `out` selects the ROM
+    output file. `asserts` is a list of
     `LinkAssert`, checked against the link's symbols after the layout."""
+    if gc and not rom:
+        raise ValueError('gc needs rom')
     if name.lower().endswith('.o'):
         name = name[:-2]
     main_dir = os.path.dirname(name) or '.'
@@ -830,7 +846,7 @@ def link_layout(name, lib_dir=None, rom=False, out=None, asserts=None):
     if link.incomplete:
         return link                 # undefined symbols and sizes would only be noise
     if rom:
-        _mark_rom(link)
+        _mark_rom(link, gc)
         if link.entry is None:
             return link
         _layout_rom(link)

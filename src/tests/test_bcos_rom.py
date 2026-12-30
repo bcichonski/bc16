@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import blink
+import bof
 import bcos_rom
 from bc64 import bc64_mem
 import ftool_mkdisc
@@ -89,6 +91,30 @@ class LinkedRomTests(unittest.TestCase):
         self.assertLess(loop - start, 0x10)
         # IN a, #0x0 (opcode OP_IN, port 0) is the first instruction after the pushes
         self.assertEqual(self.build.image[loop - self.build.org:][:2], bytes([0xc0, 0x10]))
+
+    def test_page_zero_routines_link_without_monitor_or_help(self):
+        roots = ('os_call', 'print_newline', 'printstr', 'printhex8', 'printhex16', 'readstr',
+                 'upchar', 'nextword', 'str_len8', 'gt16', 'gteq16', 'eq16', 'strncpy', 'os_version')
+        w = bof.BofWriter('PAGE')
+        for module in ('BCOSLIB', 'BCOSMEM', 'BCOSMON'):
+            w.need(module)
+        w.sectabs(0, 'PAGE')
+        w.globl('os_metatab')
+        for name in roots:
+            w.code(w.extrn(name).to_bytes(2, 'big'), [(bof.FIX_ABS16, 0)])
+        w.end()
+        path = os.path.join(self.folder, 'page.o')
+        with open(path, 'wb') as f:
+            f.write(w.getvalue())
+
+        link = blink.link_program(path, rom=True, gc=True)
+        self.assertEqual(link.errors, [])
+        helpers = ('printhex4', 'poke16', 'var_oscall', 'var_oscalladdr')
+        self.assertEqual(set(link.symbols), set(roots + helpers + ('os_metatab', 'readstr_loop', '__end')))
+        self.assertEqual(len(link.placed), len(roots + helpers))
+        stub = link.symbols['var_oscall']
+        self.assertEqual(link.symbols['var_oscalladdr'], stub + 1)
+        self.assertEqual(link.image[stub:stub + 4], b'\xa8\x00\x00\xb0')
 
     def test_default_rom_protect_ranges_match_built_bcos_map(self):
         map_path = os.path.join(self.folder, bcos_rom.MAP_NAME)

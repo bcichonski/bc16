@@ -1,0 +1,156 @@
+; bdoscom.basm - the code of the common area (#306), in bank 3 and so visible
+;   whatever slot 0 shows. It switches bank 0 (bcOS) and bank 7 (bdos).
+; It never reads slot 0 while it switches it: it uses only registers, the CPU
+;   stack and the common data. A system call through 0x0008 works with either
+;   bank in slot 0.
+; bcOS slot 0x37 holds com_call and slot 0x14 com_fatal (bdosinst); page 0
+;   (bdos7) and bdio_run call the others. The entry addresses are constants of
+;   layout.h, asserted at the end.
+#include bdioh.h
+#include bdosh.h
+                   .org COM_CODE
+                   .def os_metacall, 0x0008
+; com_call: a bdos call made in bank 0 or bank 7 (F = 0x37; a, csci, dsdi =
+;   arguments, result in csci). It keeps the port value it finds on the CPU
+;   stack, puts bank 7 into slot 0, makes the same call again (now through
+;   page 0) and writes the value back. Slot 1 stays as the caller set it: the
+;   caller's buffer may be there. No other port is touched.
+com_call:          psh a
+                   psh cs
+                   psh ci
+                   mov ci, MAP_LOW
+                   in a, #ci
+                   mov cs, a
+                   mov a, MAP_BANK7_KEEP
+                   out #ci, a
+; f, a, ci = the caller's ci, cs, a; the found port value goes below them
+                   pop f
+                   pop a
+                   pop ci
+                   psh cs
+                   mov cs, a
+                   psh f
+                   mov a, ci
+                   pop ci
+                   mov f, BCOSMETA_BDOSCALLNO
+                   cal :os_metacall
+                   pop a
+                   mov di, MAP_LOW
+                   out #di, a
+                   ret
+; com_start: the installer leaves through here into the kernel.
+com_start:         cal :com_mapbdos
+                   mov csci, BDOS7_CODE
+                   xor a
+                   jmp z, csci
+; com_run: calls the program at csci. The CPU stack pointer at entry (the
+;   return address on top) goes to BDIO_VAR_FATAL_SP: non-zero means "a
+;   program runs". All four slots are set before and after the program.
+com_run:           psh cs
+                   psh ci
+                   mov cs, ss
+                   mov ci, si
+                   mov ds, 0x00
+                   mov di, 0x04
+                   add csci, dsdi
+                   mov dsdi, BDIO_VAR_FATAL_SP
+                   mov #dsdi, cs
+                   inc dsdi
+                   mov #dsdi, ci
+                   cal :com_mapbcos
+                   pop ci
+                   pop cs
+                   cal csci
+                   cal :com_mapbdos
+                   ret
+; com_eject: back to the bcOS monitor (metacall 0x2d), with bcOS's own fatal
+;   in slot 0x14 again. Does not return.
+com_eject:         cal :com_mapbcos
+                   mov dsdi, BDIO_VAR_FATAL_ORIG
+                   mov cs, #dsdi
+                   inc dsdi
+                   mov ci, #dsdi
+                   mov dsdi, BDIO_BCOS_FATALSLOT
+                   mov #dsdi, cs
+                   inc dsdi
+                   mov #dsdi, ci
+                   mov f, 0x2d
+                   cal :os_metacall
+; the default mapping with bank 7 (com_mapbdos) or bank 0 (com_mapbcos) in
+;   slot 0; changes a and di
+com_mapbdos:       mov a, MAP_LOW_BDOS
+                   jmr nz, :com_map
+com_mapbcos:       mov a, MAP_LOW_BCOS
+com_map:           mov di, MAP_LOW
+                   out #di, a
+                   mov a, MAP_HIGH_DEFAULT
+                   mov di, MAP_HIGH
+                   out #di, a
+                   ret
+; com_fatal: metacall 0x14 (a = code), with either bank in slot 0. No program
+;   runs: go on into the saved bcOS fatal in bank 0 with the same a and stack
+;   (it prints and halts). A program runs: print the bcOS fatal line, drop the
+;   pending command and return as com_run returns. The address printed is the
+;   return address of the call to the runtime fatal, the 5th call frame from
+;   the top on entry (see bdio_fatal in bdioa.basm): its hi byte is at
+;   ss:si + 14.
+com_fatal:         psh a
+                   mov dsdi, BDIO_VAR_FATAL_SP
+                   mov a, #dsdi
+                   inc dsdi
+                   mov ci, #dsdi
+                   or ci
+                   jmr nz, :com_fatal_prog
+                   cal :com_mapbcos
+                   mov dsdi, BDIO_VAR_FATAL_ORIG
+                   mov cs, #dsdi
+                   inc dsdi
+                   mov ci, #dsdi
+                   pop a
+                   psh ci
+                   psh cs
+                   ret
+com_fatal_prog:    mov f, 0x00
+                   cal :os_metacall
+                   mov dsdi, :com_fatal_msg
+                   mov f, 0x02
+                   cal :os_metacall
+                   pop a
+                   mov f, 0x04
+                   cal :os_metacall
+                   mov dsdi, :com_fatal_at
+                   mov f, 0x02
+                   cal :os_metacall
+                   mov ds, ss
+                   mov di, si
+                   add dsdi, 0x000e
+                   mov cs, #dsdi
+                   inc dsdi
+                   mov ci, #dsdi
+                   mov f, 0x05
+                   cal :os_metacall
+                   mov f, 0x00
+                   cal :os_metacall
+                   mov dsdi, BDIO_VAR_FATAL_SP
+                   mov ss, #dsdi
+                   inc dsdi
+                   mov si, #dsdi
+                   xor a
+                   mov dsdi, BDIO_CHAINADDR
+                   mov #dsdi, a
+                   cal :com_mapbdos
+                   ret
+com_fatal_msg:     .db 'fatal error ', 0x00
+com_fatal_at:      .db ' at ', 0x00
+com_end:           .assert :com_end <= COM_CODE_END
+                   .assert :com_call = COM_CALL
+                   .assert :com_start = COM_START
+                   .assert :com_run = COM_RUN
+                   .assert :com_eject = COM_EJECT
+                   .assert :com_fatal = COM_FATAL
+                   .global com_call
+                   .global com_start
+                   .global com_run
+                   .global com_eject
+                   .global com_fatal
+                   .global com_end

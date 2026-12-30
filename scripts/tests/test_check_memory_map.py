@@ -229,5 +229,154 @@ class FreshBuild(unittest.TestCase):
         self.assertIn("OK", out)
 
 
+GOOD128 = {
+    "bdos7": (0, 0x0280, {"os_metacall": 8, "os_metatab": 12, "os_bdiocall_slot": 0x007a}),
+    "bdos": (0x0280, 0x3acf, {"__end": 0x3acf}),
+    "bdoscom": (0xfe40, 0xffff, {"com_call": 0xfe40, "com_start": 0xfe62, "com_run": 0xfe6d,
+                                "com_eject": 0xfe90, "com_fatal": 0xfebf}),
+    "bdosinst": (0x0f00, 0x1041, {}),
+    **{name: (0x6000, 0x6100, {}) for name in ("ls", "cp", "rm", "cat", "cha", "format", "helloworld")},
+}
+
+
+class Bdos128Maps(unittest.TestCase):
+    path = SyntheticMaps.path
+    put = SyntheticMaps.put
+    assert_fails = SyntheticMaps.assert_fails
+
+    def setUp(self):
+        SyntheticMaps.setUp(self)
+        self.folder = os.path.join(self.root, "src", "build", "bdos128")
+        layout = os.path.join("src", "bdos", "bc128", "layout.h")
+        self.header = os.path.join(self.root, layout)
+        os.makedirs(os.path.dirname(self.header))
+        shutil.copyfile(os.path.join(ROOT, layout), self.header)
+
+    def write_map(self, name, org, end, symbols):
+        with open(os.path.join(self.folder, name + ".map"), "w", encoding="utf8") as handle:
+            handle.write(map_text(org, end, symbols))
+
+    def synthetic_build(self):
+        os.makedirs(self.folder)
+        for name, info in GOOD128.items():
+            self.write_map(name, *info)
+
+    def assert_passes(self, summary):
+        code, out = run_check(self.root)
+        self.assertEqual(code, 0, out)
+        self.assertIn(summary, out)
+
+    def test_not_built(self):
+        self.assert_passes("128 layout not built")
+
+    def test_real_128_build(self):
+        run([sys.executable, os.path.join(ROOT, "src", "bdos128.py"), "--out", self.folder], ROOT)
+        self.assert_passes("128 layout OK")
+
+    def test_exclusive_ends_and_full_installer_slot(self):
+        self.synthetic_build()
+        self.assert_passes("128 layout OK")
+        self.write_map("bdoscom", 0xfe40, 0xff41, GOOD128["bdoscom"][2])
+        self.assert_passes("128 layout OK")
+
+    def test_origins(self):
+        self.synthetic_build()
+        for name, (org, end, symbols) in GOOD128.items():
+            with self.subTest(name=name):
+                self.write_map(name, org + 1, end, symbols)
+                self.assert_fails(name + ".map", "org")
+                self.write_map(name, org, end, symbols)
+
+    def test_additional_program_origin(self):
+        self.synthetic_build()
+        self.write_map("extra", 0x4000, 0x4100, {})
+        self.assert_fails("extra.map", "org")
+
+    def test_missing_part_or_program(self):
+        self.synthetic_build()
+        for name in ("bdos7", "bdos", "bdoscom", "bdosinst", "helloworld"):
+            with self.subTest(name=name):
+                os.remove(os.path.join(self.folder, name + ".map"))
+                self.assert_fails(name + ".map", "map missing")
+                self.write_map(name, *GOOD128[name])
+
+    def test_contract_addresses(self):
+        self.synthetic_build()
+        for name in ("bdos7", "bdoscom"):
+            org, end, symbols = GOOD128[name]
+            for label, address in symbols.items():
+                with self.subTest(label=label):
+                    self.write_map(name, org, end, {**symbols, label: address + 1})
+                    self.assert_fails(name + ".map", label)
+            self.write_map(name, org, end, symbols)
+
+    def test_part_ends(self):
+        self.synthetic_build()
+        for name, bad_end in (("bdos7", 0x0281), ("bdoscom", 0x10000), ("bdosinst", 0x1201)):
+            with self.subTest(name=name):
+                org, end, symbols = GOOD128[name]
+                self.write_map(name, org, bad_end, symbols)
+                self.assert_fails(name + ".map", "end")
+                self.write_map(name, org, end, symbols)
+
+    def test_installer_and_common_together_too_large(self):
+        self.synthetic_build()
+        self.write_map("bdosinst", 0x0f00, 0x1042, {})
+        self.assert_fails("bdosinst.map", "combined size")
+
+    def test_kernel_end_missing_or_at_limit(self):
+        self.synthetic_build()
+        self.write_map("bdos", 0x0280, 0x3500, {})
+        self.assert_fails("bdos.map", "__end missing")
+        self.write_map("bdos", 0x0280, 0x3ad0, {"__end": 0x3ad0})
+        self.assert_fails("bdos.map", "__end expected < 0x3ad0")
+
+    def test_bank_and_common_ranges(self):
+        self.synthetic_build()
+        with open(self.header, encoding="utf8") as handle:
+            original = handle.readlines()
+        for name, bad in (("BDIO_USEDMAP_ADDR", 0x3ecf), ("BDIO_USEDMAP_ADDR", 0x3ed1),
+                          ("FNAMETEMP_ADDR", 0x3fcf), ("FNAMETEMP_ADDR", 0x3fd1),
+                          ("COM_BASE", 0xf7ff), ("COM_STACKTOP", 0xfa00), ("COM_DATA", 0xf9ff),
+                          ("BDIO_VAR_LASTERROR", 0xf9ff), ("BDIO_VAR_FATAL_SP", 0xfa4b),
+                          ("BDIO_CMDPROMPTADDR", 0xfa54), ("BDIO_TMP_SECTBUF", 0xfa81),
+                          ("BDIO_TAB_SCANSECTBUF", 0xfb01), ("BDIO_FDESCBUF_ADDR", 0xfb81),
+                          ("BDIO_CHAINADDR", 0xfe14), ("COM_CODE", 0xfe20), ("COM_CODE_END", 0x10000)):
+            with self.subTest(name=name, bad=bad):
+                prefix = "#define " + name + " "
+                with open(self.header, "w", encoding="utf8") as handle:
+                    for line in original:
+                        handle.write(prefix + hex(bad) + "\n" if line.startswith(prefix) else line)
+                self.assert_fails("layout.h", name)
+
+    def test_part_end_symbols_must_match_the_map(self):
+        self.synthetic_build()
+        for name, label in (("bdos", "__end"), ("bdos7", "__end"),
+                            ("bdoscom", "com_end"), ("bdosinst", "inst_common")):
+            with self.subTest(name=name):
+                org, end, symbols = GOOD128[name]
+                self.write_map(name, org, end, {**symbols, label: end - 1})
+                self.assert_fails(name + ".map", label)
+                self.write_map(name, org, end, symbols)
+
+    def test_common_end_must_cover_the_last_entry(self):
+        self.synthetic_build()
+        self.write_map("bdoscom", 0xfe40, 0xfebf, GOOD128["bdoscom"][2])
+        self.assert_fails("bdoscom.map", "end")
+
+    def test_missing_range(self):
+        self.synthetic_build()
+        with open(self.header, encoding="utf8") as handle:
+            lines = handle.readlines()
+        with open(self.header, "w", encoding="utf8") as handle:
+            handle.writelines(line for line in lines if not line.startswith("#define BDIO_CHAINADDR "))
+        self.assert_fails("layout.h", "BDIO_CHAINADDR missing")
+
+    def test_missing_header(self):
+        self.synthetic_build()
+        os.remove(self.header)
+        self.assert_fails("layout.h", "unreadable")
+
+
 if __name__ == "__main__":
     unittest.main()

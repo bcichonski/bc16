@@ -1,0 +1,30 @@
+# System disc manifest for the 128 layout (#306), built by `./ftool mkdisc disc128.bddmanifest os128.bdd` (see
+# ftool_mkdisc.py); build128 runs bdos128.py first, which writes the BDOS.SYS and the utilities below to build/bdos128/.
+# It mirrors disc.bddmanifest: the same names, order and attributes, with the 128 BDOS.SYS and the 128 utilities.
+# Columns: NAME.EXT  SOURCE  ATTRIBS  [OPTIONS]
+#   SOURCE  - file path relative to this manifest (- for DISC.CAT, which the tool generates); BDOS.SYS and the
+#             programs are the .prg images bdos128.py links, boot.sector is converted from boot.btap by makedisc
+#   ATTRIBS - letters from R W X S (read, write, execute, system)
+#   OPTIONS - role=boot|catalog|system  the first three lines, in this order
+#             at=T/S                    exact start (decimal); default: right after the previous file's slot
+#             max=N                     the file may have at most N sectors and reserves an N-sector slot
+#             kind=text                 SOURCE is a host text file; it is stored as a TextEd file (as `ftool importtext`
+#                                       does), catalogued with the encoded size; not with role=
+# Files without options follow back to back; the first one starts after BDOS.SYS's slot, at 12/0.
+
+# The boot ROM loads track 0 sector 0 (128 bytes, signature BD 05 01 01).
+BOOTSECT.BIN  bdos/boot.sector          SR   role=boot at=0/0 max=1
+# bdio's catalog v1 is fixed: 0/1 for 31 sectors (248 entries).
+DISC.CAT      -                         SR   role=catalog at=0/1 max=31
+# The boot loader reads the used part of sectors 0x20..0xbf (2/0..11/15) to 0x0f00;
+# mkdisc sets its last sector (D22).
+BDOS.SYS      build/bdos128/bdos128.prg SR   role=system at=2/0 max=160
+# The first sector after the loader range.
+LS.PRG        build/bdos128/ls.prg      SRX  at=12/0
+HELLOWRD.PRG  build/bdos128/helloworld.prg RX
+CP.PRG        build/bdos128/cp.prg      SRX
+FORMAT.PRG    build/bdos128/format.prg  SRX
+RM.PRG        build/bdos128/rm.prg      SRX
+CHA.PRG       build/bdos128/cha.prg     SRX
+CAT.PRG       build/bdos128/cat.prg     SRX
+TEST.B        bdos/testb.sectors        RW
