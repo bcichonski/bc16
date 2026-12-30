@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Baseline of the emulator: guest instructions and native seconds of three workloads (#299, D-13).
 
-Usage: python3 scripts/measurements/baseline.py [--machine bc64|bc64+] [--commit TEXT] [--root PATH]
+Usage: python3 scripts/measurements/baseline.py [--machine bc64|bc64+|bc128] [--commit TEXT] [--root PATH]
        [--workload boot|compile|link] ... [--repeat N]
 
 --root measures another built tree (its emulator, discs and sources; default: the tree of this script). --workload

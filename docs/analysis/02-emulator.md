@@ -68,16 +68,17 @@ A faster emulator also pays back immediately: the e2e tiers get shorter, and the
 ### 2. Machine profiles: one emulator, two generations
 
 G9 freezes each generation as a release. bc64-2 is a superset (see [01-machine.md](01-machine.md#principles-for-bc64-2)),
-so one emulator should run both:
+so one emulator runs all three [profiles](../01-emulator.md#machine-profiles):
 
-- `--machine bc64` (bc64 releases), `--machine bc64+` (bc8186, default since #301) and later `--machine bc128` (the memory bus chip). A profile is a small table:
-  CPU features (which ISA extensions decode; on a bc64 profile the new encodings stop the CPU like an unknown `EXT` does
-  today), memory pages, the devices on each port, the ROM to load.
+- `MACHINES` specifies the CPU and bank count. `--machine bc64` (bc8183) and `--machine bc64+`
+  (bc8186, default since #301) use flat RAM. `--machine bc128` (#305) pairs the bc8186 with eight
+  16 KB banks. The [chip](../01-emulator.md#memory-bus-chip) on ports `0x6` and `0x4` remaps the
+  same 64 KB window used by the CPU and floppy DMA.
 - The ISA module gains feature tags per instruction form (`bc8183`, `bc8186`), so the CPU's decode table, the assembler
   (`--cpu bc8186`) and BASM's encoder table all filter by the same tags.
-- The web console gets a machine selector (or one site per generation).
+- `WebMachine` accepts a profile in Python. A web console selector remains a proposal.
 - Since #301 the web console and e2e suite follow the default profile, which owns the goldens.
-  Both profiles run the ROM and boot loader. The current system disc needs `bc64+`.
+  All three run the ROM and boot loader. The current system disc needs a bc8186 (`bc64+` or `bc128`).
 
 ### 3. Host side of the new devices
 
@@ -153,8 +154,9 @@ Web Audio and `BroadcastChannel`, which Chrome has.
 - **Snapshots** (5 above, if they return) cut the e2e time: today every e2e module boots the machine.
 - **ISA agreement tests** extend to the new forms with their feature tags: CPU, `bc81asmc` and BASM's encoder all use
   the same table.
-- **Profile tests**: a bc64 binary runs identically on both profiles (byte-identical output and memory), and a bc8186
-  instruction stops a bc64 profile cleanly.
+- **Profile tests**: the happy tier checks the clean stop on a bc8186 instruction on `bc64`. It compares
+  printer bytes and memory dumps on `bc64+` and `bc128` for the monitor and smoke sessions, and
+  checks that boot through `exit` takes the same instruction count.
 
 ## Order
 
@@ -168,7 +170,7 @@ Web Audio and `BroadcastChannel`, which Chrome has.
 | Risk | Mitigation |
 |---|---|
 | The performance pass changes behaviour subtly (flags, wrap-around) | byte-identical e2e goldens and the CPU unit tests after every step; one change per PR |
-| Two machine profiles double the test matrix | bc64 keeps the full e2e set; bc64-2 starts with a small happy-path set and grows with its software |
+| Extra profiles increase CI time | PRs run the profile comparisons in the happy tier. Only nightly and manual runs add the full `bc128` matrix alongside `bc64+` |
 | New devices break the web console's single-threaded model | the E19 rule: only the keyboard defers; review every device against it |
 | Determinism lost to host time (timers, serial) | ticks and baud rate from emulated instructions; host time only for the RTC |
 | Pyodide gets slower relative to native with bigger code | measure in Chrome after each step, as the spike #263 did |

@@ -343,6 +343,29 @@ class RandomGenerator(IODevice):
     def write_byte(self, byte):
         None
 
+class MemoryBusPort(IODevice):
+    """One port of the memory bus chip, controlling two adjacent slots."""
+    FIRST_SLOT = {0x6: 0, 0x4: 2}
+
+    def __init__(self, mem, port):
+        self.mem = mem
+        self.io_port = port
+        self.first = self.FIRST_SLOT[port]
+
+    def read_byte(self):
+        mapping = self.mem.mapping
+        return (mapping[self.first] << 4) | mapping[self.first + 1]
+
+    def write_byte(self, byte):
+        # Register-form OUT can supply a 16-bit PC. Only its low byte reaches the chip.
+        byte &= 0xff
+        mapping = list(self.mem.mapping)
+        for slot, bank in enumerate((byte >> 4, byte & 0xf), self.first):
+            if bank != 0xf:
+                mapping[slot] = bank % self.mem.bank_count
+        self.mem.map_slots(mapping)
+
+
 class NoFloppyDrive(IODevice):
     """Stands in for the floppy drive port when no drive is attached: reads 0x00, ignores writes."""
     DEFAULT_IO_PORT = 0x08

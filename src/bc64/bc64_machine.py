@@ -9,17 +9,19 @@ MEMORY_SIZE = 0x10000
 TOP_ADDRESS = MEMORY_SIZE - 1
 STACK_TOP = TOP_ADDRESS - 1
 
-# A machine profile: its name and the CPU it runs. Today both profiles have the same memory and devices.
+
 class MachineProfile:
-    def __init__(self, name, cpu):
+    def __init__(self, name, cpu, bank_count=None):
         self.name = name
         self.cpu = cpu
+        self.bank_count = bank_count  # None for flat 64 KB memory
 
 
 DEFAULT_MACHINE = 'bc64+'
 MACHINES = {
     'bc64': MachineProfile('bc64', bc818x_isa.CPU_BC8183),
     'bc64+': MachineProfile('bc64+', bc818x_isa.CPU_BC8186),
+    'bc128': MachineProfile('bc128', bc818x_isa.CPU_BC8186, bank_count=8),
 }
 
 
@@ -35,7 +37,14 @@ class Bc64:
                  protect_rom=None, rom_ranges=None):
         self.profile = get_machine(machine)
         self.instructions_executed = None
-        self.mem = bc64_mem.MemBus(env, MEMORY_SIZE, rom_protect=protect_rom, rom_ranges=rom_ranges)
+        self.io = bc64_io.IOBus()
+        if self.profile.bank_count is None:
+            self.mem = bc64_mem.MemBus(env, MEMORY_SIZE, rom_protect=protect_rom, rom_ranges=rom_ranges)
+        else:
+            self.mem = bc64_mem.BankedMemBus(env, self.profile.bank_count,
+                                             rom_protect=protect_rom, rom_ranges=rom_ranges)
+            for port in bc64_io.MemoryBusPort.FIRST_SLOT:
+                self.io.add_device(bc64_io.MemoryBusPort(self.mem, port))
         self.keyboard = bc64_io.TerminalKeyboard(env)
         self.printer = bc64_io.TerminalPrinter(env)
         self.taperecorder = bc64_io.TapeRecorder(env)
@@ -46,7 +55,6 @@ class Bc64:
         else:
             self.floppydrive = bc64_io.FloppyDriveV1(env, self.mem)
         
-        self.io = bc64_io.IOBus()
         self.io.add_device(self.keyboard)
         self.io.add_device(self.printer)
         self.io.add_device(self.taperecorder)

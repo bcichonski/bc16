@@ -297,14 +297,15 @@ class Bc818x:
     def bind_memory(self):
         """How the handlers reach memory (#303): `code[addr]` fetches, `mem[addr]` loads and stores.
 
-        On the 64 KB `MemBus` both are its bytearray itself: every address a handler forms is inside it, so
-        no access can be refused, only the value of a store (`store`). When ROM write protection is enabled on
-        that bus, loads and fetches still read the bytearray directly while stores go through `write_byte`.
+        On the 64 KB `MemBus` both are its bytearray itself, and on a `BankedMemBus` (#305) its window: every
+        address a handler forms is inside it, so no access can be refused, only the value of a store (`store`).
+        When ROM write protection is enabled on that bus, loads and fetches still read the bytearray directly while stores go through `write_byte`.
         The bytearray and the list `cells` are bound into the handlers when the CPU is made, so neither may be
         replaced later. Any other bus is reached through `read_byte` and `write_byte` by an adapter, with the
         refusals where they always were."""
         membus = self.membus
-        self.fetch_can_fault = not (type(membus) is bc64_mem.MemBus and membus.size == 0x10000)
+        self.fetch_can_fault = not (type(membus) in (bc64_mem.MemBus, bc64_mem.BankedMemBus)
+                                    and membus.size == 0x10000)
         if self.fetch_can_fault:
             self.mem = BusData(membus, self)
             self.code = BusCode(membus, self)

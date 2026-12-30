@@ -42,6 +42,7 @@ compiler's grammar notes.
 The host `bc` CLI and BCC3 target bc8186 only. The assembler defaults to bc8186. The ROM and boot
 loader explicitly use `--cpu bc8183`. Run the built discs on the default `bc64+` profile (CLI, `./run`,
 web console, CI and e2e goldens). Use `--machine bc64` for bc64 release binaries (G20, G23).
+`--machine bc128` pairs the bc8186 with eight 16 KB banks. The built discs use the reset mapping (E23).
 
 ```
 disc programs and BDOS.SYS (./bcl):  .b ──bc --obj──► .o ──blink.py──► .prg ──ftool mkdisc──► src/os.bdd, src/utils.bdd, src/bcc.bdd, src/basm.bdd (and src/work.bdd, the system files only)
@@ -178,10 +179,12 @@ The `tests` workflow (`.github/workflows/tests.yml`) runs on every push and PR t
 - pushes to `master` (and the nightly 03:00 UTC and manual runs, which select every area): job `e2e-areas` runs `python3 src/tests/e2e_areas.py changed --base <before> --head <sha>` and outputs the JSON list of
   areas to run (all areas when the base is unknown); job `e2e` is a matrix over that list (after `unit` and `e2e-areas`, skipped when the
   list is empty, `fail-fast: false`, timeout 60 minutes each) and runs `python run_tests.py --group e2e --area <area>`;
+- nightly and manual runs also schedule `e2e-bc128` after `unit` and `e2e-areas`. Each area runs
+  `--tier full --machine bc128` with the same timeout and guards. PRs cover the profile comparisons in `e2e-happy`;
 - each master push has its own concurrency group, so it is never cancelled or replaced while pending (each push selects areas from its own diff); a newer PR run cancels an older run of the same PR;
 - in every e2e job a guard fails if `git status` is not clean afterwards (the build and the tests must change no tracked file;
-  nothing is restored). On failure the job runs `run_tests.py --group e2e --no-build --update-golden` (happy: with `--tier happy`; area jobs:
-  with `--area <area>`) and uploads the `e2e-golden-diff-happy` / `e2e-golden-diff-<area>` artifact (regenerated goldens and their patch).
+  nothing is restored). On failure only the default-profile jobs run `run_tests.py --group e2e --no-build --update-golden` (happy: with `--tier happy`; area jobs:
+  with `--area <area>`) and upload the `e2e-golden-diff-happy` / `e2e-golden-diff-<area>` artifact (regenerated goldens and their patch).
 
 The `release` workflow (`.github/workflows/release.yml`) runs on a pushed `bc64-v*` tag: it builds the
 pipeline, checks that the build left the tree clean, runs `run_tests.py --no-build`, builds the zip
@@ -213,7 +216,8 @@ without the other and the system breaks silently.
   apps.
 - **The bdio hook:** bdos writes the stub `bdio_call` (`bdioa.basm`, D13) into bcOS table slot `0x37` (`0x007a`) at
   start-up (`bdio_install()`); the stub calls the B function `bdio_dispatch` in `bdio.b`.
-- **Memory map:**
+- **Memory map:** CPU addresses on all profiles. `bc64` and `bc64+` have flat 64 KB RAM. On `bc128`,
+  ports `0x6` and `0x4` map slots 0–1 and 2–3 respectively (16 KB each, banks 0–3 at reset).
   - bcOS: `0x0000–0x0d3d`
   - bdio variables: from `0x0d80`
   - shell command line: `0x0dd2`
@@ -224,7 +228,7 @@ without the other and the system breaks silently.
   - pending shell command: `0x5f00–0x5f2c` (45 bytes, `BDIO_CHAINADDR`, D23)
   - user programs: `0x6000`
   - CPU stack: grows down from `0xfffe`
-  - `0xffff`: `KIL` (reserved, written by the emulator at start-up)
+  - `0xffff`: start-up `KIL` (last byte of bank 3 on `bc128`, visible there while bank 3 occupies slot 3)
 
   These values are spread over `boot.basm`, `bdioh.h`, `bdos.b`, and the `#code`/`#heap`
   line of every program. The map is asserted at build time: `boot.basm` and the compiler (image end

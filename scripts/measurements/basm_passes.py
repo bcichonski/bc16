@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sizes and pass speeds of BASM and BASM2 (#300 T6): the same method for "before" (master) and "after" (a branch).
 
-Usage: python3 scripts/measurements/basm_passes.py [--root PATH] [--machine bc64|bc64+] [--commit TEXT]
+Usage: python3 scripts/measurements/basm_passes.py [--root PATH] [--machine bc64|bc64+|bc128] [--commit TEXT]
 
 Needs a built tree (cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc; PATH is the repo root, default:
 the repo this script is in). It reports

@@ -1,7 +1,7 @@
-# Emulator (bc64+ / bc8186 and bc64 / bc8183)
+# Emulator (bc64+ and bc128 / bc8186, bc64 / bc8183)
 
 Reference: `docs/01-emulator.md`. The entry point is `src/bc64.py`, the console front end: it parses
-the options, runs the machine and dumps memory to `bc64.dmp` on exit. The machine is in
+the options, runs the machine and dumps the CPU’s 64 KB view to `bc64.dmp` on halt. The machine is in
 `src/bc64/bc64_machine.py`: it wires the bus, loads the ROM image at `0x0000` and runs the CPU. The browser-side
 machine is `src/bc64/bc64_web.py` (stdlib only: slices, `wait` on the keyboard, prompt detection; E19; a stop address and `inspect_cpu` for the CPU window, E21). `bc818x_disasm.py` decodes one instruction from the ISA table. The tests
 live in `src/bc64/tests/` (`src/tests/test_ftool.py` for `ftool.py`).
@@ -17,7 +17,8 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --machine bc64     # bc64 release 
 printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --disk-a os.bdd --output out.txt   # headless (keys from stdin); use a copy of os.bdd; ROM and os.bdd come from the build
 ```
 
-The default `bc64+` runs the built discs and owns the e2e goldens. Both profiles run the ROM and boot loader.
+The default `bc64+` runs the built discs and owns the e2e goldens. All three profiles run the ROM and boot loader.
+`--machine bc128` runs the built discs with the bc8186 and the chip at its reset mapping (E23).
 On `bc64`, the first bc8186 instruction of the built BDOS.SYS stops the CPU (G20).
 
 `--stack-marks FILE` writes session marks as JSON for `scripts/measurements/stack_depths.py` (E22, #304).
@@ -41,8 +42,10 @@ skip the build) and runs the e2e suite with `BC64_UPDATE_GOLDEN=1`, which also r
 Check the diff of `src/bc64/testdata/` by eye: it should show only the intended changes, then run
 `python3 run_tests.py` and commit the changed files. The transcript is stored with `DISC_MASKS` applied, so it
 holds no disc positions (see `docs/01-emulator.md`, "Masks and derived positions"). The session runs on a temp
-copy, so `os.bdd` itself is never written by the emulator. CI's e2e jobs (`e2e-happy` on PRs, `e2e (<area>)` on master) build, run the tests on the fresh
-outputs and fails if the transcript or a golden differs or the tree is not clean. Tests that boot the real ROM
+copy, so `os.bdd` itself is never written by the emulator. CI runs `e2e-happy` on PRs (including
+`test_e2e_machine_profiles`) and `e2e (<area>)` for affected areas on master pushes. Nightly and manual
+runs cover every area and add `e2e-bc128` for the full tier on `bc128` without regenerating goldens.
+These jobs check the fresh outputs against the goldens and require a clean tree. Tests that boot the real ROM
 are in `src/tests/test_e2e_rom.py`.
 
 ## End-to-end scenarios
@@ -94,10 +97,14 @@ see `docs/01-emulator.md`.
   - `0x1` printer
   - `0x2` tape
   - `0x3` clock
+  - `0x4` memory bus chip, slots 2 and 3 (`bc128` only, reset `0x23`)
   - `0x5` random generator
+  - `0x6` memory bus chip, slots 0 and 1 (`bc128` only, reset `0x01`)
   - `0x8` floppy (`FloppyDriveV1`; with `--no-floppy`, `NoFloppyDrive` reads `0x00` and ignores writes)
 
-  The floppy writes and reads `MemBus` directly (DMA).
+  The floppy uses CPU addresses for DMA. On `bc128` two `MemoryBusPort` instances share a `BankedMemBus`.
+  Its eight 16 KB banks map into four slots. Keep the bound window object when remapping. Use
+  `read_bank` for live data, since a mapped bank's backing store can be stale.
 - All host access (console, files, logging) goes through `bc64_env.Environment`. Keep
   devices free of direct `open`/`print` calls.
 - `bc64_env.ScriptedEnvironment` is the headless environment. `bc64.py` (`make_env`) picks it when
@@ -117,6 +124,7 @@ see `docs/01-emulator.md`.
   ISA form-table and source-guard tests.
 - Port numbers, FDD commands and status codes are part of bcOS and bdos code
   (`bcos.basm`, `bdioh.b`); changing them breaks booting.
-- Memory is 65,536 bytes (`0x0000–0xffff`): `MEMORY_SIZE = 0x10000`, `TOP_ADDRESS = 0xffff`
-  holds `KIL` (written by `Bc64.write_top_kil()` after the ROM load), `STACK_TOP = 0xfffe`. A stack access
+- The CPU sees 65,536 bytes (`MEMORY_SIZE = 0x10000`, `STACK_TOP = 0xfffe`). RAM is flat on `bc64`
+  and `bc64+`. After the ROM load, `Bc64.write_top_kil()` writes `KIL` at `TOP_ADDRESS = 0xffff`
+  (in bank 3 on `bc128`, so changing slot 3 can hide it). A stack access
   outside memory stops the CPU like `KIL` (stderr line, exit 0); floppy DMA wraps with `& 0xffff`.

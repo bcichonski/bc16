@@ -1,17 +1,17 @@
 # BC64 emulator
 
 The BC64 is a made-up 8-bit computer that exists only as a Python emulator. It has the
-**bc8186** CPU by default, 64 KB of RAM and a few peripherals on 16 I/O ports. The emulator is in
+**bc8186** CPU by default, 64 KB of address space and 16 I/O ports. The emulator is in
 `src/bc64.py` (the console front end) and `src/bc64/`, where the machine is in `bc64_machine.py`:
 
 | File | Contents |
 |---|---|
-| `bc64.py` | console front end: options, `main`, dumps memory on exit (`bc64.dmp`) |
+| `bc64.py` | console front end: options, `main`, dumps the CPU view on halt (`bc64.dmp`) |
 | `bc64/bc64_machine.py` | the machine: builds it (bus, devices, CPU), loads the ROM image, runs the CPU; importable as `from bc64.bc64_machine import Bc64, import_rom` |
 | `bc64/bc818x_cpu.py` | the CPU: registers, flags, instruction decoder, ALU, call stack, debug trace |
 | `bc818x_isa.py` (in `src/`) | the bc818x instruction set as plain data: the single source of the encoding, shared with the assembler (G14) |
-| `bc64/bc64_mem.py` | `MemBus`, a flat `bytearray` memory |
-| `bc64/bc64_io.py` | `IOBus` and the devices: keyboard, printer, tape recorder, clock, random generator, floppy drive |
+| `bc64/bc64_mem.py` | `MemBus`, flat RAM, and `BankedMemBus`, the 64 KB window onto banked RAM |
+| `bc64/bc64_io.py` | `IOBus` and the devices: keyboard, printer, tape recorder, clock, random generator, floppy drive, memory bus chip |
 | `bc64/bc64_env.py` | host abstraction: console I/O (raw `getch`), files, debug log |
 | `bc64/bc818x_disasm.py` | decodes one instruction at an address to text, from the ISA table (`decode`); used by `WebMachine.inspect_cpu` for the CPU window, no listing and no labels |
 | `bc64/bc64_web.py` | browser-side machine (stdlib only): runs in slices, stops in `wait` on the keyboard, key map, prompt detection, media changes at a prompt ([E19](specs/memory/design-decisions.md)) |
@@ -35,7 +35,7 @@ python bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 d      # any 2nd argument turns on 
 - With trace on, the CPU appends the registers after every instruction to `cpudebug.log` in
   the current directory. This file grows very large very fast.
 - When the CPU halts (`KIL`, a stack access outside memory, a memory access refused by the bus (see Memory), an unknown `EXT`
-  sub-opcode or an unknown 16-bit ALU code, or a form the machine's CPU lacks, see The CPUs), the whole memory is
+  sub-opcode or an unknown 16-bit ALU code, or a form the machine's CPU lacks, see The CPUs), the CPU's current view of memory is
   written to `bc64.dmp`, 65,536 bytes.
 - On a terminal, keyboard input reads one character at a time with no echo (`msvcrt.getch` on
   Windows, `termios` raw mode elsewhere). In headless mode the keys come from the input instead
@@ -57,7 +57,7 @@ python bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 d      # any 2nd argument turns on 
 | `--max-instructions N` | stop with exit code 3 after `N` instructions (at least 1) without a halt |
 | `--random-seed N` | seed the port `0x5` random generator with `N` (decimal or `0x` hex, at least 0; a bad value is exit 2), so a run is reproducible. Without it the generator is seeded from the system |
 | `--stack-marks FILE` | write one JSON object with [stack marks](#bdos-size-and-stack-depths) when the session ends, including on end of input, instruction limit or exception |
-| `--machine NAME` | the machine profile, `bc64+` (the default) or `bc64`; see [Machine profiles](#machine-profiles). An unknown name is a usage error (exit 2) |
+| `--machine NAME` | the machine profile, `bc64+` (the default), `bc64` or `bc128`; see [Machine profiles](#machine-profiles). An unknown name is a usage error (exit 2) |
 | `--protect-rom[=warn\|stop]` | optional ROM write protection (off by default, see [Memory](#memory)): `warn` (the default when no mode is given) prints the address, PC and value on stderr and lets the write proceed; `stop` halts the CPU cleanly without writing. An unknown mode is a usage error (exit 2) |
 | `-h`, `--help` | list the options |
 
@@ -65,22 +65,26 @@ All options are optional and can be combined.
 
 ### Machine profiles
 
-`--machine` picks a machine profile: a name and the CPU it runs. The profiles are the `MACHINES` table in
+`--machine` picks a machine profile: a name, CPU and fitted bank count. The profiles are the `MACHINES` table in
 `src/bc64/bc64_machine.py`, and the choices of the option come from that table.
 
 | Profile | CPU | Memory and devices |
 |---|---|---|
-| `bc64` | bc8183 | 64 KB and the devices described above |
+| `bc64` | bc8183 | 64 KB flat RAM, keyboard, printer, tape, clock, random generator and floppy port |
 | `bc64+` (default) | bc8186 | the same as `bc64` |
+| `bc128` | bc8186 | 128 KB in eight banks, the same peripherals plus the [memory bus chip](#memory-bus-chip) |
 
 Since #301 the CLI, `./run`, web console, e2e suite and measurement script share `DEFAULT_MACHINE` (`bc64+`).
-Use `--machine bc64` for bc64 release binaries. Both profiles execute the bc8183 ROM and boot loader.
+Use `--machine bc64` for bc64 release binaries. All three profiles execute the bc8183 ROM and boot loader.
 With current discs, `bc64` stops at the first bc8186 instruction in `BDOS.SYS` (stderr diagnostic, exit 0, `bc64.dmp`).
 
-The two profiles differ only in the CPU. The bc8186 has the registers and frame instructions of experiment A
+The current system disc boots on `bc128` with the reset mapping, using the same layout as `bc64+`.
+Python callers can pass `machine='bc128'` to `Bc64` or `WebMachine`.
+
+`bc64` and `bc64+` differ only in the CPU. The bc8186 has the registers and frame instructions of experiment A
 (#215, [The bc8186 additions](#the-bc8186-additions-215)) and [block copy and fill](#block-copy-and-fill-302). A
-program that runs on `bc64` runs on `bc64+` with byte-identical output and memory. `--machine` does not change I/O:
-it is not a headless option, so `python3 bc64.py ROM --machine bc64+` on a terminal is the console. What each
+program that runs on `bc64` runs on `bc64+` with byte-identical output and memory. `--machine` alone does not select
+headless mode, so `python3 bc64.py ROM --machine bc64+` on a terminal is the console. What each
 CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [Feature sets and the guard](#feature-sets-and-the-guard).
 
 ### Console and headless mode
@@ -203,7 +207,7 @@ printer output with a golden file. They are the `test_e2e_*.py` modules in `src/
 | `test_e2e_theodore.py` | theodore on `utils.bdd`, on the default A/B setup: `b:` then `theodore`. The game and quit paths, and `theodore` not found when only `os.bdd` is booted |
 | `test_e2e_toolchain.py` | a B program compiled, assembled, put on a disc and run |
 | `test_e2e_harness.py` | self-tests of the harness |
-| `test_e2e_machine_profiles.py` | identical monitor session on both profiles, normal boot on `bc64+` and clean stop on `bc64` |
+| `test_e2e_machine_profiles.py` | monitor and system disc on all three profiles, including the clean stop on `bc64` and a comparison of `bc64+` with `bc128` (printer bytes, dump and boot instruction count) |
 | `test_e2e_bc8186_exec.py` | compiled B on the normal build, including recursion, nested calls and bdio boundaries |
 | `test_e2e_layout_shift.py` | the bdos scenarios and the smoke session on a disc with a grown `HELLOWRD.PRG`; proves layout changes need no golden edit |
 | `test_cpu_run_to.py`, `test_web_run_to.py`, `test_web_inspect.py`, `test_disasm.py` (in `src/bc64/tests/`) | the run with a stop address in the CPU and in `WebMachine.step`, `inspect_cpu`, and the one-instruction decoder (the decoder also against the assembler, in `src/bc81asmc/tests/bc81asmc_disasm_tests.py`) |
@@ -234,9 +238,11 @@ cd src && python3 -m unittest tests.test_e2e_bdos   # one module
 ```
 
 The area of each module, the happy-path list and the rules that decide which areas CI runs for a change are in
-`src/tests/e2e_areas.py`; the test pyramid and the two tiers are described in `README.md`, "Testing".
+`src/tests/e2e_areas.py`; the test pyramid and the tiers are described in `README.md`, "Testing".
 
-`--machine NAME` sets `BC64_E2E_MACHINE` for e2e launches. CI uses the default profile, which owns the goldens.
+`--machine NAME` sets `BC64_E2E_MACHINE` for e2e launches. The default `bc64+` owns the goldens.
+PRs run the profile comparisons in the happy tier. Nightly and manual CI also schedule the full tier
+on `bc128` by area (`e2e-bc128`), comparing against the same goldens.
 On another profile `--update-golden` exits 2 and the writers also refuse updates.
 
 The wall time of one emulator session is limited by its instruction budget (`max_instructions`, the test limit); the harness derives the wall ceiling
@@ -416,9 +422,18 @@ For BCC2, `bcc2_corpus_cp` gave 154 B total and 142 B own, while `bcc2_corpus_te
 
 ## Memory
 
-- One flat address space with 16-bit addresses: 65,536 bytes (`0x0000`–`0xffff`). Three
+- Every profile has one 16-bit CPU address space: 65,536 bytes (`0x0000`–`0xffff`). Three
   constants in `bc64/bc64_machine.py` name it: the memory size `0x10000`, the top address `0xffff` and the
-  stack top `0xfffe`.
+  stack top `0xfffe`. On halt, `bc64.dmp` contains those 65,536 bytes in CPU address order.
+  A bank visible twice appears twice in the dump. Unmapped banks are omitted.
+- `bc64` and `bc64+` have flat RAM. On `bc128` the [memory bus chip](#memory-bus-chip) maps any of eight
+  16 KB banks into each of four slots. Slots 0–3 start at `0x0000`, `0x4000`, `0x8000` and `0xc000`.
+  At reset they show banks 0–3 respectively. Banks 4–7 start zeroed and retain their contents when unmapped.
+- Slots sharing a bank see each other's writes immediately at the same offset. For example, with bank 5
+  in slots 1 and 2, a store at `0x4010` also changes the byte fetched at `0x8010`.
+- `OUT` reads its operand before switching banks and fetches the next opcode with the new mapping.
+  To switch the slot containing the next instruction, put the continuation at that address in the
+  incoming bank or run the switch from another slot.
 - By default there is no ROM write protection: the OS image is loaded into ordinary RAM at
   `0x0000`. Optional write protection (`--protect-rom[=warn|stop]`, #36) is implemented in
   `MemBus` (`src/bc64/bc64_mem.py`) as a debugging aid:
@@ -443,19 +458,24 @@ For BCC2, `bcc2_corpus_cp` gave 154 B total and 142 B own, while `bcc2_corpus_te
     `0x0d12–0x0d3c` and `0x0d3d` onwards writable). If a discovered `.map` file is malformed, has
     invalid `org`/`end` bounds, or has a nonzero `org` (since `bc64` always loads ROM images at
     `0x0000`), the emulator reports the map path on stderr and exits with code 2.
+  - On `bc128` protection follows the physical bytes loaded at reset. For bcOS, mapping bank 7 into
+    slot 0 allows a write at `0x0100`. Mapping bank 0 into slot 2 makes `0x8100` protected instead.
+    The diagnostic gives the CPU address used for the write.
   - Start-up writes (loading the ROM via `import_rom` and installing `KIL` at `0xffff` via
     `write_top_kil`) bypass write protection; all CPU stores and floppy DMA writes are checked once
     running. As with other `MEM` stops (E20), `XXXX` is `PC` at the write (for `mov #pair, r`, `PC`
     has already advanced to the next instruction because of prefetch).
 - At startup the CPU stack pointer `SS:SI` is `0xfffe`, and the emulator writes `0xff` (`KIL`)
-  at `0xffff` after the ROM load. Jumping to `0xffff`, or running into it, halts the CPU.
+  at `0xffff` after the ROM load. On `bc128` this is the last byte of bank 3. Mapping another bank
+  into slot 3 exposes that bank's last byte at `0xffff`. The stack also uses the current mapping.
 - The CPU stack grows downwards from `0xfffe`. A stack instruction (`PSH`, `POP`, `CAL`, `RET`)
   that would read past the top of memory (an empty stack) or write below `0x0000` (overflow)
   stops the CPU cleanly, like `KIL`: nothing is changed, the PC stays on the instruction, and one
   line goes to stderr. The exit code is 0 and `bc64.dmp` is written. A `RET` whose top frame is a
   single push frame or an unknown tag stops the same way (see Stack frames).
 - One device (the floppy drive) writes to and reads from memory directly (DMA). Its addresses wrap
-  at `0xffff`, so a transfer past the top continues at `0x0000`.
+  at `0xffff`, so a transfer past the top continues at `0x0000`. Reads and writes use the mapping in
+  effect when the sector number is sent. A sector spanning a slot boundary uses both slots' banks.
 - The bus (`MemBus`, `src/bc64/bc64_mem.py`) never wraps or masks. A read or write at an address outside
   `0 … size-1` (a negative address included), or a write of a value outside `0x00–0xff`, raises `MemoryAccessError`
   (attributes `kind`, `addr`, `value`), and the address is reported when both are bad. The CPU's own wraps (PC,
@@ -800,6 +820,23 @@ Reading in the ready state returns `0x80`. Reading in any other state returns `0
   without it the sequence differs per run.
 - `OUT` is ignored.
 
+### Memory bus chip
+
+Only `bc128` has these two readable ports (#305, E23). **Do not probe for the chip** on `bc64` or
+`bc64+`. Both ports are empty there and an access ends the emulator with `KeyError`.
+
+| Port | High nibble (bits 7–4) | Low nibble (bits 3–0) | Reset |
+|---|---|---|---|
+| `0x6` | bank in slot 0 | bank in slot 1 | `0x01` |
+| `0x4` | bank in slot 2 | bank in slot 3 | `0x23` |
+
+`OUT` sets both slots together. Only the low byte counts, even when the source is PC. A nibble
+of `F` keeps that slot unchanged. Every other nibble wraps modulo the fitted bank count, so
+`8`–`E` select banks 0–6 on `bc128`. `IN` returns the banks in effect, so saving both bytes
+and writing them back restores the mapping. For example, from reset, writing `0xFD` to `0x6`
+keeps bank 0 in slot 0, selects bank 5 in slot 1 and reads back as `0x05`. See [Memory](#memory)
+for the effect on running code, the stack and DMA.
+
 ### Port 0x8: floppy disk drive (FDD v1)
 
 There are two drives, **A** and **B**, for 3" disks. Each disk has 128 tracks ×
@@ -950,15 +987,23 @@ and then keeps the measurements.
 - **Fetch.** A handler reads its operand bytes straight from the memory `bytearray`, moves PC once and prefetches the
   next byte into `nextbyte`. A store onto the next instruction keeps its old effect: `mov #pair, r` prefetches before
   its store, so the old byte still runs; `psh`, `cal`, the frame and block forms and floppy DMA prefetch after their
-  writes. A bus other than the 64 KB `MemBus` is reached by the same handlers through an adapter, so a fetch outside it
-  still stops as before.
+  writes. `bind_memory` selects direct access for the exact types `MemBus` and `BankedMemBus` with a
+  64 KB address space. Other buses use adapters. With ROM protection on, stores go through the bus
+  while loads and fetches stay direct on both bus types.
 - **Binding.** `membus.mem` and `cells` are bound into the handlers when the CPU is built. **Neither may be replaced
-  afterwards** (change their contents instead).
+  afterwards** (change their contents instead). On `bc128` the bus saves live bank data before refilling
+  changed slots in the same window. Only while slots share a bank does the window mirror stores.
 - **Loops.** Each run or web slice picks one at its start. The fast loop takes the handlers from the active table, with
   no `debug` test and no step method. The traced loop, used when the trace is on or `run_next_opcode` is replaced,
   calls that method once per instruction. Both share the handlers and the path of the clean stops.
 - **Ports.** `IOBus` holds two 16-entry lists of bound methods, one for reading and one for writing. A device with a
   port outside 0-15 is refused when it is added; an empty or out-of-range port raises `KeyError(port)`.
+
+**Boot to `exit` at the reset mapping (#305).** Both profiles halted after 25,403 instructions.
+Median wall time for `Bc64.run(1000000)` was 46.3 ms on `bc64+` and 44.5 ms on `bc128`
+(seven runs each, alternating which ran first, CPython 3.14.4, load average 0.35 / 0.77 / 1.08
+over 1 / 5 / 15 minutes). Each used a fresh copy of the built `os.bdd` and a blank B disc.
+The timing excludes ROM loading and measures no bank switches.
 
 **Measured speed before #303** (history).
 
