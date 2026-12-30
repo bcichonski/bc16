@@ -173,7 +173,8 @@ The `tests` workflow (`.github/workflows/tests.yml`) runs on every push and PR t
   appends the code-size table to the job summary. It is metrics only: nothing fails CI on a size or code change;
 - pull requests: job `e2e-happy` (Python 3.14, after `unit`, timeout 5 minutes) runs
   `python run_tests.py --group e2e --tier happy`, which builds the pipeline and runs the happy-path e2e tests on the fresh outputs;
-  PRs do not run the full e2e suite (accepted risk, G13);
+  PRs do not run the full e2e suite (accepted risk, G13); after the happy-path run, `e2e-happy` also runs `./makesrcdisc` in `src/` (the source discs,
+  as in `pages.yml`), so a source disc that overflows fails the pull request;
 - pushes to `master` (and the nightly 03:00 UTC and manual runs, which select every area): job `e2e-areas` runs `python3 src/tests/e2e_areas.py changed --base <before> --head <sha>` and outputs the JSON list of
   areas to run (all areas when the base is unknown); job `e2e` is a matrix over that list (after `unit` and `e2e-areas`, skipped when the
   list is empty, `fail-fast: false`, timeout 60 minutes each) and runs `python run_tests.py --group e2e --area <area>`;

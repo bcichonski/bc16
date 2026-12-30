@@ -35,7 +35,7 @@ jobs:
       - name: Install dependencies
         run: pip install -e .
 
-      # The source discs (srcbdos.bdd, srcbasm.bdd, srcbcc.bdd) are built after the release discs
+      # The source discs (srcbdos.bdd, srcbasm.bdd, srcbcc.bdd, srcblink.bdd) are built after the release discs
       # and go to the site too, so the picker can offer them.
       - name: Build the ignored intermediates
         shell: bash

@@ -761,12 +761,12 @@ compiler passes follow it. See [linked sizes](06-bcc64.md#linked-images-after-ch
 of the other discs: the boot sector, the catalog (`DISC.CAT`, which the bdos tools open as a file) and `BDOS.SYS`. It boots, and the
 sectors 192 to 2047 (1,856 sectors) are free. An all-zero image does not work: `ls`, `cat` and `rm` fail on it, and `cp` corrupts the catalog.
 
-### The source discs (`srcbdos.bdd`, `srcbasm.bdd`, `srcbcc.bdd`)
+### The source discs (`srcbdos.bdd`, `srcbasm.bdd`, `srcbcc.bdd`, `srcblink.bdd`)
 
-`./makesrcdisc` (no arguments, after `./buildos && ./makedisc`) runs `scripts/make_source_discs.py`, which writes three bootable
+`./makesrcdisc` (no arguments, after `./buildos && ./makedisc`) runs `scripts/make_source_discs.py`, which writes four bootable
 discs to `src/` with the sources as TextEd files (D16, attributes `RW`): `srcbdos.bdd` holds `src/bdos` (`*.b`, `*.basm`, the headers
 that are not on `bcc.bdd`) and `bc/runtime.basm`; `srcbasm.bdd` the assembler sources of `src/bcc64` (basm, basm2, basmi, basma, basm2a,
-rdr, pre, prea, bofw); `srcbcc.bdd` the compiler and linker sources (bcc, blink, rdr, pre, prea). Both carry `PREA.BAS` (#249). `X.basm` is stored as `X.BAS`, `helloworld.b` as
+rdr, pre, prea, bofw); `srcbcc.bdd` the compiler sources (bcc, rdr, pre, prea; `bcc3.b` also includes `bofw.b`, which is only on `srcbasm.bdd`); `srcblink.bdd` the linker sources (blink, blinklay). `srcbasm.bdd` and `srcbcc.bdd` carry `PREA.BAS` (#249). BLINK uses no RDR, PRE or BOFW, so `srcblink.bdd` has none of them. `X.basm` is stored as `X.BAS`, `helloworld.b` as
 `HELLOWRD.B`. Each disc starts with the system lines of `work.bddmanifest`. Only git-tracked files are taken. Sources over 255 sectors are split into part files (#252, C31), so every source is on a disc (the `bcc*`, `blink*` and `basm*` patterns take the parts); a source that breaks a TextEd rule (a line over 80 characters) is skipped and listed;
 the build still succeeds. The source discs are not part of `./makedisc` or the release zip.
 
@@ -998,7 +998,7 @@ From `src/` (the scripts pick the interpreter themselves: `winpty python` on Git
 ./buildtools   # ls cp format rm cha cat (./bcl: bdos/NAME.o, NAME.prg, NAME.map)
 ./buildapps    # helloworld texted theodore calc (./bcl), and the assembler programs (buildasm)
 ./makedisc     # convert the boot loader to a sector, then build a fresh os.bdd (src/disc.bddmanifest), utils.bdd (src/utils.bddmanifest), bcc.bdd (src/bcc.bddmanifest) and basm.bdd (src/basm.bddmanifest) from the .prg files, and work.bdd (src/work.bddmanifest)
-./makesrcdisc  # optional: the source discs srcbdos.bdd, srcbasm.bdd and srcbcc.bdd (scripts/make_source_discs.py)
+./makesrcdisc  # optional: the source discs srcbdos.bdd, srcbasm.bdd, srcbcc.bdd and srcblink.bdd (scripts/make_source_discs.py)
 ./run          # start the emulator; enter "os.bdd" when asked for the disk name
 ```
 
