@@ -153,14 +153,14 @@ class BdosCpRegressionTests(unittest.TestCase):
         self.assertNotIn(("COPY", "B"), [(e.name, e.ext) for e in seen["a"]])
         self.assertEqual(original, [e for e in seen["b"] if (e.name, e.ext) != ("COPY", "B")])
 
-    def run_cp_session(self, lines):
-        """Run a temp session script on A=os.bdd, B=utils.bdd (B is the disc with hellowrd.prg)."""
+    def run_cp_session(self, lines, inspect=None, disks=None, limit=LIMIT):
+        """Run a cp session on temporary discs, by default A=os.bdd and B=utils.bdd."""
         with tempfile.TemporaryDirectory() as tmp:
             script = os.path.join(tmp, "bdos_cp_drive.in.txt")
             with open(script, "w", newline="\n") as handle:
                 handle.write("\n".join(lines) + "\n")
-            return h.run_session("bdos_cp_drive", script,
-                                 disks={"a": h.OS_DISK, "b": h.UTILS_DISK}, max_instructions=LIMIT)
+            return h.run_session("bdos_cp_drive", script, inspect=inspect,
+                                 disks=disks or {"a": h.OS_DISK, "b": h.UTILS_DISK}, max_instructions=limit)
 
     def test_cp_keeps_active_drive_a(self):
         """Issue #165: after any cp the shell is still on the drive that was active before it."""
@@ -182,6 +182,54 @@ class BdosCpRegressionTests(unittest.TestCase):
         out = self.run_cp_session(["b:", "cp a:test.b t.b", "ls", "exit"])
         h.assert_markers(out, [b"B>cp a:test.b t.b\n", b"B>ls\n", b"T       .B", b"B>exit", b"bye!"])
         self.assertEqual(0, out.count(b"A>cp"))
+
+    def test_drive_only_targets_on_both_active_drives(self):
+        """Issue #354: keep the source name, contents and active drive."""
+        original = h.read_file(h.OS_DISK, "TEST.B")[1]
+        names = [(e.name, e.ext) for e in h.read_catalog(h.OS_DISK)]
+
+        def inspect(paths):
+            for drive in ("a", "b"):
+                self.assertCountEqual(names, [(e.name, e.ext) for e in h.read_catalog(paths[drive])])
+                self.assertEqual(original, h.read_file(paths[drive], "TEST.B")[1])
+
+        for active in ("A", "B"):
+            with self.subTest(active=active):
+                first = "cp test.b b:" if active == "A" else "cp a:test.b b:"
+                commands = ["rm b:test.b", first, "rm a:test.b", "cp b:test.b a:", "exit"]
+                out = self.run_cp_session((["b:"] if active == "B" else []) + commands, inspect,
+                                          disks={"a": h.OS_DISK, "b": h.OS_DISK})
+                h.assert_markers(out, [(active + ">" + cmd + "\n").encode() for cmd in commands])
+                self.assertNotIn(b"error:", out)
+
+    def test_existing_self_and_empty_names_leave_discs_unchanged(self):
+        def inspect(paths):
+            self.assertEqual(h.read_bytes(h.OS_DISK), h.read_bytes(paths["a"]))
+            self.assertEqual(h.read_bytes(h.OS_DISK), h.read_bytes(paths["b"]))
+
+        lines = ["cp test.b a:", "cp test.b b:", "cp test.b a:test.b",
+                 "cp test.b b:.", "cp a:. b:", "exit"]
+        out = self.run_cp_session(lines, inspect, disks={"a": h.OS_DISK, "b": h.OS_DISK})
+        self.assertEqual(out.count(b"file already exists"), 3)
+        self.assertEqual(out.count(b"missing file name"), 2)
+        h.assert_markers(out, [b"A>" + line.encode() for line in lines])
+
+    def test_unformatted_destination_then_format_and_copy(self):
+        def inspect_blank(paths):
+            self.assertFalse(any(h.read_bytes(paths["b"])))
+
+        def inspect_formatted(paths):
+            self.assertEqual(h.read_file(h.OS_DISK, "TEST.B")[1], h.read_file(paths["b"], "TEST.B")[1])
+
+        # Without a disk B the harness mounts an all-zero image.
+        command = "cp a:test.b b:test.b"
+        out = self.run_cp_session([command, "exit"], inspect_blank, disks={"a": h.OS_DISK})
+        self.assertIn(b"not formatted", out)
+
+        out = self.run_cp_session(["format b:", "y", command, "exit"], inspect_formatted,
+                                  disks={"a": h.OS_DISK}, limit=400000000)
+        h.assert_markers(out, [b"A>format b:", b"A>cp a:test.b b:test.b", b"A>exit"])
+        self.assertNotIn(b"error:", out)
 
 
 class OsDiscHasNoTextEdTests(unittest.TestCase):

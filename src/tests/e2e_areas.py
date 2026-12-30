@@ -385,7 +385,8 @@ MODULE_USES = {
     # bdos: the shell, the tools and the apps on the system and utilities discs
     "test_bc64_smoke": _uses(programs=("ls", "cat", "helloworld"), discs=(_OS,), pins=_TESTB),
     "test_e2e_boot_reads": _uses(pins=(DISC_MANIFESTS[_OS],) + _WORK_DISC),
-    "test_e2e_bdos": _uses(programs=("ls", "cp", "rm", "cat", "helloworld"), discs=(_OS,), pins=_TESTB),
+    "test_e2e_bdos": _uses(programs=("ls", "cp", "rm", "cat", "helloworld", "format"),
+                           discs=(_OS,), pins=_TESTB),
     "test_e2e_bdos128": _uses(programs=("ls", "helloworld", "cp", "rm"), discs=(_OS,),
                               builds=_SHELL_LIBS,
                               pins=_TESTB + ("src/bdos/bc128/*", "src/disc128.bddmanifest")),
