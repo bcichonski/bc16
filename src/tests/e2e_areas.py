@@ -391,7 +391,8 @@ MODULE_USES = {
     # bdos: the shell, the tools and the apps on the system and utilities discs
     "test_bc64_smoke": _uses(programs=("ls", "cat", "helloworld"), discs=(_OS,), pins=_TESTB),
     "test_e2e_boot_reads": _uses(pins=(DISC_MANIFESTS[_OS],) + _WORK_DISC),
-    "test_e2e_bdos": _uses(programs=("ls", "cp", "rm", "cat", "helloworld"), discs=(_OS,), pins=_TESTB),
+    "test_e2e_bdos": _uses(programs=("ls", "cp", "rm", "cat", "helloworld", "format"),
+                           discs=(_OS,), pins=_TESTB),
     "test_e2e_bdos128": _uses(programs=("ls", "helloworld", "cp", "rm"), discs=(_OS,),
                               builds=_SHELL_LIBS,
                               pins=_TESTB),
@@ -459,7 +460,10 @@ MODULE_USES = {
     "test_e2e_basm_lib_4": _basm_lib("stdmema", "bdosa", "fddtesta"),
     "test_e2e_basm_lib_5": _basm_lib("bdosha"),
     "test_e2e_basm_lib_6": _basm_lib("bdioa"),
-    "test_e2e_basm_prea": _uses(programs=_BASM_PASSES, builds=("src/bcc64/prea.basm",)),
+    "test_e2e_basm_prea": _uses(
+        programs=_BASM_PASSES,
+        builds=("src/bcc64/prea.basm", "src/bcc64/basma.basm", "src/bcc64/basm2a.basm",
+                "src/bdos/bc128/bdiosect.basm", "src/bdos/bc128/layout.h")),
     "test_e2e_basm2_errors": _uses(programs=_BASM_PASSES),
     "test_e2e_basm2_order": _uses(programs=_BASM_PASSES),
     "test_e2e_basm2_forms_generated": _uses(programs=("basm2",)),

@@ -15,6 +15,39 @@
 #define INFILEBDIONAME_ADDR 0xd0f0
 #define OUTFILEBDIONAME_ADDR 0xd0e0
 
+byte createtarget(word Pname, byte attribs)
+{
+    byte result;
+
+    // A blank disc has no catalog. Check it as ls does, before fcreate
+    // can write to it. The target need not be a bootable system disc.
+    result <- bdio_fbinopenr("DISC    CAT", BDIO_FOPEN_MODE_SECTOR);
+    if(result = BDIO_FOPEN_FNAME_NOTFOUND)
+    {
+        putsnl("error: target disc is not formatted");
+        return FALSE;
+    }
+    if(result >= BDIO_FOPEN_FNAME_NOTFOUND)
+    {
+        bdio_printexecres(result);
+        return FALSE;
+    }
+    bdio_fclose(result);
+
+    result <- bdio_fcreate(Pname, attribs);
+    if(result = BDIO_FCREATE_FNAME_FOUND)
+    {
+        printf("error: %x file already exists%n", result);
+        return FALSE;
+    }
+    if(result != BDIO_FCREATE_OK)
+    {
+        bdio_printexecres(result);
+        return FALSE;
+    }
+    return TRUE;
+}
+
 byte copy(byte srcdrive, word Psrcfileext, byte tgtdrive, word Ptgtfileext)
 {
     byte currentDrive;
@@ -41,8 +74,7 @@ byte copy(byte srcdrive, word Psrcfileext, byte tgtdrive, word Ptgtfileext)
        
         currentDrive <- changeDriveIfNeeded(currentDrive, tgtdrive, FALSE);
 
-        result <- bdio_fcreate(Ptgtfileext, fAttribsIn);
-        if(!result)
+        if(createtarget(Ptgtfileext, fAttribsIn))
         {
             fHandleOut <- bdio_fbinopenw(Ptgtfileext,
                 BDIO_FOPEN_MODE_SECTOR);
@@ -92,11 +124,6 @@ byte copy(byte srcdrive, word Psrcfileext, byte tgtdrive, word Ptgtfileext)
                 bdio_printexecres(fHandleOut);
             }
         }
-        else
-        {
-            bdio_printexecres(result);
-        }
-
         currentDrive <- changeDriveIfNeeded(currentDrive, srcdrive, FALSE);
         bdio_fclose(fHandleIn);
     }
@@ -114,9 +141,9 @@ byte main()
     word Pargs;
     word result;
     word PtgtArgs;
+    word PtgtName;
     byte sourcedrv;
     byte targetdrv;
-    byte len;
 
     upstring(BDIO_CMDPROMPTADDR);
     Pargs <- strnextword(BDIO_CMDPROMPTADDR);
@@ -126,22 +153,38 @@ byte main()
     {
         printusage("copy file",
             "[d:]srcfname.ext",
-            "[d:]dstfname.ext");
+            "[d:]dstfname.ext or d: to keep the name");
     }
     else
     {
-        //take the target before argfile terminates the source word;
-        //terminating before it keeps the old result for a missing target
+        // Take the target before argfile terminates the source word.
         PtgtArgs <- strnextword(Pargs);
-        poke8(PtgtArgs - 1, NULLCHAR);
+        if(peek8(PtgtArgs) = NULLCHAR)
+        {
+            bdio_printexecres(BDIO_FOPEN_FNAME_NOTFOUND);
+            putnl();
+            return 0;
+        }
 
-        result <- argfile(Pargs, INFILEBDIONAME_ADDR);
-        sourcedrv <- result;
-
-        result <- argfile(PtgtArgs, OUTFILEBDIONAME_ADDR);
+        sourcedrv <- argfile(Pargs, INFILEBDIONAME_ADDR);
+        PtgtName <- OUTFILEBDIONAME_ADDR;
+        result <- argfile(PtgtArgs, PtgtName);
         targetdrv <- result;
-
-        copy(sourcedrv, INFILEBDIONAME_ADDR, targetdrv, OUTFILEBDIONAME_ADDR);
+        if(result & DRIVEPRESENT)
+        {
+            if(peek8(PtgtArgs + 2) = NULLCHAR)
+            {
+                PtgtName <- INFILEBDIONAME_ADDR;
+            }
+        }
+        if((peek8(INFILEBDIONAME_ADDR) = ' ') || (peek8(PtgtName) = ' '))
+        {
+            putsnl("error: missing file name");
+        }
+        else
+        {
+            copy(sourcedrv, INFILEBDIONAME_ADDR, targetdrv, PtgtName);
+        }
     }
 
     putnl();

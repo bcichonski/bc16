@@ -140,8 +140,8 @@ the assembler takes no char immediates.
    sector by sector through DMA into `0x0f00…`, then jumps to `0x0f00`. On error it prints `err.`
    and halts. The boot sector ends with the disc signature `BD 05 01 01`.
    The last sector is one byte of the boot sector, at offset `0x3d`. `ftool mkdisc` sets it to
-   `0x20` + (sectors of `BDOS.SYS`) − 1 (D22). The current `BDOS.SYS` (13,359 bytes, 105 sectors)
-   gives `0x88` (track 8 sector 8), so the loader reads 105 sectors. The plain
+   `0x20` + (sectors of `BDOS.SYS`) − 1 (D22). The current `BDOS.SYS` (13,204 bytes, 104 sectors)
+   gives `0x87` (track 8 sector 7), so the loader reads 104 sectors. The plain
    `src/bdos/boot.sector` keeps `0xbf` and reads the whole slot (160 sectors = 20 KB).
 3. bdos start-up:
    1. **ROM check** (first, before `bdio_install()`): bdos reads the word at `0x0074` (slot `0x34`). `0x0000` means a ROM without the version
@@ -166,7 +166,7 @@ in the repo writes a raw replacement (D22).
 | `0x0dd2–0x0dfe` | shell command-line buffer (45 bytes). **Programs read their arguments from here** |
 | `0x0e00–0x0e7f` | temporary sector buffer (the boot sector is loaded here at boot) |
 | `0x0e80–0x0eff` | catalog scan sector buffer |
-| `0x0f00–0x432e` | [`BDOS.SYS`](01-emulator.md#bdos-size-and-stack-depths) occupies 13,359 bytes (`0x342f`) including shell, bdio and libraries. Its B variable stack starts at `__end` (`0x432f` in `bdos.map`), with 6,353 bytes free up to `0x5c00` |
+| `0x0f00–0x4293` | [`BDOS.SYS`](01-emulator.md#bdos-size-and-stack-depths) occupies 13,204 bytes (`0x3394`) including shell, bdio and libraries. Its B variable stack starts at `__end` (`0x4294` in `bdos.map`), with 6,508 bytes free up to `0x5c00` |
 | `0x5c00–0x5dff` | per-handle 128-byte buffers for buffered I/O (write handle, then 3 read handles) |
 | `0x5e00–0x5eff` | used-sector map built by `fcreate`, 256 bytes, one bit per sector (see Allocation) |
 | `0x5f00–0x5f2c` | pending shell command (`BDIO_CHAINADDR`, 45 bytes including NUL, D23) |
@@ -204,8 +204,8 @@ Bank 3 stays in slot 3. Its top 2 KB (`0xf800–0xffff`) are common to both mapp
 |---|---|---|
 | 0 | `0x0000–0x0d3d` | bcOS 1.3 |
 | 7 | `0x0000–0x027f` | Page 0 uses 516 bytes through `0x0203`. The rest is padding. |
-| 7 | `0x0280–0x35f2` | Kernel (shell, bdio and libraries), 13,171 bytes |
-| 7 | `0x35f3–0x3ecf` | B variable stack from `__end`. The kernel can grow by 1,245 bytes before the limit at `0x3ad0`, leaving 1 KB for the stack. |
+| 7 | `0x0280–0x3557` | Kernel (shell, bdio and libraries), 13,016 bytes |
+| 7 | `0x3558–0x3ecf` | B variable stack from `__end`. The kernel can grow by 1,400 bytes before the limit at `0x3ad0`, leaving 1 KB for the stack. |
 | 7 | `0x3ed0–0x3fcf` | Used-sector map, 256 bytes |
 | 7 | `0x3fd0–0x3fff` | Shell file-name buffer, 48 bytes for up to 44 characters plus `PRG` and NUL |
 | 1–3 | `0x6000–0xf7ff` | Program memory. The loader leaves `0x4000–0x5fff` outside the program area. |
@@ -225,8 +225,8 @@ from the CPU stack pointer.
 
 ### Boot and installation
 
-The same boot loader reads `BDOS.SYS` into the reset mapping at `0x0f00`. The file is 14,579 bytes.
-`mkdisc` sets byte `0x3d` of the boot sector to `0x91`, the last of 114 sectors starting at `0x20`.
+The same boot loader reads `BDOS.SYS` into the reset mapping at `0x0f00`. The file is 14,424 bytes.
+`mkdisc` sets byte `0x3d` of the boot sector to `0x90`, the last of 113 sectors starting at `0x20`.
 The 234-byte installer and the common code occupy the first 768 bytes including padding.
 Page 0 follows at `0x1200`, then the kernel at `0x1480`.
 
@@ -639,7 +639,7 @@ Use `-h` for help in each tool. File arguments accept a drive prefix: `[d:]name.
 | Program | Usage | What it does |
 |---|---|---|
 | `ls` | `ls [-a] [d:]`; `ls -h` prints help | lists files: name, `SRWX` attributes, size in bytes, start track/sector, length in sectors; then free catalog entries and the free sectors of the allocatable area (see Allocation). `-a` includes system files |
-| `cp` | `cp [d:]src.ext [d:]dst.ext` | copy a file, also between drives; the active drive after `cp` is the same as before, whatever the source and target drives |
+| `cp` | `cp [d:]src.ext [d:]dst.ext` or `cp [d:]src.ext d:` | Copy a file without overwriting an existing file. A drive alone keeps the source name (e.g. `cp test.b b:` creates `B:TEST.B`). The active drive stays the same. |
 | `rm` | `rm [-f] [d:]name.ext` | delete a file; `-f` is needed for system files |
 | `cat` | `cat [-b\|-c] [d:]name.ext` | print a file as a hex dump (`-b`) or as characters (`-c`) |
 | `cha` | `cha [+-][SRWX] [d:]name.ext` | set or clear attributes |
@@ -852,7 +852,8 @@ compiler passes follow it. See [linked sizes](06-bcc64.md#linked-images-after-ch
 
 `work.bdd` is the empty disc for drive B, built by `./makedisc` from `src/work.bddmanifest`. It has only the three system entries
 of the other discs: the boot sector, the catalog (`DISC.CAT`, which the bdos tools open as a file) and `BDOS.SYS`. It boots, and the
-sectors 192 to 2047 (1,856 sectors) are free. An all-zero image does not work: `ls`, `cat` and `rm` fail on it, and `cp` corrupts the catalog.
+sectors 192 to 2047 (1,856 sectors) are free. On an all-zero image, `ls`, `cat` and `rm` fail.
+`cp` checks for `DISC.CAT` before creating a file and leaves an unformatted target untouched.
 
 ### The source discs (`srcbdos.bdd`, `srcbasm.bdd`, `srcbcc.bdd`, `srcblink.bdd`)
 

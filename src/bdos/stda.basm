@@ -16,45 +16,28 @@
 .global F_memcpy
 .extern peek16
 .extern poke16
-.extern stackvar8gt16
-.extern stackvar8gt8
 .sect F_peek8
 F_peek8:
-                mov a, 0x00
-                cal :stackvar8gt16
+                mov csci, #[xsxi+0x00]
                 mov a, #csci
                 mov cs, 0x00
                 mov ci, a
                 ret
 .sect F_peek16
 F_peek16:
-                mov a, 0x00
-                cal :stackvar8gt16
-                mov ds, cs
-                mov di, ci
+                mov dsdi, #[xsxi+0x00]
                 cal :peek16
                 ret
 .sect F_poke8
 F_poke8:
-                mov a, 0x02
-                cal :stackvar8gt8
-                mov a, ci
-                psh a
-                mov a, 0x00
-                cal :stackvar8gt16
-                pop a
+                mov csci, #[xsxi+0x00]
+                mov a, #[xsxi+0x02]
                 mov #csci, a
                 ret
 .sect F_poke16
 F_poke16:
-                mov a, 0x00
-                cal :stackvar8gt16
-                psh cs
-                psh ci
-                mov a, 0x02
-                cal :stackvar8gt16
-                pop di
-                pop ds
+                mov dsdi, #[xsxi+0x00]
+                mov csci, #[xsxi+0x02]
                 cal :poke16
                 ret
 .sect F_mfill

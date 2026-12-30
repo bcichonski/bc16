@@ -1072,6 +1072,24 @@ See [linked sizes and room](06-bcc64.md#linked-images-and-room-318) for the same
 | `texted.b` compile, total | 135,471,402 | 84,103,765 | 82,824,659 | -1,279,106 | -1.52 % |
 | `BDOS.SYS` link with BLINK | 12,102,977 | 8,193,783 | 8,034,212 | -159,571 | -1.95 % |
 
+**Frame instructions in the assembly modules (#356).** Net guest instructions on bc64+ (2026-12-30), a clean build of
+`origin/master` (`0982d03`) against this change. Each figure is the session minus a boot-and-`exit` session on the same
+discs. The B disc of the print sessions is the same for both sides (`utils.bdd` of the reference tree plus the text file `LS.B`);
+the commands and the script are in `docs/specs/plans/356-Asm-Modules-Bc8186-Frame-Instructions.sizes.md`. Sizes:
+[linked images and room (#356)](06-bcc64.md#linked-images-and-room-356).
+
+| Workload | Before | After | Δ instructions | Δ % |
+|---|---:|---:|---:|---:|
+| `ls -a b:` | 136,226 | 78,946 | -57,280 | -42.05 % |
+| `ls b:` | 122,144 | 73,104 | -49,040 | -40.15 % |
+| `cat -c b:ls.b` | 1,572,502 | 1,168,833 | -403,669 | -25.67 % |
+| `texted.b` compile, BCC | 43,417,717 | 32,078,694 | -11,339,023 | -26.12 % |
+| `texted.b` compile, BCC2 | 18,952,040 | 11,048,392 | -7,903,648 | -41.70 % |
+| `texted.b` compile, BCC3 | 20,833,969 | 12,063,921 | -8,770,048 | -42.09 % |
+| `texted.b` compile, total | 83,203,726 | 55,191,007 | -28,012,719 | -33.67 % |
+
+The `BDOS.SYS` link with BLINK and BASM on `bdioa.basm` are not compared: their inputs change with this story.
+
 To reproduce #299 use its bc8183 build with `python3 scripts/measurements/baseline.py --machine bc64`.
 For #301, #302 or #318 rebuild the corresponding tree with `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`, then run
 `python3 scripts/measurements/baseline.py` from the repository root on the default `bc64+` profile.

@@ -468,8 +468,8 @@ bank 7. The common area takes 2 KB at `0xf800–0xffff` in bank 3.
 |---|---|---|
 | 0 | bcOS at `0x0000–0x0d3d`. The 234-byte installer starts at `0x0f00`. | After installation, 12,928 bytes above the reserved first `0x0d80` bytes |
 | 7 | Page 0 at `0x0000` | 516 of 640 bytes |
-| 7 | Shell, bdio and libraries at `0x0280–0x35f2` | 13,171 bytes. Another 1,245 bytes fit before the code limit at `0x3ad0`. |
-| 7 | B variable stack from `0x35f3` up to the used-sector map | 2,269 bytes now, at least 1,024 at the code limit |
+| 7 | Shell, bdio and libraries at `0x0280–0x3557` | 13,016 bytes. Another 1,400 bytes fit before the code limit at `0x3ad0`. |
+| 7 | B variable stack from `0x3558` up to the used-sector map | 2,424 bytes now, at least 1,024 at the code limit |
 | 7 | Used-sector map at `0x3ed0` and shell name buffer at `0x3fd0` | 256 and 48 bytes |
 
 | Common area in bank 3 | Contents | Bytes |
