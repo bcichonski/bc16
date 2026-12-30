@@ -1,0 +1,79 @@
+{
+  "ticket": "230",
+  "checkout_path": "/c/workspace/bc16-230",
+  "branch": "ai/grind2/230-runtime-checks-end-program-return-to-shell",
+  "tools": {
+    "github_mcp": true,
+    "gh": true,
+    "ci_logs": "gh",
+    "ci_rerun": "gh",
+    "codex": {
+      "ready": true,
+      "companion": "/home/agent/.claude-plugins/cache/openai-codex/codex/1.0.6/scripts/codex-companion.mjs",
+      "review_gate": true,
+      "reason": null
+    }
+  },
+  "phases": {
+    "review_story": {
+      "status": "done"
+    },
+    "spec_plan": {
+      "status": "blocked",
+      "plan_file": "docs/specs/plans/230-Runtime-Checks-End-the-Program-and-Return-to-the-Shell.md",
+      "revision": "A0",
+      "planner_agent": "a366c81c582ca10e0",
+      "tasks": [
+        "T1 | Clean up bdos after a killed program | High | — | bc16",
+        "T2 | Document the cleanup and extend D19 | Low | T1 | bc16",
+        "T3 | Record the owner decision on proposal 3 | Low | T2, OQ-1 | bc16",
+        "T4 | Opt-in stack check in the host compiler | Medium | T3, OQ-1 (answer 1c) | bc16"
+      ],
+      "codex_review": null,
+      "amendments": [],
+      "reason": "OQ-1 (owner): which further runtime checks to add; plan recommends 1c only"
+    },
+    "implementation": {
+      "status": "pending",
+      "base_refs": {
+        "bc16": "df5847e645e600f2c33f3220e46abe953df03844"
+      }
+    },
+    "verification": {
+      "status": "pending",
+      "round": 0,
+      "max_rounds": 3,
+      "history": []
+    },
+    "finalize": {
+      "status": "done",
+      "pr_urls": [
+        {
+          "repo": "bc16",
+          "pr_url": "https://github.com/bcichonski/bc16/pull/340",
+          "pr_pending": false
+        }
+      ]
+    },
+    "pr_monitor": {
+      "status": "pending",
+      "repos": {}
+    }
+  },
+  "github": {
+    "repo": "bcichonski/bc16",
+    "story_issue": 230,
+    "story_points_estimated": true,
+    "story_moved_to_development": false,
+    "estimates_posted": false,
+    "estimates": [],
+    "sub_issues": [],
+    "pending_writes": []
+  },
+  "notes": [
+    "Proposal 3 is an owner decision: owner reviews the plan before implementation (standing rule from #209).",
+    "Plan review (Step 2.4) not run: the plan is DRAFT - BLOCKED. Run it on resume, once OQ-1 is answered and before implementation.",
+    "Retention: 10 plans present (limit 5); the oldest, 28-Compiler-Diagnostics-Original-File-and-Line.md, has no changelog entry, so nothing was deleted.",
+    "Outside this story, no issue filed: runaway recursion can crash the emulator with a Python KeyError in src/bc64/bc818x_cpu.py (mov_other_imm)."
+  ]
+}
