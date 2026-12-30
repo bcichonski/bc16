@@ -22,7 +22,7 @@ If the build fails, e2e is reported FAIL (not run) and the other suites still ru
 --update-golden sets BC64_UPDATE_GOLDEN=1 in the environment of the e2e suite only (never the unit
 suites, and never this process's own environment), so the e2e tests rewrite their goldens instead of
 comparing against them. It still builds first unless --no-build is given.
---machine NAME (bc64, bc64+) sets BC64_E2E_MACHINE=NAME in the environment of the e2e suite only: every
+--machine NAME (bc64, bc64+, bc128) sets BC64_E2E_MACHINE=NAME in the environment of the e2e suite only: every
 e2e emulator launch then adds --machine NAME (the unit suites are never affected). Goldens belong to the default
 profile, so a golden update (--update-golden or BC64_UPDATE_GOLDEN=1) on a non-default profile
 (--machine, or an inherited BC64_E2E_MACHINE) exits with 2.

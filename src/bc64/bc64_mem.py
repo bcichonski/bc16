@@ -307,3 +307,114 @@ class MemBus:
             raise MemoryAccessError('read', addr) from None
         #self.env.log("MEM READ AT 0x{0:04x} VAL 0x{1:02x}".format(addr, val))
         return val
+
+
+SLOT_SIZE = 0x4000
+SLOT_COUNT = 4
+SLOT_SHIFT = 14
+SLOT_MASK = SLOT_SIZE - 1
+RESET_MAPPING = (0, 1, 2, 3)
+
+# The unmirrored store of `bytearray`, whatever the type of the window is at the moment.
+_store = bytearray.__setitem__
+
+
+class _Window(bytearray):
+    """The 64 KB the CPU sees on a `BankedMemBus`. `peers[slot]`: start addresses of the other slots with its bank."""
+    __slots__ = ('peers',)
+
+
+class _SharedWindow(_Window):
+    """The type of the window while a bank is in two or more slots: a store goes into every copy (E3: same object)."""
+    __slots__ = ()
+
+    def __setitem__(self, addr, val):
+        if type(addr) is slice:
+            self._store_slice(addr, val)
+            return
+        _store(self, addr, val)         # refuses a bad address or value before any copy changes
+        for start in self.peers[addr >> SLOT_SHIFT]:
+            _store(self, start | addr & SLOT_MASK, val)
+
+    def _store_slice(self, addrs, values):
+        addrs = range(*addrs.indices(len(self)))
+        values = bytes(iter(values))
+        if len(values) != len(addrs):
+            raise ValueError("{} bytes do not fit {} addresses".format(len(values), len(addrs)))
+        for addr, val in zip(addrs, values):
+            self[addr] = val
+
+
+def _slot_range(slot):
+    return slice(slot * SLOT_SIZE, (slot + 1) * SLOT_SIZE)
+
+
+class BankedMemBus(MemBus):
+    """`bank_count` banks of 16 KB behind the 64 KB address space: slot n is CPU addresses n * 0x4000 and up.
+
+    `mem` is a window that always holds what the CPU sees, so loads and fetches are as direct as on `MemBus`; the
+    banks are copied when the mapping changes. The window is the live content of a mapped bank and its entry in
+    `_banks` may be out of date. Handlers bind the window, so it is never replaced, only filled again.
+    """
+
+    def __init__(self, env, bank_count, rom_protect=None, rom_ranges=None):
+        if bank_count < 1:
+            raise ValueError("a banked memory needs at least one bank, not {}".format(bank_count))
+        super().__init__(env, SLOT_COUNT * SLOT_SIZE, rom_protect=rom_protect, rom_ranges=rom_ranges)
+        self.bank_count = bank_count
+        self.mem = _Window(self.size)
+        self._banks = [bytearray(SLOT_SIZE) for _ in range(bank_count)]
+        self._mapping = tuple(bank % bank_count for bank in RESET_MAPPING)
+        self._bank_protected = None
+        if self._rom_protected is not None:
+            self._protect_banks()
+        self._update_sharing()
+
+    @property
+    def mapping(self):
+        """The banks in slots 0-3."""
+        return self._mapping
+
+    def map_slots(self, mapping):
+        """Put the banks `mapping` (four fitted bank numbers) into slots 0-3, all at once."""
+        new = tuple(operator.index(bank) for bank in mapping)
+        if len(new) != SLOT_COUNT or not all(0 <= bank < self.bank_count for bank in new):
+            raise ValueError("bad mapping {!r}: {} banks from 0 to {} expected".format(
+                new, SLOT_COUNT, self.bank_count - 1))
+        old = self._mapping
+        changed = [slot for slot in range(SLOT_COUNT) if old[slot] != new[slot]]
+        if not changed:
+            return
+        # Live content goes back first: of the banks that leave a slot and of the mapped ones that enter another.
+        for bank in {old[slot] for slot in changed} | {new[slot] for slot in changed}.intersection(old):
+            self._banks[bank][:] = self.mem[_slot_range(old.index(bank))]
+        for slot in changed:
+            _store(self.mem, _slot_range(slot), self._banks[new[slot]])
+            if self._bank_protected is not None:
+                self._rom_protected[_slot_range(slot)] = self._bank_protected[new[slot]]
+        self._mapping = new
+        self._update_sharing()
+
+    def read_bank(self, bank):
+        """The present content of a bank, mapped or not."""
+        if not 0 <= bank < self.bank_count:
+            raise ValueError("no bank {}".format(bank))
+        if bank in self._mapping:
+            return bytes(self.mem[_slot_range(self._mapping.index(bank))])
+        return bytes(self._banks[bank])
+
+    def _update_sharing(self):
+        mapping = self._mapping
+        self.mem.peers = tuple(
+            tuple(other * SLOT_SIZE for other in range(SLOT_COUNT) if other != slot and mapping[other] == mapping[slot])
+            for slot in range(SLOT_COUNT))
+        self.mem.__class__ = _SharedWindow if any(self.mem.peers) else _Window
+
+    def _protect_banks(self):
+        """ROM protection belongs to the banks at the reset mapping. `_rom_protected` stays the mask by CPU address."""
+        self._bank_protected = [bytearray(SLOT_SIZE) for _ in range(self.bank_count)]
+        for slot, bank in enumerate(self._mapping):
+            mask = self._bank_protected[bank]
+            mask[:] = bytes(map(operator.or_, mask, self._rom_protected[_slot_range(slot)]))
+        for slot, bank in enumerate(self._mapping):
+            self._rom_protected[_slot_range(slot)] = self._bank_protected[bank]

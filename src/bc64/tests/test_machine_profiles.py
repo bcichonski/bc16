@@ -58,7 +58,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_unknown_profile_is_rejected(self):
         with self.assertRaises(ValueError):
-            make_machine(KIL, machine="bc128")
+            make_machine(KIL, machine="bc65")
 
     def test_positional_construction_still_works(self):
         env = bc64_env.ScriptedEnvironment(debug=False, input_source=io.BytesIO(b""))
@@ -111,7 +111,7 @@ class CliTests(unittest.TestCase):
 
     def test_bad_name_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
-            self.parse("--machine", "bc128")
+            self.parse("--machine", "bc65")
         self.assertEqual(ctx.exception.code, 2)
 
     def test_machine_alone_is_not_headless(self):

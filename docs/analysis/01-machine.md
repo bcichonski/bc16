@@ -419,23 +419,23 @@ did it. The owner's decisions (2026-12-14):
 
 | Port | Bits 7–4 | Bits 3–0 | Reset |
 |---|---|---|---|
-| X | bank in slot 0 | bank in slot 1 | `0x01` |
-| X + 1 | bank in slot 2 | bank in slot 3 | `0x23` |
+| `0x6` | bank in slot 0 | bank in slot 1 | `0x01` |
+| `0x4` | bank in slot 2 | bank in slot 3 | `0x23` |
 
-- A write sets two slots at once; the nibble `F` means **keep**, so one slot changes with one `out`: `0xF5` on port X
+- A write sets two slots at once; the nibble `F` means **keep**, so one slot changes with one `out`: `0xF5` on port `0x6`
   maps bank 5 into slot 1 and leaves slot 0 alone.
 - Both ports are **readable**, so code can save and restore the mapping (the bdos stub must: the shell itself calls
   bdos). The Spectrum's write-only `0x7FFD` forced the ROM to keep a copy in a system variable.
 - A bank number beyond the banks fitted wraps modulo their number. With `F` reserved, the design ends at 15 banks
   (240 KB).
-- A program finds the chip by reading port X + 1 (`0x23` after reset) or through the bcOS version call (#35).
-- The port numbers are open: the port plan below has `0x6` for memory; the second port is `0x4` if the timer stays on
-  `0x3`.
+- Reads return the wrapped bank numbers. Use the [chip ports](../01-emulator.md#memory-bus-chip)
+  only on `bc128` (#305, E23). Probing either port on `bc64` or `bc64+` reaches an empty port and
+  ends the emulator with `KeyError`.
 
 ### Two layouts
 
-**Legacy (frozen).** The chip stays at its reset mapping and the machine is a bc64: bcOS, bdos at `0x0f00`, programs at
-`0x6000`, the CPU stack from `0xfffe`. Every bc64 and bc64+ program runs from the legacy system disc unchanged.
+**Legacy (frozen).** The current system disc uses the reset mapping on `bc128`: bcOS, bdos at `0x0f00`, programs at
+`0x6000`, the CPU stack from `0xfffe`. The CPU is the same bc8186 as on `bc64+`.
 
 **128.** bdos moves out of the low memory into bank 7 and runs in **slot 0** for the time of each call, so it sees all of
 the program's memory (slots 1–3) during every call, including data banks the program has mapped there:
@@ -483,7 +483,6 @@ copies and switching code are estimates.
 
 If the owner chooses `0x4000` as the program start, this leaves `0x4000–0xf7ff`,
 **47,104 B (46 KB) contiguous**, plus banks 4–6 as 48 KB of data that bdos can read and write directly.
-The port numbers also remain open.
 
 The measured depths give no worst-case bound. Recursion is unlimited by the ABI, and a CPU stack
 overflow into bdos data could damage a disc. #306 should account for that risk when ordering the
@@ -563,7 +562,7 @@ library, tools). It is worth it only after terminal mode exists and games show t
 end it can render to the terminal in text mode only; graphics modes are a web console feature (and an optional
 `--screenshot` PNG for tests).
 
-### 3. Timer (port `0x3` extension or a new port)
+### 3. Timer (planned extension of port `0x3`)
 
 The RTC has seconds resolution. Games and tools need a tick: a **readable** 16-bit counter of 1/50 s (or
 milliseconds). It is driven by *emulated* time (instructions executed), not host time, so a run gives the same ticks
@@ -618,15 +617,15 @@ addressing, which the hard disc needs anyway.
 
 ### Port plan
 
-| Port | Today | bc64-2 |
+| Port | bc64 and bc64+ | bc64-2 |
 |---|---|---|
 | `0x0` | keyboard (blocking) | unchanged |
 | `0x1` | printer | printer / terminal (control-code set, status bit) |
 | `0x2` | tape | unchanged |
-| `0x3` | clock | clock + tick counter (or the tick on `0x4`) |
-| `0x4` | — | timer (if not on `0x3`), else the memory bus chip's second port (slots 2 and 3) |
+| `0x3` | clock | clock + planned tick counter |
+| `0x4` | — | memory bus chip, slots 2 and 3 (`bc128`, #305) |
 | `0x5` | random | unchanged |
-| `0x6` | — | memory bus chip, slots 0 and 1 (BC128) |
+| `0x6` | — | memory bus chip, slots 0 and 1 (`bc128`, #305) |
 | `0x7` | — | serial port |
 | `0x8` | floppy | unchanged |
 | `0x9` | — | keyboard status, non-blocking consume, extended keys |

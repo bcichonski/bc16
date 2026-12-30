@@ -26,7 +26,7 @@ class ArgumentTests(unittest.TestCase):
 
     def test_unknown_machine_is_a_usage_error(self):
         with self.assertRaises(SystemExit) as caught:
-            baseline.parse_args(['--machine', 'bc128'])
+            baseline.parse_args(['--machine', 'bc65'])
         self.assertEqual(2, caught.exception.code)
 
 

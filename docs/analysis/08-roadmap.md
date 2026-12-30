@@ -4,7 +4,7 @@ Part of the [bc64-2 analysis](README.md). This page is the order of work across 
 the page that explains it and links its issue. The issues of phases 1 and 2 were filed on 2026-12-15
 ([#299](https://github.com/bcichonski/bc16/issues/299)–[#311](https://github.com/bcichonski/bc16/issues/311)). The owner's decisions are in [README.md](README.md#decisions-for-the-owner).
 
-**Status on 2026-12-29:** phase 1 (bc64+) is under way; phases 2 (BC128), 3 and 4 are not started. ✅ marks a delivered story.
+**Status on 2026-12-30:** phases 1 (bc64+) and 2 (BC128) are under way. Phases 3 and 4 are not started. ✅ marks a delivered story.
 All steps of phase 1 except 1.7 are done: 1.1 ✅ #299, 1.2 ✅ #215, 1.3 ✅ #300, 1.4 ✅ #301, 1.5 ✅ #302, 1.6 ✅ #303, 1.8 ✅ #304,
 1.9 ✅ #318, 1.10 ✅ #327. In step 1.7, 14 stories are done and the open ones are listed in its row. Step 1.8 gives phase 2 its sizes;
 the M7 proposals drawn from them wait for the owner. The bc64+ release (the phase's exit) is also open.
@@ -71,7 +71,7 @@ The design is in [01-machine.md](01-machine.md#memory-bc128); phase 1's numbers 
 
 | Step | Issue | What | Page |
 |---|---|---|---|
-| 2.1 | [#305](https://github.com/bcichonski/bc16/issues/305) | the memory bus chip: 8 banks of 16 KB, four slots, two readable ports (a nibble per slot, `F` = keep), reset to banks 0–3; the `bc128` profile; legacy boot unchanged | [01](01-machine.md#memory-bc128), [02](02-emulator.md) |
+| 2.1 ✅ | [#305](https://github.com/bcichonski/bc16/issues/305) | **Implemented (#305, E23).** `bc128` maps eight 16 KB banks into four slots through [ports `0x6` and `0x4`](../01-emulator.md#memory-bus-chip). The legacy disc boots with banks 0–3. **Verification pending** for the full `bc128` e2e tier until the first green nightly or manual run after merge. | [01](01-machine.md#memory-bc128), [02](02-emulator.md) |
 | 2.2 | [#306](https://github.com/bcichonski/bc16/issues/306) | bdos for the 128 layout: its own copies of the bcOS routines it uses (use `cpl`/`cpr`/`fil` for copy and fill, #302); bdos in bank 7, switched into slot 0 per call; the common area at the top of bank 3 (stub, fatal escape, run and eject trampolines, bdos data, command line, CPU stack); the install done from bank 0 at boot | [01](01-machine.md#memory-bc128), [03](03-bcos-bdos.md) |
 | 2.3 | [#307](https://github.com/bcichonski/bc16/issues/307) | programs for the 128 layout: `#code 0x4000`, a BOF/descriptor flag for the layout, the shell refuses a 128 program on the legacy layout and the reverse | [04](04-basm.md), [05](05-bcc.md) |
 | 2.4 | [#308](https://github.com/bcichonski/bc16/issues/308) | data banks for programs (4–6): a B library to map a bank into slot 1 or 2; one data-heavy program proves it | [01](01-machine.md#memory-bc128) |

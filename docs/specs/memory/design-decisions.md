@@ -47,7 +47,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `0x5f2d–0x5fcf`: unused; heap `0x5fd0`, temporary file-name buffer `0x5fe0`
   - user programs: `0x6000`
   - CPU stack: from `0xfffe`, downwards
-  - `0xffff`: `KIL` (reserved, the ultimate stop)
+  - `0xffff`: start-up `KIL` (last byte of bank 3 on `bc128`, E23)
 
   Constants live in `bdioh.h`, `boot.basm`, and each program's `#code`/`#heap`. A change
   to the map is a cross-cutting story: update all of them plus `docs/05-bdos.md`.
@@ -304,8 +304,10 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     default. The bc8183 forms keep their indexes; the frame forms of G21 and block forms of G24 are `bc8186`. The CPU, the assembler and BASM filter the same table by the same tags;
   - **superset rule:** `bc8186` is a superset of `bc8183`. A CPU runs the forms tagged with its own name and the names
     below it (`cpu_features`). So a form the CPU lacks is one whose tag is above its own name;
-  - **profiles:** `MACHINES` in `src/bc64/bc64_machine.py` maps a name to its CPU: `bc64` → bc8183,
-    `bc64+` → bc8186 (default since #301 for the CLI, `./run`, web console, e2e and measurements). `--machine` takes its choices from that table. Memory and devices are the same on both profiles;
+  - **profiles:** `MACHINES` in `src/bc64/bc64_machine.py` maps a name to its CPU and bank count: `bc64` → bc8183,
+    `bc64+` → bc8186 (default since #301 for the CLI, `./run`, web console, e2e and measurements),
+    `bc128` → bc8186 with eight banks and the memory bus chip (E23). The first two use flat 64 KB RAM
+    (`bank_count=None`) and have no chip. `--machine` takes its choices from that table;
   - **stop semantics:** a form the CPU lacks, and an unknown `5F` 16-bit ALU code, stop the CPU like an unknown `EXT`
     sub-opcode: one line on stderr and in the trace, `kill`, exit 0, `bc64.dmp`. A bc8183 lacks `E3`–`E6` (G21)
     and `E8`–`EA` (G24); the guard does not wrap `EXT` for them (#215, D-4), so the `jrx` path of a bc8183 stays as fast as before and
@@ -314,8 +316,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     a positioned error, and no output is written. The ROM (`src/bcos_rom.py`) and boot sector (`src/buildos`) use `--cpu bc8183`
     explicitly, so there is one bc8183 ROM for every machine (owner, 2026-12-15);
   - **e2e:** `run_tests.py --machine NAME` sets `BC64_E2E_MACHINE` for the e2e suite only. Goldens follow the default
-    profile. The runner refuses updates elsewhere (exit 2) and the writers enforce the same rule. CI uses the default.
-    The profile tests compare the monitor on both machines and exercise the system disc on each.
+    profile. The runner refuses updates elsewhere (exit 2) and the writers enforce the same rule. The happy tier
+    compares monitor and system disc sessions across profiles. Nightly and manual CI add `bc128` (G13).
   - **measurement:** `scripts/measurements/baseline.py` measures bc64+ by default. See `docs/01-emulator.md` for the #299 bc64 comparison.
 - **Trade-offs:** `bc64` remains available for bc64 release binaries. With current discs it executes the ROM and boot
   sector, then stops cleanly at the first bc8186 instruction of `BDOS.SYS`.
@@ -459,7 +461,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Usage:**
   - subclass `IODevice`, set `DEFAULT_IO_PORT`, implement `read_byte()`/`write_byte()`;
   - register it in `Bc64.__init__`;
-  - use a free port (`0x4`, `0x6`, `0x7`, `0x9`–`0xF`);
+  - use a free port (`0x7`, `0x9`–`0xF`);
+  - the memory bus chip (E23) is the exception to one fixed port per class. Two instances of
+    `MemoryBusPort` share one bus, each with a fixed `io_port` from `FIRST_SLOT` instead of a class default;
   - document the protocol in `docs/01-emulator.md`.
 - **Trade-offs:** one device per port; no shared or bank-switched ports.
 
@@ -800,6 +804,26 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - At the first head write the image is still intact. Match its exclusive end and CRC-32 against the built `.prg` files because tests can reuse a disc name for a different image.
 - **Trade-offs:** the marks depend on the current memory map and call convention. The bc8183 lacks `xsxi`. Observed depths cannot bound recursion on other inputs.
 - **Related:** G2, D13, D19, [measurement method and results](../../01-emulator.md#bdos-size-and-stack-depths).
+
+### E23. The memory bus chip (#305)
+- **Purpose:** give `bc128` 128 KB of RAM while keeping the bc8186's 16-bit addresses and the legacy boot layout.
+- **Rationale:** port `0x6` controls slots 0 and 1, port `0x4` slots 2 and 3. This leaves `0x7` for the
+  proposed serial port and puts the proposed tick counter on the clock port `0x3`.
+- **Usage:**
+  - Each slot spans 16 KB. The high nibble selects the first slot of the pair and the low nibble the second.
+    Reset reads `0x01` and `0x23` respectively. `F` keeps a slot. Other values wrap modulo the fitted bank
+    count (eight). Reads return the effective numbers so software can save and restore the mapping.
+  - The CPU and floppy DMA see the same 64 KB window. Before refilling changed slots, `BankedMemBus`
+    saves the affected live banks, including a bank about to appear in a second slot. This preserves swaps
+    and aliases. Use `read_bank` for a current copy because a mapped bank's backing store can be stale.
+  - ROM protection follows physical bytes from the reset mapping. This catches writes through every alias
+    and lets ordinary RAM occupy the old ROM addresses. Diagnostics retain the CPU address.
+- **Trade-offs:** copying at remap costs time and an extra 64 KB but keeps fetches and loads direct (E3).
+  While any bank is shared, the same window switches to `_SharedWindow` in place. Stores then pay for
+  mirroring so every alias sees the change at once. The two window classes must keep compatible layouts.
+  Reserving `F` limits the protocol to 15 banks. Empty ports raise `KeyError` on the flat machines, so
+  software must know the chip is present before reading it.
+- **Related:** E1, E3, E20, G20, [memory bus chip](../../01-emulator.md#memory-bus-chip).
 
 ---
 
@@ -2433,6 +2457,8 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
     `--jobs 1` and `--update-golden` run one process (goldens are shared between modules);
   - CI (`.github/workflows/tests.yml`): `unit` on push and PR; `e2e-happy` on PR only (timeout 5 minutes; after the happy-path run it also builds the source discs with `./makesrcdisc`, so an overflow fails the PR); on push to `master`, and on the nightly 03:00 UTC and manual runs (every area), `e2e-areas` selects
     the areas and an `e2e (<area>)` matrix job runs each (timeout 60 minutes, `fail-fast: false`); a docs-only push runs no e2e job;
+  - nightly and manual runs also schedule `e2e-bc128` after `unit` and `e2e-areas`. Each area runs the full
+    tier with `--machine bc128` (60 minutes, `fail-fast: false`). Only the default jobs regenerate goldens;
   - a new e2e test is added to the map, and to `HAPPY` only if it is a main flow;
   - development loop (D10, changed by #319): while developing, run the tests of what you touch (`python3 -m unittest` in the suite directory;
     `run_tests.py --group e2e --module NAME` for an e2e module). One impacted run, `--group unit` then `--group e2e --changed origin/master --tier quick`

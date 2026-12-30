@@ -27,8 +27,10 @@ cd .. && python run_tests.py                    # run all the tests
 
 The current build runs on **bc64+** by default, including `./run`, the web console and the e2e tests.
 Both B compilers target the bc8186. The host assembler defaults to it too. The ROM and boot loader
-use `--cpu bc8183` so they run on both profiles. Use `bc64 ROM --machine bc64` with bc64 release
+use `--cpu bc8183` so they run on all three profiles. Use `bc64 ROM --machine bc64` with bc64 release
 discs. With freshly built discs that profile stops at the first bc8186 instruction in `BDOS.SYS`.
+Use `bc64 ROM --machine bc128` for the bc8186 with 128 KB of banked RAM. The current discs
+use the [memory bus chip](docs/01-emulator.md#memory-bus-chip) at its reset mapping.
 
 Only sources are committed. The ROM (`bcos_v1_3_0.b81`), the discs (`src/os.bdd`, `src/utils.bdd`, `src/bcc.bdd`, `src/basm.bdd`, `src/work.bdd`) and everything else the build
 produces (`.basm`, `.btap`, `.sector(s)`, and `.genb` from `bc.py --verbose`) are ignored by git. A fresh clone must
@@ -59,12 +61,17 @@ E2E has three tiers:
   modules that take 120 s or more run whole on their own, `--jobs 1`, measured with `--timings`) runs whole; a slow module runs only its happy-path ids, and is left out when
   it has none. With `--changed`, a slow module runs whole when a source it pins (`SLOW_PINS`), its own test file or a helper it imports changed.
   So happy ⊆ quick ⊆ full. Quick takes about 2100 s of wall time with `--jobs 1` (measured, see `docs/test-review/`); `--jobs` shortens it.
-- **full**: every e2e test, edge cases included. It runs only on a push (merge) to `master`, not on pull requests. A pull request can
+- **full**: every e2e test, edge cases included. Pushes to `master` run it for affected areas. Pull requests skip it. A pull request can
   therefore merge with an edge-case failure that only the master run shows. The full tier is split into areas named after the doc pages:
   `emulator`, `assembler`, `compiler`, `bcos`, `bdos` and `bcc64` (`docs/01-emulator.md` to `docs/06-bcc64.md`). CI runs one job per affected area, in
   parallel (`e2e (<area>)`, timeout 60 minutes each). The assembler has no e2e module of its own yet; it is covered by unit tests and by
   every other area.
-Master also runs the full tier of every area nightly (03:00 UTC) and on manual dispatch. A red master run must be fixed right away: a later push that touches other areas runs only its own areas and can turn the badge green while the failure remains.
+
+Nightly (03:00 UTC) and manual runs schedule the full tier of every area on both `bc64+` and `bc128`.
+The extra `e2e-bc128` jobs compare against the `bc64+` goldens without regenerating them. PRs cover
+`bc128` boot and monitor sessions in the happy tier.
+
+A red master run must be fixed right away: a later push that touches other areas runs only its own areas and can turn the badge green while the failure remains.
 
 A change runs only the e2e **modules** that can see it (module-level selection; the areas stay the grouping for `--area`, the CI jobs and the
 happy-path list). Every module declares in `MODULE_USES` (`src/tests/e2e_areas.py`) which programs it runs, which discs it inspects, which
@@ -290,9 +297,9 @@ and the build scripts. Building from source needs `pip install -e .` (it install
 
 | Part | What it is |
 |---|---|
-| CPU | **bc8183** and **bc8186** v1.6 (20261228): 8-bit accumulator `A` and flags `F`; register pairs `CS:CI`, `DS:DI` and the stack `SS:SI`; 16-bit add, sub, mul, div, mod, and, or, xor, shifts, not, inc, dec on the pairs; relative jumps `jmr` (7-bit) and `jrx` (15-bit) and the relative call `clr`; a tagged CPU stack; no interrupts. The default `bc64+` profile runs the **bc8186**: a superset with the registers `ei xi es xs`, the pairs `esei xsxi`, the frame `mov` forms `#[xsxi+o]` (short loads and stores in compiled B since #301) and the block instructions `cpl esei`, `cpr esei` and `fil esei` (#302). Nominal clock (speculative, at 10 clocks per instruction): 3–4 MHz for the bc8181 to bc8183 (bc8183: 0.29–0.40 MIPS), 13 MHz for the bc8186 (1.26–1.28 MIPS), see [Nominal clock and speed](docs/01-emulator.md#nominal-clock-and-speed). Reference: [docs/01-emulator.md](docs/01-emulator.md#the-cpus-bc8183-and-bc8186), instruction set: [docs/02-assembler.md](docs/02-assembler.md#instruction-set) |
-| Memory | 64 KB: bcOS `0x0000–0x0d3d`, bdos `0x0d80–0x5fff` (with its file buffers), user programs from `0x6000` (40,958 bytes, shared with the stacks) |
-| Devices | terminal keyboard `0x0`, terminal printer `0x1`, tape recorder `0x2`, real-time clock `0x3`, random generator `0x5`, two floppy drives `0x8` (256 KB discs: 128 tracks × 16 sectors × 128 bytes, DMA) |
+| CPU | **bc8183** and **bc8186** v1.6 (20261228): 8-bit accumulator `A` and flags `F`; register pairs `CS:CI`, `DS:DI` and the stack `SS:SI`; 16-bit add, sub, mul, div, mod, and, or, xor, shifts, not, inc, dec on the pairs; relative jumps `jmr` (7-bit) and `jrx` (15-bit) and the relative call `clr`; a tagged CPU stack; no interrupts. The default `bc64+` and the banked `bc128` profiles run the **bc8186**: a superset with the registers `ei xi es xs`, the pairs `esei xsxi`, the frame `mov` forms `#[xsxi+o]` (short loads and stores in compiled B since #301) and the block instructions `cpl esei`, `cpr esei` and `fil esei` (#302). Nominal clock (speculative, at 10 clocks per instruction): 3–4 MHz for the bc8181 to bc8183 (bc8183: 0.29–0.40 MIPS), 13 MHz for the bc8186 (1.26–1.28 MIPS), see [Nominal clock and speed](docs/01-emulator.md#nominal-clock-and-speed). Reference: [docs/01-emulator.md](docs/01-emulator.md#the-cpus-bc8183-and-bc8186), instruction set: [docs/02-assembler.md](docs/02-assembler.md#instruction-set) |
+| Memory | 64 KB flat on `bc64` and `bc64+`, four 16 KB slots into 128 KB on `bc128`. Current layout at reset: bcOS `0x0000–0x0d3d`, bdos `0x0d80–0x5fff` (with its file buffers), user programs from `0x6000` (40,958 bytes, shared with the stacks) |
+| Devices | terminal keyboard `0x0`, terminal printer `0x1`, tape recorder `0x2`, real-time clock `0x3`, random generator `0x5`, two floppy drives `0x8` (256 KB discs: 128 tracks × 16 sectors × 128 bytes, DMA). On `bc128` only, memory bus chip at `0x6` (slots 0–1) and `0x4` (slots 2–3) |
 | ROM | bcOS 1.3: the monitor, tape routines and the `os_metacall` system-call table ([docs/04-bcos.md](docs/04-bcos.md)) |
 | OS | bdos 1.1: boot loader, the bdio file layer, a shell with a search path over both drives, the BFS file system (flat catalog, contiguous files) ([docs/05-bdos.md](docs/05-bdos.md)) |
 | Language | B 1.5: `word`/`byte`, C operator precedence, `if`/`else`/`while`/`return`, block scopes, raw-byte `asm` ([docs/03-compiler.md](docs/03-compiler.md)) |
@@ -326,7 +333,7 @@ timer, a serial port for machine-to-machine links, bdos 2.0, faster assemblers a
 easy use, full-screen tools and games. The recommended route is in
 [docs/analysis/08-roadmap.md](docs/analysis/08-roadmap.md). It is a proposal: the owner's decisions so far are in its
 [decision table](docs/analysis/README.md#decisions-for-the-owner); the bc64+ and BC128 steps are filed as issues
-(#299–#311). Phase 1 (bc64+) is the current build.
+(#299–#311). The default is bc64+. Phase 2 starts with the `bc128` profile (#305).
 
 # BC32
 ## roadmap

@@ -52,7 +52,8 @@ def build_parser():
     parser.add_argument('--random-seed', metavar='N', type=seed_int,
                         help='seed the port 0x05 random generator (decimal or 0x-hex, at least 0) for a reproducible run')
     parser.add_argument('--machine', choices=list(MACHINES), default=DEFAULT_MACHINE,
-                        help='machine profile: bc64 (bc8183 CPU) or bc64+ (bc8186 CPU), default %(default)s')
+                        help='machine profile: bc64 (bc8183 CPU), bc64+ (bc8186 CPU) or '
+                             'bc128 (bc8186 CPU, 128 KB banked memory), default %(default)s')
     parser.add_argument('--protect-rom', nargs='?', const='warn', default=None,
                         choices=bc64_mem.ROM_PROTECT_MODES, metavar='warn|stop',
                         help='catch writes to the bcOS ROM area (off by default): '
