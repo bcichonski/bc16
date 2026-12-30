@@ -83,10 +83,11 @@ _machine = None
 _out = ""
 
 
-def power_on(rom, readstr_loop, promptbuf, disk_a, disk_b):
+def power_on(rom, readstr_loop, promptbuf, page0_readstr_loop, disk_a, disk_b):
     global _machine, _out
     _machine = bc64_web.WebMachine(rom, readstr_loop, promptbuf,
-                                   disk_a=disk_a or None, disk_b=disk_b or None)
+                                   disk_a=disk_a or None, disk_b=disk_b or None,
+                                   page0_readstr_loop=page0_readstr_loop)
     _out = ""
 
 
@@ -332,6 +333,9 @@ async function fetchManifest() {
   if (!Number.isInteger(data.readstr_loop) || !Number.isInteger(data.var_promptbuf)) {
     throw new Error("manifest.json has no readstr_loop / var_promptbuf address");
   }
+  if (!Number.isInteger(data.page0_readstr_loop)) {
+    throw new Error("manifest.json has no page0_readstr_loop address");
+  }
   if (!Array.isArray(data.discs)) throw new Error("manifest.json has no disc list");
   const names = new Set();
   for (const disc of data.discs) {
@@ -442,7 +446,7 @@ async function load() {
 // ---------------------------------------------------------------- machine
 
 function powerOn() {
-  glue.power_on(romPath, manifest.readstr_loop, manifest.var_promptbuf,
+  glue.power_on(romPath, manifest.readstr_loop, manifest.var_promptbuf, manifest.page0_readstr_loop,
     drives.A ? discPath(drives.A) : "", drives.B ? discPath(drives.B) : "");
   generation += 1;
   slice = SLICE_INITIAL;

@@ -1,5 +1,5 @@
-#code 0x6000
-#heap 0xf800
+#code 0x4000
+#heap 0xd800
 
 #include std.b
 #include bdosh.b
@@ -10,7 +10,7 @@
 #include stdio.h
 #link stdio
 
-#define FILEBUFSECT_ADDR 0xa000
+#define FILEBUFSECT_ADDR 0x8000
 #define FILEBUFSECT_LEN 0x60
 #define FORMATMODE_QUICK 0x10
 #define FORMATMODE_HELP 0x20

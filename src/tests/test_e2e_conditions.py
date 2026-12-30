@@ -128,7 +128,7 @@ def build_program(ops):
     for index, value in enumerate(VALUES[:-1]):
         val.append("    if(i = %d) { return %s; }" % (index, hexw(value)))
     val += ["    return 0xffff;", "}", ""]
-    program = "\n".join(["#code 0x6000", "#heap 0xc000", "", "#include std.b", "#include bdosh.b",
+    program = "\n".join(["#code 0x4000", "#heap 0xa000", "", "#include std.b", "#include bdosh.b",
                          "#include stdio.b", "", "\n".join(val)] + funcs +
                         ["byte main()", "{", "    word i;", "    word j;"] + main +
                         ['    putsnl("done");', "    return 0;", "}", ""])

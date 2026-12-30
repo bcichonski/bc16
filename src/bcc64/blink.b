@@ -1,8 +1,8 @@
 #include blink.h
 #link stdio
 
-#code 0x6000
-#heap 0xb400
+#code 0x4000
+#heap 0x9400
 
 #include std.b
 #include bdosh.b

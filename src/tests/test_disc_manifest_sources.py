@@ -1,14 +1,15 @@
 """Static check of the disc manifests (build config): every program on a disc is a blink-linked .prg (#126).
 
-BDOS.SYS and every .PRG file of disc.bddmanifest, utils.bddmanifest and basm.bddmanifest must name a `.prg`
-image as its source, and that image must come from a B program: a `.b` with a `main` function of the same
-stem beside it (`build/asm/` is the staging folder of `src/bcc64/`, see buildasm). Nothing else on a disc is
-a `.prg`. Silent; reads the manifests through ftool_mkdisc's parser, builds nothing.
+Every .PRG file of disc.bddmanifest, utils.bddmanifest and basm.bddmanifest must name a `.prg` image as its
+source, and that image must come from a B program: a `.b` with a `main` function of the same stem beside it
+(`build/asm/` is the staging folder of `src/bcc64/`, see buildasm). BDOS.SYS is the image that bdos128.py
+composes. Nothing else on a disc is a `.prg`. Silent; reads the manifests through ftool_mkdisc's parser, builds nothing.
 """
 import os
 import re
 import unittest
 
+import bdos128
 import ftool_mkdisc
 
 SRC = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -44,7 +45,7 @@ class DiscManifestSourceTests(unittest.TestCase):
         seen = 0
         for manifest in MANIFESTS:
             for line, rel in program_lines(manifest):
-                if not is_program(line):
+                if not is_program(line) or line.role == "system":
                     continue
                 seen += 1
                 with self.subTest(manifest=manifest, file=line.disc_name):
@@ -55,11 +56,12 @@ class DiscManifestSourceTests(unittest.TestCase):
                         self.assertRegex(handle.read(), MAIN)
         self.assertGreater(seen, 0)
 
-    def test_bdos_sys_is_the_linked_bdos_image_on_every_disc(self):
-        for manifest in MANIFESTS:
+    def test_bdos_sys_is_the_composed_image_on_every_disc(self):
+        composed = os.path.relpath(os.path.join(bdos128.DEFAULT_OUT, bdos128.SYSTEM), SRC).replace(os.sep, "/")
+        for manifest in MANIFESTS + ("bcc.bddmanifest", "work.bddmanifest"):
             systems = [rel for line, rel in program_lines(manifest) if line.role == "system"]
             with self.subTest(manifest=manifest):
-                self.assertEqual(systems, ["bdos/bdos.prg"])
+                self.assertEqual(systems, [composed])
 
     def test_only_programs_are_prg_images(self):
         for manifest in MANIFESTS:

@@ -5,18 +5,19 @@ the printer output and bc64.dmp must be identical for the smoke session on the s
 session without a floppy, and a system disc boot must execute the same number of instructions until the halt.
 
 Each scenario boots both profiles explicitly, whatever BC64_E2E_MACHINE says.
-Needs the built ROM and src/os.bdd.
+The system disc is the frozen legacy one of the bc64-v2.0 release (legacy_disc).
+Needs the built ROM.
 """
 import contextlib
 import io
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 
 import e2e_harness as h
+import legacy_disc
 from bc64.bc64_env import ScriptedEnvironment
 from bc64.bc64_machine import Bc64, import_rom
 
@@ -36,7 +37,7 @@ class ProfileIdentityTests(unittest.TestCase):
             else:
                 disk_a = os.path.join(tmp, "a.bdd")
                 disk_b = os.path.join(tmp, "b.bdd")
-                shutil.copyfile(h.OS_DISK, disk_a)
+                legacy_disc.unpack_to(disk_a)
                 h.write_blank_disc(disk_b)
                 cmd += ["--disk-a", disk_a, "--disk-b", disk_b]
             result = subprocess.run(cmd, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
@@ -61,7 +62,7 @@ class ProfileIdentityTests(unittest.TestCase):
             disk_a = os.path.join(tmp, "a.bdd")
             disk_b = os.path.join(tmp, "b.bdd")
             output = os.path.join(tmp, "out.txt")
-            shutil.copyfile(h.OS_DISK, disk_a)
+            legacy_disc.unpack_to(disk_a)
             h.write_blank_disc(disk_b)
             cmd = [sys.executable, h.BC64_PY, h.ROM, "--machine", "bc64", "--input", SESSION,
                    "--output", output, "--disk-a", disk_a, "--disk-b", disk_b,
@@ -100,7 +101,7 @@ class ProfileIdentityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             disk_a = os.path.join(tmp, "a.bdd")
             disk_b = os.path.join(tmp, "b.bdd")
-            shutil.copyfile(h.OS_DISK, disk_a)
+            legacy_disc.unpack_to(disk_a)
             h.write_blank_disc(disk_b)
             env = ScriptedEnvironment(debug=False, disk_a=disk_a, disk_b=disk_b, input_source=io.BytesIO(b"exit\n"))
             with contextlib.closing(env), contextlib.redirect_stdout(io.StringIO()) as printer:

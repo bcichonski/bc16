@@ -37,7 +37,7 @@ MODULES = {
 }
 ALL_FUNCTIONS = [name for names in MODULES.values() for name in names]
 
-PROGRAM = """#code 0x6000
+PROGRAM = """#code 0x4000
 #heap 0xf000
 #include std.b
 #include stdio.b

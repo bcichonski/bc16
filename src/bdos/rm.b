@@ -1,5 +1,5 @@
-#code 0x6000
-#heap 0xf000
+#code 0x4000
+#heap 0xd000
 
 #include std.b
 #include bdosh.b
@@ -10,7 +10,7 @@
 #include stdio.h
 #link stdio
 
-#define INFILEBDIONAME_ADDR 0xf7f0
+#define INFILEBDIONAME_ADDR 0xd7f0
 #define MODE_HELP 0x10
 #define MODE_FORCE 0x20
 

@@ -17,7 +17,7 @@ BOOTSECT.BIN  bdos/boot.sector          SR   role=boot at=0/0 max=1
 DISC.CAT      -                         SR   role=catalog at=0/1 max=31
 # The boot loader reads the used part of sectors 0x20..0xbf (2/0..11/15) to 0x0f00;
 # mkdisc sets its last sector (D22).
-BDOS.SYS      bdos/bdos.prg             SR   role=system at=2/0 max=160
+BDOS.SYS      build/bdos128/bdos128.prg SR   role=system at=2/0 max=160
 # The first sector after the loader range.
 LS.PRG        bdos/ls.prg               SRX  at=12/0
 HELLOWRD.PRG  bdos/helloworld.prg       RX

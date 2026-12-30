@@ -183,8 +183,13 @@ class ErrorTests(BlinkTestCase):
 
     def test_bad_version(self):
         self.obj('RUNTIME', runtime, self.lib_dir)
-        self.raw('HELLO', b'\xb0\x06\x02HELLO\xed\x00')
-        self.assertOneError(self.link(), 'module HELLO', 'unsupported BOF version 02')
+        self.raw('HELLO', b'\xb0\x06\x01HELLO\xed\x00')
+        self.assertOneError(self.link(), 'module HELLO', 'legacy layout, compile it again')
+
+    def test_unknown_version(self):
+        self.obj('RUNTIME', runtime, self.lib_dir)
+        self.raw('HELLO', b'\xb0\x06\x03HELLO\xed\x00')
+        self.assertOneError(self.link(), 'module HELLO', 'unsupported BOF version 03, expected 02')
 
     def test_conflicting_addr_names_both_modules(self):
         self.std(lambda w: (w.addr(bof.ADDR_HEAP, 0x9000), main_calls()(w)),
@@ -192,8 +197,8 @@ class ErrorTests(BlinkTestCase):
         self.assertOneError(self.link(), 'conflicting #heap', '8000 in module RUNTIME', '9000 in module HELLO')
 
     def test_same_addr_twice_is_not_an_error(self):
-        self.std(lambda w: (w.addr(bof.ADDR_CODE, 0x7000), w.addr(bof.ADDR_CODE, 0x7000), main_calls()(w)),
-                 lambda w: w.addr(bof.ADDR_CODE, 0x7000))
+        self.std(lambda w: (w.addr(bof.ADDR_CODE, 0x2000), w.addr(bof.ADDR_CODE, 0x2000), main_calls()(w)),
+                 lambda w: w.addr(bof.ADDR_CODE, 0x2000))
         self.assertOk(self.link())
 
     def test_duplicate_global_names_both_modules(self):
@@ -241,7 +246,7 @@ class ErrorTests(BlinkTestCase):
     def test_all_errors_are_collected(self):
         self.std(lambda w: (w.addr(bof.ADDR_CODE, 0x7000), main_calls('nowhere', size=32640)(w),
                             w.globl('helper')),
-                 lambda w: w.addr(bof.ADDR_CODE, 0x6000))
+                 lambda w: w.addr(bof.ADDR_CODE, 0x4000))
         errors = self.link().errors
         self.assertEqual(len(errors), 4, errors)
         self.assertTrue(all(e.startswith('blink: error: ') for e in errors))
@@ -326,7 +331,7 @@ class MarkTests(BlinkTestCase):
         self.assertOk(link)
         self.assertEqual(self.kept_names(link), [('RUNTIME', 'runtime_entry'), ('HELLO', 'main'),
                                                  ('RUNTIME', 'helper'), ('HELLO', 'first')])
-        self.assertEqual([s.address for s in link.kept], [0x6000, 0x6004, 0x600a, 0x600c])
+        self.assertEqual([s.address for s in link.kept], [0x4000, 0x4004, 0x400a, 0x400c])
 
     def test_sectabs_sections_are_always_kept_and_not_in_the_image(self):
         def extra(w):
@@ -343,7 +348,7 @@ class MarkTests(BlinkTestCase):
 
     def test_sectabs_overlapping_the_image_is_an_error(self):
         def extra(w):
-            w.sectabs(0x6003, 'patch')
+            w.sectabs(0x4003, 'patch')
             w.code(b'\x01\x02')
         self.std(runtime_extra=extra)
         self.assertOneError(self.link(), "section 'patch' of module RUNTIME", 'overlaps', 'program image')
@@ -360,23 +365,36 @@ class MarkTests(BlinkTestCase):
 
 class LayoutTests(BlinkTestCase):
 
-    def test_code_default_is_6000(self):
+    def test_code_default_is_4000(self):
         self.std(main_calls('helper'))
         link = self.link()
         self.assertOk(link)
-        self.assertEqual(link.code, 0x6000)
-        self.assertEqual([s.address for s in link.placed], [0x6000, 0x6004, 0x6008])
+        self.assertEqual(link.code, 0x4000)
+        self.assertEqual([s.address for s in link.placed], [0x4000, 0x4004, 0x4008])
         self.assertEqual(link.size, 10)
-        self.assertEqual(link.end, 0x600a)
+        self.assertEqual(link.end, 0x400a)
 
     def test_code_override(self):
-        self.std(lambda w: (w.addr(bof.ADDR_CODE, 0x7000), main_calls('helper')(w)))
+        # below the start of a program: a system image, as the bdos kernel
+        self.std(lambda w: (w.addr(bof.ADDR_CODE, 0x0280), main_calls('helper')(w)))
         link = self.link()
         self.assertOk(link)
-        self.assertEqual(link.code, 0x7000)
-        self.assertEqual([s.address for s in link.placed], [0x7000, 0x7004, 0x7008])
-        self.assertEqual(link.symbols['helper'], 0x7008)
-        self.assertEqual(link.symbols['F_main'], 0x7004)
+        self.assertEqual(link.code, 0x0280)
+        self.assertEqual([s.address for s in link.placed], [0x0280, 0x0284, 0x0288])
+        self.assertEqual(link.symbols['helper'], 0x0288)
+        self.assertEqual(link.symbols['F_main'], 0x0284)
+
+    def test_code_at_the_program_start_is_the_default_layout(self):
+        self.std(lambda w: (w.addr(bof.ADDR_CODE, 0x4000), main_calls()(w)))
+        link = self.link()
+        self.assertOk(link)
+        self.assertEqual(link.code, 0x4000)
+
+    def test_code_above_the_program_start_is_an_error(self):
+        for code in (0x4001, 0x6000, 0xf000):
+            with self.subTest(code=code):
+                self.std(lambda w: (w.addr(bof.ADDR_CODE, code), main_calls()(w)))
+                self.assertOneError(self.link(), '#code %04x' % code, 'a program starts at 4000')
 
     def test_global_offsets_and_absolute_symbols(self):
         def hello(w):
@@ -388,14 +406,14 @@ class LayoutTests(BlinkTestCase):
         self.std(hello)
         link = self.link()
         self.assertOk(link)
-        self.assertEqual(link.symbols['F_main'], 0x6006)
+        self.assertEqual(link.symbols['F_main'], 0x4006)
         self.assertEqual(link.symbols['os_metacall'], 0x0008)
 
     def test_end_and_heap_are_defined(self):
         self.std(lambda w: (w.addr(bof.ADDR_HEAP, 0x9000), main_calls('__end', '__heap')(w)))
         link = self.link()
         self.assertOk(link)
-        self.assertEqual(link.symbols['__end'], 0x600b)
+        self.assertEqual(link.symbols['__end'], 0x400b)
         self.assertEqual(link.symbols['__heap'], 0x9000)
 
     def test_heap_without_heap_address_is_undefined(self):
@@ -413,7 +431,7 @@ class LayoutTests(BlinkTestCase):
         self.assertEqual(main.chunks[0].data, b'\xa8\x00\x00\xb0')
         fix = main.chunks[0].fixes[0]
         self.assertEqual((fix.kind, fix.offset, fix.target), (bof.FIX_ABS16, 1, 0))
-        self.assertEqual(link.target_address(main.module, fix.target), 0x6008)
+        self.assertEqual(link.target_address(main.module, fix.target), 0x4008)
 
     def test_target_address_of_local_label(self):
         def hello(w):
@@ -427,7 +445,7 @@ class LayoutTests(BlinkTestCase):
         link = self.link()
         self.assertOk(link)
         main = link.main_section
-        self.assertEqual(link.target_address(main.module, bof.local_label_target(3)), 0x6006)
+        self.assertEqual(link.target_address(main.module, bof.local_label_target(3)), 0x4006)
         self.assertEqual(main.chunks[-1].fixes[0].kind, bof.FIX_LO8)
 
     def test_layout_is_deterministic(self):
@@ -456,20 +474,20 @@ class SizeCheckTests(BlinkTestCase):
         self.assertOneError(link, 'program too big', '32641 bytes')
 
     def test_end_just_below_heap(self):
-        link = self.link_size(0x100, [(bof.ADDR_HEAP, 0x6101)])
+        link = self.link_size(0x100, [(bof.ADDR_HEAP, 0x4101)])
         self.assertOk(link)
-        self.assertEqual(link.end, 0x6100)
+        self.assertEqual(link.end, 0x4100)
 
     def test_end_reaching_heap(self):
-        link = self.link_size(0x101, [(bof.ADDR_HEAP, 0x6101)])
-        self.assertOneError(link, 'image end 6101', '#heap 6101')
+        link = self.link_size(0x101, [(bof.ADDR_HEAP, 0x4101)])
+        self.assertOneError(link, 'image end 4101', '#heap 4101')
 
     def test_end_just_below_codelimit(self):
-        self.assertOk(self.link_size(0x100, [(bof.ADDR_CODELIMIT, 0x6101)]))
+        self.assertOk(self.link_size(0x100, [(bof.ADDR_CODELIMIT, 0x4101)]))
 
     def test_end_reaching_codelimit(self):
-        link = self.link_size(0x101, [(bof.ADDR_CODELIMIT, 0x6101)])
-        self.assertOneError(link, 'image end 6101', '#codelimit 6101')
+        link = self.link_size(0x101, [(bof.ADDR_CODELIMIT, 0x4101)])
+        self.assertOneError(link, 'image end 4101', '#codelimit 4101')
 
 
 class RealRuntimeTests(BlinkTestCase):
@@ -488,7 +506,7 @@ class RealRuntimeTests(BlinkTestCase):
         self.assertEqual(link.modules[0].name, 'RUNTIME')
         self.assertEqual(link.kept[0].name, 'runtime_entry')
         self.assertEqual(link.kept[1].name, 'F_main')
-        self.assertEqual(link.placed[0].address, 0x6000)
+        self.assertEqual(link.placed[0].address, 0x4000)
         self.assertEqual(set(s.name for s in link.kept),
                          {'runtime_entry', 'F_main', 'printstr', 'print_newline'})
         dropped = set(s.name for s in link.dropped)
@@ -532,19 +550,19 @@ class Pass2TestCase(BlinkTestCase):
 
 
 class FixKindTests(Pass2TestCase):
-    # runtime_entry is 4 bytes at 0x6000, so F_main starts at 0x6004 and `helper` follows it.
+    # runtime_entry is 4 bytes at 0x4000, so F_main starts at 0x4004 and `helper` follows it.
 
     def test_abs16_symbol_across_modules(self):
         self.std(main_calls('helper'))
         link = self.resolve()
         self.assertOk(link)
-        self.assertEqual(link.image, b'\x11\xff\x11\xff' + b'\xa8\x60\x08\xb0' + b'\x00\xb0')
+        self.assertEqual(link.image, b'\x11\xff\x11\xff' + b'\xa8\x40\x08\xb0' + b'\x00\xb0')
 
     def test_abs16_local_label_within_section(self):
         self.std(lambda w: (main_calls()(w), w.label(2), label_call(w, 2)))
         link = self.resolve()
         self.assertOk(link)
-        self.assertEqual(self.main_bytes(link), b'\xb0\xa8\x60\x05')
+        self.assertEqual(self.main_bytes(link), b'\xb0\xa8\x40\x05')
 
     def test_abs16_local_label_across_sections(self):
         def hello(w):
@@ -557,7 +575,7 @@ class FixKindTests(Pass2TestCase):
         self.std(hello)
         link = self.resolve()
         self.assertOk(link)
-        self.assertEqual(self.main_bytes(link), b'\xb0\xa8\x60\x09')
+        self.assertEqual(self.main_bytes(link), b'\xb0\xa8\x40\x09')
         self.assertEqual(link.image[-2:], b'\x00\xb0')
 
     def test_hi8_and_lo8_symbol_and_local_label(self):
@@ -572,8 +590,8 @@ class FixKindTests(Pass2TestCase):
         self.std(hello)
         link = self.resolve()
         self.assertOk(link)
-        self.assertEqual(link.symbols['helper'], 0x6008)
-        self.assertEqual(self.main_bytes(link), b'\x60\x08\x60\x04')
+        self.assertEqual(link.symbols['helper'], 0x4008)
+        self.assertEqual(self.main_bytes(link), b'\x40\x08\x40\x04')
 
     def test_hilo_symbol_and_local_label(self):
         def hello(w):
@@ -586,7 +604,7 @@ class FixKindTests(Pass2TestCase):
         self.std(hello)
         link = self.resolve()
         self.assertOk(link)
-        self.assertEqual(self.main_bytes(link), b'\x18\x60\x14\x0c' + b'\x18\x60\x14\x08')
+        self.assertEqual(self.main_bytes(link), b'\x18\x40\x14\x0c' + b'\x18\x40\x14\x08')
 
     def test_abs16_to_absolute_symbol(self):
         self.std(lambda w: (w.abs_symbol(0x0008, 'os_metacall'), main_calls('os_metacall')(w)))
@@ -599,21 +617,21 @@ class FixKindTests(Pass2TestCase):
             w.sectstat('F_main')
             w.globl('F_main')
             w.label(0)
-            jmr_to(w, bof.local_label_target(1))       # placeholder 0x6005, target 0x6007
+            jmr_to(w, bof.local_label_target(1))       # placeholder 0x4005, target 0x4007
             w.code(b'\x00')
             w.label(1)
-            jmr_to(w, bof.local_label_target(0))       # placeholder 0x6008, target 0x6004
+            jmr_to(w, bof.local_label_target(0))       # placeholder 0x4008, target 0x4004
         self.std(hello)
         link = self.resolve()
         self.assertOk(link)
-        # forward: 0x6007 - 0x6005 + 1 = 3; backward: 0x6004 - 0x6008 + 1 = -3 -> 0x83
+        # forward: 0x4007 - 0x4005 + 1 = 3; backward: 0x4004 - 0x4008 + 1 = -3 -> 0x83
         self.assertEqual(self.main_bytes(link), b'\x70\x03\x00\x70\x83')
 
     def test_rel7_symbol_across_sections(self):
         self.std(lambda w: (w.sectstat('F_main'), w.globl('F_main'), jmr_to(w, w.extrn('helper'))))
         link = self.resolve()
         self.assertOk(link)
-        # helper at 0x6006, placeholder 0x6005: 0x6006 - 0x6005 + 1 = 2
+        # helper at 0x4006, placeholder 0x4005: 0x4006 - 0x4005 + 1 = 2
         self.assertEqual(self.main_bytes(link), b'\x70\x02')
 
     def test_rel15_local_label_forward_and_backward(self):
@@ -621,14 +639,14 @@ class FixKindTests(Pass2TestCase):
             w.sectstat('F_main')
             w.globl('F_main')
             w.label(0)
-            jrx_to(w, bof.local_label_target(1))       # placeholder 0x6006, target 0x6009
+            jrx_to(w, bof.local_label_target(1))       # placeholder 0x4006, target 0x4009
             w.code(b'\x00')
             w.label(1)
-            jrx_to(w, bof.local_label_target(0))       # placeholder 0x600b, target 0x6004
+            jrx_to(w, bof.local_label_target(0))       # placeholder 0x400b, target 0x4004
         self.std(hello)
         link = self.resolve()
         self.assertOk(link)
-        # forward: 0x6009 - 0x6006 - 1 = 2; backward: 0x6004 - 0x600b - 1 = -8 -> 0x8008
+        # forward: 0x4009 - 0x4006 - 1 = 2; backward: 0x4004 - 0x400b - 1 = -8 -> 0x8008
         self.assertEqual(self.main_bytes(link), b'\xe1\x00\x00\x02\x00\xe1\x00\x80\x08')
 
     def test_rel15_symbol_across_modules(self):
@@ -640,7 +658,7 @@ class FixKindTests(Pass2TestCase):
         self.std(hello)
         link = self.resolve()
         self.assertOk(link)
-        # helper at 0x6007, placeholder 0x6005: 0x6007 - 0x6005 - 1 = 1
+        # helper at 0x4007, placeholder 0x4005: 0x4007 - 0x4005 - 1 = 1
         self.assertEqual(self.main_bytes(link), b'\xa9\x00\x01')
 
     def test_fix_in_a_later_code_record_of_the_section(self):
@@ -652,7 +670,7 @@ class FixKindTests(Pass2TestCase):
         link = self.resolve()
         self.assertOk(link)
         self.assertGreater(len(link.main_section.chunks), 1)
-        self.assertEqual(self.main_bytes(link)[-3:], bytes((0xa8, 0x61, 0x34)))
+        self.assertEqual(self.main_bytes(link)[-3:], bytes((0xa8, 0x41, 0x34)))
 
     def test_image_is_the_placed_sections_in_layout_order(self):
         self.std(main_calls('helper'))
@@ -666,7 +684,7 @@ class FixKindTests(Pass2TestCase):
 
 
 class RelativeRangeTests(Pass2TestCase):
-    # F_main is at 0x6004; its first jump's placeholder is at 0x6005 (jmr) or 0x6006 (jrx).
+    # F_main is at 0x4004; its first jump's placeholder is at 0x4005 (jmr) or 0x4006 (jrx).
 
     def rel7_forward(self, distance):
         """jmr at the start of F_main to local label 3, `distance` bytes ahead (as encoded)."""
@@ -711,37 +729,36 @@ class RelativeRangeTests(Pass2TestCase):
 
     def test_rel7_out_of_range_names_the_symbol(self):
         self.std(lambda w: (w.sectstat('F_main'), w.globl('F_main'), jmr_to(w, w.extrn('far_away')),
-                            w.abs_symbol(0x6005 - 1 + 0x80, 'far_away')))
+                            w.abs_symbol(0x4005 - 1 + 0x80, 'far_away')))
         self.assertOneError(self.resolve(), 'relative jump to far_away out of range', '128 bytes')
 
-    def rel15_abs(self, value, code=None):
-        """jrx at the start of F_main to the absolute symbol `far` = `value`."""
+    def rel15_abs(self, value, filler=0):
+        """jrx in F_main, after `filler` bytes, to the absolute symbol `far` = `value`."""
         def hello(w):
-            if code is not None:
-                w.addr(bof.ADDR_CODE, code)
             w.abs_symbol(value, 'far')
             w.sectstat('F_main')
             w.globl('F_main')
+            w.code(bytes(filler))
             jrx_to(w, w.extrn('far'))
         self.std(hello)
         return self.resolve()
 
     def test_rel15_plus_32767(self):
-        link = self.rel15_abs(0x6006 + 1 + 0x7fff)
+        link = self.rel15_abs(0x4006 + 1 + 0x7fff)
         self.assertOk(link)
         self.assertEqual(self.main_bytes(link), b'\xe1\x00\x7f\xff')
 
     def test_rel15_plus_32768_names_the_symbol(self):
-        self.assertOneError(self.rel15_abs(0x6006 + 1 + 0x8000), 'relative jump to far out of range',
+        self.assertOneError(self.rel15_abs(0x4006 + 1 + 0x8000), 'relative jump to far out of range',
                             '32768 bytes', 'REL15', 'at most 32767')
 
     def test_rel15_minus_32767(self):
-        link = self.rel15_abs(0x8006 + 1 - 0x7fff, code=0x8000)
+        link = self.rel15_abs(0x8006 + 1 - 0x7fff, filler=0x4000)
         self.assertOk(link)
-        self.assertEqual(self.main_bytes(link), b'\xe1\x00\xff\xff')
+        self.assertEqual(self.main_bytes(link)[0x4000:], b'\xe1\x00\xff\xff')
 
     def test_rel15_minus_32768_names_the_symbol(self):
-        self.assertOneError(self.rel15_abs(0x8006 + 1 - 0x8000, code=0x8000),
+        self.assertOneError(self.rel15_abs(0x8006 + 1 - 0x8000, filler=0x4000),
                             'relative jump to far out of range', '-32768 bytes')
 
     def test_rel15_long_local_jump_within_the_image(self):
@@ -755,7 +772,7 @@ class RelativeRangeTests(Pass2TestCase):
         self.std(hello)
         link = self.resolve()
         self.assertOk(link)
-        # 0x6004 + 4 + 20000 - 0x6006 - 1 = 20001
+        # 0x4004 + 4 + 20000 - 0x4006 - 1 = 20001
         self.assertEqual(self.main_bytes(link)[:4], bytes((0xe1, 0x00, 20001 >> 8, 20001 & 0xff)))
 
 
@@ -864,9 +881,9 @@ class AssemblerEquivalenceTests(Pass2TestCase):
         link = self.resolve()
         self.assertOk(link)
         self.assertEqual([s.name for s in link.placed], ['runtime_entry', 'F_main', 'sub', 'data'])
-        start, flat = self.assemble_flat('.org 0x6000\n' + HELLO_RT + HELLO_MAIN)
-        self.assertEqual(start, 0x6000)
-        self.assertEqual(link.code, 0x6000)
+        start, flat = self.assemble_flat('.org 0x4000\n' + HELLO_RT + HELLO_MAIN)
+        self.assertEqual(start, 0x4000)
+        self.assertEqual(link.code, 0x4000)
         self.assertEqual(link.image, flat)
         kinds = set(f.kind for s in link.placed for c in s.chunks for f in c.fixes)
         self.assertEqual(kinds, set(bof.FIX_ORDER))
@@ -889,7 +906,7 @@ class OutputTests(Pass2TestCase):
         self.assertEqual(completed.stdout, 'blink: hello -> hello.prg, 10 bytes, 3 sections kept, 0 dropped\n')
         self.assertEqual(completed.stderr, '')
         with open(self.prg(), 'rb') as fh:
-            self.assertEqual(fh.read(), b'\x11\xff\x11\xff\xa8\x60\x08\xb0\x00\xb0')
+            self.assertEqual(fh.read(), b'\x11\xff\x11\xff\xa8\x40\x08\xb0\x00\xb0')
 
     def test_cli_counts_dropped_sections_and_accepts_o_suffix(self):
         self.std()
@@ -1012,7 +1029,7 @@ class PaddedObjectTests(Pass2TestCase):
         padded = self.resolve()
         self.assertOk(padded)
         self.assertEqual(padded.image, plain.image)
-        self.assertEqual(padded.image, b'\x11\xff\x11\xff' + b'\xa8\x60\x08\xb0' + b'\x00\xb0')
+        self.assertEqual(padded.image, b'\x11\xff\x11\xff' + b'\xa8\x40\x08\xb0' + b'\x00\xb0')
 
 
 class MapOutputTests(Pass2TestCase):
@@ -1030,8 +1047,8 @@ class MapOutputTests(Pass2TestCase):
         self.assertOk(link)
         lines = blink.map_text(link).splitlines()
         self.assertEqual(lines[0], '; bc81asmc map hello.prg (linked by blink)')
-        self.assertEqual(lines[1], '; org 0x6000 end 0x600a')
-        self.assertEqual(lines[2:], ['0x6004 label F_main', '0x6008 label helper', '0x600a label __end'])
+        self.assertEqual(lines[1], '; org 0x4000 end 0x400a')
+        self.assertEqual(lines[2:], ['0x4004 label F_main', '0x4008 label helper', '0x400a label __end'])
 
     def test_map_includes_heap_when_defined(self):
         self.std(runtime_extra=lambda w: w.addr(bof.ADDR_HEAP, 0x7000))
@@ -1047,13 +1064,13 @@ class MapOutputTests(Pass2TestCase):
         import bc81asmc_listing
         import check_memory_map
         parsed = bc81asmc_listing.read_map(text)
-        self.assertEqual((parsed.org, parsed.end), (0x6000, 0x600a))
-        self.assertEqual(parsed.value_of('__end'), 0x600a)
+        self.assertEqual((parsed.org, parsed.end), (0x4000, 0x400a))
+        self.assertEqual(parsed.value_of('__end'), 0x400a)
         path = self.map_path()
         with open(path, 'w', encoding='utf8') as fh:
             fh.write(text)
         org, end, symbols = check_memory_map.read_map(path)
-        self.assertEqual((org, end, symbols['__end']), (0x6000, 0x600a, 0x600a))
+        self.assertEqual((org, end, symbols['__end']), (0x4000, 0x400a, 0x400a))
 
     def test_cli_map_flag_writes_map_and_prg(self):
         self.std(main_calls('helper'))
@@ -1061,7 +1078,7 @@ class MapOutputTests(Pass2TestCase):
                                    '--map', self.map_path())
         self.assertEqual(completed.returncode, 0, completed.stderr)
         with open(self.map_path(), encoding='utf8') as fh:
-            self.assertIn('0x600a label __end', fh.read().splitlines())
+            self.assertIn('0x400a label __end', fh.read().splitlines())
         self.assertTrue(os.path.isfile(self.prg()))
         self.assertEqual(sorted(os.listdir(self.main_dir)), ['hello.map', 'hello.o', 'hello.prg'])
 

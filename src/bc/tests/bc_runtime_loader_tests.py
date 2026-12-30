@@ -10,7 +10,7 @@ import unittest
 
 from bc_labels import asm_labels
 from bc_stdlib import ENTRY_SECTION, RUNTIME_PATH, RuntimeSourceError, parse_runtime, runtime_banner, \
-    runtime_fragments, runtime_head
+    runtime_entry, runtime_fragments, runtime_head
 
 SRC_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ASSEMBLER = os.path.join(SRC_DIR, 'bc81asmc', 'bc81asmc.py')
@@ -32,12 +32,13 @@ def fragment(name):
 
 
 class LoaderTests(unittest.TestCase):
-    def test_entry_section_is_first_and_holds_the_four_line_head(self):
+    def test_entry_section_is_first_and_holds_the_start_up_check(self):
         _, entry, _ = parse_runtime(pathlib.Path(RUNTIME_PATH))
         lines = entry.splitlines()
         self.assertTrue(lines[0].startswith(';'))
-        self.assertEqual(len(lines), 5)
-        self.assertEqual([l.strip() for l in lines[1:]], ['mov a, 0xff'] * 4)
+        code = [l for l in lines if not l.startswith(';')]
+        self.assertEqual(runtime_entry.splitlines(), code)
+        self.assertEqual(code[0].split(None, 1), ['runtime_start:', 'xor a'])
         self.assertEqual(read_source_lines().index('.sect ' + ENTRY_SECTION),
                          min(i for i, l in enumerate(read_source_lines()) if l.startswith('.sect')))
         self.assertEqual(runtime_banner, '\n' + lines[0] + '\n')

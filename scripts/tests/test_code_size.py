@@ -292,7 +292,7 @@ class Modules(TempTree):
         self.assertIn("tiny_one(0);", with_calls)
         self.assertIn("tiny_none();", with_calls)
         self.assertNotIn("tiny_", without.replace("#include tiny.b", ""))
-        self.assertTrue(with_calls.startswith("#code 0x6000\n#heap 0xe100\n"))
+        self.assertTrue(with_calls.startswith("#code 0x4000\n#heap 0xe100\n"))
 
     def test_size_is_the_probe_difference_and_nothing_is_written_to_the_root(self):
         self.add_module()
@@ -301,7 +301,7 @@ class Modules(TempTree):
         self.assertEqual(failures, {})
         self.assertEqual(list(results), ["module/tiny"])
         found = results["module/tiny"]
-        self.assertEqual(found.start, 0x6000)
+        self.assertEqual(found.start, 0x4000)
         self.assertGreater(found.size, 0)
         self.assertEqual({d: sorted(os.listdir(os.path.join(self.root, "src", d))) for d in ("bdos", "bcc64")}, before)
         # a module with fewer functions is smaller: only its own code counts
@@ -344,7 +344,7 @@ class Modules(TempTree):
         self.assertEqual(self.run_main("--record")[0], 0)
         lines = self.csv_lines()
         self.assertEqual(len(lines), 2)
-        self.assertEqual(lines[1].split(",")[1:3], ["module/tiny", "0x6000"])
+        self.assertEqual(lines[1].split(",")[1:3], ["module/tiny", "0x4000"])
         self.assertEqual(self.run_main("--check")[0], 0)
         self.write("src/bcc64/tiny.b", self.BODY.replace("a + 7", "a + 8"))
         code, _, err = self.run_main("--check")

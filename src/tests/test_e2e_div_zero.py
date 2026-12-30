@@ -23,12 +23,12 @@ BDOS_DIR = os.path.join(h.SRC, "bdos")
 RUNTIME_O = os.path.join(h.SRC, "bc", "runtime.o")
 SCENARIO = "div_zero"
 MAX_INSTRUCTIONS = 100000000
-ORG = 0x6000
+ORG = 0x4000
 CODE = 0xfd
 CAL = 0xa8
 
-PROGRAM = """#code 0x6000
-#heap 0xa000
+PROGRAM = """#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b

@@ -77,30 +77,37 @@ class TestsWorkflowTests(unittest.TestCase):
 class Bc128WorkflowTests(unittest.TestCase):
     def setUp(self):
         self.lines = read_lines()
-        self.job = job_lines(self.lines, "e2e-bc128")
+        self.job = job_lines(self.lines, "e2e")
         self.steps = steps(self.job)
 
     def test_only_nightly_and_manual_runs(self):
         triggers = block(self.lines, "on:", 0)
         self.assertIn("  schedule:", triggers)
         self.assertIn("  workflow_dispatch:", triggers)
-        self.assertIn("    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'", self.job)
+        self.assertIn(
+            "    if: github.event_name != 'pull_request' && needs.e2e-areas.outputs.areas != ''"
+            " && needs.e2e-areas.outputs.areas != '[]'",
+            self.job,
+        )
 
     def test_independent_matrix_after_unit_for_every_selected_area(self):
         self.assertIn("    needs: [unit, e2e-areas]", self.job)
-        self.assertIn("    name: e2e bc128 (${{ matrix.area }})", self.job)
+        self.assertIn("    name: e2e (${{ matrix.area }})", self.job)
         self.assertIn("    timeout-minutes: 60", self.job)
         strategy = block(self.job, "strategy:", 4)
         self.assertIn("      fail-fast: false", strategy)
         self.assertIn("        area: ${{ fromJSON(needs.e2e-areas.outputs.areas) }}", block(strategy, "matrix:", 6))
 
-    def test_full_tier_on_bc128_without_golden_regeneration(self):
-        runs = [step for step in self.steps if command_index(run_commands(step), "run_tests.py") >= 0]
+    def test_full_tier_on_the_default_profile(self):
+        runs = [
+            step
+            for step in self.steps
+            if key_value(step, "if") is None and command_index(run_commands(step), "run_tests.py") >= 0
+        ]
         self.assertEqual(len(runs), 1)
-        self.assertIsNone(key_value(runs[0], "if"))
         self.assertIn("          AREA: ${{ matrix.area }}", runs[0])
-        self.assertIn('run_tests.py --group e2e --area "$AREA" --tier full --machine bc128', run_commands(runs[0]))
-        self.assertNotIn("--update-golden", "\n".join(self.job))
+        self.assertIn('run_tests.py --group e2e --area "$AREA"', run_commands(runs[0]))
+        self.assertNotIn("--tier", run_commands(runs[0]))
 
     def test_clean_tree_and_debug_log_guards_always_run(self):
         guards = [run_commands(step) for step in self.steps if key_value(step, "if") == "always()"]

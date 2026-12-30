@@ -1,7 +1,7 @@
 bcOS 1.3
 booting from FDDlding
-bDOS 1.1 shell
-9FF5 bytes free
+bDOS 1.5 shell
+B800 bytes free
 reading disc...
 A>cat -c test.b
 <dots>

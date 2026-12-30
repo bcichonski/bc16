@@ -51,6 +51,10 @@ byte bdio_printexecres(byte execres)
     {
         errorMessage <- "not all sectors loaded";
     }
+    if(execres = BDIO_FEXEC_NOTBC128)
+    {
+        errorMessage <- "not a bc128 program";
+    }
     if(execres = BDIO_FCLOSE_FCAT_SAVEERR)
     {
         errorMessage <- "cat save error";

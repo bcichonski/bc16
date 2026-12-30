@@ -23,7 +23,7 @@ RUNTIME_O = os.path.join(h.SRC, "bc", "runtime.o")
 SCENARIO = "precedence_run"
 MAX_INSTRUCTIONS = 100000000
 M = 0xFFFF
-MEM = 0xB000      # a word with a known value is stored here by main
+MEM = 0x9000      # a word with a known value is stored here by main
 MEMVAL = 0x1234
 
 
@@ -203,7 +203,7 @@ def build_program():
         main.append("    putw(cond(%s));" % ", ".join(hexw(v) for v in t))
         main.append("    putnl();")
         expected.append(("conditions %s" % (t,), "%04X" % conditions_model(*t)))
-    program = "\n".join(["#code 0x6000", "#heap 0xc000", "", "#include std.b", "#include bdosh.b",
+    program = "\n".join(["#code 0x4000", "#heap 0xa000", "", "#include std.b", "#include bdosh.b",
                          "#include stdio.b", ""] + funcs + ["byte main()", "{"] + main +
                         ['    putsnl("done");', "    return 0;", "}", ""])
     return program, expected

@@ -17,8 +17,8 @@ def image(data, start):
 
 
 def window(data, entry, low, without):
-    return dict(image=image(data, sd.PROGRAM) if data else None, entry_sssi=sd.STACK_TOP - entry,
-                min_sssi=sd.STACK_TOP - low, min_sssi_without_bdos=sd.STACK_TOP - without)
+    return dict(image=image(data, sd.PROGRAM) if data else None, entry_sssi=sd.CPU_STACK_TOP - entry,
+                min_sssi=sd.CPU_STACK_TOP - low, min_sssi_without_bdos=sd.CPU_STACK_TOP - without)
 
 
 class StackDepthTests(unittest.TestCase):
@@ -31,9 +31,11 @@ class StackDepthTests(unittest.TestCase):
         (self.src / 'bc').mkdir()
         self.data = b'abcdefghij'
         (self.bdos / 'bdos.prg').write_bytes(self.data)
+        (self.src / 'build/bdos128').mkdir(parents=True)
+        (self.src / sd.SYSTEM).write_bytes(b'loader!' + self.data)
         (self.bdos / 'bdos.map').write_text(
-            '; org 0x0f00 end 0x0f0a\n0x0f02 label main\n0x0f04 label driver\n'
-            '0x0f07 label helper\n0x0f09 label run\n0x0f0a label __end\n0x5000 label __heap\n')
+            '; org 0x0280 end 0x028a\n0x0282 label main\n0x0284 label driver\n'
+            '0x0287 label helper\n0x0289 label run\n0x028a label __end\n0x4000 label __heap\n')
         self.obj('BDOS', ['main'], ['BDIO'])
         self.obj('BDIO', ['driver'], ['BDOSA'])
         self.obj('BDOSA', ['run'], ['BDIO'])
@@ -53,10 +55,12 @@ class StackDepthTests(unittest.TestCase):
     def test_split_follows_needs_and_charges_stub_to_shell(self):
         sizes = sd.split_size(self.src, len(self.data))
         self.assertEqual(sizes, dict(BDOS=4, BDIO=3, RUNTIME=2, BDOSA=1))
-        table = sd.size_table(sizes)
+        table = sd.size_table(sizes, len(self.data) + 7)
         self.assertIn('| shell | 5 |', table)
         self.assertIn('| bdio | 3 |', table)
         self.assertIn('| libraries | 2 |', table)
+        self.assertIn('| installer, common code, page 0 | 7 |', table)
+        self.assertIn('| BDOS.SYS | 17 |', table)
 
     def test_missing_and_duplicate_owner(self):
         self.obj('RUNTIME', [])
@@ -73,7 +77,7 @@ class StackDepthTests(unittest.TestCase):
     def manifests(self):
         roles = ('BOOT.BIN boot R role=boot at=0/0 max=1\n'
                  'DISC.CAT - SR role=catalog at=0/1 max=31\n'
-                 'BDOS.SYS bdos/bdos.prg SR role=system at=2/0 max=160\n')
+                 'BDOS.SYS build/bdos128/bdos128.prg SR role=system at=2/0 max=160\n')
         for stem in ('disc', 'utils', 'bcc', 'basm', 'work'):
             entries = 'TOOL.PRG actual.prg RX\n' if stem in ('disc', 'bcc') else ''
             if stem == 'utils':
@@ -84,8 +88,8 @@ class StackDepthTests(unittest.TestCase):
 
     def session(self, scenario, programs, head=2, data=None):
         bdos = image(data or self.data, sd.BDOS)
-        marks = dict(min_sssi=sd.STACK_TOP - 40,
-                     bdos=dict(image=bdos, max_head=bdos['end'] + head, min_sssi=sd.STACK_TOP - 4),
+        marks = dict(min_sssi=sd.CPU_STACK_TOP - 40,
+                     bdos=dict(image=bdos, max_head=bdos['end'] + head, min_sssi=sd.CPU_STACK_TOP - 4),
                      calls=dict(deepest=dict(entry_sssi=100, min_sssi=93)), programs=programs)
         (self.src / (scenario + '-abc12345.json')).write_text(json.dumps(marks))
 
@@ -106,6 +110,15 @@ class StackDepthTests(unittest.TestCase):
         self.assertIn('| bdos CPU, shell | 4 |', table)
         self.assertIn('| bdos CPU, in a call | 7 |', table)
         self.assertIn('| Session CPU, total | 40 |', table)
+
+    def test_size_only_reads_the_composed_system_file(self):
+        out = io.StringIO()
+        with patch.object(sd, 'SRC', self.src), patch.object(sd.run_tests, 'git_head', return_value='test'), \
+                redirect_stdout(out):
+            self.assertEqual(sd.main(['--size-only']), 0)
+        self.assertIn('| BDOS.SYS | 17 |', out.getvalue())
+        (self.src / sd.SYSTEM).write_bytes(b'stale')
+        self.check_failure(['--size-only'], 'build again')
 
     def test_child_environment_and_selection(self):
         inherited = {'BC64_E2E_MACHINE': 'bc64', 'BC64_UPDATE_GOLDEN': '1', 'BC16_TEST_SLOTS': '3'}

@@ -1,5 +1,5 @@
-#code 0x6000
-#heap 0xa000
+#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b
@@ -13,8 +13,8 @@
 #define MODE_CHAR 0x10
 #define MODE_BIN 0x20
 #define MODE_HELP 0x40
-#define INFILEBDIONAME_ADDR 0xa020
-#define INFILEBUF_ADDR 0xa100
+#define INFILEBDIONAME_ADDR 0x8020
+#define INFILEBUF_ADDR 0x8100
 #define BINPERLINE 0x20
 #define CHARPERLINE 0x50
 #define CHAR_PRINTABLE_MIN 0x20

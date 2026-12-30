@@ -483,7 +483,7 @@ class SharedModulesTests(unittest.TestCase):
             # the dump of the file exactly as read (padding included) is the dump of the oracle bytes
             self.assertEqual(self.dump_object(tmp, "oracle.o", expected), self.dump_object(tmp, "disc.o", data))
             # after the error only the header is in the file (no END), padded with zeros
-            self.assertEqual(b"\xb0\x04\x01err" + bytes(h.SECTOR_SIZE - 6), got["ERR1.O"])
+            self.assertEqual(b"\xb0\x04\x02err" + bytes(h.SECTOR_SIZE - 6), got["ERR1.O"])
         h.check_golden(h.golden_path(BOFW_SCENARIO), body, scenario=BOFW_SCENARIO)
 
     def test_ac1_texted_plain_includes_defines_to_object_file(self):

@@ -1,8 +1,8 @@
-#code 0x0f00
-#heap 0x5fd0
+// The memory of bank 7: BDOS7_CODE, BDOS7_HEAP and BDOS7_CODELIMIT of bdioh.h
+#code 0x0280
+#heap 0x4000
 #link bdosa
-// Code must end below BDIO_FDESCBUF_ADDR (0x5c00); checked at assembly time
-#codelimit 0x5c00
+#codelimit 0x3ad0
 
 #include std.b
 #include strings.b
@@ -11,11 +11,6 @@
 #include bdioh.h
 #include stdio.h
 
-#define BCOS_VERSION_SLOT 0x0074
-// Keep the required version in the startup message in sync with this word.
-#define BCOS_MIN_VERSION 0x0103
-
-#define FNAMETEMP_ADDR 0x5fe0
 #define FNAMETEMP_SIZE 0x0b
 
 byte printdrive(byte drive)
@@ -194,7 +189,7 @@ byte main()
 
     bdio_install();
 
-    printf("%nbDOS 1.1 shell%n%w bytes free%nreading disc...", bdio_freemem());
+    printf("%nbDOS 1.5 shell%n%w bytes free%nreading disc...", bdio_freemem());
 
     poke8(BDIO_VAR_ACTIVEDRV, 0xff);
     res <- bdio_setdrive(BDIO_DRIVEA, FALSE);
@@ -333,7 +328,6 @@ byte main()
         bdos_halt();
     }
     
-    // back to bcOS: its fatal goes into slot 0x14 again (bdio_install)
-    memcpy(BDIO_VAR_FATAL_ORIG, BDIO_BCOS_FATALSLOT, 2);
+    // back to bcOS; com_eject puts its fatal into slot 0x14 again
     eject();
 }

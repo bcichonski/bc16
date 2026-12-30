@@ -5,7 +5,7 @@ Usage (from any directory):
     python3 scripts/check_memory_map.py [--root DIR]
 
 --root DIR is the folder holding src/ (default: the repo root). The script only reads the built
-symbol maps and, for the 128 build, src/bdos/bc128/layout.h. It never builds or writes.
+symbol maps and src/bdos/bdioh.h, which holds the addresses. It never builds or writes.
 One line per violation goes to stdout and the exit code is 1; otherwise a short OK summary is
 printed and the exit code is 0.
 
@@ -13,11 +13,11 @@ Checked (the values live here, not in the docs):
     bcos.map   org 0x0000, os_metacall = 0x0008, os_metatab = 0x000c, user_mem <= 0x0d80,
                image end <= 0x0d80
     boot.map   org 0x0e00, bd_end <= 0x0e80
-    bdos.map   org 0x0f00, sys_codeend < 0x5c00; a linked map (blink.py --map, no sys_codeend)
-               is checked by __end < 0x5c00 instead
-    every other src/bdos/*.map is a program: org 0x6000 (at least one must exist)
-    when src/build/bdos128/ exists, check the installer, page 0, kernel, common code,
-    utility origins and the bank 7 and common memory reservations (D24)
+    src/bdos/bdioh.h: the bank 7 and common area reservations (D24)
+    the parts of BDOS.SYS: the kernel src/bdos/bdos.map (org 0x0280, end and __end below 0x3ad0) and, in
+    src/build/bdos128/, bdos7.map (page 0), bdoscom.map (common code) and bdosinst.map (installer): origins,
+    ends, entry addresses and the room of installer + common code
+    every other src/bdos/*.map is a program: org 0x4000 (those of the system disc must exist)
 
 Map format (bc81asmc_listing.py): header lines "; bc81asmc map <source>" and
 "; org 0xHHHH end 0xHHHH", then one "0xHHHH <label|def> <name>" line per symbol.
@@ -34,13 +34,11 @@ ROOT = os.path.dirname(SCRIPTS)
 BCOS_MAP = os.path.join("src", "bc81asmc", "bcOS", "bcos.map")
 BDOS_DIR = os.path.join("src", "bdos")
 BOOT_MAP = os.path.join(BDOS_DIR, "boot.map")
-BDOS_MAP = os.path.join(BDOS_DIR, "bdos.map")
-
-PROGRAM_ORG = 0x6000
-
 BDOS128_DIR = os.path.join("src", "build", "bdos128")
-LAYOUT128 = os.path.join(BDOS_DIR, "bc128", "layout.h")
-PROGRAMS128 = ("ls", "cp", "rm", "cat", "cha", "format", "helloworld")
+LAYOUT = os.path.join(BDOS_DIR, "bdioh.h")
+
+PROGRAM_ORG = 0x4000
+PROGRAMS = ("ls", "cp", "rm", "cat", "cha", "format", "helloworld")
 KERNEL_ORG = 0x0280
 KERNEL_LIMIT = 0x3ad0
 COMMON_ORG = 0xfe40
@@ -118,11 +116,11 @@ def _expect_le(violations, shown, what, limit, actual, strict=False):
                           % (shown, what, "<" if strict else "<=", limit, actual))
 
 
-def _check_layout128(root, violations):
-    shown = LAYOUT128.replace(os.sep, "/")
+def _check_layout(root, violations):
+    shown = LAYOUT.replace(os.sep, "/")
     values = {}
     try:
-        with open(os.path.join(root, LAYOUT128), encoding="utf8") as handle:
+        with open(os.path.join(root, LAYOUT), encoding="utf8") as handle:
             for line in handle:
                 fields = line.split("//", 1)[0].split()
                 if fields and fields[0] == "#define":
@@ -161,32 +159,21 @@ def _check_layout128(root, violations):
     _expect_le(violations, shown, previous + " end", COMMON_ORG, first_free)
 
 
-def _check128(root, violations):
-    folder = os.path.join(root, BDOS128_DIR)
-    if not os.path.isdir(folder):
-        return "128 layout not built"
-
-    _check_layout128(root, violations)
-    # Part name -> origin, exclusive end limit, required entry addresses.
-    parts = {"bdos7": (0, KERNEL_ORG, PAGE0_ENTRIES),
-             "bdos": (KERNEL_ORG, KERNEL_LIMIT, {}),
-             "bdoscom": (COMMON_ORG, COMMON_END, COMMON_ENTRIES),
-             "bdosinst": (INSTALLER_ORG, INSTALLER_ORG + INSTALLER_ROOM, {})}
-    names = {name + ".map" for name in (*parts, *PROGRAMS128)}
-    names.update(name for name in os.listdir(folder) if name.endswith(".map"))
+def _check_system(root, violations, checked):
+    """The parts of BDOS.SYS."""
+    # Part name -> folder of its map, origin, exclusive end limit, required entry addresses.
+    parts = {"bdos": (BDOS_DIR, KERNEL_ORG, KERNEL_LIMIT, {}),
+             "bdos7": (BDOS128_DIR, 0, KERNEL_ORG, PAGE0_ENTRIES),
+             "bdoscom": (BDOS128_DIR, COMMON_ORG, COMMON_END, COMMON_ENTRIES),
+             "bdosinst": (BDOS128_DIR, INSTALLER_ORG, INSTALLER_ORG + INSTALLER_ROOM, {})}
     sizes = {}
-    for filename in sorted(names):
-        rel = os.path.join(BDOS128_DIR, filename)
+    for name, (folder, expected, limit, entries) in parts.items():
+        rel = os.path.join(folder, name + ".map")
         shown = rel.replace(os.sep, "/")
         loaded = _load(root, rel, violations)
         if not loaded:
             continue
         org, end, symbols = loaded
-        name = filename[:-4]
-        if name not in parts:
-            _expect_eq(violations, shown, "org", PROGRAM_ORG, org)
-            continue
-        expected, limit, entries = parts[name]
         _expect_eq(violations, shown, "org", expected, org)
         _expect_le(violations, shown, "end", limit, end)
         if end <= max(entries.values(), default=org):
@@ -199,11 +186,11 @@ def _check128(root, violations):
             if label in symbols:
                 _expect_eq(violations, shown, label, end, symbols[label])
         sizes[name] = end - org
+        checked.append(name)
 
     if "bdosinst" in sizes and "bdoscom" in sizes:
         _expect_le(violations, "bdosinst.map + bdoscom.map", "combined size", INSTALLER_ROOM,
                    sizes["bdosinst"] + sizes["bdoscom"])
-    return "128 layout OK: %d maps checked" % len(names)
 
 
 def check(root):
@@ -230,25 +217,17 @@ def check(root):
         _expect_le(violations, shown, "bd_end", 0x0e80, symbols.get("bd_end"))
         checked.append("boot")
 
-    shown = BDOS_MAP.replace(os.sep, "/")
-    loaded = _load(root, BDOS_MAP, violations)
-    if loaded:
-        org, end, symbols = loaded
-        _expect_eq(violations, shown, "org", 0x0f00, org)
-        if "sys_codeend" in symbols or "__end" not in symbols:
-            _expect_le(violations, shown, "sys_codeend", 0x5c00, symbols.get("sys_codeend"), strict=True)
-        else:
-            _expect_le(violations, shown, "__end", 0x5c00, symbols.get("__end"), strict=True)
-        checked.append("bdos")
+    _check_layout(root, violations)
+    _check_system(root, violations, checked)
 
     folder = os.path.join(root, BDOS_DIR)
     programs = []
     if os.path.isdir(folder):
-        programs = sorted(name for name in os.listdir(folder)
-                          if name.endswith(".map") and name not in ("boot.map", "bdos.map"))
+        programs = [name for name in os.listdir(folder)
+                    if name.endswith(".map") and name not in ("boot.map", "bdos.map")]
     if not programs:
         violations.append("%s/*.map: no program map found (build first)" % BDOS_DIR.replace(os.sep, "/"))
-    for name in programs:
+    for name in sorted({*programs, *(stem + ".map" for stem in PROGRAMS)}):
         rel = os.path.join(BDOS_DIR, name)
         loaded = _load(root, rel, violations)
         if loaded:
@@ -256,7 +235,6 @@ def check(root):
             checked.append(name[:-4])
 
     summary = "memory map OK: %d maps checked (%s)" % (len(checked), ", ".join(checked))
-    summary += "; " + _check128(root, violations)
     return violations, summary
 
 

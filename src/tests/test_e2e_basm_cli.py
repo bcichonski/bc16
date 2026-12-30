@@ -95,7 +95,7 @@ class BasmCliTests(unittest.TestCase):
         self.assertNotIn("TRIV.BAI", found["names"])
         records = list(bof.read_records(found["o"]))
         self.assertEqual([bof.TAG_HEADER, bof.TAG_NEED, bof.TAG_END], [r.tag for r in records])
-        self.assertEqual(b"\x01TRIV", bytes(records[0].content))
+        self.assertEqual(b"\x02TRIV", bytes(records[0].content))
         self.assertEqual(b"RUNTIME", bytes(records[1].content))
 
 

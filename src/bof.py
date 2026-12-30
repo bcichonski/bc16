@@ -16,7 +16,9 @@ sectors, so a `.o` written on the BC64 may carry zero padding after END. The mod
 Python with no imports from the tools, shared by the assembler (src/bc81asmc/), blink.py and bc.
 """
 
-VERSION = 0x01
+# 02: an object for the 128 layout; 01: for the legacy one, rejected. The records are the same.
+VERSION = 0x02
+LEGACY_VERSION = 0x01
 MAX_CONTENT = 255
 
 TAG_HEADER = 0xB0
@@ -364,7 +366,7 @@ def _decode(offset, tag, content):
 def read_records(data):
     """Parse a file into a list of `Record`, up to and including the END record. Bytes after
     END are not read at all (zero padding or not: G15). Raises `BofError` (with the byte
-    offset) for a wrong first tag, a version other than 01, a truncated record, an unknown
+    offset) for a wrong first tag, a version other than 02, a truncated record, an unknown
     tag, a malformed record or a missing END."""
     data = bytes(data)
     records = []
@@ -386,6 +388,9 @@ def read_records(data):
         if tag == TAG_HEADER:
             if length < 2:
                 raise BofError('header record has no version and module name', pos)
+            if content[0] == LEGACY_VERSION:
+                raise BofError('BOF version %02x is for the legacy layout, compile it again'
+                               % content[0], pos)
             if content[0] != VERSION:
                 raise BofError('unsupported BOF version %02x, expected %02x' % (content[0], VERSION), pos)
             fields = {'version': content[0], 'module': _text(content, 1, pos, 'module name')}

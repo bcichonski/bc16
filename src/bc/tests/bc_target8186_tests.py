@@ -30,7 +30,9 @@ BLINK = os.path.join(SRC, 'blink.py')
 RUNTIME = os.path.join(SRC, 'bc', 'runtime.basm')
 MEMSIZE = 0x10000
 CODE = 0x6000
+RUN_CODE = 0x4000            # where a linked program starts
 DRIVER_AT = 0x0100
+BDIO_SLOT = 0x007a           # slot 0x37 of the system table: the start-up check reads it (#307)
 
 # in-process assembly (flat): (start, bytes, labels)
 ASSEMBLE = ('import contextlib, io, json, sys, bc81asmc\n'
@@ -436,7 +438,7 @@ class RunTests(unittest.TestCase):
         res = run_py(cls.tmp, ASMC, '--obj', 'runtime.basm')
         assert res.returncode == 0, res.stdout + res.stderr
         with open(os.path.join(cls.tmp, 'prog.b'), 'w', encoding='utf8', newline='\n') as handle:
-            handle.write(PROGRAM)
+            handle.write(cls.at_run_code(PROGRAM))
         for args in (('--obj', 'prog.b'), ('prog.b',)):
             res = run_py(cls.tmp, BC, *args)
             assert res.returncode == 0, res.stdout + res.stderr
@@ -447,12 +449,12 @@ class RunTests(unittest.TestCase):
         with open(os.path.join(cls.tmp, 'prog.map'), encoding='utf8') as handle:
             labels = {parts[2]: int(parts[0], 16) for parts in (line.split() for line in handle)
                       if len(parts) == 3 and not parts[0].startswith(';')}
-        cls.linked = (CODE, image, labels)
+        cls.linked = (RUN_CODE, image, labels)
         cls.flat = cls.assemble(os.path.join(cls.tmp, 'prog.basm'))
         driver = os.path.join(cls.tmp, 'driver.basm')
         with open(driver, 'w', encoding='utf8', newline='') as handle:
             handle.write('.org 0x{0:04x}\n.def prog, 0x{1:04x}\nrun_prog: cal :prog\n        kil\n'.format(
-                DRIVER_AT, CODE))
+                DRIVER_AT, RUN_CODE))
         cls.driver = cls.assemble(driver)
 
     @classmethod
@@ -467,6 +469,10 @@ class RunTests(unittest.TestCase):
         start, data, labels = json.loads(res.stdout)
         return start, bytes.fromhex(data), labels
 
+    @staticmethod
+    def at_run_code(source):
+        return source.replace('#code 0x%04x' % CODE, '#code 0x%04x' % RUN_CODE)
+
     def pair(self, machine, high, low):
         return machine.regs[high].get() << 8 | machine.regs[low].get()
 
@@ -474,12 +480,13 @@ class RunTests(unittest.TestCase):
         from bc64 import bc64_env, bc64_mem, bc818x_cpu
         from bc64.bc818x_cpu import Bc818x
         start, image, labels = built
-        self.assertEqual(start, CODE)
+        self.assertEqual(start, RUN_CODE)
         mem = bc64_mem.MemBus(bc64_env.Environment(False), MEMSIZE)
         driver_start, driver, driver_labels = self.driver
         for base, chunk in ((start, image), (driver_start, driver)):
             for i, value in enumerate(chunk):
                 mem.write_byte(base + i, value)
+        mem.write_byte(BDIO_SLOT, 0xfe)     # an address in the common area: the 128 layout
         machine = bc818x_cpu.Bc818x(mem, None, False, cpu=bc_ir.TARGET_CPU)
         machine.pc.set(driver_labels['run_prog'])
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
@@ -491,7 +498,7 @@ class RunTests(unittest.TestCase):
 
     def test_constant_byte_store_preserves_adjacent_word_in_linked_and_flat_code(self):
         with open(os.path.join(self.tmp, 'stores.b'), 'w', encoding='utf8') as handle:
-            handle.write(CONSTANT_PROGRAM)
+            handle.write(self.at_run_code(CONSTANT_PROGRAM))
         for args in (('--obj', 'stores.b'), ('stores.b',)):
             res = run_py(self.tmp, BC, *args)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -507,7 +514,7 @@ class RunTests(unittest.TestCase):
         with open(os.path.join(self.tmp, 'stores.map'), encoding='utf8') as handle:
             labels = {parts[2]: int(parts[0], 16) for parts in (line.split() for line in handle)
                       if len(parts) == 3 and not parts[0].startswith(';')}
-        self.assertEqual(self.run_image((CODE, image, labels))[0], 0x1234 + 0xcd)
+        self.assertEqual(self.run_image((RUN_CODE, image, labels))[0], 0x1234 + 0xcd)
     def test_the_linked_program_computes_the_expected_value(self):
         result, head, xsxi = self.run_image(self.linked)
         self.assertEqual(result, PROGRAM_RESULT)

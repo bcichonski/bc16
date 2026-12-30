@@ -63,10 +63,38 @@
 .global sys_seektmp
 .sect runtime_entry
 ;>>>>>>>>>>COMPILER ASM STDLIB for BCOS v1.2 on BC64 v1.0<<<<<<<<<<<<<
-            mov a, 0xff
-            mov a, 0xff
-            mov a, 0xff
-            mov a, 0xff
+; The start of every linked program and of flat bc output at 0x4000 (#307).
+;   At other addresses flat output keeps four mov a, 0xff lines (bc_stdlib.py).
+; Offset 4 holds the program descriptor that bdio_load (bdiofile.b) reads:
+;   'BP', the layout 0x0128 and the address the image was linked for.
+; The check: slot 0x37 of the system table (0x007a) points into the common area
+;   (0xf800 and up) only on the 128 layout. Otherwise print the message and
+;   return: an older shell loads the image at 0x6000, 0x2000 above its link
+;   address. So use relative jumps only, correct the address of the message
+;   and use bc8183 instructions only (releases up to 1.0 run on that CPU).
+; The section ends in the check, which falls through to the program.
+runtime_start:  xor a
+                jmr z, :runtime_check
+                .db 0x42, 0x50, 0x01, 0x28
+                .db :runtime_start
+runtime_msg:    .db 'needs bDOS 1.5 (bc128)', 0x00
+runtime_refuse: mov f, 0x00
+                cal :os_metacall
+                mov dsdi, :runtime_msg
+                mov a, 0x20
+                add ds
+                mov ds, a
+                mov f, 0x02
+                cal :os_metacall
+                mov f, 0x00
+                cal :os_metacall
+                ret
+runtime_check:  mov cs, 0x00
+                mov ci, 0x7a
+                mov a, #csci
+                mov di, 0xf8
+                sub di
+                jmr c, :runtime_refuse
 .sect os_metacall
 ;=============
 ; OS_METACALL(a) - calls given bcos subroutine indirectly

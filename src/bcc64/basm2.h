@@ -99,57 +99,58 @@
 // (3,840 bytes; src/bc/runtime.basm has 50 names, 481 characters). A full table
 // is the error "too many names".
 //
-// Memory (G2): the code is at 0x6000 and must end below #heap 0xe000 (the build
+// Memory (G2): the code is at 0x4000 and must end below #heap 0xc000 (the build
 // asserts it), the PRG is at most 32,640
-// bytes. Everything the program owns at run time is above that, up to the CPU
-// stack that grows down from 0xfffe:
-//   BASM2_BOFW    0xe000  BOFW context (BOFW_CTX_LEN)
-//   BASM2_BAI     0xe700  the .BAI reader context (BAI_CTX_LEN)
-//   BASM2_STATE   0xe820  the state of the pass (BASM2_MAIN ... BASM2_LAST),
+// bytes. Everything the program owns at run time is above that:
+//   BASM2_BOFW    0xc000  BOFW context (BOFW_CTX_LEN)
+//   BASM2_BAI     0xc700  the .BAI reader context (BAI_CTX_LEN)
+//   BASM2_STATE   0xc820  the state of the pass (BASM2_MAIN ... BASM2_LAST),
 //   zeroed at the start; BASM2_READ is 0 in
 //                 read 1 and 1 in read 2
-//   BASM2_NAME    0xe900  catalog name of the .BAI; BASM2_OUT the .O name;
+//   BASM2_NAME    0xc900  catalog name of the .BAI; BASM2_OUT the .O name;
 //   BASM2_MOD the module name (NUL-terminated);
 //                 BASM2_FILE the source file of the current records (from the
 //                 last FILE record)
-//   BASM2_TMP     0xe940  256 bytes for a name read from a record
-//   BASM2_UNIT    0xea40  the bytes of the statement (at most 255)
-//   BASM2_FIX     0xeb40  its fixes, 4 bytes each (kind, offset, name or target
+//   BASM2_TMP     0xc940  256 bytes for a name read from a record
+//   BASM2_UNIT    0xca40  the bytes of the statement (at most 255)
+//   BASM2_FIX     0xcb40  its fixes, 4 bytes each (kind, offset, name or target
 //   word), at most 64
-//   BASM2_NAMES   0xec40  the name table, BASM2_NAMESLEN bytes (up to 0xfb40;
-//   the CPU stack has the 1.2 KB above)
+//   BASM2_NAMES   0xcc40  the name table, BASM2_NAMESLEN bytes (up to
+//   0xdb40)
+// Program memory ends at 0xf800 (COM_BASE, bdioh.h); the CPU stack is in the
+// common area above it.
 
 #define BASM2_OK 0x00
 #define BASM2_ERR 0x03
 
-#define BASM2_BOFW 0xe000
-#define BASM2_BAI 0xe700
-#define BASM2_STATE 0xe820
+#define BASM2_BOFW 0xc000
+#define BASM2_BAI 0xc700
+#define BASM2_STATE 0xc820
 #define BASM2_STATELEN 0x0040
-#define BASM2_MAIN 0xe820
-#define BASM2_ORG 0xe830
-#define BASM2_INSEC 0xe831
-#define BASM2_FAILED 0xe832
-#define BASM2_LEN 0xe833
-#define BASM2_NFIX 0xe834
-#define BASM2_ADDR 0xe836
-#define BASM2_SIZE 0xe838
-#define BASM2_NLOCAL 0xe83a
-#define BASM2_LINE 0xe83c
-#define BASM2_CUR 0xe83e
-#define BASM2_OPV 0xe840
-#define BASM2_READ 0xe844
-#define BASM2_SECNO 0xe846
-#define BASM2_FIRST 0xe848
-#define BASM2_LAST 0xe84a
-#define BASM2_NAME 0xe900
-#define BASM2_OUT 0xe910
-#define BASM2_MOD 0xe920
-#define BASM2_FILE 0xe930
-#define BASM2_TMP 0xe940
-#define BASM2_UNIT 0xea40
-#define BASM2_FIX 0xeb40
-#define BASM2_NAMES 0xec40
+#define BASM2_MAIN 0xc820
+#define BASM2_ORG 0xc830
+#define BASM2_INSEC 0xc831
+#define BASM2_FAILED 0xc832
+#define BASM2_LEN 0xc833
+#define BASM2_NFIX 0xc834
+#define BASM2_ADDR 0xc836
+#define BASM2_SIZE 0xc838
+#define BASM2_NLOCAL 0xc83a
+#define BASM2_LINE 0xc83c
+#define BASM2_CUR 0xc83e
+#define BASM2_OPV 0xc840
+#define BASM2_READ 0xc844
+#define BASM2_SECNO 0xc846
+#define BASM2_FIRST 0xc848
+#define BASM2_LAST 0xc84a
+#define BASM2_NAME 0xc900
+#define BASM2_OUT 0xc910
+#define BASM2_MOD 0xc920
+#define BASM2_FILE 0xc930
+#define BASM2_TMP 0xc940
+#define BASM2_UNIT 0xca40
+#define BASM2_FIX 0xcb40
+#define BASM2_NAMES 0xcc40
 #define BASM2_NAMESLEN 0x0f00
 
 // the fields of a name table entry (after its NUL), offsets

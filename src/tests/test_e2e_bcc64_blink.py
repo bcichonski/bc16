@@ -24,8 +24,8 @@ BDOS = os.path.join(h.SRC, "bdos")
 RUNTIME_O = os.path.join(h.SRC, "bc", "runtime.o")
 MAX_INSTRUCTIONS = 900000000
 ATTR_RWX = 0x07
-HELLO = b"""#code 0x6000
-#heap 0xf000
+HELLO = b"""#code 0x4000
+#heap 0xd000
 
 #include std.b
 #include stdio.b

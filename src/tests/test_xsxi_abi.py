@@ -228,6 +228,7 @@ class KernelBoundaryTests(unittest.TestCase):
     def setUpClass(cls):
         fragments = [f for f in module_fragments("bdioa")
                      if f.name in ("F_bdio_run", "F_bdio_install")]
+        # com_run (bdoscom.basm) switches the banks; here it only calls the program at csci
         driver = (".org 0x{0:04x}\n".format(DRIVER_AT)
                   + "F_bdio_dispatch: kil\n"
                   + "run_run: cal :F_bdio_run\n         kil\n"
@@ -235,6 +236,9 @@ class KernelBoundaryTests(unittest.TestCase):
         source = (driver + "".join(f.text for f in fragments)
                   + closure(runtime_deps_of(fragments), runtime_fragments) + head_cell())
         cls.image = assemble("#include bdioh.h\n" + source, headers=("bdioh.h",))
+        with open(os.path.join(BDOS, "bdioh.h"), encoding="utf8") as handle:
+            cls.defines = {parts[1]: int(parts[2], 0) for parts in (line.split() for line in handle)
+                           if len(parts) == 3 and parts[0] == "#define" and parts[2].startswith("0x")}
 
     def test_bdio_call_stub_sets_xsxi_from_the_bdos_head_and_stores_the_arguments(self):
         run = Run(self.image)
@@ -253,9 +257,15 @@ class KernelBoundaryTests(unittest.TestCase):
         run = Run(self.image)
         run.word(HEAD, self.image[2]["fake_prog"])
         run.pair("xsxi", HEAD)
+        com_run, fatal_sp = self.defines["COM_RUN"], self.defines["BDIO_VAR_FATAL_SP"]
+        start, code, _ = assemble(".org 0x{0:04x}\n cal csci\n ret\n".format(com_run))
+        for i, byte in enumerate(code):
+            run.byte(start + i, byte)
+        run.word(fatal_sp, 0x1234)
         run.run("run_run")
         self.assertEqual(run.pair("xsxi"), HEAD)
-        self.assertEqual(run.word(0x0DCC), 0x0000)
+        self.assertEqual(run.word(self.defines["BDIO_VAR_FATAL_STACKHEAD"]), HEAD)
+        self.assertEqual(run.word(fatal_sp), 0x0000)
 
 
 def promoted_only_forms():

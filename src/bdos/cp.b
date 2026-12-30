@@ -1,5 +1,5 @@
-#code 0x6000
-#heap 0xf000
+#code 0x4000
+#heap 0xd000
 
 #include std.b
 #include bdosh.b
@@ -10,10 +10,10 @@
 #include stdio.h
 #link stdio
 
-#define FILEBUFSECT_ADDR 0xa000
+#define FILEBUFSECT_ADDR 0x8000
 #define FILEBUFSECT_LEN 0x40
-#define INFILEBDIONAME_ADDR 0xf0f0
-#define OUTFILEBDIONAME_ADDR 0xf0e0
+#define INFILEBDIONAME_ADDR 0xd0f0
+#define OUTFILEBDIONAME_ADDR 0xd0e0
 
 byte copy(byte srcdrive, word Psrcfileext, byte tgtdrive, word Ptgtfileext)
 {

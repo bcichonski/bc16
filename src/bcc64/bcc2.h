@@ -91,36 +91,35 @@
 //   Raw asm labels get the SYMA numbers BCC2_NFUNC + n in first-use order;
 //   BCC2_IDSY holds n + 1 per identifier.
 //
-// Memory (G2): the code is at 0x6000 and must end below #heap 0xd800 (the build
+// Memory (G2): the code is at 0x4000 and must end below #heap 0xb800 (the build
 // asserts it; the budget is 30,640
 // bytes, D9 of #107). The B variable stack grows up from the end of the code,
-// below 0xe000 (the parser recurses,
-// BCC2_NESTMAX levels). The data is above it, up to the CPU stack that grows
-// down from 0xfffe:
-//   BCC2_IDX     0xe000  identifier number -> name, BCC2_IDMAX (256) words
-//   BCC2_IDFN    0xe200  identifier number -> function number + 1, BCC2_IDMAX
+// below 0xc000 (the parser recurses,
+// BCC2_NESTMAX levels). The data is above it:
+//   BCC2_IDX     0xc000  identifier number -> name, BCC2_IDMAX (256) words
+//   BCC2_IDFN    0xc200  identifier number -> function number + 1, BCC2_IDMAX
 //   bytes
-//   BCC2_NAMES   0xe300  the names, BCC2_NAMESLEN bytes (3,072; the corpus
+//   BCC2_NAMES   0xc300  the names, BCC2_NAMESLEN bytes (3,072; the corpus
 //   needs 160 identifiers, 1,696 bytes)
-//   BCC2_FUNCS   0xef00  the function table, BCC2_FMAX (128) entries of
+//   BCC2_FUNCS   0xcf00  the function table, BCC2_FMAX (128) entries of
 //   BCC2_F_LEN bytes (the corpus max is 71)
-//   BCC2_POOL    0xf300  parameter names, BCC2_POOLLEN bytes (384; the corpus
+//   BCC2_POOL    0xd300  parameter names, BCC2_POOLLEN bytes (384; the corpus
 //   max is 129, bdos.b 148)
-//   BCC2_LOC     0xf480  the locals, BCC2_LOCMAX (64) entries
-//   BCC2_NODES   0xf600  the expression arena, BCC2_NODESLEN bytes (64 nodes;
+//   BCC2_LOC     0xd480  the locals, BCC2_LOCMAX (64) entries
+//   BCC2_NODES   0xd600  the expression arena, BCC2_NODESLEN bytes (64 nodes;
 //   the corpus max statement has 28 tokens),
 //                        also the items of a raw asm (3 bytes each)
-//   BCC2_IDSY    0xf780  identifier number -> raw asm label number + 1,
+//   BCC2_IDSY    0xd780  identifier number -> raw asm label number + 1,
 //   BCC2_IDMAX bytes
-//   BCC2_STRS    0xf880  the string bytes of a statement, BCC2_STRSLEN bytes
+//   BCC2_STRS    0xd880  the string bytes of a statement, BCC2_STRSLEN bytes
 //   (384; the corpus max is 55, bdos.b 157)
-//   BCC2_TEXT    0xf900  the counted name of a LINK token (256 bytes; inside
+//   BCC2_TEXT    0xd900  the counted name of a LINK token (256 bytes; inside
 //   BCC2_STRS: a LINK is never in a statement)
-//   BCC2_IN      0xfa00  the input buffer, BCC2_INLEN bytes (one bdio read each
+//   BCC2_IN      0xda00  the input buffer, BCC2_INLEN bytes (one bdio read each
 //   time it is empty)
-//   BCC2_OBUF    0xfa80  the output buffer, BCC2_OBUFLEN bytes (one bdio write
+//   BCC2_OBUF    0xda80  the output buffer, BCC2_OBUFLEN bytes (one bdio write
 //   each time it is full)
-//   BCC2_STATE   0xfb00  the state below (main zeroes
+//   BCC2_STATE   0xdb00  the state below (main zeroes
 //   BCC2_STATE..BCC2_STATEEND):
 //     BCC2_FAILED 1 after an error; BCC2_DRIVE the drive of the files; BCC2_IH
 //     / BCC2_OH the .TOK / .IR handles,
@@ -136,11 +135,11 @@
 //     BCC2_NAMES; the last head: BCC2_HID its
 //     name, BCC2_HN its parameters, BCC2_HTYPES their types, BCC2_HFLAGS
 //     (BCC2_FL_*), BCC2_HPAR their names
-//   BCC2_NAME    0xfb40  catalog name of the .TOK (NUL-terminated); BCC2_OUT
+//   BCC2_NAME    0xdb40  catalog name of the .TOK (NUL-terminated); BCC2_OUT
 //   the .IR name
-//   BCC2_FILE    0xfb60  the file of the current token (length, NAME.EXT, at
+//   BCC2_FILE    0xdb60  the file of the current token (length, NAME.EXT, at
 //   most 31 characters)
-//   BCC2_SBASE   0xfba0  the parser state: BCC2_SBASE, BCC2_SOFF, BCC2_SPEND
+//   BCC2_SBASE   0xdba0  the parser state: BCC2_SBASE, BCC2_SOFF, BCC2_SPEND
 //   (see above), BCC2_FRAME the frame size,
 //     BCC2_LABEL the next label number, BCC2_NTOP / BCC2_STOP the next free
 //     node / string byte, BCC2_SAYID the
@@ -148,77 +147,78 @@
 //     BCC2_POOL, BCC2_NLOC the locals,
 //     BCC2_DEPTH the scope depth, BCC2_SKIND, BCC2_NSYMA the raw asm labels,
 //     BCC2_NEST the parser's recursion
-// That leaves 1,086 bytes (0xfbc0-0xfffe) for the CPU stack.
+// Program memory ends at 0xf800 (COM_BASE, bdioh.h); the CPU stack is in the
+// common area above it.
 
 #define BCC2_OK 0x00
 #define BCC2_ERR 0x03
 
-#define BCC2_IDX 0xe000
+#define BCC2_IDX 0xc000
 #define BCC2_IDMAX 0x0100
-#define BCC2_IDFN 0xe200
-#define BCC2_NAMES 0xe300
+#define BCC2_IDFN 0xc200
+#define BCC2_NAMES 0xc300
 #define BCC2_NAMESLEN 0x0c00
-#define BCC2_FUNCS 0xef00
+#define BCC2_FUNCS 0xcf00
 #define BCC2_FMAX 0x80
-#define BCC2_POOL 0xf300
+#define BCC2_POOL 0xd300
 #define BCC2_POOLLEN 0x0180
-#define BCC2_LOC 0xf480
+#define BCC2_LOC 0xd480
 #define BCC2_LOCMAX 64
-#define BCC2_NODES 0xf600
+#define BCC2_NODES 0xd600
 #define BCC2_NODESLEN 0x0180
-#define BCC2_IDSY 0xf780
-#define BCC2_STRS 0xf880
+#define BCC2_IDSY 0xd780
+#define BCC2_STRS 0xd880
 #define BCC2_STRSLEN 0x0180
-#define BCC2_TEXT 0xf900
-#define BCC2_IN 0xfa00
+#define BCC2_TEXT 0xd900
+#define BCC2_IN 0xda00
 #define BCC2_INLEN 0x80
-#define BCC2_OBUF 0xfa80
+#define BCC2_OBUF 0xda80
 #define BCC2_OBUFLEN 0x80
-#define BCC2_STATE 0xfb00
-#define BCC2_FAILED 0xfb00
-#define BCC2_DRIVE 0xfb01
-#define BCC2_IH 0xfb02
-#define BCC2_OH 0xfb03
-#define BCC2_IOPEN 0xfb04
-#define BCC2_OOPEN 0xfb05
-#define BCC2_INPOS 0xfb06
-#define BCC2_INEND 0xfb07
-#define BCC2_OPOS 0xfb08
-#define BCC2_TOK 0xfb09
-#define BCC2_KIND 0xfb0a
-#define BCC2_BACK 0xfb0b
-#define BCC2_INMAIN 0xfb0c
-#define BCC2_READ 0xfb0d
-#define BCC2_NFUNC 0xfb0e
-#define BCC2_RETLAST 0xfb0f
-#define BCC2_VAL 0xfb10
-#define BCC2_PEND 0xfb12
-#define BCC2_LINE 0xfb14
-#define BCC2_IDNEXT 0xfb16
-#define BCC2_NAMEUSED 0xfb18
-#define BCC2_HID 0xfb1a
-#define BCC2_HTYPES 0xfb1c
-#define BCC2_HFLAGS 0xfb1e
-#define BCC2_HN 0xfb1f
-#define BCC2_HPAR 0xfb20
-#define BCC2_NAME 0xfb40
-#define BCC2_OUT 0xfb50
-#define BCC2_FILE 0xfb60
-#define BCC2_SBASE 0xfba0
-#define BCC2_SOFF 0xfba2
-#define BCC2_SPEND 0xfba4
-#define BCC2_FRAME 0xfba6
-#define BCC2_LABEL 0xfba8
-#define BCC2_NTOP 0xfbaa
-#define BCC2_STOP 0xfbac
-#define BCC2_SAYID 0xfbae
-#define BCC2_POOLUSED 0xfbb0
-#define BCC2_NLOC 0xfbb2
-#define BCC2_DEPTH 0xfbb3
-#define BCC2_SKIND 0xfbb4
-#define BCC2_NSYMA 0xfbb5
-#define BCC2_NEST 0xfbb6
-#define BCC2_STATEEND 0xfbc0
+#define BCC2_STATE 0xdb00
+#define BCC2_FAILED 0xdb00
+#define BCC2_DRIVE 0xdb01
+#define BCC2_IH 0xdb02
+#define BCC2_OH 0xdb03
+#define BCC2_IOPEN 0xdb04
+#define BCC2_OOPEN 0xdb05
+#define BCC2_INPOS 0xdb06
+#define BCC2_INEND 0xdb07
+#define BCC2_OPOS 0xdb08
+#define BCC2_TOK 0xdb09
+#define BCC2_KIND 0xdb0a
+#define BCC2_BACK 0xdb0b
+#define BCC2_INMAIN 0xdb0c
+#define BCC2_READ 0xdb0d
+#define BCC2_NFUNC 0xdb0e
+#define BCC2_RETLAST 0xdb0f
+#define BCC2_VAL 0xdb10
+#define BCC2_PEND 0xdb12
+#define BCC2_LINE 0xdb14
+#define BCC2_IDNEXT 0xdb16
+#define BCC2_NAMEUSED 0xdb18
+#define BCC2_HID 0xdb1a
+#define BCC2_HTYPES 0xdb1c
+#define BCC2_HFLAGS 0xdb1e
+#define BCC2_HN 0xdb1f
+#define BCC2_HPAR 0xdb20
+#define BCC2_NAME 0xdb40
+#define BCC2_OUT 0xdb50
+#define BCC2_FILE 0xdb60
+#define BCC2_SBASE 0xdba0
+#define BCC2_SOFF 0xdba2
+#define BCC2_SPEND 0xdba4
+#define BCC2_FRAME 0xdba6
+#define BCC2_LABEL 0xdba8
+#define BCC2_NTOP 0xdbaa
+#define BCC2_STOP 0xdbac
+#define BCC2_SAYID 0xdbae
+#define BCC2_POOLUSED 0xdbb0
+#define BCC2_NLOC 0xdbb2
+#define BCC2_DEPTH 0xdbb3
+#define BCC2_SKIND 0xdbb4
+#define BCC2_NSYMA 0xdbb5
+#define BCC2_NEST 0xdbb6
+#define BCC2_STATEEND 0xdbc0
 #define BCC2_NESTMAX 40
 #define BCC2_FILEMAX 31
 

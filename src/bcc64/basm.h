@@ -81,45 +81,45 @@
 // A register is its number, a pair (csci dsdi sssi af) is (high << 4) | low, a
 // condition its code.
 //
-// Memory (G2): the code is at 0x6000 and must end below #heap 0xe000 (the build
+// Memory (G2): the code is at 0x4000 and must end below #heap 0xc000 (the build
 // asserts it), the PRG is at most 32,640
 // bytes. The software stack of B grows up from the end of the code, so the data
-// starts at 0xe200, above room for it.
-// Everything the program owns at run time is there, up to the CPU stack that
-// grows down from 0xfffe:
-//   BASM_PRE    0xe200  PRE context (PRE_CTX_LEN, its RDR context is the first
+// starts at 0xc200, above room for it.
+// Everything the program owns at run time is there:
+//   BASM_PRE    0xc200  PRE context (PRE_CTX_LEN, its RDR context is the first
 //   part)
-//   BASM_TABLE  0xe500  the PRE define table, BASM_TABLELEN bytes (4,864:
-//   bdioh.h takes 4,083 including the heads)
-//   BASM_BAI    0xf800  the .BAI writer context (BAI_CTX_LEN)
-//   BASM_NAME   0xf920  catalog name of the source; BASM_OUT the .BAI name;
+//   BASM_TABLE  0xc500  the PRE define table, BASM_TABLELEN bytes (4,864:
+//   bdioh.h takes 4,611 including the heads)
+//   BASM_BAI    0xd800  the .BAI writer context (BAI_CTX_LEN)
+//   BASM_NAME   0xd920  catalog name of the source; BASM_OUT the .BAI name;
 //   BASM_FILE the file of the last record
-//   BASM_STATE  0xf950  1 after the first statement that is not a .def (no .org
+//   BASM_STATE  0xd950  1 after the first statement that is not a .def (no .org
 //   after it)
-//   BASM_MSG    0xf960  a diagnostic being built
-//   BASM_KEY    0xfa00  shape code and class being looked up
-//   BASM_CUR    0xfa10  the operand being parsed
-//   BASM_OPS    0xfa20  the operand slots, BASM_MAXOPS of BASM_OPLEN bytes, up
-//   to 0xfc00
-// That leaves 1,022 bytes (0xfc00-0xfffe) for the CPU stack, which holds only
-// return addresses and temporaries
-// (assembling bdioa and bdosha uses 88 bytes of it).
+//   BASM_MSG    0xd960  a diagnostic being built
+//   BASM_KEY    0xda00  shape code and class being looked up
+//   BASM_CUR    0xda10  the operand being parsed
+//   BASM_OPS    0xda20  the operand slots, BASM_MAXOPS of BASM_OPLEN bytes, up
+//   to 0xdc00
+// Program memory ends at 0xf800 (COM_BASE, bdioh.h); the CPU stack is in the
+// common area above it.
+// The CPU stack holds only return addresses and temporaries (assembling bdioa
+// and bdosha uses 88 bytes of it).
 
 #define BASM_OK 0x00
 #define BASM_ERR 0x03
 
-#define BASM_PRE 0xe200
-#define BASM_TABLE 0xe500
+#define BASM_PRE 0xc200
+#define BASM_TABLE 0xc500
 #define BASM_TABLELEN 0x1300
-#define BASM_BAI 0xf800
-#define BASM_NAME 0xf920
-#define BASM_OUT 0xf930
-#define BASM_FILE 0xf940
-#define BASM_STATE 0xf950
-#define BASM_MSG 0xf960
-#define BASM_KEY 0xfa00
-#define BASM_CUR 0xfa10
-#define BASM_OPS 0xfa20
+#define BASM_BAI 0xd800
+#define BASM_NAME 0xd920
+#define BASM_OUT 0xd930
+#define BASM_FILE 0xd940
+#define BASM_STATE 0xd950
+#define BASM_MSG 0xd960
+#define BASM_KEY 0xda00
+#define BASM_CUR 0xda10
+#define BASM_OPS 0xda20
 #define BASM_OPLEN 8
 #define BASM_MAXOPS 60
 

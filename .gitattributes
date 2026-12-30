@@ -4,7 +4,6 @@ src/buildtools text eol=lf
 src/buildapps text eol=lf
 src/buildasm text eol=lf
 src/makedisc text eol=lf
-src/build128 text eol=lf
 src/ftool text eol=lf
 src/run text eol=lf
 src/run_tests text eol=lf

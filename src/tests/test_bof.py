@@ -7,7 +7,7 @@ import unittest
 import bof
 
 HELLO_O = bytes.fromhex(
-    'b0 06 01 48 45 4c 4c 4f'
+    'b0 06 02 48 45 4c 4c 4f'
     'de 05 53 54 44 49 4f'
     '55 06 46 5f 6d 61 69 6e'
     '91 06 46 5f 6d 61 69 6e'
@@ -62,7 +62,7 @@ class ConstantTests(unittest.TestCase):
              bof.TAG_HI8, bof.TAG_LO8, bof.TAG_REL7, bof.TAG_HILO, bof.TAG_END],
             [0xb0, 0xee, 0xde, 0xad, 0x55, 0x5a, 0x91, 0xc0, 0x1a, 0xab,
              0xf1, 0xf2, 0xf8, 0xf9, 0xfa, 0xfb, 0xed])
-        self.assertEqual(bof.VERSION, 1)
+        self.assertEqual(bof.VERSION, 2)
         self.assertEqual(bof.MAX_CONTENT, 255)
         self.assertEqual((bof.ADDR_CODE, bof.ADDR_HEAP, bof.ADDR_CODELIMIT), (0, 1, 2))
         self.assertEqual(bof.local_label_target(5), 0x8005)
@@ -78,7 +78,7 @@ class HelloTests(unittest.TestCase):
     def test_hello_dump(self):
         text = bof.dump(HELLO_O)
         self.assertEqual(text, '\n'.join([
-            "0000  b0 HEADER   version 01 module 'HELLO'",
+            "0000  b0 HEADER   version 02 module 'HELLO'",
             "0008  de NEED     'STDIO'",
             "000f  55 SECTSTAT 'F_main'",
             "0017  91 GLOBL    'F_main' @0000",
@@ -127,7 +127,7 @@ class RecordRoundTripTests(unittest.TestCase):
         w.end()
         recs = bof.read_records(w.getvalue())
         self.assertEqual([r.name for r in recs], ['HEADER', 'ADDR', 'SECTABS', 'ABS', 'LABEL', 'END'])
-        self.assertEqual(recs[0].fields, {'version': 1, 'module': 'MOD'})
+        self.assertEqual(recs[0].fields, {'version': 2, 'module': 'MOD'})
         self.assertEqual(recs[1].fields, {'kind': 1, 'value': 0x1234})
         self.assertEqual(recs[2].fields, {'address': 0x400, 'name': 'BOOT'})
         self.assertEqual(recs[3].fields, {'value': 0xBEEF, 'name': 'K'})
@@ -369,7 +369,16 @@ class ReaderErrorTests(unittest.TestCase):
         self.assertRejects(b'', 0, 'empty')
 
     def test_wrong_version(self):
-        self.assertRejects(b'\xb0\x02\x02M\xed\x00', 0, 'version')
+        self.assertRejects(b'\xb0\x02\x03M\xed\x00', 0, 'version')
+
+    def test_legacy_version_says_compile_again(self):
+        self.assertRejects(b'\xb0\x02\x01M\xed\x00', 0, 'legacy layout, compile it again')
+
+    def test_other_versions_get_the_general_message(self):
+        for version in (0x00, 0x03, 0xff):
+            with self.subTest(version=version):
+                self.assertRejects(b'\xb0\x02' + bytes([version]) + b'M\xed\x00', 0,
+                                   'unsupported BOF version %02x, expected 02' % version)
 
     def test_truncated_record(self):
         self.assertRejects(HELLO_O[:12], 8, 'truncated')
@@ -378,7 +387,7 @@ class ReaderErrorTests(unittest.TestCase):
         self.assertRejects(HELLO_O[:8] + b'\xde', 8, 'truncated')
 
     def test_unknown_tag(self):
-        self.assertRejects(b'\xb0\x02\x01M\x77\x00\xed\x00', 4, 'unknown record tag')
+        self.assertRejects(b'\xb0\x02\x02M\x77\x00\xed\x00', 4, 'unknown record tag')
 
     def test_data_after_end(self):
         self.assertEqual(bof.read_records(HELLO_O + b'\x00'), bof.read_records(HELLO_O))
@@ -387,13 +396,13 @@ class ReaderErrorTests(unittest.TestCase):
         self.assertRejects(HELLO_O[:-2], 97, 'missing END')
 
     def test_header_only_without_end(self):
-        self.assertRejects(b'\xb0\x02\x01M', 4, 'missing END')
+        self.assertRejects(b'\xb0\x02\x02M', 4, 'missing END')
 
     def test_second_header(self):
-        self.assertRejects(b'\xb0\x02\x01M\xb0\x02\x01M\xed\x00', 4, 'second header')
+        self.assertRejects(b'\xb0\x02\x02M\xb0\x02\x02M\xed\x00', 4, 'second header')
 
     def test_malformed_records(self):
-        head = b'\xb0\x02\x01M'
+        head = b'\xb0\x02\x02M'
         cases = [
             b'\xad\x02\x00\x00', b'\xad\x03\x09\x00\x00', b'\x1a\x01\x00', b'\xee\x00', b'\xc0\x00',
             b'\x5a\x02\x00\x01', b'\xab\x01\x00', b'\xed\x01\x00', b'\xf8\x02\x00\x00',
@@ -421,7 +430,7 @@ class DumpTests(unittest.TestCase):
         w.extrn('s')
         w.end()
         self.assertEqual(bof.dump(w.getvalue()), '\n'.join([
-            "0000  b0 HEADER   version 01 module 'M'",
+            "0000  b0 HEADER   version 02 module 'M'",
             "0004  de NEED     'LIB'",
             "0009  ad ADDR     #codelimit 0e80",
             "000e  5a SECTABS  address 0400 'BOOT'",

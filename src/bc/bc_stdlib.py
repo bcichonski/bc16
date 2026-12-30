@@ -1,7 +1,7 @@
 """Loader of the assembly runtime of the compiler, `runtime.basm` (next to this module).
 
 runtime.basm is the single source of the runtime routines: a preamble (header comment, `.extern`,
-`.global`), the always-emitted entry section (`.sect runtime_entry`: banner comment + 8-byte head) and
+`.global`), the entry section (`.sect runtime_entry`: banner comment, start-up check, descriptor) and
 one `.sect NAME` per routine or data label. Everything before the first `.sect` is never emitted. Each
 section after the entry section becomes a `Fragment`; its `deps` are the other fragments whose labels
 its text references (derived here, they are the section's fixups in RUNTIME.O). The compiler emits only
@@ -124,12 +124,16 @@ def parse_module(source, name):
 
 _preamble, _entry, runtime_fragments = parse_runtime(pathlib.Path(RUNTIME_PATH))
 
-# The entry section: its comment lines are the banner (emitted after a blank line), the rest the head.
+# The entry section: its first line is the banner of the runtime (emitted after a blank line), its code is
+# the start-up check with the program descriptor (#307), the start of a flat program at PROGRAM_ADDR.
 _entry_lines = _entry.splitlines(True)
-_banner_lines = [l for l in _entry_lines if l.lstrip().startswith(';')]
-runtime_banner = '\n' + ''.join(_banner_lines)
-# 8 bytes, no label, purpose undocumented - kept as the head of the runtime (assumption A-1 of #16)
-runtime_head = ''.join(l for l in _entry_lines if not l.lstrip().startswith(';'))
+runtime_banner = '\n' + _entry_lines[0]
+runtime_entry = ''.join(l for l in _entry_lines if not l.lstrip().startswith(';'))
+# Where bdos loads a program (BDIO_USERMEM of bdioh.h).
+PROGRAM_ADDR = 0x4000
+# 8 bytes, no label, purpose undocumented - the head of the runtime in flat output at any other address
+# (assumption A-1 of #16)
+runtime_head = '            mov a, 0xff\n' * 4
 
 # sys_heaphead data ({2}, {3} = heap segment address hi, lo), then sys_stackhead as the last byte
 runtime_tail = """{1}:  .db 0x{2:02x}, 0x{3:02x}

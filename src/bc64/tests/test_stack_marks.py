@@ -20,7 +20,7 @@ KIL = b'\xf0'
 PUSH = b'\x81'  # psh a
 POP = b'\x91'
 RET = b'\xb0'
-RUN = b'\x18\x60\x14\x00\xa0\x80'  # mov csci, 0x6000; cal csci
+RUN = b'\x18\x40\x14\x00\xa0\x80'  # mov csci, 0x4000; cal csci
 METACALL = b'\xa8\x00\x08'
 BDOS_CALL = b'\x1b\x37' + METACALL
 
@@ -32,9 +32,9 @@ def head(value):
 
 def machine(shell, program=b'', service=b'', profile='bc64+'):
     computer = Bc64(Environment(False), False, no_floppy=True, machine=profile)
-    for start, code in ((8, service), (0x0f00, shell), (0x6000, program)):
+    for start, code in ((8, service), (0x0280, shell), (0x4000, program)):
         computer.mem.mem[start:start + len(code)] = code
-    computer.cpu.pc.set(0x0f00)
+    computer.cpu.pc.set(0x0280)
     return computer
 
 
@@ -47,8 +47,8 @@ def measure(computer):
 
 class StackMarksTests(unittest.TestCase):
     def test_push_call_and_relative_call_in_both_loops(self):
-        # psh ci; cal 0x0f05; kil; clr +2; ret; psh a; pop a; ret
-        code = bytes.fromhex('84 a8 0f 05 f0 a9 00 02 b0 81 91 b0')
+        # psh ci; cal 0x0285; kil; clr +2; ret; psh a; pop a; ret
+        code = bytes.fromhex('84 a8 02 85 f0 a9 00 02 b0 81 91 b0')
         plain = machine(code)
         self.assertTrue(plain.run(200))
         for traced in (False, True):
@@ -72,26 +72,26 @@ class StackMarksTests(unittest.TestCase):
         self.assertEqual(record['min_sssi'], STACK_TOP)
 
     def test_first_heads_identify_images_and_later_heads_measure_bdos(self):
-        shell = head(0x0f20) + head(0x0f30) + RUN + KIL
-        program = head(0x6020) + head(0x6100) + PUSH + BDOS_CALL + POP + RET
-        service = head(0x5c01) + PUSH * 2 + POP * 2 + RET
+        shell = head(0x02a0) + head(0x02b0) + RUN + KIL
+        program = head(0x4020) + head(0x4100) + PUSH + BDOS_CALL + POP + RET
+        service = head(0x3ed1) + PUSH * 2 + POP * 2 + RET
         record = measure(machine(shell, program, service))
         bdos = record['bdos']
-        self.assertEqual(bdos['image'], dict(end=0x0f20, crc32=crc32(shell.ljust(32, b'\0'))))
-        self.assertEqual(bdos['max_head'], 0x5c01)
+        self.assertEqual(bdos['image'], dict(end=0x02a0, crc32=crc32(shell.ljust(32, b'\0'))))
+        self.assertEqual(bdos['max_head'], 0x3ed1)
         self.assertEqual(bdos['entry_sssi'], STACK_TOP)
         self.assertEqual(bdos['min_sssi'], STACK_TOP)
         window, = record['programs']
-        self.assertEqual(window['image'], dict(end=0x6020, crc32=crc32(program.ljust(32, b'\0'))))
+        self.assertEqual(window['image'], dict(end=0x4020, crc32=crc32(program.ljust(32, b'\0'))))
         self.assertEqual(window['entry_sssi'], STACK_TOP - 3)
         self.assertEqual(window['min_sssi_without_bdos'], STACK_TOP - 5)
         self.assertEqual(window['min_sssi'], STACK_TOP - 12)
         self.assertEqual(record['min_sssi'], STACK_TOP - 12)
-        self.assertEqual(record['calls'], dict(count=1, max_head=0x5c01,
+        self.assertEqual(record['calls'], dict(count=1, max_head=0x3ed1,
                          deepest=dict(entry_sssi=STACK_TOP - 8, min_sssi=STACK_TOP - 12)))
 
     def test_return_resumes_program_then_shell(self):
-        shell = head(0x0f20) + RUN + PUSH * 6 + KIL
+        shell = head(0x02a0) + RUN + PUSH * 6 + KIL
         program = BDOS_CALL + PUSH * 3 + POP * 3 + RET
         record = measure(machine(shell, program, RET))
         window, = record['programs']
@@ -101,7 +101,7 @@ class StackMarksTests(unittest.TestCase):
         self.assertEqual(record['bdos']['min_sssi'], STACK_TOP - 12)
 
     def test_fatal_escape_closes_both_windows(self):
-        shell = head(0x0f20) + RUN + PUSH * 7 + KIL
+        shell = head(0x02a0) + RUN + PUSH * 7 + KIL
         # Restore the program entry SS:SI and return directly to the shell.
         service = PUSH + bytes.fromhex('1d ff 1c fb') + RET
         record = measure(machine(shell, BDOS_CALL + KIL, service))
@@ -113,9 +113,9 @@ class StackMarksTests(unittest.TestCase):
         # First call goes deeper relative to entry. The second reaches a
         # lower absolute SS:SI because the program has pushed four bytes.
         program = BDOS_CALL + PUSH * 2 + BDOS_CALL
-        computer = machine(head(0x0f20) + RUN, program, PUSH * 2 + POP * 2 + RET)
+        computer = machine(head(0x02a0) + RUN, program, PUSH * 2 + POP * 2 + RET)
         marks = StackMarks(computer.cpu)
-        self.assertFalse(computer.run(100, stop_at=0x6000 + len(BDOS_CALL)))
+        self.assertFalse(computer.run(100, stop_at=0x4000 + len(BDOS_CALL)))
         computer.mem.mem[8:10] = PUSH + KIL
         self.assertTrue(computer.run(100))
         record = marks.finish()
@@ -123,16 +123,29 @@ class StackMarksTests(unittest.TestCase):
         self.assertEqual(record['calls']['deepest'], dict(entry_sssi=STACK_TOP - 6, min_sssi=STACK_TOP - 10))
         self.assertEqual(record['programs'][0]['min_sssi'], STACK_TOP - 12)
 
+    def test_a_call_relayed_by_the_common_area_counts_once(self):
+        # The first pass goes on to the common area, which repeats the metacall as com_call does.
+        computer = machine(head(0x02a0) + RUN + KIL, BDOS_CALL + RET, bytes.fromhex('a8 fe 40') + RET)
+        computer.mem.mem[0xfe40:0xfe44] = METACALL + RET
+        marks = StackMarks(computer.cpu)
+        self.assertFalse(computer.run(100, stop_at=0xfe40))
+        computer.mem.mem[8:11] = PUSH + POP + RET
+        self.assertTrue(computer.run(100))
+        record = marks.finish()
+        self.assertEqual(record['calls']['count'], 1)
+        window = record['calls']['deepest']
+        self.assertEqual(window['entry_sssi'] - window['min_sssi'], 8)
+
     def test_first_head_is_sampled_before_the_image_changes(self):
-        shell = head(0x0f20) + RUN
-        program = head(0x6020) + KIL
+        shell = head(0x02a0) + RUN
+        program = head(0x4020) + KIL
         computer = machine(shell, program)
         marks = StackMarks(computer.cpu)
-        self.assertFalse(computer.run(100, stop_at=0x6000))
-        computer.mem.mem[0x0f00] = 0
-        computer.mem.mem[0x6010] = 1
+        self.assertFalse(computer.run(100, stop_at=0x4000))
+        computer.mem.mem[0x0280] = 0
+        computer.mem.mem[0x4010] = 1
         self.assertFalse(computer.run(3))
-        computer.mem.mem[0x6010] = 2
+        computer.mem.mem[0x4010] = 2
         self.assertTrue(computer.run(10))
         record = marks.finish()
         self.assertEqual(record['bdos']['image']['crc32'], crc32(shell.ljust(32, b'\0')))
@@ -142,20 +155,20 @@ class StackMarksTests(unittest.TestCase):
 
     def test_stopped_frame_move_on_bc8183_has_no_bdos_image(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            record = measure(machine(head(0x0f20) + KIL, profile='bc64'))
+            record = measure(machine(head(0x02a0) + KIL, profile='bc64'))
         self.assertTrue(err.getvalue())
         self.assertIsNone(record['bdos'])
 
     def test_other_metacall_is_program_work(self):
         program = b'\x1b\x36' + METACALL
-        record = measure(machine(head(0x0f20) + RUN, program, PUSH + KIL))
+        record = measure(machine(head(0x02a0) + RUN, program, PUSH + KIL))
         self.assertEqual(record['calls']['count'], 0)
         self.assertEqual(record['programs'][0]['min_sssi_without_bdos'], STACK_TOP - 8)
 
     def test_no_program_before_bdos(self):
         for profile in ('bc64', 'bc64+'):
             with self.subTest(profile=profile), contextlib.redirect_stderr(io.StringIO()):
-                record = measure(machine(PUSH + RUN + KIL, head(0x6010) + RET, profile=profile))
+                record = measure(machine(PUSH + RUN + KIL, head(0x4010) + RET, profile=profile))
                 self.assertIsNone(record['bdos'])
                 self.assertEqual(record['programs'], [])
                 self.assertEqual(record['min_sssi'], STACK_TOP - 5)

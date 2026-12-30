@@ -3,12 +3,15 @@
 ; The compiled bdos and the B runtime reach bcOS only by a call to 0x0008, so
 ;   they need no change. The routines are copies linked from the bcOS modules
 ;   (blink.py --rom --gc keeps the ones the table names and their helpers).
-; Slot 0x14 (fatal) and 0x2d (eject) lead to the common area. Slot 0x37 is
-;   filled by bdio_install of the kernel. Every other slot ends in the fatal
-;   escape with 0xce, the code of a removed bcOS call.
-#include bdioh.h
-#include bdosh.h
+; Slot 0x14 (fatal) and 0x2d (eject) lead to the common area. Slot 0x37 does
+;   too until bdio_install of the kernel fills it: the start-up check of the
+;   runtime, which the kernel links too, accepts only such an address. Every
+;   other slot ends in the fatal escape with 0xce, the code of a removed bcOS
+;   call.
+#include ../bdioh.h
+#include ../bdosh.h
                    .org 0x0000
+                   .def com_call, COM_CALL
                    .def com_fatal, COM_FATAL
                    .def com_eject, COM_EJECT
 os7_start:         xor a
@@ -38,7 +41,7 @@ os_metatab:        .db :print_newline, :os7_noslot, :printstr, :os7_noslot
                    .db :os7_noslot, :os7_noslot, :os7_noslot, :strncpy
                    .db :os_version, :os7_noslot, :os7_noslot
 ; 0x37
-os_bdiocall_slot:  .db :os7_noslot
+os_bdiocall_slot:  .db :com_call
 os7_noslot:        mov a, 0xce
                    mov f, 0x14
                    cal :os_metacall

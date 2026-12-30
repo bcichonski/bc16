@@ -3,8 +3,16 @@
 ;   mapping; it runs once, from bank 0.
 ; In the file it is followed by the common code (at inst_common) and, INST_LEN
 ;   bytes from the start, by page 0 and the kernel (BDOS7_SRC).
-#include bdioh.h
-#include bdosh.h
+#include ../bdioh.h
+#include ../bdosh.h
+; The assembler has no arithmetic: bdos128.py checks that COM_DATALEN =
+;   COM_CODE - COM_DATA, COM_CODELEN = COM_CODE_END - COM_CODE and BDOS7_SRC =
+;   INST_CODE + INST_LEN.
+#define COM_DATALEN 0x0440
+#define COM_CODELEN 0x01bf
+#define BDOS7_SRC 0x1200
+; slot 2, where bank 7 is mapped to fill it
+#define INST_WINDOW 0x8000
                    .org INST_CODE
                    .def os_metacall, 0x0008
 ; The version rule and message of the shell (bdos.b): an old ROM is refused

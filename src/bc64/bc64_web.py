@@ -12,7 +12,8 @@ from bc64 import bc64_machine
 from bc64 import bc818x_cpu
 from bc64 import bc818x_disasm
 
-BDIO_CMDPROMPTADDR = 0x0dd2   # shell command-line buffer (documented memory map)
+BDIO_CMDPROMPTADDR = 0x0dd2   # shell command-line buffer of the legacy discs
+BDOS128_CMDPROMPTADDR = 0xfa52   # the same buffer on a bc128 disc (common area)
 
 STATUS_RUNNING = "running"
 STATUS_HALTED = "halted"
@@ -75,25 +76,35 @@ def parse_map(text):
     return symbols
 
 
-def read_map_addresses(path):
-    """The two bcOS addresses the web machine needs, read from a bcos.map file.
-
-    Returns (readstr_loop, promptbuf); a missing label is named in the error.
-    """
+def _read_labels(path, labels):
+    """The addresses of `labels` in a map file, in order; a missing label is named in the error."""
     with open(path, "r", encoding="ascii") as f:
         symbols = parse_map(f.read())
     result = []
-    for label in ("readstr_loop", "var_promptbuf"):
+    for label in labels:
         if label not in symbols:
             raise ValueError("label {} not found in {}".format(label, path))
         result.append(symbols[label])
     return tuple(result)
 
 
+def read_map_addresses(path):
+    """The two bcOS addresses the web machine needs, read from a bcos.map file.
+
+    Returns (readstr_loop, promptbuf); a missing label is named in the error.
+    """
+    return _read_labels(path, ("readstr_loop", "var_promptbuf"))
+
+
+def read_page0_address(path):
+    """READSTR's keyboard loop in bdos's page 0 (bdos7.map), where the bc128 shell waits for its line."""
+    return _read_labels(path, ("readstr_loop",))[0]
+
+
 class WebMachine:
     def __init__(self, rom=None, readstr_loop=None, promptbuf=None,
                  disk_a=None, disk_b=None, tape=None, random_seed=None,
-                 machine=bc64_machine.DEFAULT_MACHINE):
+                 machine=bc64_machine.DEFAULT_MACHINE, page0_readstr_loop=None):
         if readstr_loop is None or promptbuf is None:
             raise ValueError("readstr_loop and promptbuf addresses are required")
         self.env = WebEnvironment()
@@ -103,6 +114,7 @@ class WebMachine:
         self.computer.write_top_kil()
         self.readstr_loop = readstr_loop
         self.promptbuf = promptbuf
+        self.page0_readstr_loop = page0_readstr_loop   # None: bc128 shell prompts are not seen
         self.shell_buffer = BDIO_CMDPROMPTADDR
         drive = self.computer.floppydrive
         if disk_a is not None:
@@ -183,13 +195,21 @@ class WebMachine:
     def at_prompt(self):
         """"shell", "monitor" or None: is the machine waiting at a command prompt?
 
-        Only true when the last step was "wait", PC is at readstr_loop and the
-        buffer saved by READSTR (DS:DI pushed on entry) is a command buffer.
+        Only true when the last step was "wait", PC is at a READSTR loop and the
+        buffer saved by READSTR (DS:DI pushed on entry) is that loop's command
+        buffer: in bcOS the monitor's or the legacy shell's, in page 0 of bank 7
+        the bc128 shell's.
         """
         if self.status != STATUS_WAIT:
             return None
         cpu = self.computer.cpu
-        if cpu.pc.get() != self.readstr_loop:
+        pc = cpu.pc.get()
+        prompts = {}
+        if pc == self.readstr_loop:
+            prompts = {self.promptbuf: "monitor", self.shell_buffer: "shell"}
+        if pc == self.page0_readstr_loop:
+            prompts[BDOS128_CMDPROMPTADDR] = "shell"
+        if not prompts:
             return None
         sp = (cpu.ss.get() << 8) | cpu.si.get()
         if sp + 6 > 0xffff:
@@ -199,11 +219,7 @@ class WebMachine:
         if mem.read_byte(sp + 5) != push or mem.read_byte(sp + 3) != push:
             return None
         buf = (mem.read_byte(sp + 6) << 8) | mem.read_byte(sp + 4)
-        if buf == self.shell_buffer:
-            return "shell"
-        if buf == self.promptbuf:
-            return "monitor"
-        return None
+        return prompts.get(buf)
 
     def insert_disc(self, drive, path):
         """Insert (None = eject) a disc image; only allowed at a prompt."""

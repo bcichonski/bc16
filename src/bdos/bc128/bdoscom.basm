@@ -5,9 +5,9 @@
 ;   bank in slot 0.
 ; bcOS slot 0x37 holds com_call and slot 0x14 com_fatal (bdosinst); page 0
 ;   (bdos7) and bdio_run call the others. The entry addresses are constants of
-;   layout.h, asserted at the end.
-#include bdioh.h
-#include bdosh.h
+;   bdioh.h, asserted at the end.
+#include ../bdioh.h
+#include ../bdosh.h
                    .org COM_CODE
                    .def os_metacall, 0x0008
 ; com_call: a bdos call made in bank 0 or bank 7 (F = 0x37; a, csci, dsdi =
@@ -92,8 +92,9 @@ com_map:           mov di, MAP_LOW
 ;   (it prints and halts). A program runs: print the bcOS fatal line, drop the
 ;   pending command and return as com_run returns. The address printed is the
 ;   return address of the call to the runtime fatal, the 5th call frame from
-;   the top on entry (see bdio_fatal in bdioa.basm): its hi byte is at
-;   ss:si + 14.
+;   the top on entry (3 bytes each: tag, hi, lo): com_fatal <- var_oscall <-
+;   os_call <- os_metacall <- the runtime fatal (no frame of its own) <- the
+;   caller. Its hi byte is at ss:si + 14.
 com_fatal:         psh a
                    mov dsdi, BDIO_VAR_FATAL_SP
                    mov a, #dsdi

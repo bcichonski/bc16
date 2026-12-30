@@ -31,6 +31,8 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 BUILD_DATE = "2026-12-10T12:00:00Z"
 MAP_TEXT = "0x0100 label other\n0x0abc label readstr_loop\n0x0def label var_promptbuf\n"
 MAP_PATH = "src/bc81asmc/bcOS/bcos.map"
+PAGE0_MAP_PATH = "src/build/bdos128/bdos7.map"
+PAGE0_MAP_TEXT = "0x0123 label readstr_loop\n"
 PAGE = os.path.join(ROOT, "src", "web")
 PINNED_PATH_RE = re.compile(r"[a-z-]+@\d+\.\d+\.\d+/")
 SRI_TOKEN_RE = re.compile(r"^(sha256|sha384|sha512)-([A-Za-z0-9+/]+={0,2})$")
@@ -164,6 +166,7 @@ class WebSiteCase(unittest.TestCase):
         for path in make_release.BC64_BUILT_FILES:
             write(os.path.join(self.built, *path.split("/")), b"stand-in " + path.encode())
         write(os.path.join(self.built, *MAP_PATH.split("/")), MAP_TEXT)
+        write(os.path.join(self.built, *PAGE0_MAP_PATH.split("/")), PAGE0_MAP_TEXT)
 
     def site_path(self, relative):
         return os.path.join(self.out, *relative.split("/"))

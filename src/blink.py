@@ -12,7 +12,8 @@ linker does" and "Linker algorithm (BLINK)") on top of `bof.read_records` (G15):
    are errors;
 4. mark: the roots are every SECTABS section, the entry (the first section of the first module)
    and the section defining `F_main` (D3); an undefined symbol used by a kept section is an error;
-5. layout from `#code` (default 0x6000): the entry, then `F_main`'s section (D10), then the other
+5. layout from `#code` (default 0x4000, where a program starts; below it is a system image such as
+   the bdos kernel, above it is an error): the entry, then `F_main`'s section (D10), then the other
    kept SECTSTAT sections in module-list order, then section order. `__end` is the address after
    the last placed byte, `__heap` the `#heap` address (D12);
 6. size checks: over 32,640 bytes, or the end reaching `#heap` / `#codelimit`.
@@ -76,7 +77,7 @@ import sys
 
 import bof
 
-DEFAULT_CODE = 0x6000
+DEFAULT_CODE = 0x4000           # where a program starts; a lower #code links a system image
 MAX_IMAGE_SIZE = 32640          # 255 sectors of 128 bytes, the file-system limit
 FIRST_MODULE = 'RUNTIME'
 MAIN_SYMBOL = 'F_main'
@@ -474,6 +475,8 @@ def _layout(link):
     sections = [s for m in link.modules for s in m.sections]
     if bof.ADDR_CODE in link.addrs:
         link.code = link.addrs[bof.ADDR_CODE][0]
+    if link.code > DEFAULT_CODE:
+        link.error('#code %04x: a program starts at %04x' % (link.code, DEFAULT_CODE))
     order = []
     for first in (link.entry, link.main_section):
         if first is not None and first.kept and not first.absolute and first not in order:

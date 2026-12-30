@@ -32,7 +32,7 @@ LIB_H = """word libtwice(word v);
 word libunused();
 """
 
-MAIN = """#code 0x6000
+MAIN = """#code 0x4000
 #heap 0xf000
 #include lib.b
 #link other
@@ -286,7 +286,7 @@ class ObjTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         with open(os.path.join(self.tmp, 'prog.basm'), encoding='utf8') as f:
             text = f.read()
-        self.assertIn('.org 0x6000', text)
+        self.assertIn('.org 0x4000', text)
         self.assertNotIn('.sect', text)
         self.assertNotIn('F_helper', text)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'prog.o')))

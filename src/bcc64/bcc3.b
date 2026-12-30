@@ -1,8 +1,8 @@
 #include bcc3.h
 #link stdio
 
-#code 0x6000
-#heap 0xd000
+#code 0x4000
+#heap 0xb000
 
 #include std.b
 #include bdosh.b

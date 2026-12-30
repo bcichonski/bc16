@@ -1,7 +1,7 @@
 import re
 import bc_log
 from bc_labels import LABEL_DEF, DEF_DIRECTIVE, LABEL_REF, strip_asm_comment, asm_labels
-from bc_stdlib import runtime_banner, runtime_head, runtime_fragments, runtime_tail
+from bc_stdlib import PROGRAM_ADDR, runtime_banner, runtime_entry, runtime_head, runtime_fragments, runtime_tail
 import bc_ir
 from array import array
 from dataclasses import dataclass
@@ -622,7 +622,8 @@ class Context:
         their declared dependencies, in template order; then the heap/stack head data and sys_codeend.'''
         kept = self.stdlib_closure(self.basm)
         self.emit_host(runtime_banner)
-        self.emit_host(runtime_head)
+        if self.code_segment_addr != PROGRAM_ADDR:
+            self.emit_host(runtime_head)
         for fragment in runtime_fragments:
             if ('runtime', fragment.name) in kept:
                 self.emit_host(fragment.text)
@@ -1440,6 +1441,9 @@ class PROGRAM(Instruction):
                 {3}
 ;FUNCTIONS""".format(function_data['label'], STACKHEAD, HEAPHEAD, last_command,
                      context.load_csci(context.heap_segment_addr), context.heap_segment_addr))
+        if context.code_segment_addr == PROGRAM_ADDR:
+            # a program for bdos starts with the start-up check and the descriptor, like a linked one
+            entry = runtime_entry + entry
         context.link_functions(entry)
         context.prepend(entry)
 

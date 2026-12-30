@@ -22,10 +22,10 @@ Usage (from any directory):
 A program is a .b file directly in src/bdos/, src/bc/code/ or src/bcc64/ that defines main (the other files
 are include libraries). Ids look like bdos/ls, code/funrec and bcc64/basm. The shared B modules in MODULES (src/bcc64: module/rdr, module/pre,
 module/bofw) are measured too, as rows like the programs'. A module's bytes are those of a probe
-program (#code 0x6000, the module's includes, a main that calls every function prototyped in the
+program (#code 0x4000, the module's includes, a main that calls every function prototyped in the
 module's .h with zero arguments behind a condition that is false at run time) minus the same
 probe without the calls; dead-code elimination makes the difference the module's own code. The
-probes are generated in the temp copy only, start is 0x6000 and basm_sha is that of the probe with
+probes are generated in the temp copy only, start is 0x4000 and basm_sha is that of the probe with
 the calls. A --root without a module's .b and .h skips the module. Every program is compiled by a
 fresh bc.py process and assembled in a temp copy of the sources, so the repo tree is never
 written to. The size is len(context.bytes) of the assembler, i.e. the codelen of the .btap.
@@ -180,7 +180,7 @@ def probe_source(name, includes, heap, header_text, with_calls, dependency_heade
     """The probe program text: the includes and the module, and main with (or without) the calls.
     The functions of the dependency modules (their headers) are called in both variants, so the code
     the module reaches in them is not counted as the module's own."""
-    lines = ["#code 0x6000", "#heap 0x%04x" % heap, ""]
+    lines = ["#code 0x4000", "#heap 0x%04x" % heap, ""]
     lines += ["#include " + include for include in includes]
     lines += ["#include %s.b" % name, "", "byte main()", "{"]
     calls = [prototype for text in dependency_headers for prototype in prototypes(text)]

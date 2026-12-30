@@ -52,7 +52,7 @@
 //   >> 3, bit 0x80 >> (sector & 7)),
 // 1 = used. The first BDIO_USEDMAP_RESERVEDLEN bytes cover the reserved
 //   sectors 0..0xbf.
-#define BDIO_USEDMAP_ADDR 0x5e00
+#define BDIO_USEDMAP_ADDR 0x3ed0
 #define BDIO_USEDMAP_LEN 0x100
 #define BDIO_USEDMAP_RESERVEDLEN 0x18
 #define BDIO_FNAME_NOTFOUND 0x0000
@@ -81,12 +81,12 @@
 // Result codes: a result below 0xe0 is a file handle, 0xe0..0xff is an error.
 // One value per meaning, grouped by operation (see docs/05-bdos.md):
 //   open/exec  0xe0 0xe1 0xe3 0xe4    close  0xe2 0xe6 0xef    exec
-//   0xe7..0xea
+//   0xe7..0xea 0xf5
 //   create     0xeb..0xee             delete/setattr  0xf0..0xf2
 //   disc full  0xf3 (fcreate: no free sector; fclose: a write hit the end
 //   of the file's gap)
 //   file write 0xf4 write error (fclose: a data-sector write failed)
-//   0xe5 retired (never reuse), 0xf5..0xfe free, 0xff = no free handle.
+//   0xe5 retired (never reuse), 0xf6..0xfe free, 0xff = no free handle.
 //   Of these, 0xfd is taken: the B runtime's division-by-zero fatal (G7).
 // bdio_printexecres names only some codes; the others print "unknown error".
 #define BDIO_FOPEN_FNAME_NOTFOUND 0xe0
@@ -105,6 +105,7 @@
 #define BDIO_FEXEC_FDESCFCAT_ERR 0xe8
 #define BDIO_FEXEC_OUTOFMEM 0xe9
 #define BDIO_FEXEC_SECTFAIL 0xea
+#define BDIO_FEXEC_NOTBC128 0xf5
 #define BDIO_FEXEC_OK 0x00
 
 #define BDIO_FCREATE_READERR 0xeb
@@ -128,52 +129,101 @@
 #define BDIO_FILE_ATTRIB_EXEC 0x04
 #define BDIO_FILE_ATTRIB_SYSTEM 0x80
 
-#define BDIO_VAR_LASTERROR 0x0d80
-#define BDIO_VAR_ACTIVEDRV 0x0d81
-#define BDIO_VAR_FCAT_SCAN_TRACK 0x0d82
-#define BDIO_VAR_FCAT_SCAN_SECT 0x0d83
-#define BDIO_VAR_FCAT_FREEENTRY 0x0d84
-#define BDIO_VAR_FCAT_FREETRACK 0x0d85
-#define BDIO_VAR_FCAT_FREESECT 0x0d86
+// Memory map (D24). Bank 7, in slot 0 while bdos runs: page 0, the kernel
+//   image, its B variable stack, the used-sector map and the shell's
+//   file-name buffer. #code, #heap and #codelimit of bdos.b repeat BDOS7_*.
+#define BDOS7_CODE 0x0280
+#define BDOS7_CODELIMIT 0x3ad0
+// The shell copies a whole command word and adds PRG.
+#define FNAMETEMP_ADDR 0x3fd0
+#define BDOS7_HEAP 0x4000
+// Common area, bank 3, always in slot 3: 0xf800-0xffff (0xffff is the
+//   start-up KIL). COM_BASE is the end of program memory (exclusive). The CPU
+//   stack is the lowest part, so an overflow runs into the program's memory
+//   and not into bdos's data.
+#define COM_BASE 0xf800
+#define COM_STACKTOP 0xf9ff
+// Common code and its entries: page 0 and the kernel call them by address,
+//   bdoscom.basm asserts each one. COM_CODE_END is exclusive.
+#define COM_CODE 0xfe40
+#define COM_CODE_END 0xffff
+#define COM_CALL 0xfe40
+#define COM_START 0xfe62
+#define COM_RUN 0xfe6d
+#define COM_EJECT 0xfe90
+#define COM_FATAL 0xfebf
+// BDOS.SYS as the boot loader leaves it at INST_CODE: installer and common
+//   code in INST_LEN bytes, then page 0 and the kernel.
+#define INST_CODE 0x0f00
+#define INST_LEN 0x0300
+// Memory bus chip: MAP_LOW is the port of slots 0 and 1, MAP_HIGH of slots 2
+//   and 3; a value is one bank number per nibble, 0xf keeps the slot.
+#define MAP_LOW 0x06
+#define MAP_HIGH 0x04
+// Default mapping: bank 0 (programs) or bank 7 (bdos) in slot 0.
+#define MAP_LOW_BCOS 0x01
+#define MAP_LOW_BDOS 0x71
+#define MAP_HIGH_DEFAULT 0x23
+// Bank 7 into the first slot of the port, the second one as it is.
+#define MAP_BANK7_KEEP 0x7f
+
+// The ROM version rule of the installer and the shell. Keep the version in
+//   their messages in sync with this word.
+#define BCOS_VERSION_SLOT 0x0074
+#define BCOS_MIN_VERSION 0x0103
+
+// Common data, from COM_DATA to COM_CODE: the bdio variables, the command
+//   line, the sector and file buffers and the pending command.
+#define COM_DATA 0xfa00
+#define BDIO_VAR_LASTERROR 0xfa00
+#define BDIO_VAR_ACTIVEDRV 0xfa01
+#define BDIO_VAR_FCAT_SCAN_TRACK 0xfa02
+#define BDIO_VAR_FCAT_SCAN_SECT 0xfa03
+#define BDIO_VAR_FCAT_FREEENTRY 0xfa04
+#define BDIO_VAR_FCAT_FREETRACK 0xfa05
+#define BDIO_VAR_FCAT_FREESECT 0xfa06
 // pending write-stop code of the write handle (reset to 0 when a write
 //   handle is opened): BDIO_FILE_DISC_FULL once a write hit
 //   BDIO_VAR_FCAT_GAPEND, BDIO_FILE_WRITEERR once a sector write failed;
 //   the first stop wins and fclose returns it
-#define BDIO_VAR_DISCFULL 0x0d87
-#define BDIO_VAR_FCAT_PLASTFOUND 0x0d88
+#define BDIO_VAR_DISCFULL 0xfa07
+#define BDIO_VAR_FCAT_PLASTFOUND 0xfa08
 // word, track << 8 | sector: the write handle never writes at or past it
 //   (gap end; disc end after fcat_read)
-#define BDIO_VAR_FCAT_GAPEND 0x0d8a
+#define BDIO_VAR_FCAT_GAPEND 0xfa0a
 // word: free sectors of the allocatable area (computed by fcat_read,
 //   lowered by every written sector)
-#define BDIO_VAR_FCAT_TOTALFREE 0x0d8c
-// word: 0x0d90 is reserved and no longer written; the value is kept
-#define BDIO_VAR_FCAT_NEWENTRYADDR 0x0d90
-#define BDIO_VAR_PMEMBUF_LEN 0x0d92
-#define BDIO_VAR_FDESCTAB_WRITE 0x0d94
-#define BDIO_VAR_FDESCTAB_READ 0x0da4
-// Fatal escape (metacall 0x14 while a program runs, bdioa.basm): the free
-//   tail after the read descriptor table (4 x BDIO_FDESCRIPTOR_LEN from 0x0da4
-//   = 0x0da4..0x0dcb), below BDIO_CMDPROMPTADDR.
+#define BDIO_VAR_FCAT_TOTALFREE 0xfa0c
+// word: 0xfa10 is reserved and no longer written; the value is kept
+#define BDIO_VAR_FCAT_NEWENTRYADDR 0xfa10
+#define BDIO_VAR_PMEMBUF_LEN 0xfa12
+#define BDIO_VAR_FDESCTAB_WRITE 0xfa14
+#define BDIO_VAR_FDESCTAB_READ 0xfa24
+// Fatal escape (metacall 0x14 while a program runs, com_fatal in
+//   bc128/bdoscom.basm): the free tail after the read descriptor table (4 x
+//   BDIO_FDESCRIPTOR_LEN from 0xfa24 = 0xfa24..0xfa4b), below
+//   BDIO_CMDPROMPTADDR.
 // word: CPU stack pointer (ss:si) at bdio_run's entry; 0 = no program runs
-#define BDIO_VAR_FATAL_SP 0x0dcc
+#define BDIO_VAR_FATAL_SP 0xfa4c
 // word: bdos's sys_stackhead at bdio_run's entry
-#define BDIO_VAR_FATAL_STACKHEAD 0x0dce
-// word: the original bcOS slot 0x14 (fatal) address, saved by bdio_install
-#define BDIO_VAR_FATAL_ORIG 0x0dd0
+#define BDIO_VAR_FATAL_STACKHEAD 0xfa4e
+// word: the original bcOS slot 0x14 (fatal) address, saved by the installer
+#define BDIO_VAR_FATAL_ORIG 0xfa50
 // bcOS os_metatab entry 0x14 (fatal): 0x000c + 2 * 0x14
 #define BDIO_BCOS_FATALSLOT 0x0034
-#define BDIO_FDESCBUF_ADDR 0x5c00
+// file buffers: the write handle, then read handles 0x20-0x23
+#define BDIO_FDESCBUF_ADDR 0xfb80
 
-#define BDIO_CMDPROMPTADDR 0x0dd2
+#define BDIO_CMDPROMPTADDR 0xfa52
 // Both lines include the terminating NUL. Empty chain means read keys.
-#define BDIO_CHAINADDR 0x5f00
+#define BDIO_CHAINADDR 0xfe00
 #define BDIO_CMDPROMPTLEN 0x2d
-#define BDIO_TMP_SECTBUF 0x0e00
-#define BDIO_TAB_SCANSECTBUF 0x0e80
+#define BDIO_TMP_SECTBUF 0xfa80
+#define BDIO_TAB_SCANSECTBUF 0xfb00
 #define BDIO_SECTBUF_LEN 0x80
 
-#define BDIO_USERMEM 0x6000
+// Programs load here and own the memory up to COM_BASE.
+#define BDIO_USERMEM 0x4000
 #define BDIO_NULL 0x00
 
 #define BDIO_READSECTOR 0x00

@@ -9,7 +9,7 @@ import e2e_harness as h
 import ftool_text
 
 LAUNCHER = Path(__file__).resolve().with_name("e2e_fail_write_launcher.py")
-PROGRAM = b"#code 0x6000\n#heap 0xf000\nbyte main() { return 0; }\n"
+PROGRAM = b"#code 0x4000\n#heap 0xd000\nbyte main() { return 0; }\n"
 
 
 class BccChainTests(unittest.TestCase):
@@ -44,7 +44,7 @@ class BccChainTests(unittest.TestCase):
     def test_errors_stop_at_the_failing_pass_and_keep_its_input(self):
         files = {"LEX.B": b"@\n", "UNDECL.B": b"byte main() { return y; }\n",
                  "BROKEN.IR": b"invalid header",
-                 "UNDEF.B": b"#code 0x6000\n#heap 0xf000\nbyte missing();\nbyte main() { return missing(); }\n"}
+                 "UNDEF.B": b"#code 0x4000\n#heap 0xd000\nbyte missing();\nbyte main() { return missing(); }\n"}
         out, _ = self.session(
             "bcc_chain_errors", files, "bcc b:lex\nbcc b:undecl\nbcc3 b:broken\nbcc b:undef",
             ["A>bcc b:lex", "A>bcc b:undecl", "A>bcc2 B:UNDECL", "A>bcc3 b:broken",

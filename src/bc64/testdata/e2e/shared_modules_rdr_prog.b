@@ -1,11 +1,11 @@
-#code 0x6000
-#heap 0xa000
+#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b
 #include rdr.b
 
-#define CTX 0xb000
+#define CTX 0x9000
 
 // Reads one file through RDR and prints every line as NAME.EXT:<line>:<text>.
 // A line that starts with '@' is an include: "@A:NAME    EXT" (drive, then the 11-character catalog name).

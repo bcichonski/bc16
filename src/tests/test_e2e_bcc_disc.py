@@ -121,7 +121,7 @@ class DevDiscSessionTests(unittest.TestCase):
             with open(script, "w", newline="\n") as handle:
                 handle.write("ls\nexit\n")
             out = h.run_session("bcc_boot", script, disks={"a": BCC_DISK}, max_instructions=LIMIT)
-        h.assert_markers(out, [b"bDOS 1.1 shell", b"A>ls", b"TEXTED", b"A>exit", b"bye!"])
+        h.assert_markers(out, [b"bDOS 1.5 shell", b"A>ls", b"TEXTED", b"A>exit", b"bye!"])
 
 
 if __name__ == "__main__":

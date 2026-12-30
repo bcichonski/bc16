@@ -1,4 +1,4 @@
-"""Opt-in stack measurements for one bc64 session (#304).
+"""Opt-in stack measurements for one session on the bc128 disc layout (#304, D24).
 
 All pointers in the JSON record are absolute. For bdos calls keep only the
 entry/minimum pair with the largest difference, and the highest head across
@@ -11,10 +11,11 @@ import bc818x_isa as isa
 from bc64.bc64_machine import STACK_TOP
 
 
-# G2 memory map and the bcOS metacall ABI (bdosha.basm).
-BDOS = 0x0f00
-FILE_BUFFERS = 0x5c00
-PROGRAM = 0x6000
+# The bc128 memory map (D24) and the bcOS metacall ABI (bdosha.basm).
+BDOS = 0x0280            # the kernel, in bank 7
+PROGRAM = 0x4000         # below it: the kernel, its variable stack and data
+COMMON = 0xf800          # the common area: CPU stack, bdio data and com_call
+CPU_STACK_TOP = 0xf9ff   # the CPU stack of bdos and programs
 OS_METACALL = 0x0008
 BDOS_FUNCTION = 0x37
 
@@ -81,13 +82,19 @@ class StackMarks:
             program = _Program(sp, sp, sp)
             self.programs.append(program)
             self.windows.append(program)
-        elif target == OS_METACALL and cells[isa.REG_F] == BDOS_FUNCTION:
+        elif (target == OS_METACALL and cells[isa.REG_F] == BDOS_FUNCTION
+              and not self._relayed(sp)):
             self.call_count += 1
             self.windows.append(_Window(sp, sp))
         self._push(sp)
 
+    def _relayed(self, sp):
+        """True for com_call's repeat of a bdos call in bank 7: the call is already counted."""
+        mem = self.cpu.mem
+        return (mem[sp + 2] << 8 | mem[sp + 3]) >= COMMON
+
     def _return(self, sp):
-        # bdio_fatal restores SS:SI before RET, escaping several windows at once.
+        # com_fatal restores SS:SI before RET, escaping several windows at once.
         while self.windows and sp > self.windows[-1].entry_sssi:
             self._close()
 
@@ -110,11 +117,11 @@ class StackMarks:
             return
         head = cells[isa.REG_XS] << 8 | cells[isa.REG_XI]
         if self.bdos is None:
-            if not BDOS <= pc < FILE_BUFFERS or head >= PROGRAM:
+            if not BDOS <= pc < PROGRAM or head >= PROGRAM:
                 return
             self.bdos = dict(image=self._image(BDOS, head), entry_sssi=sp,
                              min_sssi=sp, max_head=head)
-        if head < PROGRAM:  # Include overflows into the file buffers.
+        if head < PROGRAM:  # Include overflows into bdos's data.
             self.bdos['max_head'] = max(self.bdos['max_head'], head)
             if self.windows and not isinstance(self.windows[-1], _Program):
                 if self.call_max_head is None or head > self.call_max_head:

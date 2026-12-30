@@ -24,8 +24,8 @@ BIG_LOCALS = 70  # 70 words + the word parameter: a 142-byte frame (long forms)
 
 BIG_DECLS = "".join("    word v{0};\n".format(i) for i in range(BIG_LOCALS))
 
-PROGRAM = """#code 0x6000
-#heap 0xa000
+PROGRAM = """#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b

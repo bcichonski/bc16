@@ -1,8 +1,8 @@
 #include basm.h
 #link basma
 
-#code 0x6000
-#heap 0xe000
+#code 0x4000
+#heap 0xc000
 
 #include std.b
 #include bdosh.b

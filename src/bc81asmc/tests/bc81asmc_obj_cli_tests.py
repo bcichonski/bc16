@@ -49,7 +49,7 @@ class TestObj(ObjCliCase):
         self.assertIn('Done!', r.stdout)
         self.assertTrue(self.exists('prog.o'))
         self.assertFalse(self.exists('prog.btap'))
-        self.assertEqual(self.read('prog.o')[:7], b'\xb0\x05\x01PROG')
+        self.assertEqual(self.read('prog.o')[:7], b'\xb0\x05\x02PROG')
 
     def test_error_writes_nothing(self):
         self.write('prog.basm', "nop\n.global nowhere\n")
@@ -106,7 +106,7 @@ class TestDump(ObjCliCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stderr, '')
         self.assertEqual(r.stdout.splitlines(), [
-            "0000  b0 HEADER   version 01 module 'PROG'",
+            "0000  b0 HEADER   version 02 module 'PROG'",
             "0007  55 SECTSTAT 'main'",
             "000d  91 GLOBL    'main' @0000",
             "0013  c0 CODE     @0000 4 bytes: 18 00 14 00",
@@ -123,14 +123,14 @@ class TestDump(ObjCliCase):
         ])
 
     def test_malformed_file(self):
-        self.write('bad.o', b'\xb0\x02\x02X\xed\x00')
+        self.write('bad.o', b'\xb0\x02\x03X\xed\x00')
         r = self.run_asm('--dump', 'bad.o')
         self.assertEqual(r.returncode, 1)
         self.assertEqual(r.stdout, '')
-        self.assertEqual(r.stderr, 'bad.o: error: at byte offset 0: unsupported BOF version 02, expected 01\n')
+        self.assertEqual(r.stderr, 'bad.o: error: at byte offset 0: unsupported BOF version 03, expected 02\n')
 
     def test_truncated_file(self):
-        self.write('bad.o', b'\xb0\x02\x01X\xc0\x05\x00')
+        self.write('bad.o', b'\xb0\x02\x02X\xc0\x05\x00')
         r = self.run_asm('--dump', 'bad.o')
         self.assertEqual(r.returncode, 1)
         self.assertIn('bad.o: error: at byte offset 4: truncated record', r.stderr)

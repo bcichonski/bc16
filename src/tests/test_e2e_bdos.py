@@ -31,7 +31,7 @@ class BdosRomVersionTests(unittest.TestCase):
         self.assertEqual(out.count(b"booting from FDD"), 1)
         self.assertIn(b"\n\rbDOS needs bcOS 1.3 or newer, this ROM is older\n",
                       out)
-        self.assertNotIn(b"bDOS 1.1 shell", out)
+        self.assertNotIn(b"bDOS 1.5 shell", out)
         self.assertNotIn(b"A>", out)
 
     def test_empty_version_slot_does_not_reboot(self):
@@ -67,7 +67,7 @@ class BdosShellTests(unittest.TestCase):
         return out
 
     def test_boot_prompt_and_exit(self):
-        self.check("bdos_boot", [b"bDOS 1.1 shell", b"A>exit", b"bye!"])
+        self.check("bdos_boot", [b"bDOS 1.5 shell", b"A>exit", b"bye!"])
 
     def test_ls_lists_catalog(self):
         self.check("bdos_ls", [b"A>ls"] + CATALOG_LINES + [b"ED catalog entries free"])
