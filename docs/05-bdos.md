@@ -639,7 +639,7 @@ Use `-h` for help in each tool. File arguments accept a drive prefix: `[d:]name.
 | Program | Usage | What it does |
 |---|---|---|
 | `ls` | `ls [-a] [d:]`; `ls -h` prints help | lists files: name, `SRWX` attributes, size in bytes, start track/sector, length in sectors; then free catalog entries and the free sectors of the allocatable area (see Allocation). `-a` includes system files |
-| `cp` | `cp [d:]src.ext [d:]dst.ext` | copy a file, also between drives; the active drive after `cp` is the same as before, whatever the source and target drives |
+| `cp` | `cp [d:]src.ext [d:]dst.ext` or `cp [d:]src.ext d:` | Copy a file without overwriting an existing file. A drive alone keeps the source name (e.g. `cp test.b b:` creates `B:TEST.B`). The active drive stays the same. |
 | `rm` | `rm [-f] [d:]name.ext` | delete a file; `-f` is needed for system files |
 | `cat` | `cat [-b\|-c] [d:]name.ext` | print a file as a hex dump (`-b`) or as characters (`-c`) |
 | `cha` | `cha [+-][SRWX] [d:]name.ext` | set or clear attributes |
@@ -852,7 +852,8 @@ compiler passes follow it. See [linked sizes](06-bcc64.md#linked-images-after-ch
 
 `work.bdd` is the empty disc for drive B, built by `./makedisc` from `src/work.bddmanifest`. It has only the three system entries
 of the other discs: the boot sector, the catalog (`DISC.CAT`, which the bdos tools open as a file) and `BDOS.SYS`. It boots, and the
-sectors 192 to 2047 (1,856 sectors) are free. An all-zero image does not work: `ls`, `cat` and `rm` fail on it, and `cp` corrupts the catalog.
+sectors 192 to 2047 (1,856 sectors) are free. On an all-zero image, `ls`, `cat` and `rm` fail.
+`cp` checks for `DISC.CAT` before creating a file and leaves an unformatted target untouched.
 
 ### The source discs (`srcbdos.bdd`, `srcbasm.bdd`, `srcbcc.bdd`, `srcblink.bdd`)
 
