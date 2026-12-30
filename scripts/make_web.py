@@ -12,7 +12,8 @@ The site is written to DIR (default dist/web/ in the repo root) and holds:
                  a note is printed and the rest is still built)
     bc64py.zip   bc818x_isa.py, bc64.py and the top-level src/bc64/*.py, entries at the zip root
     rom/         the bcOS ROM, bytes unchanged
-    discs/       every *.bdd disc image directly in src/ (the release discs first, then the rest)
+    discs/       every *.bdd disc image directly in src/ (the release discs first, then the rest), except
+                 the discs in NOT_PUBLISHED (src/os128.bdd, the 128 system disc, until #311)
     manifest.json  generator ("make_web"), commit, build_date, rom{path,version}, discs[{name,path,group}], readstr_loop,
                  var_promptbuf (the two addresses read from bcos.map)
 
@@ -41,6 +42,8 @@ MAP_NAME = "bcos.map"
 ROM_NAME_RE = re.compile(r"^bcos_v(\d+)_(\d+)_(\d+)\.b81$")
 GENERATOR = "make_web"
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
+# discs in src/ that the site leaves out, with the reason: the 128 system disc waits for its shipping story (#311)
+NOT_PUBLISHED = ("src/os128.bdd",)
 REQUIRED_SOURCES = ("src/bc818x_isa.py", "src/bc64.py", "src/bc64/__init__.py",
                     "src/bc64/bc64_web.py")
 
@@ -62,12 +65,15 @@ def rom_path():
 
 
 def disc_paths(built_root):
-    """Repo-relative paths of every .bdd directly in src/: the release discs first, then the rest."""
+    """Repo-relative paths of every .bdd directly in src/: the release discs first, then the rest.
+
+    The discs in NOT_PUBLISHED are left out.
+    """
     required = [p for p in make_release.BC64_BUILT_FILES if p.endswith(".bdd")]
     found = os.listdir(join(built_root, "src")) if os.path.isdir(join(built_root, "src")) else []
     extra = sorted(name for name in found if name.endswith(".bdd")
                    and os.path.isfile(os.path.join(join(built_root, "src"), name))
-                   and "src/" + name not in required)
+                   and "src/" + name not in required and "src/" + name not in NOT_PUBLISHED)
     return required + ["src/" + name for name in extra]
 
 

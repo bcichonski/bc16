@@ -153,6 +153,63 @@ class RomLayoutTests(RomTestCase):
         self.assertOneError(self.rom(), 'undefined symbol __heap')
 
 
+class RomGcTests(RomTestCase):
+
+    def test_gc_compacts_transitive_modules_and_omits_dropped_symbols_from_map(self):
+        def util(w):
+            w.need('HELPER')
+            w.sectstat('unused')
+            w.globl('unused')
+            w.code(b'\xff')
+            w.sectstat('util')
+            w.globl('util')
+            call(w, 'helper')
+
+        self.obj('ROM', rom_main('util', address=0x1000, needs=('UTIL',)))
+        self.obj('UTIL', util)
+        self.obj('HELPER', module(('helper', 'helper', b'\xb0'), ('extra', 'extra', b'\x01')))
+        name = os.path.join(self.main_dir, 'rom')
+        path = name + '.map'
+        result = self.run_blink('--rom', '--gc', name, '--map', path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, 'blink: rom -> rom.b81, 8 bytes, 3 sections kept, 2 dropped\n')
+        with open(name + '.b81', 'rb') as f:
+            self.assertEqual(f.read(), b'\xa8\x10\x04\xb0\xa8\x10\x07\xb0')
+        with open(path) as f:
+            self.assertEqual(f.read().splitlines()[1:], [
+                '; org 0x1000 end 0x1008', '0x1000 label start', '0x1004 label util',
+                '0x1007 label helper', '0x1008 label __end'])
+
+        plain = self.rom()
+        self.assertOk(plain)
+        self.assertEqual(plain.image, b'\xa8\x10\x05\xb0\xff\xa8\x10\x08\xb0\x01')
+        self.assertEqual(plain.report(), 'blink: rom -> rom.b81, 10 bytes, 5 sections kept, 0 dropped')
+
+    def test_only_reached_undefined_references_fail_with_gc(self):
+        def util(w):
+            w.sectstat('bad')
+            w.globl('bad')
+            call(w, 'missing')
+
+        self.obj('UTIL', util)
+        self.obj('ROM', rom_main(needs=('UTIL',)))
+        name = os.path.join(self.main_dir, 'rom')
+        self.assertOneError(self.rom(), 'undefined symbol missing')
+        link = blink.link_program(name, rom=True, gc=True)
+        self.assertOk(link)
+        self.assertEqual(link.image, b'\xb0')
+        self.assertEqual([s.name for s in link.dropped], ['bad'])
+
+        self.obj('ROM', rom_main('bad', needs=('UTIL',)))
+        self.assertOneError(blink.link_program(name, rom=True, gc=True),
+                            'undefined symbol missing (used by module UTIL)')
+
+    def test_gc_needs_rom(self):
+        result = self.run_blink('--gc', 'rom')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('--gc needs --rom', result.stderr)
+
+
 class RomErrorTests(RomTestCase):
 
     def test_main_without_absolute_section(self):

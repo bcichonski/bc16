@@ -55,6 +55,7 @@ os12_comperror:mov a, 0xce
 ; os_metacall at 0x0008)
 ; IN:  as for the subroutine
 ; OUT: as from the subroutine
+                   .sect os_call
 os_call:       psh a
                psh cs
                psh ci
@@ -81,6 +82,7 @@ os_call:       psh a
 ;=============
 ; #2c: OS_INIT - main code
 ; 1.initialize os
+                   .sect os_init
 os_init:       mov cs, ss
                mov ci, si
                mov dsdi, :var_top_mem
@@ -272,6 +274,7 @@ os_end:        mov a, 0xff
 ; #34: OS_VERSION() - return the ROM version
 ; IN:  none
 ; OUT: cs - major, ci - minor, a and dsdi preserved
+                   .sect os_version
 os_version:    mov cs, 0x01
                mov ci, 0x03
                ret
@@ -279,6 +282,7 @@ os_version:    mov cs, 0x01
 ; os variables
 ;
 ; #00:
+                   .sect var_param16
 var_param16:   .db 0x00, 0x00
 ; #02:
 var_user_mem:  .db 0x00, 0x00
@@ -291,9 +295,12 @@ var_promptbuf: .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
                .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
                .db 0x00
 ; #05
+                   .sect var_oscall
 var_oscall:    .db 0xa8
 ; #06
+                   .sect var_oscalladdr
 var_oscalladdr:.db 0x00, 0x00
                .db 0xb0
 ; #07
+                   .sect user_mem
 user_mem:      nop

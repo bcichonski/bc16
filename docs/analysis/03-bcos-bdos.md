@@ -19,7 +19,7 @@ Part of the [bc64-2 analysis](README.md). The machine underneath is [01-machine.
   the entry stub (D1, D13);
 - BFS: a flat catalog of 16-byte entries (8 per sector, at most 248 files), contiguous files of at most 255 sectors
   (32,640 B), attributes `SRWX`, no dates; a new file goes into the largest free gap (D12);
-- 1 write handle and 3 read handles, sector and buffered I/O, 16 bdio calls (`0x00`–`0x03`, `0x10`–`0x1b`);
+- 1 write handle and 4 read handles, sector and buffered I/O, 16 bdio calls (`0x00`–`0x03`, `0x10`–`0x1b`);
 - a shell with `help`, `a:`/`b:`, `bcos`, `exit`, and a search over both drives (D14); every command is a `.PRG` loaded
   at `0x6000`; a runtime fatal returns to the shell (D19);
 - utilities `ls cp rm cat cha format`; apps `texted calc theodore hellowrd`; the toolchain discs (D16).
@@ -51,7 +51,7 @@ Only what fits in 66 bytes, or what frees bytes first:
 - the **version call** in slot `0x34` (#35): **done** in bcOS 1.3, `csci` = version; programs and bdos check for bc64-2 features with it;
 - **free bytes** only by tidying. The ROM stays bc8183 code and keeps its copy and fill loops. Since #302 bdos
   gets `cpl`/`cpr`/`fil` through `std`'s `memcpy`, `mfill` and `mzero`. Its `strncpy` calls still use the ROM.
-  Private copies of the bcOS routines for BC128 belong to [step 2.2](08-roadmap.md) (#306).
+  [Step 2.2](08-roadmap.md) links the needed bcOS routines into bank 7 (#306).
 - nothing else. The terminal library and the keyboard-status call live in a B library (`term.h`, below) until bcOS 2.0.
 
 ### bcOS 2.0 on BC128: growing into bank 0
@@ -161,11 +161,15 @@ areas with the hard disc; directories only if the owner wants them.
 
 - #45 ✅ (D22): the boot loader reads `BDOS.SYS`'s real length instead of 160 sectors (`mkdisc` sets the last sector). The kernel diet took 27 bytes (13,865 → 13,838); `BDOS.SYS` gets smaller with the bc8186
   (frame-relative code is 0–2 bytes shorter per variable access).
-- On BC128, bdos moves into bank 7 and runs in slot 0 for each call; its buffers, descriptor tables and the command
-  line move to a common area at the top of bank 3. After an estimated 512 B of bcOS routine copies, bank 7
-  would have about 2,736 B for a variable stack that reached 90 B in the [bc64+ sessions](../01-emulator.md#bdos-size-and-stack-depths).
-  The [M7 proposals for the owner](01-machine.md#memory-bc128) keep the shell in bank 7 and reserve 2 KB
-  for the common area. A program start of `0x4000` would leave 47,104 B contiguous.
+- **M7 — decided (owner, 2026-12-30).** The shell stays in bank 7 with bdio. They share libraries
+  and the shell can call bdio directly. Bank 0 is the fallback if bdos outgrows bank 7. During a bdos call,
+  bank 7 would hide any shell buffers kept in bank 0.
+- On [`os128.bdd`](../05-bdos.md#bc128-layout), page 0 takes 516 bytes and the kernel takes
+  13,171 bytes. It can grow by 1,245 bytes while keeping 1 KB for the B variable stack.
+  The used-sector map and shell name buffer stay in bank 7.
+- The [2 KB common area](01-machine.md#memory-bc128) in bank 3 (`0xf800–0xffff`) holds the
+  512-byte CPU stack below bdos data, including five file buffers. The switching code takes
+  257 bytes. Programs still start at `0x6000`. A move to `0x4000` is open (#307).
 - #46 (done): the debug leftovers are removed, and the owner's rule is no debug prints in committed code, active or
   commented out, with no `DEBUG` define (rule in `src/bdos/CLAUDE.md`).
 
@@ -201,7 +205,7 @@ and `BDOS.SYS` to a disc, as `format` does today). The full list with the apps i
 |---|---|---|
 | bdos 1.2 | `ren`, `term.h`, `#46`, `#45`, rebuilt as bc8186 code (chaining done in #132, scripts and return codes outside the route) | bc64+ |
 | bdos 1.3 | redirection, two write handles, `fseek`, device names, `SER:` | the serial port for `SER:` only |
-| bdos for BC128 | the 128 layout: bdos in bank 7, the common area, own copies of the bcOS routines, data banks, RAM disc `M:` | BC128 |
+| bdos for BC128 | Implemented in #306 with bdos in bank 7, a common area and copies of bcOS routines. Data bank support (#308) and RAM disc `M:` (#309) are planned. | BC128 |
 | bdos 2.0 | catalog v2 + linear sectors + load addresses (#39, #40, #42), converter | nothing new in hardware |
 | bdos 2.1 | hard disc, user areas | the hard disc |
 | bcOS 1.3 | version call (#35) | nothing new in hardware |

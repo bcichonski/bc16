@@ -1,0 +1,90 @@
+; bdosinst.basm - the installer of bdos for the 128 layout (#306), the first
+;   part of BDOS.SYS. The boot loader jumps to it at 0x0f00 in the reset
+;   mapping; it runs once, from bank 0.
+; In the file it is followed by the common code (at inst_common) and, INST_LEN
+;   bytes from the start, by page 0 and the kernel (BDOS7_SRC).
+#include bdioh.h
+#include bdosh.h
+                   .org INST_CODE
+                   .def os_metacall, 0x0008
+; The version rule and message of the shell (bdos.b): an old ROM is refused
+;   before anything is installed. An empty slot would jump to reset.
+inst_start:        mov dsdi, BCOS_VERSION_SLOT
+                   cal :inst_peek16
+                   mov a, cs
+                   or ci
+                   jmr z, :inst_old
+                   mov f, 0x34
+                   cal :os_metacall
+                   mov dsdi, BCOS_MIN_VERSION
+                   sub csci, dsdi
+                   jmr nc, :inst_copy
+inst_old:          mov f, 0x00
+                   cal :os_metacall
+                   mov dsdi, :inst_msg
+                   mov f, 0x02
+                   cal :os_metacall
+                   mov f, 0x00
+                   cal :os_metacall
+                   kil
+; The start-up stack at 0xfffe lies where the common code goes.
+inst_copy:         mov sssi, COM_STACKTOP
+                   mov csci, :inst_common
+                   mov dsdi, COM_CODE
+                   mov esei, COM_CODELEN
+                   cpl esei
+; The original bcOS fatal, before the common data is cleared: slot 0x14, or
+;   the address saved there when the slot already holds the escape (bdos
+;   booted again without bcos).
+                   mov dsdi, BDIO_BCOS_FATALSLOT
+                   cal :inst_peek16
+                   mov dsdi, COM_FATAL
+                   mov a, cs
+                   sub ds
+                   jmr nz, :inst_clear
+                   mov a, ci
+                   sub di
+                   jmr nz, :inst_clear
+                   mov dsdi, BDIO_VAR_FATAL_ORIG
+                   cal :inst_peek16
+inst_clear:        mov dsdi, COM_DATA
+                   mov esei, COM_DATALEN
+                   xor a
+                   fil esei
+                   mov dsdi, BDIO_VAR_FATAL_ORIG
+                   cal :inst_poke16
+; Page 0 and the kernel into bank 7, through slot 2.
+                   mov ci, MAP_HIGH
+                   mov a, MAP_BANK7_KEEP
+                   out #ci, a
+                   mov csci, BDOS7_SRC
+                   mov dsdi, INST_WINDOW
+                   mov esei, BDOS7_CODELIMIT
+                   cpl esei
+                   mov ci, MAP_HIGH
+                   mov a, MAP_HIGH_DEFAULT
+                   out #ci, a
+                   mov csci, COM_FATAL
+                   mov dsdi, BDIO_BCOS_FATALSLOT
+                   cal :inst_poke16
+                   mov csci, COM_CALL
+                   mov dsdi, BCOSMETA_BDOSCALLADDR
+                   cal :inst_poke16
+; Slot 0 is switched by the common code, this code runs in it.
+                   mov csci, COM_START
+                   xor a
+                   jmp z, csci
+; csci = the word at dsdi
+inst_peek16:       mov cs, #dsdi
+                   inc dsdi
+                   mov ci, #dsdi
+                   ret
+; the word at dsdi = csci
+inst_poke16:       mov #dsdi, cs
+                   inc dsdi
+                   mov #dsdi, ci
+                   ret
+inst_msg:          .db 'bDOS needs bcOS 1.3 or newer, this ROM is older', 0x00
+inst_common:       .assert :inst_common > :inst_start
+                   .global inst_start
+                   .global inst_common

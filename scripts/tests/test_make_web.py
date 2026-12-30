@@ -515,5 +515,21 @@ class DiscGroupTests(MakeWebCase):
         self.assertEqual(make_web.disc_group("sourcelike.bdd"), "work")
 
 
+class NotPublishedDiscTests(MakeWebCase):
+    def test_site_leaves_out_the_128_system_disc_and_keeps_the_other_extra_disc(self):
+        write_built(self.built, extra_discs=("os128.bdd", "srcbdos.bdd"))
+        self.build()
+        names = [d["name"] for d in self.manifest()["discs"]]
+        self.assertNotIn("os128.bdd", names)
+        self.assertIn("srcbdos.bdd", names)
+        self.assertFalse(os.path.exists(os.path.join(self.out, "discs", "os128.bdd")))
+        self.assertTrue(os.path.isfile(os.path.join(self.out, "discs", "srcbdos.bdd")))
+        self.assertEqual(names[:len(make_web_required_discs())], make_web_required_discs_names())
+
+
+def make_web_required_discs_names():
+    return [os.path.basename(p) for p in make_web_required_discs()]
+
+
 if __name__ == "__main__":
     unittest.main()

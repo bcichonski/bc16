@@ -752,7 +752,7 @@ a link here is a test of the object format and of that algorithm.
 
 ```
 cd src && python3 blink.py NAME [--lib DIR] [--map FILE] [--assert EXPR] [--assert-file FILE]
-cd src && python3 blink.py --rom NAME [--out FILE] [--lib DIR] [--map FILE] [--assert EXPR] [--assert-file FILE]
+cd src && python3 blink.py --rom [--gc] NAME [--out FILE] [--lib DIR] [--map FILE] [--assert EXPR] [--assert-file FILE]
 ```
 
 - `NAME` is a module name or a path (`hello`, `build/hello`, `hello.o`). The main object is `NAME.o` (lower case).
@@ -855,9 +855,13 @@ host-only mode: BLINK on the BC64 has none.
 - `NAME.o` is the main object: it holds one SECTABS section (an `.org` file assembled with `bc81asmc --obj`), and that
   section holds the image's first bytes. The module list is `NAME`, then its `de` (NEED) names in first-seen order, as in a
   program link, but there is no `RUNTIME` module and `F_main` is not needed.
-- **No dead-code elimination:** every section of every module is kept. The image starts at the main object's
+- By default every section of every module is kept. The image starts at the main object's
   absolute section, at its `.org` address; every SECTSTAT section follows it in module-list order, then section order.
   So a ROM whose modules are listed in source order has the same layout as the flat assembly of the same text.
+- **`--rom --gc`** keeps the main object's absolute section and follows references to global and local labels
+  transitively across sections and modules. The other sections are dropped. Their labels are omitted from the map,
+  and undefined references in them are ignored. An undefined reference in a kept section is an error. The link
+  summary reports the kept and dropped counts. `--gc` without `--rom` is a usage error.
 - `__end` (the address after the last placed byte) is defined; `__heap` is not. `#code` is ignored, and the program
   limits (32,640 bytes, `#heap`, `#codelimit`) do not apply.
 - Errors, besides those of a program link (undefined symbol, duplicate global, relative jump out of range):
