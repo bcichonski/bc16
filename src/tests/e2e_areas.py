@@ -462,8 +462,7 @@ MODULE_USES = {
     "test_e2e_basm_lib_6": _basm_lib("bdioa"),
     "test_e2e_basm_prea": _uses(
         programs=_BASM_PASSES,
-        builds=("src/bcc64/prea.basm", "src/bcc64/basma.basm", "src/bcc64/basm2a.basm",
-                "src/bdos/bc128/bdiosect.basm", "src/bdos/bc128/layout.h")),
+        builds=("src/bcc64/prea.basm", "src/bcc64/basma.basm", "src/bcc64/basm2a.basm")),
     "test_e2e_basm2_errors": _uses(programs=_BASM_PASSES),
     "test_e2e_basm2_order": _uses(programs=_BASM_PASSES),
     "test_e2e_basm2_forms_generated": _uses(programs=("basm2",)),

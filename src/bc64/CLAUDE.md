@@ -17,9 +17,8 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --machine bc64     # bc64 release 
 printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --disk-a os.bdd --output out.txt   # headless (keys from stdin); use a copy of os.bdd; ROM and os.bdd come from the build
 ```
 
-The default `bc64+` runs the built discs and owns the e2e goldens. All three profiles run the ROM and boot loader.
-`--machine bc128` runs the built discs with the bc8186 and the chip at its reset mapping (E23).
-On `bc64`, the first bc8186 instruction of the built BDOS.SYS stops the CPU (G20).
+The default `bc128` runs the built discs and owns the e2e goldens. All three profiles run the ROM
+and boot loader. The built installer needs the bank ports. Use release discs on `bc64` and `bc64+`.
 
 `--stack-marks FILE` writes session marks as JSON for `scripts/measurements/stack_depths.py` (E22, #304).
 
@@ -44,7 +43,7 @@ Check the diff of `src/bc64/testdata/` by eye: it should show only the intended 
 holds no disc positions (see `docs/01-emulator.md`, "Masks and derived positions"). The session runs on a temp
 copy, so `os.bdd` itself is never written by the emulator. CI runs `e2e-happy` on PRs (including
 `test_e2e_machine_profiles`) and `e2e (<area>)` for affected areas on master pushes. Nightly and manual
-runs cover every area and add `e2e-bc128` for the full tier on `bc128` without regenerating goldens.
+runs cover every area on bc128.
 These jobs check the fresh outputs against the goldens and require a clean tree. Tests that boot the real ROM
 are in `src/tests/test_e2e_rom.py`.
 

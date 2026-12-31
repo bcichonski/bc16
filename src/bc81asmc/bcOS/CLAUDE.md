@@ -21,11 +21,9 @@ with `blink.py --rom` (asserts of `bcos.basm` checked at link) and checks that t
 `./buildos`. The objects, `bcos.map` and `bcos.lst` are build outputs and are ignored by git too. The older ROMs are gone
 from the tree: the bc32 ROM (v1.1.1) ships in the `bc32-v1.0` release zip.
 
-The sixth disc, `os128.bdd`, needs `--machine bc128`. `./makedisc` calls `./build128` last.
+`./buildos` builds the [bc128 system](../../../docs/05-bdos.md#bc128-layout) for every disc.
 Its page 0 link uses `blink.py --rom --gc` to copy selected routines into bank 7 (D24).
 Keep the `.sect` boundaries in `bcoslib`, `bcosmem` and `bcosmon`. The ROM itself keeps all sections.
-For each new fixed address in `src/bdos/bdioh.h` from `0x0d80` through `0x5fff`, add an entry in
-`src/bdos/bc128/layout.h` too. See [the BC128 layout](../../../docs/05-bdos.md#bc128-layout).
 
 ## Rules
 
@@ -38,7 +36,7 @@ For each new fixed address in `src/bdos/bdioh.h` from `0x0d80` through `0x5fff`,
   - Keep the `; #NN:` comment above each routine equal to its real table index.
   - A version bump changes the banner, the header, the file name and `os_version` together (O6, G9).
 - Slot `0x37` (`0x007a`) must stay empty in the ROM, because bdos fills it at boot.
-  Legacy bdos writes `bdio_call` there. The 128 installer writes the common stub address there
+  The installer writes `com_call` there in bank 0
   and the kernel puts `bdio_call` in bank 7's table.
   The fixed addresses `os_metacall = 0x0008` and `os_metatab = 0x000c` are hard-coded in
   `boot.basm` and `bdosh.b`, so code in front of them must not change size. `bcos.basm` asserts

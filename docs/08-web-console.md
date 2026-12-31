@@ -204,16 +204,17 @@ allowed only while the machine waits for a key **at a command prompt**, so no pr
 file open on the disc and no tape can be moving. `WebMachine.at_prompt()` decides it, with no
 guessing from the screen:
 
-```python
-    def at_prompt(self):                       # -> "shell" | "monitor" | None
-        # only in the "wait" state: PC is the `in a, #0x0` of bcOS readstr_loop (bcos.map),
-        # and the buffer start READSTR saved on entry (psh ds, psh di) is
-        #   BDIO_CMDPROMPTADDR 0x0dd2 -> "shell"   (bdos command line, bdioh.h, memory map)
-        #   var_promptbuf (bcos.map)  -> "monitor" (bcOS monitor prompt)
-```
+In the `wait` state the PC must be at a keyboard read loop. Check the buffer address
+that `READSTR` saved on the stack as well.
 
-`make_web.py` reads `readstr_loop` and `var_promptbuf` from the build's `bcos.map` into
-`manifest.json`, so nothing is hard-coded twice. `insert_disc`/`insert_tape` raise if
+| Loop | Buffer | Prompt |
+|---|---|---|
+| Bank 7 page 0 (`bdos7.map`) | `0xfa52` | bc128 shell |
+| ROM (`bcos.map`) | `0x0dd2` | Legacy shell |
+| ROM (`bcos.map`) | `var_promptbuf` | Monitor |
+
+`make_web.py` puts both loop addresses and `var_promptbuf` in `manifest.json`.
+`insert_disc` and `insert_tape` raise if
 `at_prompt()` is `None`; the page disables *Swap* and *Eject* outside a prompt anyway (4.4). The
 worker is single-threaded and `step()` is synchronous, so a swap is always applied between slices.
 bdos reads the catalog afresh for each command, so the next command sees the new disc. Typed but
@@ -351,7 +352,7 @@ scripts/tests/test_make_web.py
 `scripts/make_web.py` copies `src/web/*` and writes `bc64py.zip`, which holds `bc818x_isa.py`,
 `bc64.py` and `bc64/*.py` (no tests). It also copies the ROM and the five discs and writes
 `manifest.json` (commit, ROM version string, disc list, the `readstr_loop` and `var_promptbuf`
-addresses from `bcos.map`, build date). The page shows the
+addresses from `bcos.map`, `page0_readstr_loop` from `bdos7.map`, build date). The page shows the
 commit in its footer.
 
 Pyodide and xterm.js are loaded from a CDN at **pinned versions**, with SRI hashes where the CDN
@@ -386,9 +387,9 @@ the repo settings is the owner's step, as publishing releases is.
 │ ⏻ Reset   ⏸ Pause        ● waiting for input                     210k instr/s      │
 ├────────────────────────────────────────────────────────────────────────────────────┤
 │ bcOS 1.3                                                                           │
-│ booting from FDD...                                                                │
-│ bDOS 1.1 shell                                                                     │
-│ 9FF5 bytes free                                                                    │
+│ booting from FDDlding                                                              │
+│ bDOS 1.5 shell                                                                     │
+│ B800 bytes free                                                                    │
 │ reading disc...                                                                    │
 │ A>█                                                                                │
 │                                                                                    │

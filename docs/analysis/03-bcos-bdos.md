@@ -6,22 +6,20 @@ Part of the [bc64-2 analysis](README.md). The machine underneath is [01-machine.
 
 **bcOS 1.3** (ROM, `src/bc81asmc/bcOS/`, reference [04-bcos.md](../04-bcos.md)):
 
-- about 3.4 KB at `0x0000–0x0d3d`, linked from `bcos.basm` and five modules (G18); **66 bytes of headroom** before the bdio
-  variables at `0x0d80`;
+- about 3.4 KB at `0x0000–0x0d3d`, linked from `bcos.basm` and five modules (G18), with 66 bytes left before the ROM limit at `0x0d80`.
 - the monitor (`d p w x s l r e`, single letters, fixed-width hex, O5), the tape routines, the print, read and parse
   routines, and the system-call table `os_metatab` (56 slots; `0x34` is `os_version` (#35, since 1.3), `0x35`–`0x36` free, `0x37` is the bdio hook);
 - six slots point at `os12_comperror` since 1.2 (the removed software 16-bit arithmetic, O3);
 - principle O1: the ROM stays minimal; features go to libraries or bdos.
 
-**bdos 1.1** (`src/bdos/`, reference [05-bdos.md](../05-bdos.md)):
+**bdos 1.5** (`src/bdos/`, reference [05-bdos.md](../05-bdos.md)):
 
-- a 128-byte boot loader (128 of 128 bytes used) and `BDOS.SYS` (13,204 B, `0x0f00–0x4293`), all B except the loader and
-  the entry stub (D1, D13);
+- a 128-byte boot loader and `BDOS.SYS` (14,631 bytes, 115 sectors). The installer starts at `0x0f00` in bank 0.
 - BFS: a flat catalog of 16-byte entries (8 per sector, at most 248 files), contiguous files of at most 255 sectors
   (32,640 B), attributes `SRWX`, no dates; a new file goes into the largest free gap (D12);
 - 1 write handle and 4 read handles, sector and buffered I/O, 16 bdio calls (`0x00`–`0x03`, `0x10`–`0x1b`);
 - a shell with `help`, `a:`/`b:`, `bcos`, `exit`, and a search over both drives (D14); every command is a `.PRG` loaded
-  at `0x6000`; a runtime fatal returns to the shell (D19);
+  at `0x4000`; a runtime fatal returns to the shell (D19);
 - utilities `ls cp rm cat cha format`; apps `texted calc theodore hellowrd`; the toolchain discs (D16).
 
 What users and the toolchain hit:
@@ -31,10 +29,10 @@ What users and the toolchain hit:
 | no return codes or scripts | `bcc hello` builds one program, but a multi-module project still needs separate commands | #44 |
 | 32,640 B per file, 248 files, no dates | big sources and objects; no "newer than" for builds | #39 |
 | track/sector packing in the boot loader and bdio | blocks bigger media | #40 |
-| no load address in the catalog | every program runs at `0x6000`; no relocation | #42 |
+| no load address in the catalog | every program runs at `0x4000`; no relocation | #42 |
 | 1 write handle | a tool that writes two files (a linker map, a listing) cannot | |
 | output goes only to the printer | no redirection to a file, no pager | |
-| `BDOS.SYS` has limited room before its buffers | 6,508 bytes free after #356: little room for new kernel features | #45 |
+| The kernel shares bank 7 with its B stack | `__end` is `0x3627` and must stay below `0x3ad0` | #45 |
 | no rename | `cp` + `rm` | |
 | debug leftovers, removed by #46 (no debug prints in committed code) | noise in output | done (#46) |
 | bcOS prints cryptic `error XX` | users need the docs | |
@@ -131,7 +129,7 @@ Designed once (#39, #40, #42 together), as the old analysis recommended:
 | name | 8 + 3 | 8 + 3 |
 | attributes | `SRWX` (1) | `SRWX` + hidden + archive (1) |
 | dates | — | created and modified, from the RTC (2 × 4: date and minutes) |
-| load address | — | 2 (0 = `0x6000`, #42) |
+| load address | — | 2 (0 = `0x4000`, #42) |
 | owner / directory | — | user area (1), for later |
 
 - The **disc signature** (`BD 05 01 01`) gains a version. bdos 2.0 reads and writes v2; reading v1 (to copy files off)
@@ -164,12 +162,12 @@ areas with the hard disc; directories only if the owner wants them.
 - **M7 — decided (owner, 2026-12-30).** The shell stays in bank 7 with bdio. They share libraries
   and the shell can call bdio directly. Bank 0 is the fallback if bdos outgrows bank 7. During a bdos call,
   bank 7 would hide any shell buffers kept in bank 0.
-- On [`os128.bdd`](../05-bdos.md#bc128-layout), page 0 takes 516 bytes and the kernel takes
-  13,016 bytes. It can grow by 1,400 bytes while keeping 1 KB for the B variable stack.
+- On [bc128](../05-bdos.md#bc128-layout), page 0 takes 516 bytes. The kernel uses 13,223 bytes
+  at `0x0280–0x3626`. Its B stack starts at `0x3627`. The code limit at `0x3ad0` reserves 1 KB.
   The used-sector map and shell name buffer stay in bank 7.
 - The [2 KB common area](01-machine.md#memory-bc128) in bank 3 (`0xf800–0xffff`) holds the
   512-byte CPU stack below bdos data, including five file buffers. The switching code takes
-  257 bytes. Programs still start at `0x6000`. A move to `0x4000` is open (#307).
+  257 bytes. Programs use `0x4000–0xf7ff` (#307).
 - #46 (done): the debug leftovers are removed, and the owner's rule is no debug prints in committed code, active or
   commented out, with no `DEBUG` define (rule in `src/bdos/CLAUDE.md`).
 
@@ -217,5 +215,5 @@ and `BDOS.SYS` to a disc, as `format` does today). The full list with the apps i
 |---|---|
 | a format change strands discs and tests | one change, a read path for v1, a converter, `ftool` writing both; the e2e harness's catalog reader updated in the same story |
 | redirection must handle D19's fatal escape | clear redirect state on a fatal just as bdos already clears the pending command |
-| bdos grows past its buffers | the `#codelimit 0x5c00` assert already fails the build; measure after every story (`scripts/code_size.py`) |
+| bdos grows past its buffers | the `#codelimit 0x3ad0` assert already fails the build; measure after every story (`scripts/code_size.py`) |
 | a terminal-only feature makes the printer case unusable | every program that uses `term.h` checks the terminal bit and falls back to line output, or says it needs a screen |

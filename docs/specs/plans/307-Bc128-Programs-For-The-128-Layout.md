@@ -4,7 +4,7 @@
 
 **Story Type**: `Internal`
 
-**Plan Revision**: `A2`
+**Plan Revision**: `A5`
 
 > This plan captures **what** to build and **why** — domain, architecture, decisions, and verified facts.
 > It deliberately does **not** contain implementation code, pseudocode, line numbers, mock setups, or test bodies.
@@ -154,7 +154,7 @@ sequenceDiagram
 
 #### Refusal by the 128 shell
 
-After the load, bdio reads the descriptor. If it is missing, names another layout or gives a load address other than `0x4000`, the program is not entered. The shell prints `error: F5 not a bc128 program` and returns to the prompt. An unmarked file counts as legacy. The code is `0xf5`, a free value; the prototype used `0xeb`, which `BDIO_FCREATE_READERR` already owns.
+After the load, bdio reads the descriptor. If it is missing, names another layout or gives a load address other than `0x4000`, the program is not entered. The shell prints `error: FB not a bc128 program` and returns to the prompt. An unmarked file counts as legacy. The code is `0xfb` (Decision 11), a free value; the prototype used `0xeb`, which `BDIO_FCREATE_READERR` already owns.
 
 #### Refusal by a 128 program
 
@@ -188,6 +188,8 @@ The check is the first thing a program runs, before it touches any 128 address:
 
 The entry adds 65 B to a program, the new message 41 B more to programs that link `BDIOH.O`, and the heap limit 23 to 40 B to programs that use `malloc`. BLINK grows by 143 B. All 16 programs together grow from 165,569 to 167,060 B (+0.9 %). `BDOS.SYS` is 14,827 B, 116 of 160 sectors. This is below the 2 % rule, so no size record is taken.
 
+These are prototype figures, from before #356 was merged. #356 made the library modules smaller. On the merged tree the kernel is 13,223 B (`__end` at `0x3627`) and `BDOS.SYS` 14,631 B, 115 sectors. T7 takes the figures for the docs from the build it documents.
+
 #### Emulator tools that know the layout
 
 *   **Prompt detection**: disc swaps are allowed only at a prompt. The 128 shell waits in page 0's own copy of the read routine, with the command line at `0xfa52`, so the present test never sees the shell. It must accept the 128 pair (page 0's read loop from its symbol map, `0xfa52`) as well as the legacy pair, so that swaps also work on a released disc. The prototype confirmed the 128 pair.
@@ -216,6 +218,10 @@ The entry adds 65 B to a program, the new message 41 B more to programs that lin
 9.  **bc128 is the default profile.** The other two stay, to run released discs.
 10. **The utility is `ls`, the app is `texted`.** `ls` had the buffer inside the common area. `texted` is the largest app on `utils.bdd` and uses files, the heap and the keyboard.
 
+**Owner decision on the pull request (2026-12-30, amendment A3)**
+
+11. **The result code for "not a bc128 program" is `0xfb`.** It replaces `0xf5`, which becomes free again. `0xfb` is unused in both lists that share this range: the bdio results in `bdioh.h`, and the bcOS fatal codes (`0xce`, `0xf0`, `0xfd`, `0xff`). The floppy command "set drive B" and a BOF record tag also have the value `0xfb`. They are separate domains, as with `0xf2` and `0xf3`, which are floppy commands and bdio results today.
+
 **Assumptions** (conservative readings; none needs a stakeholder)
 
 *   **One released disc may be committed as test data.** The refusal tests need a real legacy system, and the current tools cannot build one. `os.bdd` of `bc64-v2.0`, compressed, is about 13 KB. It is a frozen input, not a build output, so G12's purpose holds; T7 records the exception. A download would make tests depend on the network. `testdata` folders are not in the release zip.
@@ -233,7 +239,7 @@ The entry adds 65 B to a program, the new message 41 B more to programs that lin
 | End of program memory | `0xf800`, exclusive | Start of the common area | `bdioh.h`; `bdiofile.b`, `stdmem.b` |
 | Layout test | slot `0x37` pointer at or above `0xf800` | Decision 5 | `runtime.basm` |
 | Program's message | `needs bDOS 1.5 (bc128)` | Clear, short | `runtime.basm` |
-| Shell's message | `error: F5 not a bc128 program` | `0xf5` is free | `bdioh.h`, `bdioh.b` |
+| Shell's message | `error: FB not a bc128 program`, result code `0xfb` | Decision 11 | `bdioh.h`, `bdioh.b` |
 | Default profile | `bc128` | Decision 9 | `bc64_machine.py` |
 | Legacy test disc | `src/bc64/testdata/legacy/os-bc64-v2.0.bdd.gz`; the unpacked file has SHA-256 `102aec6af62453ceeff8d464007052f98abec8dccf3b3ba3a4233a2b523a14cb` | From the released `bc64-v2.0` zip | test data |
 
@@ -253,7 +259,8 @@ No open questions.
 | `T4` | Start-up check, program descriptor, refusal both ways | `T3` | `High` |
 | `T5` | Existing e2e tests and goldens on the 128 layout | `T4` | `Medium` |
 | `T6` | Web prompt detection and stack marks | `T3` | `Medium` |
-| `T7` | Documentation and decisions | `T4`, `T5`, `T6` | `Medium` |
+| `T7` | Documentation and decisions | `T4`, `T5`, `T6`, `T8` | `Medium` |
+| `T8` | Tests of #356 on the single `bdio_run` | `T3` | `Medium` |
 
 **Between T3 and T5 many e2e tests are red**, because they pin legacy addresses and texts. The build must pass after every task. In the prototype the quick tier went from 63 failing tests to 14 after the mechanical part of T5, and those 14 are named in the tasks below.
 
@@ -357,10 +364,14 @@ No open questions.
 *   **Goal**: A 128 program on a legacy system and a legacy program on the 128 system are refused, each with its message, and the prompt comes back.
 *   **Depends on**: `T3`
 *   **Complexity**: `High`
-*   **Amended in**: `A2` (`Tests to modify` only)
+*   **Amended in**: `A3`. **Left to do**: only the change of the result code from `0xf5` to `0xfb`. The rest of T4 is in the working tree. Three files change:
+    *   `src/bdos/bdioh.h`: the value of `BDIO_FEXEC_NOTBC128` and the comment on result codes, as in the Definition of Done. `bdiofile.b` and `bdioh.b` use the name and stay as they are.
+    *   `src/tests/test_bdioh_codes.py` and `src/tests/test_e2e_layout_refusal.py`, as listed in `Tests to modify`.
+    *   Then rebuild and run those two modules, `test_bdioh_disc_full`, `test_bdos_headers` and `test_source_line_rules`. No program changes in size and no golden changes.
 *   **Pointers**: `src/bc/runtime.basm`, `src/bc/bc_ast.py`, `src/bc/bc_stdlib.py`, `src/bdos/bdiofile.b`, `src/bdos/bdioh.h`, `src/bdos/bdioh.b`, `src/bdos/bc128/bdos7.basm`, `src/tests/e2e_areas.py`
 *   **Definition of Done**:
     *   Check, descriptor and both messages are as in §2.4 and §3.1, for linked and flat programs.
+    *   The comment on result codes in `bdioh.h` lists `0xfb` with the exec codes. It gives `0xf5..0xfe` as the free range again, in the wording it had before this story, and the sentence after it names both values taken inside that range: `0xfb` (not a bc128 program) and `0xfd` (division by zero). `test_bdioh_disc_full.py` :: `test_header_comment_lists_disc_full_and_free_range` then passes and stays unmodified.
     *   Flat output at an address other than `0x4000` is byte-identical to before.
     *   The kernel boots with the check in its runtime.
     *   The entry uses only bc8183 instructions and works when loaded at `0x6000`.
@@ -374,7 +385,8 @@ No open questions.
 *   **Tests to modify**:
     *   `src/bc/tests/bc_runtime_loader_tests.py` :: `LoaderTests.test_entry_section_is_first_and_holds_the_four_line_head` — the entry is now the check (F4)
     *   `src/bc/tests/bc_target8186_tests.py` :: `RunTests` — it runs linked and flat programs with no ROM and no bdos, so slot `0x37` reads zero and the new entry refuses. The test must set a valid 128 slot value in its memory (F4)
-    *   `src/tests/test_bdioh_codes.py` :: `test_retired_and_free_values_are_not_used` — `0xf5` is now used (F3)
+    *   `src/tests/test_bdioh_codes.py` :: `test_retired_and_free_values_are_not_used` — `0xfb` is now used (F3, Decision 11). The test asserts that no bdio code has a value in `0xf5..0xfe` other than `0xfb`. So `0xf5` is checked as free again, `0xfd` stays reserved, and the check on `0xe5` stays. The present `0xf6..0xfe` range is from the first version of T4 and goes
+    *   `src/tests/test_e2e_layout_refusal.py` :: the constant `NOT_128` — T4's own new module expects the text with `F5`; it becomes `error: FB not a bc128 program` (Decision 11). Nothing else in the module changes
     *   `src/tests/test_bdos128_build.py` :: `BuiltTests.test_page_zero_routes_fatal_and_eject_to_the_common_area` — slot `0x37` starts at the common entry (F4)
     *   `src/tests/e2e_areas.py` :: the `MODULE_AREA` and `MODULE_USES` entries of T4's new e2e module — the new module must be registered (F8). Add entries only; no existing entry changes
 
@@ -406,7 +418,6 @@ No open questions.
         *   `src/bc64/testdata/e2e/disc_ls_all.golden.txt`
         *   `src/bc64/testdata/e2e/texted_roundtrip.golden.txt`
     *   Goldens, only the line of progress dots. T4's entry makes every program longer, and bdio prints one dot per 8 sectors loaded (F4):
-        *   `src/bc64/testdata/e2e/shared_modules_ac1_run.golden.txt` — 18 dots instead of 17
         *   `src/bc64/testdata/e2e/shared_modules_rdr_run.golden.txt` — only if T4's entry and message come out more than 15 bytes larger than in the prototype; then 6 dots instead of 5. Otherwise leave it alone
     *   The `bDOS 1.1` marker (F5):
         *   `src/tests/test_bc64_smoke.py`
@@ -458,20 +469,50 @@ No open questions.
 ### T7 — Documentation and decisions
 
 *   **Goal**: The docs describe the 128 layout as the current one and say how to get and run legacy software.
-*   **Depends on**: `T4`, `T5`, `T6`
+*   **Depends on**: `T4`, `T5`, `T6`, `T8`
 *   **Complexity**: `Medium`
+*   **Amended in**: `A4` (the docs merged from master with #356 and #354; `A3` was the result code)
 *   **Pointers**: `docs/01-emulator.md`, `docs/03-compiler.md`, `docs/04-bcos.md`, `docs/05-bdos.md`, `docs/06-bcc64.md`, `docs/07-toolchain-design.md`, `docs/08-web-console.md`, `docs/README.md`, `docs/specs/memory/design-decisions.md`, `docs/analysis/*`, `README.md`, the `CLAUDE.md` files, `src/bdos/bdos.md`, comments in `src/bdos/calc.b`
 *   **Definition of Done**:
     *   `03-compiler.md` and `06-bcc64.md`: load address, linker rule, start-up check, descriptor, BOF version 2.
     *   G15: version 2, its meaning, and that its records equal version 1. G2 and D24: one current map, programs at `0x4000`; the legacy map marked as that of the releases up to `bc64-v2.0`.
     *   G17: BOF version 2, the default address and the `#code` rule with its exception for system images, and that the kernel map is checked against its 128 limit.
-    *   A new decision for this story: the owner decisions, the slot test with the rejected port test, the default profile and the exception to G12 for the legacy disc.
-    *   `05-bdos.md`: bdos 1.5, code `0xf5`, both refusals and the limits from §2.4.
+    *   A new decision for this story, `D25` (the last ids in use after the merge are D24, E23, G26, A18, C34 and O6): the owner decisions, the slot test with the rejected port test, the default profile and the exception to G12 for the legacy disc.
+    *   `05-bdos.md`: bdos 1.5, both refusals and the limits from §2.4. The table of result codes gets a row for `0xfb` (exec, `not a bc128 program`), and its free values become `0xf5`–`0xfa`, `0xfc` and `0xfe`.
+    *   G7: `0xfb` named next to `0xfd`. O4 and `04-bcos.md` keep their lists of fatal codes, because `0xfb` is a bdio result and not a fatal code.
     *   README: which disc runs on which profile, and that legacy programs need the released tools. The `bc64-v2.0` release notes stay as they are.
     *   The roadmap marks step 2.3 done, and #308 mentions slot 1. No GitHub issue is edited.
     *   New text says bc128.
+    *   **Two variants of `F_bdio_run`, now one.** #356 describes `bdiosect.basm`, a legacy `bdio_run` and `bdio_fatal`. All three are gone: `bdio_run` in `bdioa.basm` always starts a program through `com_run`, and the common code (`com_run`, `com_fatal`) records the stack pointer and handles a fatal. Places:
+        *   `design-decisions.md`: G26 (the kernel-boundary rule and the scope), D13, D19, D24 and the ABI note on `bdio_fatal` in G16
+        *   `01-emulator.md`, the ROM-protection text on slot `0x14`; `03-compiler.md`, the notes on `xsxi` in `bdioa.basm`; `05-bdos.md`, the module table, start-up, the pending line and "Fatal escape"
+        *   `06-bcc64.md`: the sentence on `test_e2e_basm_prea` no longer names `bdiosect.basm`
+        *   `src/bdos/CLAUDE.md`: "Fatal escape" and the rule for a new assembly routine
+    *   **The rule to copy each new address into `layout.h`** is removed from the root `CLAUDE.md`, `src/bdos/CLAUDE.md`, `src/bc81asmc/bcOS/CLAUDE.md`, `05-bdos.md` and D24. The file is gone.
+    *   **Sizes and addresses that #356 updated for both layouts** become one set, that of the merged build: root `CLAUDE.md`, `src/bdos/CLAUDE.md`, `src/bdos/bdos.md`, `05-bdos.md`, `analysis/01-machine.md`, `analysis/03-bcos-bdos.md` and G2.
+    *   **Stays as it is**: the before/after tables of #356 in `01-emulator.md` and `06-bcc64.md` and the measurements in G26, because they record that change; and the `cp` text of #354, which holds on the 128 layout too.
 *   **Tests expected**: none. No test may parse the docs.
 *   **Tests to modify**: `None`
+
+### T8 — Tests of #356 on the single `bdio_run`
+
+*   **Goal**: The tests that came from master with #356 check the one `F_bdio_run` that is left, and none reads a deleted file.
+*   **Depends on**: `T3` (in the tree). It shares no file with the work left in T4, so both can run at the same time.
+*   **Complexity**: `Medium`
+*   **Amended in**: `A4`
+*   **Pointers**: `src/tests/test_bdio_frame_args.py`, `src/tests/test_e2e_basm_prea.py`, `src/tests/e2e_areas.py`; for reading: `src/bdos/bdioa.basm`, `src/bdos/bdioh.h`, `src/tests/test_xsxi_abi.py` (`KernelBoundaryTests` has a stand-in for `com_run`)
+*   **Definition of Done**:
+    *   Only the three test files change; `bdiosect.basm` and `layout.h` do not come back.
+    *   No test, comment or declaration names `bdiosect.basm`, `layout.h` or a legacy variant of `bdio_run`.
+    *   Addresses used by the converted test (`COM_RUN`, the two fatal-record cells) come from `bdioh.h`, not from the old low addresses.
+    *   `test_bdio_frame_args`, `test_xsxi_abi`, `test_areas` and `test_module_uses_scan` pass. So do the e2e modules `test_e2e_basm_prea` and `test_e2e_basm_lib_6`, the second as proof that the removed test's coverage is still there.
+*   **Tests expected**: none beyond the conversion below.
+*   **Tests to modify** (all: F6, the toolchain builds only the 128 layout, so `bdioa.basm` holds the only `F_bdio_run`):
+    *   `src/tests/test_bdio_frame_args.py` :: `BdioRunTests.test_the_bdiosect_variant_passes_the_address_on_and_restores_the_head` — converted and renamed. It takes `F_bdio_run` from `bdioa.basm`, with a stand-in for `com_run` at the address `COM_RUN`. It keeps every check: the program address reaches `com_run` in `csci`, the result is 0, the fatal record is cleared, and the head cell and `xsxi` are restored although the program changed both. The record holds a value other than 0 before the run, so that the check on clearing it means something
+    *   `src/tests/test_bdio_frame_args.py` :: `BdioRunTests.test_the_legacy_variant_starts_the_program_and_leaves_the_head_cell_alone` — deleted. A direct call of the program and an unrestored head cell no longer exist; the converted test checks the opposite. The stack pointer is now recorded by `com_run`, and `test_e2e_bdos_fatal.py` and `test_e2e_bdos128.py` cover that by returning from a fatal to the shell
+    *   `src/tests/test_bdio_frame_args.py` :: the module docstring, the constants `FATAL_SP` and `FATAL_STACKHEAD`, the shared text `VISIT`, `assert_ended` and imports left unused — as far as the conversion needs it. The other test classes stay as they are
+    *   `src/tests/test_e2e_basm_prea.py` :: `BasmPreaTests.test_bdiosect_is_identical_to_bc81asmc_obj` — deleted. Both sections of the fragment are now in `bdioa.basm`, and `test_e2e_basm_lib_6.py` assembles that whole module on the BC64 and compares it with `bc81asmc --obj`. The other three tests stay
+    *   `src/tests/e2e_areas.py` :: the `MODULE_USES` entry of `test_e2e_basm_prea` — its two deleted files go from `builds`; `prea.basm`, `basma.basm` and `basm2a.basm` stay
 
 ---
 
@@ -484,7 +525,7 @@ No open questions.
 *   **Observable behaviour**:
     *   `./run` with `os.bdd` and `utils.bdd`: `bDOS 1.5 shell`, `B800 bytes free`, `ls` and `b:texted` work.
     *   The same `utils.bdd` with the released `bc64-v2.0` system disc: `b:texted` prints `needs bDOS 1.5 (bc128)` and `A>` returns.
-    *   The released disc in drive B of the 128 system: `b:hellowrd` prints `error: F5 not a bc128 program`.
+    *   The released disc in drive B of the 128 system: `b:hellowrd` prints `error: FB not a bc128 program`.
 
 ---
 
@@ -502,7 +543,7 @@ No open questions.
 | Existing tests covering behaviour this story changes were searched for; every one that must change is listed in a task's `Tests to modify` with an AC/decision reason (or `None` is justified) | Yes | From the prototype's unit and quick-tier runs plus a search. A1 repeated the unit group in a git clone, with `build128`, its manifest and `os128.bdd` removed. A2 repeated the unit group and the quick tier on the tree of T3 with T4's prototype, converted the failing modules, and matched every failure to a task's list. Of the slow modules, only those named in the self-review note were run |
 | Required infra reflected: toggle-gated where the story carries a toggle key; new Service Bus subscription/queue ⇒ a task updates `infrastructure.bicep` | N/A | |
 
-**Self-review note**: The switch was built and run in a scratch copy, including both refusals on the released v1.0 and v2.0 discs. The heap limit and the address in the descriptor came from the plan review; they were run in sessions and ten e2e modules, not in a whole quick tier. Not prototyped: code `0xf5` (the prototype used `0xeb`), the BLINK text for version 01 objects, stack marks on bank 7, and most slow full-tier modules. Take extra care with constants that look like addresses (T3) and with the kernel running the start-up check before bdos is installed (T4).
+**Self-review note**: The switch was built and run in a scratch copy, including both refusals on the released v1.0 and v2.0 discs. The heap limit and the address in the descriptor came from the plan review; they were run in sessions and ten e2e modules, not in a whole quick tier. Not prototyped: code `0xfb` (the prototype used `0xeb`), the BLINK text for version 01 objects, stack marks on bank 7, and most slow full-tier modules. Take extra care with constants that look like addresses (T3) and with the kernel running the start-up check before bdos is installed (T4).
 
 Plan review (codex): 9 accepted, 0 rejected.
 
@@ -516,6 +557,10 @@ Amendment A2: A1 checked test code, not test data. This time the lists come from
 *   **Slow modules**: the four BLINK link modules of BCC3, the BLINK links of bdos, BASM and BASM2, BASM on the runtime and on `bdioa.basm`, and the shared modules were run in full before the conversion. Only the dots of one golden changed.
     In a second run BASM on objects, frames and the bc8186 forms, one BASM library module and three BCC, BCC2 and BCC3 library modules passed too. The other slow BASM library and BCC corpus modules were not run; a search found no legacy address or text in them.
 
+Amendment A3: checked by reading and searching, not by a build. No bdio result or fatal call uses `0xfb`. The text with `F5` is expected in one test module only, `test_e2e_layout_refusal.py`, and in no golden. The new value replaces one constant byte, so the image sizes in §2.4 stand.
+
+Amendment A4: the failures were repeated on the merged tree. The changes of T8 were tried in a separate clone: `test_bdio_frame_args`, `test_areas`, `test_module_uses_scan` and `test_xsxi_abi` pass. `test_e2e_basm_lib_6` passes on the merged build. `test_e2e_basm_prea` was not run without its fourth test. The places listed for T7 come from a search of the merged docs.
+
 ---
 
 ## 7. Amendment Log
@@ -527,3 +572,10 @@ Amendment A2: A1 checked test code, not test data. This time the lists come from
 | A1 | 2026-12-30 | Orchestrator | `test-conflict`: look for the same gap in T1 and T3 to T7 | Accepted for T3, T5 and T6. Nothing found for T4 and T7 | T3: `Bdos128Maps` and `e2e_areas.py` added, vague entries named. T5: `e2e_areas.py` added. T6: shared fixtures named, two-address interface kept |
 | A2 | 2026-12-30 | T3 | `test-conflict`: ten test programs in `src/bc64/testdata/e2e` need `#code 0x4000`, but are protected and not listed | Accepted. F1 and the linker rule make `#code 0x6000` an error. T3's versions change only the addresses named | T3: the ten files listed by path, remaining work and the source of the finished versions stated |
 | A2 | 2026-12-30 | Orchestrator | `test-conflict`: close the same gap for T4, T5 and T6, with full paths and only for files that must change | Accepted for T4 and T5. T6 has nothing missing: its six files are the ones that fail, already with full paths | T4: `e2e_areas.py` added; two text tests in `bc_target8186_tests.py` and `bc_obj_tests.py` removed, since they pass with the new entry. T5: goldens and modules listed one by one. Two progress-dot goldens added, one with a condition. `test_e2e_bcc64_blink_bdos.py` and `test_e2e_shared_modules.py` removed, since they pass unchanged; the `e2e_areas.py` entry named |
+| A3 | 2026-12-30 | T4 (owner, PR #361) | Owner decision: the code of "not a bc128 program" is `0xfb` instead of `0xf5` | Accepted. `0xfb` is free as a bdio result and as a bcOS fatal code | Decision 11 added; §2.4, §3.1 and §5 updated. T4: remaining work stated, `test_e2e_layout_refusal.py` listed, the new assertion of `test_bdioh_codes.py` stated. T7: the code table and G7. T1, T2, T3, T5 and T6 are not affected |
+| A3 | 2026-12-30 | T4 | `test-conflict`: `test_header_comment_lists_disc_full_and_free_range` requires "0xf5..0xfe free" in `bdioh.h` | Accepted, with no change to the test. With `0xfb` the comment keeps its earlier form | T4: the wording of the comment is in the Definition of Done. The test is not in `Tests to modify` |
+| A4 | 2026-12-30 | Merge of master (`e425a3d`) | `test-conflict`: `test_bdiosect_is_identical_to_bc81asmc_obj` reads the deleted `bdiosect.basm` and `layout.h` | Accepted. F6 and T3 removed the overlay; `test_e2e_basm_lib_6.py` covers both sections | T8 added: the test is deleted |
+| A4 | 2026-12-30 | Merge of master | `test-conflict`: `BdioRunTests` tests two variants of `F_bdio_run`, and only one is left | Accepted. The remaining one behaves like the former `bdiosect` variant | T8: that test is converted, the legacy one deleted, with the coverage named |
+| A4 | 2026-12-30 | Merge of master | `test-conflict`: the entry of `test_e2e_basm_prea` in `e2e_areas.py` names two deleted files | Accepted. `test_areas.py` rightly fails on it | T8: the two paths leave the entry |
+| A4 | 2026-12-30 | Merge of master | `missing-task`: the docs changed by #356 and #354 | Accepted. The plan had reserved no decision number, so none clashes | T7: `D25` named, the additional places listed, `T8` added to its dependencies. §2.4: size figures of the merged tree |
+| A5 | 2026-12-31 | Orchestrator | `wrong-fact`: T5 lists `shared_modules_ac1_run.golden.txt` with 18 dots instead of 17 | Accepted. After the merge of #356 the test program is one sector shorter (142, not 143), and the golden is the file of `origin/master`, unchanged | T5: the entry removed from `Tests to modify`. Text correction only; no task is reopened |

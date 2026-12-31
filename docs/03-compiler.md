@@ -34,9 +34,9 @@ bcc bdos/helloworld            # the same console command (after `pip install -e
 [Token stream: `bc --tok`](#token-stream-bc---tok). `bc.py --ir file.b` writes only the stack-machine IR `file.ir`; see
 [Stack-machine IR: `bc --ir`](#stack-machine-ir-bc---ir).
 
-`./bcc` is the flat build: it is used for the ROM and boot loader, `debug`, `fddtest` and the programs in `src/bc/code/`. The
-disc programs and `BDOS.SYS` are built with `./bcl` (object mode, see [Object mode](#object-mode-bc---obj)); the build scripts
-`buildos`, `buildtools`, `buildapps` and `buildasm` call it.
+`./bcc` is the flat build: it is used for the boot loader, `debug`, `fddtest` and the programs in `src/bc/code/`. The
+disc programs and the bdos kernel are built with `./bcl` (object mode, see [Object mode](#object-mode-bc---obj)); the build scripts
+`buildos`, `buildtools`, `buildapps` and `buildasm` call it. `bdos128.py` combines the kernel and the other parts of `BDOS.SYS`.
 
 That is the same as running:
 
@@ -226,9 +226,9 @@ The preprocessor works line by line, before parsing:
 | `#include file.b` | flat: paste the file in (path relative to the **main** source file's directory). With `--obj`, `#include X.b` reads `X.h` from the same folder and adds `#link X` instead; with no `X.h`, `X.b` is a part of the module and is pasted (C31), see [Object mode](#object-mode-bc---obj). Any other include (`X.h`) is pasted in both modes |
 | `#define NAME value` | token replacement. `NAME` is the first token, `value` is the rest of the line. Whole identifier tokens equal to `NAME` are replaced in code. Strings, char literals and `//` comments are untouched; with `--asm-extensions` the text of `asm "…"` is replaced too (host only, see [Host-only extension](#host-only-extension---asm-extensions)). A redefinition with a different value warns and the last value wins; a malformed define is an error |
 | `#link NAME` | records `NAME` (one B identifier) as an object the program needs. Without `--obj` the line is dropped and `NAME.basm`, if one exists (main source's folder, then `src/bdos`), is pasted in: its used sections, see [Library modules](#library-modules-link-in-flat-mode). With `--obj` it becomes a `de` record. Names are kept per compile, in order, duplicates once. A malformed line is an error: `malformed #link (expected: #link NAME): <line>` |
-| `#code 0xHHHH` | address of the code (`.org`). Default `0x1000`; bdos programs use `0x6000` |
+| `#code 0xHHHH` | address of the code (`.org`). Flat default `0x1000`. Linked programs default to `0x4000` |
 | `#heap 0xHHHH` | start of the heap used by `malloc`. Default `0x3000` |
-| `#codelimit 0xHHHH` | optional second limit: the program's image must end below this address. Reset for every compile, so it has no default. `bdos.b` uses `0x5c00` |
+| `#codelimit 0xHHHH` | optional second limit: the program's image must end below this address. Reset for every compile, so it has no default. `bdos.b` uses `0x3ad0` |
 | `// …` | a line starting with `//` is dropped |
 
 A `#define` value is not rescanned, and numbers are scanned whole, so `0x10` is never matched by a define named `x10`. `MAXLINE` is not matched by a define named `MAX`.
@@ -416,8 +416,8 @@ host. `bc --obj` ([Object mode](#object-mode-bc---obj)) writes objects that foll
 
 ## Object mode: `bc --obj`
 
-`bc --obj file.b` compiles one source to a BOF v1 object (G15) that [`blink.py`](#linker-blinkpy) links with the runtime
-(#121, #126, decision [C13](specs/memory/design-decisions.md#c13-object-mode-bc---obj-writes-a-bof-v1-object-through-bc81asmc---obj-with-f_name-globals-include-xb-reads-xh-and-links-xo-121-126)):
+`bc --obj file.b` compiles one source to a BOF v2 object (G15) that [`blink.py`](#linker-blinkpy) links with the runtime
+(#121, #126, decision [C13](specs/memory/design-decisions.md#c13-object-mode-bc---obj-writes-a-bof-v2-object-through-bc81asmc---obj-with-f_name-globals-include-xb-reads-xh-and-links-xo-121-126)):
 
 ```bash
 cd src && ./buildos                                   # builds src/bc/runtime.o (RUNTIME) and the library objects (std.o, stdio.o, ...)
@@ -463,7 +463,7 @@ cd src && ./bcl bdos/helloworld                       # the two commands above i
   the two 2-byte cells after the `ret`, so they are never executed. `runtime_entry` falls through into this stub.
 - **`#heap` is required with `main`.** A module that defines `main` and has no `#heap` line is an error:
   `<file>: error: object mode: a module with main needs #heap (the default heap would lie inside bdos)`, exit code 1, and no `file.o` is
-  written. The default heap address (0x3000) lies inside bdos when a program is linked at 0x6000.
+  written. The default heap address (0x3000) lies below program memory at 0x4000.
 - **No `main` is allowed.** A module without `main` is a valid object and needs no `#heap`; a link needs `F_main` in one of
   its modules, and `blink.py` reports the error then.
 - **Flat mode is unchanged** for a program with no `#link`ed module: without `--obj` the output is the same as before, and `bc81asmc` builds the same `.btap`. A `#link` that finds a module adds its used sections (C14).
@@ -480,7 +480,7 @@ To link a program: `python3 blink.py NAME [--lib DIR] [--map FILE]`, where `NAME
 
 The `bc.py` CLI targets bc8186 in flat builds (`.basm` and `--btap`) and object builds (`--obj`). It has
 no `--cpu` option. `--tok` and `--ir` stay CPU-independent. Both `bc_ir.expand` and BCC3 expand the same
-IR to the bc8186 templates, producing byte-identical objects after assembly. BOF v1 has no CPU record
+IR to the bc8186 templates, producing byte-identical objects after assembly. BOF v2 has no CPU record
 or mixed-link check. Rebuild B objects and the runtime together.
 
 The offset is relative to the current head, including any temporary move for nested arguments.
@@ -514,8 +514,8 @@ It is authoritative. The callee restores its mirror `xsxi` before returning to B
 - `ENTER` and `LEAVE` still use `runtime.basm`. After writing the head, `stackheadrll8` and
   `stackheadroll` copy it to `xsxi`. The former preserves `csci`, the latter returns the head in it.
 - In `bdioa.basm`, the `bdio_call` stub loads the kernel head before `bdio_dispatch`.
-  `bdio_run` reloads it when a program returns. The fatal escape `bdio_fatal` restores the saved
-  kernel head and then its mirror.
+  `bdio_run` calls `com_run`. On normal return or return through `com_fatal`, `bdio_run`
+  restores the saved kernel head and reloads `xsxi`.
 - On return from slot `0x37`, the frameless `F_bdio_call` in `bdosha.basm` saves the result
   on the CPU stack, reads its own program's head with `peek16`, sets `xsxi` and restores `csci`.
 
@@ -743,7 +743,7 @@ the local labels in the expanded `.basm` differ from the host's, the object does
 
 ## Linker: `blink.py`
 
-`src/blink.py` is the host linker for BOF v1 objects (G15, #117). It joins the objects that `bc81asmc --obj` writes
+`src/blink.py` is the host linker for BOF v2 objects (G15, #117). It joins the objects that `bc81asmc --obj` writes
 into one raw program image. Its rules are recorded in [G17](specs/memory/design-decisions.md#g17-the-reference-linker-fixes-the-link-rules-that-blink-will-copy);
 this section says how to run it and what it reports. It implements the algorithm that BLINK will run on the BC64, so
 a link here is a test of the object format and of that algorithm.
@@ -765,8 +765,24 @@ cd src && python3 blink.py --rom [--gc] NAME [--out FILE] [--lib DIR] [--map FIL
 - On success it writes `NAME.prg` beside the main object and prints one line on stdout:
   `blink: NAME -> NAME.prg, N bytes, K sections kept, D dropped`, where `N` is the size of the appended image,
   `K` the sections in the output (SECTABS included) and `D` the sections dropped.
-- `NAME.prg` is a raw image loaded at `#code` (`0x6000` unless the objects set another `#code`). It has no header:
-  it is the `.PRG` format the disc programs use.
+- `NAME.prg` is a raw image. Both linkers default to `#code 0x4000`, the bdos load address.
+  Higher values fail the link. Lower values are for system images such as the kernel at
+  `0x0280`. ROM links are separate.
+- BOF version 2 marks objects for bc128. Only the version byte changed. Both linkers reject
+  legacy version 1 objects and ask you to compile them again.
+
+### Program start on bc128
+
+The first section of `RUNTIME.O` jumps over a descriptor at offset 4 and checks the layout.
+The six bytes are `42 50 01 28` (`BP` and layout `0x0128`) followed by the linked address,
+high byte first. The shell requires `40 00` there and rejects a missing or wrong descriptor
+with `error: FB not a bc128 program`.
+
+Before the main stub runs, slot `0x37` at `0x007a` must point to `0xf800` or above.
+Otherwise the entry prints `needs bDOS 1.5 (bc128)` and returns. Its bc8183 instructions
+use relative jumps and adjust the message address for a legacy load at `0x6000`.
+Flat `bc` puts the same check and descriptor before the entry point at `#code 0x4000`.
+At other addresses it keeps the four `mov a, 0xff` instructions.
 
 ### Search path and module list
 
@@ -823,9 +839,10 @@ exit code `1`, before any output is written.
 | Message (after `blink: error: `) | Raised when |
 | :--- | :--- |
 | `module M not found (m.o, needed by X)` | a module of the list has no `m.o` in either folder; `X` is `the command line` or `module P` |
-| `module M: bad object PATH: ...` | the file is not a readable BOF v1 object (header, version or record) |
+| `module M: bad object PATH: ...` | the file is not a readable BOF v2 object (header, version or record) |
 | `module M: TAG record at offset N is outside a section` | a `CODE`, `GLOBL` or `LABEL` record comes before any section |
 | `module M: local label N is defined twice` | two `LABEL` records give the same label number in one module |
+| `#code AAAA: a program starts at 4000` | the link address exceeds the program start |
 | `conflicting #code: AAAA in module M, BBBB in module N` | two modules give `#code`, `#heap` or `#codelimit` different values |
 | `duplicate symbol S: defined twice in module M` | one module defines the global twice |
 | `duplicate symbol S: defined by A and B` | two modules define it; `A` may be `the linker` for `__end` and `__heap` |
@@ -887,7 +904,7 @@ addresses are known. Both options are repeatable and work in both modes.
 ### Example
 
 ```
-bc81asmc --obj hello.basm                  # writes hello.o beside the source (BOF v1)
+bc81asmc --obj hello.basm                  # writes hello.o beside the source (BOF v2)
 cd src && python3 blink.py hello           # links RUNTIME (src/bc/runtime.o) and hello.o into hello.prg
 blink: hello -> hello.prg, N bytes, K sections kept, D dropped
 ```
@@ -938,11 +955,11 @@ $ echo $?
   and back before it returns; a call stores the arguments at `sys_stackhead` +n and `cal`s
   the function (G16). A function's own variables are at negative offsets from
   `sys_stackhead`, and its arguments are its first locals. For the frame moves and long runtime calls see
-  [bc8186 code generation](#bc8186-code-generation-301). The CPU stack (from the top of memory downwards) holds only return addresses
+  [bc8186 code generation](#bc8186-code-generation-301). The CPU stack (down from `0xf9ff` under bdos) holds only return addresses
   and temporaries.
 - **Heap:** `sys_heaphead` is set to the `#heap` address at start-up. `stdmem.b`
   implements `malloc`/`mfree` on top of it.
-- **Program layout:** the output is laid out in this order: `.org #code`, the entry point
+- **Program layout:** the output is laid out in this order: `.org #code`, the bc128 check at `0x4000`, the entry point
   (init stackhead and heaphead, `cal main`, `ret`), the kept functions, the data segment
   (kept strings), the kept runtime fragments, `sys_heaphead`, then `sys_stackhead`, then the `sys_codeend` label.
 - **Labels:** a label costs no bytes. The host writes `LABELxxxx:` and `F<name><id>:` on
@@ -969,10 +986,10 @@ $ echo $?
   other fragments whose labels its text references. A fragment is emitted when kept code references one of
   its labels, plus the closure of its dependencies, in template order.
 - **Library modules:** the sections of the `#link`ed `.basm` modules (flat mode, C14) join the same closure. They are emitted after the runtime fragments, in link order then file order, and only when kept code reaches them. A kept module section that references a B function `F_name` (C17) keeps that function too.
-- **Always kept:** the entry code, the runtime banner and head lines, `sys_heaphead`, `sys_stackhead`
+- **Always kept:** the entry code, the runtime banner and any head lines, `sys_heaphead`, `sys_stackhead`
   (it stays the last byte of the image), `sys_codeend` and its asserts. `sys_seektmp` is kept only when used
   (`mseek`). `sys_stdprntf` has no user since `printf` moved to `stdioa` (#123), so it is dropped.
-- **Output order:** `.org`, the entry point, the kept functions, the kept strings, the runtime banner,
+- **Output order:** `.org`, the bc128 check if present, the entry point, the kept functions, the kept strings, the runtime banner,
   the kept runtime fragments in template order, the runtime data. Every distance between two kept labels
   can only shrink, so no relative jump goes out of range.
 - **Sections:** each runtime fragment is one `.sect` of `src/bc/runtime.basm` (C11). `bc81asmc --obj` turns the
@@ -991,8 +1008,7 @@ The file, in order:
   tail `bc` generates, later by the linker), then one `.global` per section label: each routine and the data labels
   `sys_stdprntf` and `sys_seektmp`. Internal labels such as `poke16_ok` get no `.global`. `os_metacall` is a section
   holding only its `.def` of the bcOS address, so it has no `.global`.
-- **Entry section `runtime_entry`:** the first `.sect`. It holds the banner comment and the 8-byte head (4 times
-  `mov a, 0xff`), and it is always emitted, first. The program entry stub moves here in #121.
+- **Entry section `runtime_entry`.** The first `.sect` contains the [descriptor and start-up check](#program-start-on-bc128).
 - **One `.sect NAME` per routine or data label,** in the order the runtime emits them. A section runs to the next `.sect`.
 
 Rules:
@@ -1070,7 +1086,7 @@ The routines of each module are listed in [05-bdos.md](05-bdos.md#library-module
 ## Example
 
 ```c
-#code 0x6000
+#code 0x4000
 #heap 0xf000
 
 #include std.b

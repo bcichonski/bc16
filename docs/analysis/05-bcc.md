@@ -66,7 +66,7 @@ The recommendation is A, with B as the long-term direction once the emulator is 
 **Shipped in #301.** The host `bc` CLI and BCC3 emit only bc8186 code. BCC2 already expresses
 variable offsets relative to the current head, including temporary moves around nested calls. The IR
 therefore stays unchanged. The host expander and BCC3 use the [same templates](../03-compiler.md#bc8186-code-generation-301)
-and produce byte-identical objects. BOF v1 has no CPU record or mixed-link check.
+and produce byte-identical objects. BOF v2 has no CPU record or mixed-link check.
 
 | Operation | bc8183 code before #301 | bc8186 build |
 |---|---|---|
@@ -118,7 +118,7 @@ in order of payoff per cost, each one landing in `bc` and BCC3 together:
 
 ### 4. BLINK
 
-- **Overlays** ([07-toolchain-design.md](../07-toolchain-design.md#programs-bigger-than-memory)): a root at `0x6000`
+- **Overlays** ([07-toolchain-design.md](../07-toolchain-design.md#programs-bigger-than-memory)): a root at `0x4000`
   and overlay files loaded into one region, with linker-generated stubs. It is the way past 40 KB for an editor, a game
   or the BASIC interpreter's statements. With banking, overlays can be loaded into a bank page instead of from disc.
 - **Library archives** (`LIBB.L`: concatenated objects with an index), so a link opens one file instead of ten.

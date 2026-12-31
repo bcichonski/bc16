@@ -81,13 +81,14 @@
 // Result codes: a result below 0xe0 is a file handle, 0xe0..0xff is an error.
 // One value per meaning, grouped by operation (see docs/05-bdos.md):
 //   open/exec  0xe0 0xe1 0xe3 0xe4    close  0xe2 0xe6 0xef    exec
-//   0xe7..0xea 0xf5
+//   0xe7..0xea 0xfb
 //   create     0xeb..0xee             delete/setattr  0xf0..0xf2
 //   disc full  0xf3 (fcreate: no free sector; fclose: a write hit the end
 //   of the file's gap)
 //   file write 0xf4 write error (fclose: a data-sector write failed)
-//   0xe5 retired (never reuse), 0xf6..0xfe free, 0xff = no free handle.
-//   Of these, 0xfd is taken: the B runtime's division-by-zero fatal (G7).
+//   0xe5 retired (never reuse), 0xf5..0xfe free, 0xff = no free handle.
+//   Of these, two are taken: 0xfb (exec: not a bc128 program) and 0xfd (the B
+//   runtime's division-by-zero fatal, G7).
 // bdio_printexecres names only some codes; the others print "unknown error".
 #define BDIO_FOPEN_FNAME_NOTFOUND 0xe0
 #define BDIO_FOPEN_FDD_NOT_READY 0xe1
@@ -105,7 +106,7 @@
 #define BDIO_FEXEC_FDESCFCAT_ERR 0xe8
 #define BDIO_FEXEC_OUTOFMEM 0xe9
 #define BDIO_FEXEC_SECTFAIL 0xea
-#define BDIO_FEXEC_NOTBC128 0xf5
+#define BDIO_FEXEC_NOTBC128 0xfb
 #define BDIO_FEXEC_OK 0x00
 
 #define BDIO_FCREATE_READERR 0xeb

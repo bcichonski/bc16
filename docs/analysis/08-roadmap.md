@@ -6,12 +6,12 @@ the page that explains it and links its issue. The issues of phases 1 and 2 were
 
 **Status on 2026-12-30:** phases 1 (bc64+) and 2 (BC128) are under way. Phases 3 and 4 are not started. ✅ marks a delivered story.
 All steps of phase 1 except 1.7 are done: 1.1 ✅ #299, 1.2 ✅ #215, 1.3 ✅ #300, 1.4 ✅ #301, 1.5 ✅ #302, 1.6 ✅ #303, 1.8 ✅ #304,
-1.9 ✅ #318, 1.10 ✅ #327. In step 1.7, 14 stories are done and the open ones are listed in its row. Phase 2 now has the memory bus chip (#305) and [`os128.bdd`](../05-bdos.md#bc128-layout) (#306).
+1.9 ✅ #318, 1.10 ✅ #327. In step 1.7, 14 stories are done and the open ones are listed in its row. Phase 2 now has the memory bus chip (#305) and [bc128 discs](../05-bdos.md#bc128-layout) (#306, #307).
 
 **M7 — decided (owner, 2026-12-30).** The shell stays in bank 7 to share libraries and keep its
 buffers visible to bdio. Bank 0 is the fallback if bdos outgrows bank 7. The common area takes
-2 KB at `0xf800–0xffff` in bank 3. Programs start at `0x6000`. A move to `0x4000` is open (#307).
-The bc64+ release (the phase's exit) is also open.
+2 KB at `0xf800–0xffff` in bank 3. Programs start at `0x4000` (#307).
+The bc64+ release is `bc64-v2.0`.
 
 ## The shape of the route
 
@@ -28,7 +28,7 @@ assembler versions are for the bc8186 only; the emulator speed-up stays. One exc
  experiment A (host only),     memory bus chip, 8 banks;   catalog v2,      serial, video,
  then BASM, BCC3, runtime      bdos in bank 7, common      new images       sound, hard disc,
  for the bc8186; the other     area in bank 3, programs                     self-hosting
- groups; emulator speed-up;    at 0x6000 now, RAM disc
+ groups; emulator speed-up;    at 0x4000 now, RAM disc
  bug fixes; sizes for BC128
 
  parallel tracks from phase 1: screen, keys and tick (experiment B → editor → game) · BASIC prototype · B 1.7 / 2.0
@@ -43,10 +43,9 @@ Why this order:
    written down; only what met its budget goes into BASM and BCC. The numbers are the emulator's total guest
    instructions and the code sizes, which exist today; no profiler is built. The emulator speed-up runs alongside and
    is measured, not used as a gate.
-3. **One target per toolchain version.** The new BASM, BCC and host `bc` emit bc8186 code only; bc8183 programs are the
-   ones the bc64 releases already built, and they keep running on every later machine (the bc8186 is a superset).
-4. **Memory as one designed step, not an opt-in window.** BC128 is a second memory layout next to the frozen legacy one
-   (see [01-machine.md](01-machine.md#memory-bc128)), so no bc64 program is affected.
+3. **One target per toolchain version.** Current tools build for bc128. Use the released tools for legacy discs.
+4. **Memory.** The [bc128 layout](01-machine.md#memory-bc128) keeps bdos in bank 7. Released discs
+   still run with the reset mapping.
 5. **Screen, BASIC and the language** run as parallel tracks: they need neither the new CPU nor banking.
 
 ## Phase 1: bc64+ (the bc8186 CPU and its toolchain)
@@ -75,16 +74,16 @@ The design is in [01-machine.md](01-machine.md#memory-bc128); phase 1's numbers 
 
 | Step | Issue | What | Page |
 |---|---|---|---|
-| 2.1 ✅ | [#305](https://github.com/bcichonski/bc16/issues/305) | **Implemented (#305, E23).** `bc128` maps eight 16 KB banks into four slots through [ports `0x6` and `0x4`](../01-emulator.md#memory-bus-chip). The legacy disc boots with banks 0–3. **Verification pending** for the full `bc128` e2e tier until the first green nightly or manual run after merge. | [01](01-machine.md#memory-bc128), [02](02-emulator.md) |
-| 2.2 ✅ | [#306](https://github.com/bcichonski/bc16/issues/306) | **Implemented (#306, D24).** `os128.bdd` requires `--machine bc128`. The installer in bank 0 copies the 516-byte page 0 and 13,171-byte kernel to bank 7. The 2 KB common area in bank 3 holds the CPU stack, shared data and 257 bytes of code for bank switches and fatal recovery. | [01](01-machine.md#memory-bc128), [03](03-bcos-bdos.md) |
-| 2.3 | [#307](https://github.com/bcichonski/bc16/issues/307) | Decide whether to move programs to `0x4000`. Add a layout flag so the shell can refuse a program built for the other layout. | [04](04-basm.md), [05](05-bcc.md) |
-| 2.4 | [#308](https://github.com/bcichonski/bc16/issues/308) | data banks for programs (4–6): a B library to map a bank into slot 1 or 2; one data-heavy program proves it | [01](01-machine.md#memory-bc128) |
+| 2.1 ✅ | [#305](https://github.com/bcichonski/bc16/issues/305) | **Implemented (#305, E23).** `bc128` maps eight 16 KB banks into four slots through [ports `0x6` and `0x4`](../01-emulator.md#memory-bus-chip). The legacy disc boots with banks 0–3. | [01](01-machine.md#memory-bc128), [02](02-emulator.md) |
+| 2.2 ✅ | [#306](https://github.com/bcichonski/bc16/issues/306) | The installer copies page 0 and the kernel to bank 7. The common area in bank 3 holds the CPU stack, shared data and bank switching code (D24). | [01](01-machine.md#memory-bc128), [03](03-bcos-bdos.md) |
+| 2.3 ✅ | [#307](https://github.com/bcichonski/bc16/issues/307) | bdos 1.5 loads programs at `0x4000`. The shell checks the descriptor and programs check the layout at start-up. The tools build only for bc128 (D25). | [bdos](../05-bdos.md#bc128-layout), [compiler](../03-compiler.md#program-start-on-bc128) |
+| 2.4 | [#308](https://github.com/bcichonski/bc16/issues/308) | Map data banks 4–6 with a B library and try it in one program. Slot 1 holds the first 16 KB of the program. Use slot 2 only if no live code or data is hidden. | [01](01-machine.md#memory-bc128) |
 | 2.5 | [#309](https://github.com/bcichonski/bc16/issues/309) | RAM disc `M:` on free banks; the toolchain's `.TOK`/`.IR` on it, benchmarked | [03](03-bcos-bdos.md#2-files-and-handles) |
 | 2.6 | [#310](https://github.com/bcichonski/bc16/issues/310) | BLINK overlays (disc and bank) | [05](05-bcc.md#4-blink) |
 | 2.7 | [#311](https://github.com/bcichonski/bc16/issues/311) | name the machine (BC128) and release | [01](01-machine.md#name) |
 
 **Exit:** BC128 boots both layouts: the legacy disc runs every bc64 and bc64+ program unchanged, and the 128 system disc
-runs programs built for its layout with access to data banks. The load address is open (#307).
+runs programs built for its layout with access to data banks.
 
 ## Phase 3: storage
 

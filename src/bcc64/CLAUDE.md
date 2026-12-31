@@ -11,7 +11,7 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
 
 ## Shared modules
 
-`rdr.b` (line reader), `pre.b` (preprocessor) and `bofw.b` (BOF v1 object writer) are include libraries; `basmi.b` is built the same way. Include them after
+`rdr.b` (line reader), `pre.b` (preprocessor) and `bofw.b` (BOF v2 object writer) are include libraries; `basmi.b` is built the same way. Include them after
 `std.b` and `bdosh.b`, and include `rdr.b` before `pre.b`. In an object build each is a library object (`rdr.o`, `pre.o`, `bofw.o`, `basmi.o`).
 - PRE (#249, C33) reserves the first 128 bytes of the caller's define table for 64 chain heads. Keep the entry layout in
   `pre.h`, `pre.b` and `prea.basm` in sync. Only `pre_bucket` computes the hash (sum all name bytes, keep six low bits).
@@ -42,7 +42,7 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   skip the hand table for them. Do not edit the generated parts: `src/basmtab.py` writes them from `bc818x_isa.py` (`PROMOTED_FORM_KEYS`).
   Regenerate from `src/` with `python3 basmtab.py`; `python3 basmtab.py --check` must exit 0 (`src/tests/test_basmtab.py`).
 - Each program's memory map is in its header as `#define`s. Keep the header comment and the addresses together, and the code
-  must end below `#heap 0xe000`.
+  must end below `#heap 0xc000`.
 - The form table of pass 1 (`basm_match`) and the encoding table of pass 2 (`basm2_form`) are both checked against
   `bc818x_isa.FORMS` by `src/tests/test_basmi_forms.py` and `src/tests/test_basm2_forms.py`. A change to the ISA forms needs both.
 - `basma.basm` (`basm_scan`, `basm_strip`) and `basm2a.basm` (`basm2_look`) are the assembly modules of the hot loops (#125, C14). The
@@ -56,15 +56,15 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   linking, or `-s` to isolate one pass for byte comparisons and measurements.
 - `bcc.b` and `bcc.h`: BCC.PRG (#106, C26), pass 1 of the compiler. Includes `std.b`, `bdosh.b`, `strings.b`, `bdostls.b`,
   `bdosargs.b`, `rdr.b` and `pre.b` (`pre_objmode` on: `#include X.b` is a `LINK`); `#link stdio`. Writes `NAME.TOK` (the `bc --tok` format, C25). Its memory map is in `bcc.h` and the code
-  must end below `#heap 0xc800`. Function names start with `bcc_`. Its size is `bcc64/bcc` in `src/bc/code_size.csv`.
+  must end below `#heap 0xa800`. Function names start with `bcc_`. Its size is `bcc64/bcc` in `src/bc/code_size.csv`.
   Part rule (C31): with no `X.H`, PRE reads `X.B` as a part (no `LINK`, its own `FILE` marker); neither: `file not found: X.H`.
 - `bcc2.b` and `bcc2.h`: BCC2.PRG (#107, C28), pass 2 of the compiler. A bdos program (no RDR or PRE): reads `NAME.TOK` twice and
-  writes `NAME.IR` (the `bc --ir` format, C27). Its memory map is in `bcc2.h` and the code must end below `#heap 0xd800`. Function
+  writes `NAME.IR` (the `bc --ir` format, C27). Its memory map is in `bcc2.h` and the code must end below `#heap 0xb800`. Function
   names start with `bcc2_`. Its size is `bcc64/bcc2` in `src/bc/code_size.csv`.
   Global rule (C31): a function with its body in any `.B` file (the main file or a part) is global, as on the host.
 - `bcc3.b` and `bcc3.h`: BCC3.PRG (#108, C29), pass 3 of the compiler. A bdos program with BOFW (`bofw.b`), no RDR or PRE: reads
   `NAME.IR` twice and writes the object `NAME.O`, byte-identical to `bc --obj`, then deletes `NAME.IR`. Its memory map is in
-  `bcc3.h` and the code must end below `#heap 0xd000`. Function names start with `bcc3_`. Its size is `bcc64/bcc3` in `src/bc/code_size.csv`.
+  `bcc3.h` and the code must end below `#heap 0xb000`. Function names start with `bcc3_`. Its size is `bcc64/bcc3` in `src/bc/code_size.csv`.
   On both reads, `bcc3_op` looks ahead after `LDC`. An adjacent `STVB` or `STVW` through ±127 becomes one
   `E5` (low byte or full word, G25). Larger offsets keep the load and long store. Put back any other
   opcode, including `END`. Keep both reads in step with `bc_ir.constant_store`.
@@ -96,4 +96,4 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   30,640-byte budget. See [linked sizes](../../docs/06-bcc64.md#linked-images-after-chaining-132).
   Measure every change to `basm.b` before merging. If it does not fit, move the code to `basm2` or to a shared module.
 - `blink.b` and `blink.h`: BLINK.PRG (#105, C19). Includes only the bdos libraries (no RDR, PRE or BOFW). `src/blink.py` is its spec. The memory map
-  is in `blink.h`; the code must end below `#heap 0xb400`. A change must be measured with `scripts/code_size.py` (row `bcc64/blink`).
+  is in `blink.h`; the code must end below `#heap 0x9400`. A change must be measured with `scripts/code_size.py` (row `bcc64/blink`).

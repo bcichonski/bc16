@@ -91,7 +91,9 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   - `asm_labels(text)` (in `bc_labels.py`, imported by `bc_ast.py` and the loader) returns a text's defined labels
     (`name:` at line start, `.def`) and its referenced `:name` tokens, comments excluded; labels inside `asm`
     strings count;
-  - the runtime is a list of `Fragment(name, text, deps)` that `bc_stdlib.py` reads from `runtime.basm`, one per
+  - `runtime_entry` holds the bc128 descriptor and start-up check (D25). It comes first in linked images.
+    Flat builds prepend it only at `#code 0x4000`.
+  - After the entry, the runtime is a list of `Fragment(name, text, deps)` that `bc_stdlib.py` reads from `runtime.basm`, one per
     `.sect`; `add_stdlib` emits a fragment when kept code references one of its labels, plus the closure of its
     `deps`, in file order;
   - a fragment's `deps` are derived by the loader: the other sections whose labels its text references. There is

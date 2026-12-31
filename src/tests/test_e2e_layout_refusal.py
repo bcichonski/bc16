@@ -18,7 +18,7 @@ import legacy_disc
 BDOS = os.path.join(h.SRC, "bdos")
 LIMIT = 50000000
 NEEDS_128 = b"needs bDOS 1.5 (bc128)"
-NOT_128 = b"error: F5 not a bc128 program"
+NOT_128 = b"error: FB not a bc128 program"
 LS_OUTPUT = b"catalog entries free"
 PROGRAM = """#code 0x4000
 #heap 0x8000

@@ -1,14 +1,13 @@
 # bdos: the disk operating system
 
-bdos is the BC64's disk operating system. It boots from floppy drive A and has three parts:
+bdos is the disk operating system for bc128. It boots from floppy drive A and has three parts.
 - a 128-byte **boot loader**;
 - **bdio**, the resident disk and file I/O layer;
 - a small command **shell** that loads and runs `.PRG` programs. Every system command
   (`ls`, `cp`, …) is such a program.
 
 The shell and most of bdio are written in [B](03-compiler.md). The boot loader and bank switches use assembly.
-Addresses below refer to the legacy layout unless stated otherwise. See [BC128 layout](#bc128-layout) for `os128.bdd`.
-The current version is **bdos 1.1** (buffered reads and writes).
+All built discs use **bdos 1.5** and the [bc128 layout](#bc128-layout).
 
 Sources are in `src/bdos/`:
 
@@ -38,12 +37,12 @@ Programs still include the `.b` files, which a flat build pastes and an object b
 
 Building a program creates generated files next to it: `*.obj.basm`, `*.o` (objects), `*.prg` (the linked image that goes on the disc), `*.map`
 (its symbol map), and for the flat builds `*.genb`, `*.basm`, `*.btap`. They are ignored by git and must be rebuilt after a fresh
-clone (the pipeline command is below). The hand-written assembly sources and `testb.sectors` (sample data) are committed. `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd`, `work.bdd`, `os128.bdd` and the ROM are build outputs too and are not committed.
+clone (the pipeline command is below). The hand-written assembly sources and `testb.sectors` (sample data) are committed. `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd`, `work.bdd` and the ROM are build outputs too and are not committed.
 
 ## Libraries as objects
 
-Since #126 (decisions [C13](specs/memory/design-decisions.md#c13-object-mode-bc---obj-writes-a-bof-v1-object-through-bc81asmc---obj-with-f_name-globals-include-xb-reads-xh-and-links-xo-121-126)
-and [D15](specs/memory/design-decisions.md#d15-libraries-are-objects-every-disc-program-and-bdossys-is-linked-by-blinkpy-126))
+Since #126 (decisions [C13](specs/memory/design-decisions.md#c13-object-mode-bc---obj-writes-a-bof-v2-object-through-bc81asmc---obj-with-f_name-globals-include-xb-reads-xh-and-links-xo-121-126)
+and [D15](specs/memory/design-decisions.md#d15-libraries-are-objects-every-disc-program-and-the-kernel-are-linked-by-blinkpy-126))
 a library is a header, a source and, when it has assembly routines, a module: `X.h` (defines and prototypes), `X.b` and `Xa.basm`.
 `./buildos` builds each one into an object once, and every program links it:
 
@@ -79,7 +78,7 @@ one `.sect F_name` with `.global F_name`. A program gets them through `#link NAM
 | `stringsa.basm` | `strpeek8`, `strpoke8`, `strnlen8`, `strcpy`, `strncpy`, `upchar`, `strnextword` | `strings.h` |
 | `stdmema.basm` | `mhead`, `mseeknode`, `mstackptr` | `mhead`: `stdmem.h`; the two helpers: `stdmem.b` |
 | `bdosha.basm` | `bdio_call` (the program-side wrapper; loads `BCOSMETA_BDOSCALLNO`) | `bdosh.h` |
-| `bdioa.basm` | `bdio_getstate` (loads `FDD_PORT`), `bdio_rngbyte` (loads `BDIO_RNG_PORT`), `bdio_get_procstackhead`, `bdio_get_sysstackhead`, `bdio_fddout` (writes a byte to `FDD_PORT`), `bdio_run` (calls a program address), `bdio_install` (writes the slot `0x37`; the `bdio_call` entry stub is in the same section) | `bdio.b` |
+| `bdioa.basm` | `bdio_getstate` (loads `FDD_PORT`), `bdio_rngbyte` (loads `BDIO_RNG_PORT`), `bdio_get_procstackhead`, `bdio_get_sysstackhead`, `bdio_fddout` (writes a byte to `FDD_PORT`), `bdio_run` (calls `com_run` in common code), `bdio_install` (writes bank 7 slot `0x37`; the `bdio_call` entry stub is in the same section) | `bdio.b` |
 | `bdosa.basm` | `eject`, `bdos_romver` (`os_version` through `os_metacall`, function `0x34`), `bdos_halt` (`kil`) | `bdos.b` |
 | `basma.basm` | `basm_scan`, `basm_strip` (`src/bcc64`, BASM) | `basm.h` |
 | `basm2a.basm` | `basm2_look` (`src/bcc64`, BASM2) | `basm2.h` |
@@ -103,10 +102,9 @@ The allocator is B only since #124 (decision [C15](specs/memory/design-decisions
 `mseeknode` and `mstackptr` are internal to `stdmem`, not library API, so their prototypes stay in `stdmem.b`. `malloc`
 gets the node from `mseeknode(size + 4)` and reads its next field itself: next = 0 means the node is the terminal node,
 so the free address is node + 4 (end of heap); otherwise the free address is next.
-At the end of the heap `malloc` returns `NULL` (0) when the chunk and the terminal node after it would come
-within `MALLOC_STACKRESERVE` (64 bytes) of the CPU stack pointer, read from `sssi` by `mstackptr`: the reserve
-covers the calls made after `malloc` returns (TextEd's load goes 51 bytes deeper). A chunk placed in a freed gap is
-below a live chunk and needs no check.
+`malloc` returns `NULL` if a new chunk and its terminal node would reach `0xf800` or come
+within 64 bytes (`MALLOC_STACKRESERVE`) of the CPU stack pointer. It reads `sssi` with `mstackptr`.
+A freed gap below a live chunk needs no such check. `mtotal` also stops at the common area.
 
 ### printf
 
@@ -140,60 +138,33 @@ the assembler takes no char immediates.
    sector by sector through DMA into `0x0f00…`, then jumps to `0x0f00`. On error it prints `err.`
    and halts. The boot sector ends with the disc signature `BD 05 01 01`.
    The last sector is one byte of the boot sector, at offset `0x3d`. `ftool mkdisc` sets it to
-   `0x20` + (sectors of `BDOS.SYS`) − 1 (D22). The current `BDOS.SYS` (13,204 bytes, 104 sectors)
-   gives `0x87` (track 8 sector 7), so the loader reads 104 sectors. The plain
+   `0x20` + (sectors of `BDOS.SYS`) − 1 (D22). The current file uses 115 sectors (14,631 bytes).
+   The last is `0x92` (track 9 sector 2). The plain
    `src/bdos/boot.sector` keeps `0xbf` and reads the whole slot (160 sectors = 20 KB).
-3. bdos start-up:
-   1. **ROM check** (first, before `bdio_install()`): bdos reads the word at `0x0074` (slot `0x34`). `0x0000` means a ROM without the version
-      call (bcOS 1.2): it is refused and the slot is not called. Otherwise bdos calls `os_version`; a version below 1.3 (`0x0103`) prints
-      `bDOS needs bcOS 1.3 or newer, this ROM is older` on a new line and halts the CPU (`kil`). Nothing else runs then;
-   2. `bdio_install()` writes the address of the `bdio_call` stub into bcOS `os_metatab[0x37]` (`0x007a`), so programs
-      can call bdio through `os_metacall`, and `bdio_fatal` into `os_metatab[0x14]` (`0x0034`, D19);
-   3. prints `bDOS 1.1 shell`, `<free> bytes free`, `reading disc...`;
-   4. selects drive A and reads its catalog.
+3. The [installer](#boot-and-installation) checks the ROM before switching banks. A zero word at
+   `0x0074` means there is no version call. In that case, or if slot `0x34` returns less than
+   `0x0103`, it prints `bDOS needs bcOS 1.3 or newer, this ROM is older` and halts.
+4. The kernel installs `bdio_call` in bank 7. It prints `bDOS 1.5 shell`, `B800 bytes free`
+   and `reading disc...`, then selects drive A and reads its catalog.
 
 A new `BDOS.SYS` written over the slot raw, with `ftool importsector`, must be followed by an import of
 `bdos/boot.sector` too, whose `0xbf` reads the whole slot. Otherwise the disc's boot sector keeps the old
 last sector and a larger file is cut short. Rebuilding the disc with `mkdisc` does both. No script or tool
 in the repo writes a raw replacement (D22).
 
-## Memory map (BC64, bdos 1.1)
-
-| Address | Contents |
-|---|---|
-| `0x0000–0x0d3d` | bcOS 1.3 |
-| `0x0d80–0x0dd1` | bdio variables: last error, active drive, catalog scan state, free entry/track/sector (`0x0d84`–`0x0d86`), disc-full flag (`0x0d87`), gap end (`0x0d8a`, word), free sectors for `ls` (`0x0d8c`, word), `PMEMBUF_LEN` (`0x0d92`), file descriptor tables (write `0x0d94`, read `0x0da4`), fatal-escape state (stack pointer `0x0dcc`, stack head `0x0dce`, original bcOS slot `0x14` `0x0dd0`, D19) |
-| `0x0dd2–0x0dfe` | shell command-line buffer (45 bytes). **Programs read their arguments from here** |
-| `0x0e00–0x0e7f` | temporary sector buffer (the boot sector is loaded here at boot) |
-| `0x0e80–0x0eff` | catalog scan sector buffer |
-| `0x0f00–0x4293` | [`BDOS.SYS`](01-emulator.md#bdos-size-and-stack-depths) occupies 13,204 bytes (`0x3394`) including shell, bdio and libraries. Its B variable stack starts at `__end` (`0x4294` in `bdos.map`), with 6,508 bytes free up to `0x5c00` |
-| `0x5c00–0x5dff` | per-handle 128-byte buffers for buffered I/O (write handle, then 3 read handles) |
-| `0x5e00–0x5eff` | used-sector map built by `fcreate`, 256 bytes, one bit per sector (see Allocation) |
-| `0x5f00–0x5f2c` | pending shell command (`BDIO_CHAINADDR`, 45 bytes including NUL, D23) |
-| `0x5f2d–0x5fcf` | unused |
-| `0x5fd0` | bdos heap; `0x5fe0` is a temporary file-name buffer |
-| `0x6000` | **user memory**: `.PRG` programs are loaded and run here (`#code 0x6000`) |
-| `… 0xfffe` | CPU stack, growing downwards from `0xfffe` |
-| `0xffff` | `KIL` (reserved, written by the emulator at start-up): running into it halts the CPU |
-
-Free memory, as reported by `bdio_freemem()`, is `SS:SI − 0x6000`, a little under 40 KB.
-
 ## BC128 layout
 
-Use a copy of `os128.bdd` in drive A with **`--machine bc128`**. For example, from `src/` run
+Use a copy of `os.bdd` in drive A. From `src/` you can run
 
 ```bash
-cp os128.bdd test128.bdd
+cp os.bdd test128.bdd
 python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --machine bc128 --disk-a test128.bdd
 ```
 
-The disc has the same catalog names as `os.bdd`. It holds the boot sector, catalog, `BDOS.SYS`
-and sample data in `TEST.B`. The programs are `LS`, `HELLOWRD`, `CP`, `FORMAT`, `RM`, `CHA` and `CAT`.
-
-`./makedisc` calls `./build128` last. It runs `bdos128.py` and builds the disc from `disc128.bddmanifest`.
-The builder applies [layout.h](../src/bdos/bc128/layout.h) to copies of the sources in `src/build/bdos128/`.
-It replaces the install and run sections of `bdioa.basm` there. It builds the kernel and programs
-against the same copy of `bdioh.h`. Programs read the command line and I/O lengths by address.
+The default profile is `bc128`. All five discs and the four source discs use the same `BDOS.SYS`.
+`./buildos` links the kernel as `bdos/bdos.prg`. Then `bdos128.py` combines the installer,
+common code, page 0 and kernel in `build/bdos128/bdos128.prg`. The kernel and programs
+share the addresses in [bdioh.h](../src/bdos/bdioh.h).
 
 ### Memory after installation
 
@@ -204,11 +175,11 @@ Bank 3 stays in slot 3. Its top 2 KB (`0xf800–0xffff`) are common to both mapp
 |---|---|---|
 | 0 | `0x0000–0x0d3d` | bcOS 1.3 |
 | 7 | `0x0000–0x027f` | Page 0 uses 516 bytes through `0x0203`. The rest is padding. |
-| 7 | `0x0280–0x3557` | Kernel (shell, bdio and libraries), 13,016 bytes |
-| 7 | `0x3558–0x3ecf` | B variable stack from `__end`. The kernel can grow by 1,400 bytes before the limit at `0x3ad0`, leaving 1 KB for the stack. |
+| 7 | `0x0280–0x3626` | Kernel (shell, bdio and libraries), 13,223 bytes |
+| 7 | `0x3627–0x3ecf` | B variable stack from `__end`. The kernel must end below `0x3ad0` to leave at least 1 KB for the stack. |
 | 7 | `0x3ed0–0x3fcf` | Used-sector map, 256 bytes |
 | 7 | `0x3fd0–0x3fff` | Shell file-name buffer, 48 bytes for up to 44 characters plus `PRG` and NUL |
-| 1–3 | `0x6000–0xf7ff` | Program memory. The loader leaves `0x4000–0x5fff` outside the program area. |
+| 1–3 | `0x4000–0xf7ff` | Program image, B variable stack and heap. `bdio_freemem()` reports 47,104 bytes. The file limit is still 255 sectors (32,640 bytes). |
 | 3 | `0xf800–0xf9ff` | CPU stack, 512 bytes, grows down from `0xf9ff` |
 | 3 | `0xfa00–0xfa51` | bdio variables, descriptor tables and fatal state (saved CPU stack pointer at `0xfa4c`, B stack head at `0xfa4e`, original fatal address at `0xfa50`) |
 | 3 | `0xfa52–0xfa7e` | Command line, 45 bytes |
@@ -220,13 +191,11 @@ Bank 3 stays in slot 3. Its top 2 KB (`0xf800–0xffff`) are common to both mapp
 
 Only the shell and bdio need the name buffer and used-sector map. Keeping them in bank 7 leaves
 room for all five file buffers. The CPU stack sits below the common data. If it grows past
-`0xf800`, it enters program memory. The data also stay above the heap limit that `malloc` takes
-from the CPU stack pointer.
+`0xf800`, it enters program memory.
 
 ### Boot and installation
 
-The same boot loader reads `BDOS.SYS` into the reset mapping at `0x0f00`. The file is 14,424 bytes.
-`mkdisc` sets byte `0x3d` of the boot sector to `0x90`, the last of 113 sectors starting at `0x20`.
+The boot loader reads `BDOS.SYS` at `0x0f00` with the reset mapping.
 The 234-byte installer and the common code occupy the first 768 bytes including padding.
 Page 0 follows at `0x1200`, then the kernel at `0x1480`.
 
@@ -237,7 +206,8 @@ Page 0 follows at `0x1200`, then the kernel at `0x1480`.
 3. It maps bank 7 into slot 2, copies page 0 and the kernel there and puts bank 2 back.
    It sets bcOS slots `0x14` and `0x37` to the common fatal and call entries.
 4. The common start code at `0xfe62` maps bank 7 into slot 0 and enters the kernel at `0x0280`.
-   `bdio_install` sets slot `0x37` in bank 7 to `bdio_call`.
+   Page 0 starts with `com_call` in slot `0x37` so the kernel passes the runtime check.
+   Then `bdio_install` sets that slot in bank 7 to `bdio_call`.
 
 ### Calls, return and eject
 
@@ -263,10 +233,25 @@ Slots `0x14` and `0x2d` lead to common code. Unused slots raise fatal error `0xc
 ### BC128 limits
 
 - On `bc64` and `bc64+` the emulator ends with `KeyError` when the installer uses the bank ports.
-- Programs still load at `0x6000`. A move to `0x4000` is open (#307). The shell does not check the
-  layout. A legacy program can start but miss its arguments and read incorrect buffered I/O lengths.
+- The runtime checks the layout only. The unreleased #306 disc (`os128.bdd`) also passes
+  the check, though its shell loads programs at `0x6000`.
 - Leave bank 3 in slot 3. Switching it out hides both the common code and the CPU stack.
-- `ls` uses `0xf800–0xf87f` for its catalog buffer. That leaves 384 bytes of CPU stack while it runs.
+- Slot 1 contains the first 16 KB of the program. Keep it mapped while that code runs.
+  The `ls` catalog buffer is at `0xd800`, clear of the CPU stack.
+
+### Running programs from another layout
+
+After loading a file at `0x4000`, `bdio_load` checks six bytes at offset 4. They must be
+`42 50 01 28 40 00` (`BP`, layout `0x0128`, linked address `0x4000`). A missing or wrong
+descriptor gives `error: FB not a bc128 program`. The shell returns to the prompt without
+calling the file. This also rejects the kernel image linked at `0x0280`.
+
+In the other direction, a released shell loads a new program at `0x6000`. Before using any
+bc128 data, the program checks slot `0x37` at `0x007a`. A pointer below `0xf800` means
+legacy bdos or no bdos. The program prints `needs bDOS 1.5 (bc128)` through bcOS and returns
+to the calling shell. The check uses bc8183 instructions, relative jumps and a message address
+adjusted by `0x2000`. It can run even on the CPU used by `bc64-v1.0`.
+Use the release zip and its tools to run and build legacy programs.
 
 ## Disk format (BFS)
 
@@ -288,15 +273,15 @@ It has eleven entries:
 |---|---|---|---|---|
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
-| `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
-| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 58 |
-| `HELLOWRD.PRG` | `bdos/helloworld.prg` | RX | 15/10 | 14 |
-| `CP.PRG` | `bdos/cp.prg` | SRX | 16/8 | 57 |
-| `FORMAT.PRG` | `bdos/format.prg` | SRX | 20/1 | 82 |
-| `RM.PRG` | `bdos/rm.prg` | SRX | 25/3 | 63 |
-| `CHA.PRG` | `bdos/cha.prg` | SRX | 29/2 | 56 |
-| `CAT.PRG` | `bdos/cat.prg` | SRX | 32/10 | 62 |
-| `TEST.B` | `bdos/testb.sectors` | RW | 36/8 | 2 |
+| `BDOS.SYS` | `build/bdos128/bdos128.prg` | SR | 2/0 | 160 |
+| `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 30 |
+| `HELLOWRD.PRG` | `bdos/helloworld.prg` | RX | 13/14 | 4 |
+| `CP.PRG` | `bdos/cp.prg` | SRX | 14/2 | 36 |
+| `FORMAT.PRG` | `bdos/format.prg` | SRX | 16/6 | 56 |
+| `RM.PRG` | `bdos/rm.prg` | SRX | 19/14 | 28 |
+| `CHA.PRG` | `bdos/cha.prg` | SRX | 21/10 | 31 |
+| `CAT.PRG` | `bdos/cat.prg` | SRX | 23/9 | 35 |
+| `TEST.B` | `bdos/testb.sectors` | RW | 25/12 | 2 |
 
 The positions and lengths are those of a build at the time of writing; `ls -a` shows the actual values.
 
@@ -313,11 +298,11 @@ loader and the shell work from either disc. It has seven entries:
 |---|---|---|---|---|
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
-| `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
-| `TEXTED.PRG` | `bdos/texted.prg` | RX | 12/0 | 112 |
-| `CALC.PRG` | `bdos/calc.prg` | RX | 19/0 | 50 |
-| `HELLOWRD.PRG` | `bdos/helloworld.prg` | RX | 22/2 | 14 |
-| `THEODORE.PRG` | `bdos/theodore.prg` | RX | 23/0 | 38 |
+| `BDOS.SYS` | `build/bdos128/bdos128.prg` | SR | 2/0 | 160 |
+| `TEXTED.PRG` | `bdos/texted.prg` | RX | 12/0 | 72 |
+| `CALC.PRG` | `bdos/calc.prg` | RX | 16/8 | 23 |
+| `HELLOWRD.PRG` | `bdos/helloworld.prg` | RX | 17/15 | 4 |
+| `THEODORE.PRG` | `bdos/theodore.prg` | RX | 18/3 | 15 |
 
 The positions and lengths are those of a build at the time of writing; `ls -a` shows the actual values. The
 application and game entries have no `S` attribute. Only `TEXTED.PRG` is pinned, with `at=12/0`, the first sector
@@ -385,12 +370,12 @@ When the catalog is read (`bdio_fcat_read`, run on every drive change), bdio fin
 - **First free entry:** the first catalog entry with length 0. The scan stops there. `bdio_fdelete` and `rm` keep the
   catalog compact by moving the last entry into the hole, so the first empty entry is the end.
 - **Free sectors:** the number of free sectors in the allocatable area, kept as a word
-  (`BDIO_VAR_FCAT_TOTALFREE`, `0x0d8c`). `ls` prints this figure.
+  (`BDIO_VAR_FCAT_TOTALFREE`, `0xfa0c`). `ls` prints this figure.
 - **Append position:** the maximum of start + length over all used entries, in linear sectors, as bdio keeps it
   as track/sector bytes. A write handle opened without `fcreate` (a program appending to an existing file)
   may write up to the disc end.
 
-**New file (`fcreate`):** bdio builds the used-sector map at `0x5e00` (`BDIO_USEDMAP_ADDR`, 256 bytes, one bit
+**New file (`fcreate`):** bdio builds the used-sector map at `0x3ed0` (`BDIO_USEDMAP_ADDR`, 256 bytes, one bit
 per sector) from a fresh scan of the catalog, so a file removed by another program is seen. The reserved
 sectors are marked used; every catalog entry with a length marks its extent, clipped to the disc. The scan
 stops at the first empty entry, as before. The new file goes into the **largest free gap**: the longest run
@@ -424,8 +409,8 @@ row. No caller does it, and it is not guarded.
 
 User programs call bdio through the bcOS meta-call: `F = 0x37`, `A` = function,
 `CSCI` = param1, `DSDI` = param2, then `cal :os_metacall`. The result comes back in `CSCI`.
-On the legacy layout bcOS jumps directly to `bdio_call`. On the 128 layout the [call stub](#calls-return-and-eject) first switches banks.
-Both paths enter the assembly stub in `bdioa.basm`. It stores `A` (byte), `CSCI`
+The [common call stub](#calls-return-and-eject) switches to bank 7 and calls through page 0.
+`bdio_call` in `bdioa.basm` stores `A` (byte), `CSCI`
 and `DSDI` (words) at `sys_stackhead` +0, +1 and +3 without moving `sys_stackhead`, and calls the B function
 `bdio_dispatch(byte regA, word regCSCI, word regDSDI)` in `bdio.b`, which has one branch per call number (decision
 [D13](specs/memory/design-decisions.md)). The shell's `execute` starts a program with the B call `bdio_run`. Under the
@@ -448,7 +433,7 @@ In B, `#include bdosh.b` and use the wrappers:
 | `0x15` | `bdio_fclose(h)` | flushes and updates the catalog entry | status |
 | `0x16` | `bdio_fdelete(Pname)` | remove the catalog entry and keep the catalog compact (the last entry moves into the hole) | status |
 | `0x17` | `bdio_fsetattr(Pname, attribs)` | change attributes | status |
-| `0x18` | `bdio_fbinbufread(h, Pbuf, bytes)` | buffered byte-count read (the length goes through `0x0d92` on legacy discs or `0xfa12` on the 128 layout) | bytes copied, `1..length` (`0` = EOF, `length` 0, or not buffered) |
+| `0x18` | `bdio_fbinbufread(h, Pbuf, bytes)` | buffered byte-count read (the length goes through `0xfa12`) | bytes copied, `1..length` (`0` = EOF, `length` 0, or not buffered) |
 | `0x19` | `bdio_fbinbufwrite(h, Pbuf, bytes)` | buffered byte-count write | bytes accepted (`length`; `0` = not buffered) |
 | `0x1a` | `random(max)` (`random.b`, needs `bdosh.b` first; see below) | hardware random number: reads port `0x05` twice (first byte high) | word in `0..max-1` (`max` = 0: the whole 16-bit word); never fails |
 | `0x1b` | `bdio_chain(Pcmdline)` | copy one NUL-terminated command line for the shell | characters kept (1–44), or 0 if nothing is pending |
@@ -456,7 +441,7 @@ In B, `#include bdosh.b` and use the wrappers:
 - **`0x1b` chaining (D23).** The last call wins. `BDIO_CHAIN` clears the old line first, so an empty string
   cancels it and a line longer than 44 characters leaves nothing pending. The shell never runs a truncated line. The call
   returns immediately without checking the command, accessing the disc or changing `BDIO_VAR_LASTERROR`.
-  Shell start-up (`bdio_install`) and a runtime fatal in the program (`bdio_fatal`) discard any pending line.
+  The installer clears the pending line at boot. `com_fatal` discards it on a program fatal.
 - **`0x1a` random:** `BDIO_RANDOM` reads the emulator RNG port `0x05` twice and joins the bytes into a
   16-bit word. The word modulo `max` is returned (slight modulo bias), or the whole word when
   `max` = 0. It does not touch `BDIO_VAR_LASTERROR` or the disc. The wrapper `random(max)` lives in
@@ -465,8 +450,7 @@ In B, `#include bdosh.b` and use the wrappers:
 - **File names:** `Pname` is the 11-character catalog form `NAME    EXT` (space-padded, no
   dot). `bdio_fnormalize` (bdostls.b) converts `name.ext` to that form.
 - **Handles:** bdio assigns one write handle (`0x10`) and four read handles (`0x20–0x23`).
-  On the legacy layout, the buffer for `0x23` overlaps the used-sector map at `0x5e00`.
-  Creating a file can overwrite that buffer. The 128 layout has five separate buffers.
+  Each handle has its own 128-byte buffer.
   Each descriptor is 10 bytes: number, catalog entry, current track/sector,
   current/total sequence, catalog track/sector, buffer counter, access mode (`0x0d`
   direct / `0x0b` buffered).
@@ -525,7 +509,8 @@ have one; every other code prints `unknown error` with its code.
 | `0xf2` | delete, setattr | file not found | `unknown error` |
 | `0xf3` | fcreate, close | disc full: no free sector for a new file, or a write hit the end of the file's gap | `disc full` |
 | `0xf4` | close | a data-sector write failed (the file keeps the sectors written before it) | `write error` |
-| `0xf5`-`0xfc`, `0xfe` | - | free (not assigned) | `unknown error` |
+| `0xf5`–`0xfa`, `0xfc`, `0xfe` | - | free (not assigned) | `unknown error` |
+| `0xfb` | exec | missing or wrong program descriptor | `not a bc128 program` |
 | `0xfd` | - | taken by the B runtime's division by zero (a bcOS fatal, not a bdio result, C23) | `fatal error fd at AAAA` |
 | `0xff` | open | no free file handle (`BDIO_FDESCRIPTOR_NUMBERFULL`) | `unknown error` |
 
@@ -533,11 +518,12 @@ Close codes are not contiguous (`0xe2`, `0xe6`, `0xef`): `0xe7` stays the exec c
 close save error moved to `0xef`.
 
 **Fatal escape (D19).** Under bdos a fatal error in a running program (a B division by zero, C23, or
-a runtime `fatal`) does not halt the machine. On the legacy layout, `bdio_run` records the CPU stack pointer and `sys_stackhead`
-in `0x0dcc` / `0x0dce`, and `bdio_install` redirects bcOS slot `0x14` to `bdio_fatal` (`bdioa.basm`),
-keeping the original address in `0x0dd0`. The handler prints `fatal error XX at AAAA`, then returns from
-`bdio_run`, so the shell prompt comes back. With no program running it runs the original `fatal`, which
-halts. The program's memory may be corrupted and its open file handles are not closed (#230).
+a runtime `fatal`) ends the program. The installer saves the original slot `0x14` at `0xfa50`
+and installs `com_fatal`. `bdio_run` saves the kernel's B stack head at `0xfa4e` and calls
+`com_run`, which saves the CPU stack pointer at `0xfa4c`. On a fatal, `com_fatal` prints
+`fatal error XX at AAAA`, drops the pending command and restores the CPU stack and bank mapping.
+Both paths return to `bdio_run`, which restores `sys_stackhead` and `xsxi` and clears the saved
+pointer. Open handles stay open (#230). With no program running, the original handler halts.
 
 ## Shell
 
@@ -570,10 +556,10 @@ and adds `PRG`. It then:
 1. looks the file up in the catalog;
 2. checks the **X** attribute;
 3. checks that the file fits in free memory;
-4. loads it to `0x6000` and `cal`s it.
+4. loads it at `0x4000`, checks the [descriptor](#running-programs-from-another-layout) and calls it through `bdio_run` and `com_run`.
 
 The program returns to the shell with `ret`. The whole command line stays in the buffer at
-`0x0dd2` (legacy) or `0xfa52` (128 layout), and programs parse it with `strnextword(BDIO_CMDPROMPTADDR)`. `strnextword(P)` returns the
+`0xfa52`, and programs parse it with `strnextword(BDIO_CMDPROMPTADDR)`. `strnextword(P)` returns the
 address of the next word, or of the terminating NUL when there is none. It never returns `0`,
 so a program finds a missing argument by testing the first byte of the result for NUL.
 
@@ -697,7 +683,7 @@ basm2 [d:]name     NAME.BAI -> NAME.O on the same drive, and NAME.BAI is deleted
 | File | Written by | Contents | Kept |
 |---|---|---|---|
 | `NAME.BAI` | `basm` | the statements of the source, in the intermediate format | deleted by a successful `basm2`; kept after a `basm2` error, so `basm2` can be run again |
-| `NAME.O` | `basm2` | the BOF v1 object: the same bytes as `bc81asmc --obj` for the same source | deleted after an error |
+| `NAME.O` | `basm2` | the BOF v2 object: the same bytes as `bc81asmc --obj` for the same source | deleted after an error |
 
 An existing `NAME.BAI` or `NAME.O` is deleted before the new one is created.
 
@@ -772,7 +758,9 @@ that new `NAME.PRG`, so a failed link never leaves a file on the disc. In the te
 | `module % not found (%.O, needed by the command line)` | `NAME.O` or `RUNTIME.O` is on neither drive |
 | `module % not found (%.O, needed by module Y)` | a `NEED` record names a module that is on neither drive |
 | `cannot read %.O` | the object cannot be read |
-| `module %: bad object %.O` | the file is not a valid BOF v1 object |
+| `module %: %.O is for the legacy layout, compile it again` | recompile this BOF version 1 object for bc128 |
+| `#code A: a program starts at 4000` | the requested address is too high |
+| `module %: bad object %.O` | the file is not a valid BOF v2 object |
 | `module % has no sections: there is no entry` | the objects have no sections at all |
 | `undefined symbol F_main` | no module defines `F_main` |
 | `symbol F_main of module Y is not in a section` | `F_main` is an absolute symbol |
@@ -798,49 +786,49 @@ The only file that `blink` ever deletes is a `NAME.PRG` that it created itself.
 
 `bcc.bdd` is built by `./makedisc` from `src/bcc.bddmanifest`. It has the boot sector, the catalog and `BDOS.SYS` of the other
 discs, then the utilities `LS`, `CP`, `RM`, `CAT` and `TEXTED`, the linker `BLINK`, the three compiler passes `BCC`, `BCC2` and `BCC3`, the runtime and library objects, and the library headers. The library
-files are read-only (`R`), so a build on drive A cannot change them. The table shows the #132 build.
+files are read-only (`R`), so a build on drive A cannot change them. The table shows the bc128 build.
 
 | File | Source | Attributes | Start (track/sector) | Length (sectors) |
 |---|---|---|---|---|
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
-| `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
+| `BDOS.SYS` | `build/bdos128/bdos128.prg` | SR | 2/0 | 160 |
 | `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 30 |
-| `CP.PRG` | `bdos/cp.prg` | SRX | 13/14 | 33 |
-| `RM.PRG` | `bdos/rm.prg` | SRX | 15/15 | 28 |
-| `CAT.PRG` | `bdos/cat.prg` | SRX | 17/11 | 35 |
-| `TEXTED.PRG` | `bdos/texted.prg` | RX | 19/14 | 73 |
-| `BLINK.PRG` | `build/asm/blink.prg` | RX | 24/7 | 139 |
-| `BCC.PRG` | `build/asm/bcc.prg` | RX | 33/2 | 159 |
-| `BCC2.PRG` | `build/asm/bcc2.prg` | RX | 43/1 | 148 |
-| `BCC3.PRG` | `build/asm/bcc3.prg` | RX | 52/5 | 149 |
-| `RUNTIME.O` | `bc/runtime.o` | R | 61/10 | 17 |
-| `STD.O` | `bdos/std.o` | R | 62/11 | 3 |
-| `STDA.O` | `bdos/stda.o` | R | 62/14 | 3 |
-| `STDIO.O` | `bdos/stdio.o` | R | 63/1 | 3 |
-| `STDIOA.O` | `bdos/stdioa.o` | R | 63/4 | 6 |
-| `STRINGS.O` | `bdos/strings.o` | R | 63/10 | 11 |
-| `STRINGSA.O` | `bdos/stringsa.o` | R | 64/5 | 4 |
+| `CP.PRG` | `bdos/cp.prg` | SRX | 13/14 | 36 |
+| `RM.PRG` | `bdos/rm.prg` | SRX | 16/2 | 28 |
+| `CAT.PRG` | `bdos/cat.prg` | SRX | 17/14 | 35 |
+| `TEXTED.PRG` | `bdos/texted.prg` | RX | 20/1 | 72 |
+| `BLINK.PRG` | `build/asm/blink.prg` | RX | 24/9 | 140 |
+| `BCC.PRG` | `build/asm/bcc.prg` | RX | 33/5 | 159 |
+| `BCC2.PRG` | `build/asm/bcc2.prg` | RX | 43/4 | 148 |
+| `BCC3.PRG` | `build/asm/bcc3.prg` | RX | 52/8 | 149 |
+| `RUNTIME.O` | `bc/runtime.o` | R | 61/13 | 17 |
+| `STD.O` | `bdos/std.o` | R | 62/14 | 3 |
+| `STDA.O` | `bdos/stda.o` | R | 63/1 | 2 |
+| `STDIO.O` | `bdos/stdio.o` | R | 63/3 | 3 |
+| `STDIOA.O` | `bdos/stdioa.o` | R | 63/6 | 5 |
+| `STRINGS.O` | `bdos/strings.o` | R | 63/11 | 11 |
+| `STRINGSA.O` | `bdos/stringsa.o` | R | 64/6 | 3 |
 | `STDMEM.O` | `bdos/stdmem.o` | R | 64/9 | 9 |
 | `STDMEMA.O` | `bdos/stdmema.o` | R | 65/2 | 2 |
 | `BDOSTLS.O` | `bdos/bdostls.o` | R | 65/4 | 4 |
 | `BDOSARGS.O` | `bdos/bdosargs.o` | R | 65/8 | 15 |
 | `BDOSH.O` | `bdos/bdosh.o` | R | 66/7 | 11 |
-| `BDOSHA.O` | `bdos/bdosha.o` | R | 67/2 | 2 |
-| `BDIOH.O` | `bdos/bdioh.o` | R | 67/4 | 7 |
-| `RANDOM.O` | `bdos/random.o` | R | 67/11 | 1 |
-| `STD.H` | `bdos/std.h` | R | 67/12 | 3 |
-| `STDIO.H` | `bdos/stdio.h` | R | 67/15 | 6 |
-| `STRINGS.H` | `bdos/strings.h` | R | 68/5 | 5 |
-| `STDMEM.H` | `bdos/stdmem.h` | R | 68/10 | 2 |
-| `BDOSTLS.H` | `bdos/bdostls.h` | R | 68/12 | 1 |
-| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 68/13 | 4 |
-| `BDOSH.H` | `bdos/bdosh.h` | R | 69/1 | 8 |
-| `BDIOH.H` | `bdos/bdioh.h` | R | 69/9 | 65 |
-| `RANDOM.H` | `bdos/random.h` | R | 73/10 | 1 |
+| `BDOSHA.O` | `bdos/bdosha.o` | R | 67/2 | 1 |
+| `BDIOH.O` | `bdos/bdioh.o` | R | 67/3 | 7 |
+| `RANDOM.O` | `bdos/random.o` | R | 67/10 | 1 |
+| `STD.H` | `bdos/std.h` | R | 67/11 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 67/14 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 68/4 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 68/9 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 68/11 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 68/12 | 4 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 69/0 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 69/8 | 84 |
+| `RANDOM.H` | `bdos/random.h` | R | 74/12 | 1 |
 
-After the 192 reserved sectors (boot, catalog, `BDOS.SYS`), the listed files use 987 of the 1,856 allocatable
-sectors, leaving **869 free sectors**. `./makedisc` prints the free count after each build. Use `ls -a` to check
+After the 192 reserved sectors (boot, catalog, `BDOS.SYS`), the listed files use 1,005 of the 1,856 allocatable
+sectors, leaving **851 free sectors**. `./makedisc` prints the free count after each build. Use `ls -a` to check
 the positions and lengths on a running system.
 
 The object set is closed: every module that a library object needs (its `NEED` records, its `#link`s) is also on the disc. Not on it:
@@ -870,33 +858,33 @@ the build still succeeds. The source discs are not part of `./makedisc` or the r
 other discs, then the file tools `LS`, `CP`, `RM` and `CAT` (from track 12, sector 0, D16), then `BASM.PRG` and `BASM2.PRG`. The two programs are built by `./buildasm`,
 which `./buildapps` calls, into the ignored folder `src/build/asm/` (`./bcl` links `basm.prg` and `basm2.prg` there, with the bdos library
 objects copied in, the bcc64 libraries built with `bc --obj` and `basma`, `basm2a` and `prea` assembled with `bc81asmc --obj`). The disc is not
-committed; it is in the bc64 release zip. The linked images are 26,186 bytes for `BASM.PRG` and 22,257 bytes for `BASM2.PRG`.
-BASM has 4,864 bytes for PRE definitions, including the 128 bytes of chain heads. `bdioa` uses 4,125 bytes with `bdioh.h`.
+committed. The linked images are 26,134 bytes for `BASM.PRG` and 22,207 bytes for `BASM2.PRG`.
+BASM has 4,864 bytes for PRE definitions, including the 128 bytes of chain heads.
 
 The disc holds the boot sector, the catalog and `BDOS.SYS` as on `os.bdd`, then the table below. The positions and
-lengths are from the #132 build. The 600 sectors of the programs and headers after the 192 reserved ones
-leave **1,256 free sectors** of the 1,856 allocatable ones.
+lengths are from the bc128 build. The 622 sectors of the programs and headers after the 192 reserved ones
+leave **1,234 free sectors** of the 1,856 allocatable ones.
 
 | File | Source | Attributes | Start (track/sector) | Length (sectors) |
 |---|---|---|---|---|
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
-| `BDOS.SYS` | `bdos/bdos.prg` | SR | 2/0 | 160 |
+| `BDOS.SYS` | `build/bdos128/bdos128.prg` | SR | 2/0 | 160 |
 | `LS.PRG` | `bdos/ls.prg` | SRX | 12/0 | 30 |
-| `CP.PRG` | `bdos/cp.prg` | SRX | 13/14 | 33 |
-| `RM.PRG` | `bdos/rm.prg` | SRX | 15/15 | 28 |
-| `CAT.PRG` | `bdos/cat.prg` | SRX | 17/11 | 35 |
-| `BASM.PRG` | `build/asm/basm.prg` | RX | 19/14 | 205 |
-| `BASM2.PRG` | `build/asm/basm2.prg` | RX | 32/11 | 174 |
-| `STD.H` | `bdos/std.h` | R | 43/9 | 3 |
-| `STDIO.H` | `bdos/stdio.h` | R | 43/12 | 6 |
-| `STRINGS.H` | `bdos/strings.h` | R | 44/2 | 5 |
-| `STDMEM.H` | `bdos/stdmem.h` | R | 44/7 | 2 |
-| `BDOSTLS.H` | `bdos/bdostls.h` | R | 44/9 | 1 |
-| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 44/10 | 4 |
-| `BDOSH.H` | `bdos/bdosh.h` | R | 44/14 | 8 |
-| `BDIOH.H` | `bdos/bdioh.h` | R | 45/6 | 65 |
-| `RANDOM.H` | `bdos/random.h` | R | 49/7 | 1 |
+| `CP.PRG` | `bdos/cp.prg` | SRX | 13/14 | 36 |
+| `RM.PRG` | `bdos/rm.prg` | SRX | 16/2 | 28 |
+| `CAT.PRG` | `bdos/cat.prg` | SRX | 17/14 | 35 |
+| `BASM.PRG` | `build/asm/basm.prg` | RX | 20/1 | 205 |
+| `BASM2.PRG` | `build/asm/basm2.prg` | RX | 32/14 | 174 |
+| `STD.H` | `bdos/std.h` | R | 43/12 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 43/15 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 44/5 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 44/10 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 44/12 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 44/13 | 4 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 45/1 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 45/9 | 84 |
+| `RANDOM.H` | `bdos/random.h` | R | 50/13 | 1 |
 
 The nine headers are TextEd files (`kind=text`), so `#include stdio.h` in a source on drive B resolves on drive A (see
 [06-bcc64.md](06-bcc64.md)).
@@ -1001,7 +989,7 @@ printed when it succeeds.
 ## The compiler, pass 3: `bcc3`
 
 `BCC3.PRG` is pass 3 of the B compiler on the BC64 (#108, C29): it reads `NAME.IR` (the `bcc2` output, C27) and writes
-`NAME.O`, the BOF v1 object (G15) that `bc --obj` writes for the same source. It is on the compiler disc `bcc.bdd`, after
+`NAME.O`, the BOF v2 object (G15) that `bc --obj` writes for the same source. It is on the compiler disc `bcc.bdd`, after
 `BCC2.PRG`. The design, the size and the speed are in [06-bcc64.md](06-bcc64.md#the-compiler-pass-3-bcc3-bcc3b-bcc3h), and the
 decision is [C29](specs/memory/design-decisions.md#c29-bcc3-pass-3-on-the-bc64-bcc3-dname-writes-the-byte-identical-o-108). The
 object is the one of [Object mode](03-compiler.md#object-mode-bc---obj), byte for byte.
@@ -1088,16 +1076,16 @@ Run the program separately with `b:hello`. **Before rebuilding, delete the old `
 From `src/` (the scripts pick the interpreter themselves: `winpty python` on Git Bash, else `python3`):
 
 ```bash
-./buildos      # bcOS ROM + boot loader, runtime.o, the library objects, then BDOS.SYS (bdos/bdos.prg, linked by ./bcl)
+./buildos      # ROM, boot loader, runtime and libraries, kernel and complete BDOS.SYS
 ./buildtools   # ls cp format rm cha cat (./bcl: bdos/NAME.o, NAME.prg, NAME.map)
 ./buildapps    # helloworld texted theodore calc (./bcl), and the assembler programs (buildasm)
-./makedisc     # build the five legacy discs, then run ./build128 for os128.bdd
+./makedisc     # build the five bc128 discs
 ./makesrcdisc  # optional: the source discs srcbdos.bdd, srcbasm.bdd, srcbcc.bdd and srcblink.bdd (scripts/make_source_discs.py)
 ./run          # start the emulator; enter "os.bdd" when asked for the disk name
 ```
 
 A fresh clone must build first. Run the whole pipeline once: `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`.
-It builds the ROM, `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd`, `work.bdd` and [`os128.bdd`](#bc128-layout).
+It builds the ROM, `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`.
 `./run` prints this command
 when the ROM or `os.bdd` is missing. `python3 run_tests.py` runs it before the e2e tests.
 `debug`, `fddtest` and the programs in `src/bc/code/` are not part of the pipeline; build them on demand
@@ -1107,8 +1095,8 @@ A single disc program is built with `./bcl bdos/ls` (it needs the objects `./bui
 console command `bcc bdos/ls` (after `pip install -e .`) is the flat build, not what goes on the disc. The emulator starts with
 `bc64 bc81asmc/bcOS/bcos_v1_3_0.b81`.
 
-How a program gets on a disc: `./bcl` writes `bdos/NAME.prg` (blink's raw image loaded at `#code`, no header) and the manifest line names
-it (`LS.PRG  bdos/ls.prg  SRX`); `BDOS.SYS` is `bdos/bdos.prg`, and `BASM.PRG`/`BASM2.PRG` are `build/asm/basm.prg`/`basm2.prg`. No
+How a program gets on a disc: `./bcl` writes `bdos/NAME.prg` (a raw image with the descriptor in the runtime entry) and the manifest line names
+it (`LS.PRG  bdos/ls.prg  SRX`); `BDOS.SYS` is `build/bdos128/bdos128.prg`, and `BASM.PRG`/`BASM2.PRG` are `build/asm/basm.prg`/`basm2.prg`. No
 generated `.sectors` file is involved. `makedisc` only converts the boot loader (`btap2bin`) and runs `ftool mkdisc`.
 
 `makedisc` uses `ftool.py`:

@@ -1,4 +1,4 @@
-# version 1.1 (for bc64 and bc8183 cpu)
+# bdos 1.5 for bc128
 # version 1.0
 ## key assumptions
 - is written in b
@@ -36,7 +36,7 @@ key assumptions
 - files have to cover continous space of disk blocks, if there is not enough blocks error happens
 - there are no directories
 - there are some limitations in how file system stores meta on files, therefore number of files and their size is limited
-- up to 3 files can be open to read at the same time, but only one can be written (continous)
+- up to 4 files can be open to read at the same time, but only one can be written (continous)
 - bdos subroutines are made to be call indirectly, to allow compatibility with further versions of system
 - bdos subroutines are called bdio and offers basic functions, they are loaded and always present
 - bdos then has an internal program called shell that uses bdio to:
@@ -68,8 +68,8 @@ call numbers as dispatched by bdio_call (see bdioh.b and bdosh.b wrappers)
 0x16: bdio_fdelete(Pfnameext) - removes file from disk
 0x17: bdio_fsetattr(Pfnameext, attrib) - sets file attributes
 ### buffered file io (bdos 1.1)
-0x18: bdio_fbinbufread(fhandle, Pmembuf, bytes) - reads given number of bytes, length passed via BDIO_VAR_PMEMBUF_LEN (0x0d92)
-0x19: bdio_fbinbufwrite(fhandle, Pmembuf, bytes) - writes given number of bytes, length passed via BDIO_VAR_PMEMBUF_LEN (0x0d92)
+0x18: bdio_fbinbufread(fhandle, Pmembuf, bytes) - reads given number of bytes, length passed via BDIO_VAR_PMEMBUF_LEN (0xfa12)
+0x19: bdio_fbinbufwrite(fhandle, Pmembuf, bytes) - writes given number of bytes, length passed via BDIO_VAR_PMEMBUF_LEN (0xfa12)
 ### random numbers (opt-in, bdos 1.1)
 0x1a: BDIO_RANDOM, wrapper random(max) in random.b (include after bdosh.b) - random word from port 0x05; max=0 returns the whole word, else word % max
 buffered I/O contract (return values, EOF, flush, buffer counter): see docs/05-bdos.md, section "Buffered I/O"
@@ -84,29 +84,21 @@ bdio_getfreesect() - returns next free sector to allocate
 bdio_load(Pfnameext) - loads and checks given executable file, does not run it (the shell's `execute` runs it
   with `bdio_run(BDIO_USERMEM)` after reselecting the drive)
 bdio_freemem() - returns how much free memory we have
-bcos 0x37 (os_metatab entry at 0x007a): bdio_call() - allows to call every bdio subroutine from user program - injected into os_call bcos mechanism
+bcOS slot 0x37 (0x007a) calls com_call in bank 0 and bdio_call in bank 7.
   F = 0x37, A = call number, CSCI = param1, DSDI = param2, then cal :os_metacall
 
-## memory map (bc64, bcos 1.3, bdos 1.1)
-0x0000..0x0d3d - bcos 1.3
-  0x0008         - os_metacall
-  0x000c..0x007b - os_metatab
-0x0d80..0x0dd1 - bdio variables and file descriptor tables
-0x0dd2..0x0dfe - shell command prompt buffer (programs read their arguments from here)
-0x0e00..0x0e7f - bdos boot sector at boot, later temporary sector buffer
-0x0e80..0x0eff - catalog scan sector buffer
-0x0f00..0x4293 - [bdos 1.1](../../docs/01-emulator.md#bdos-size-and-stack-depths) shell + bdio + libraries (13,204 bytes, end 0x4294 in bdos.map)
-0x4294..0x5bff - 6,508 bytes available for the bdos variable stack
-0x5c00..0x5dff - buffers for buffered file io (128 bytes per handle)
-0x5e00..0x5eff - used-sector map built by fcreate (256 bytes, one bit per sector)
-0x5f00..0x5f2c - pending shell command (BDIO_CHAINADDR, 45 bytes including NUL)
-0x5f2d..0x5fcf - unused
-0x5fd0..0x5fff - bdos heap and temporary file name buffer
-0x6000..[ST]   - user mem (programs are loaded and called here)
-[ST]..0xfffe   - cpu stack
+## [bc128 memory map](../../docs/05-bdos.md#bc128-layout)
 
-## problems
-bdos uses a lot of memory (0x0d80..0x6000), file catalog and user memory start have to move when it grows
+BDOS.SYS occupies 14,631 bytes. The boot sector at 0x0e00 loads it at 0x0f00.
+The installer switches slot 0 between bank 0 (bcOS) and bank 7 (bdos).
+
+- Bank 7 holds page 0 at 0x0000 and the kernel at 0x0280..0x3626 (13,223 bytes).
+  The B variable stack starts at 0x3627. The code limit is 0x3ad0.
+  The used-sector map starts at 0x3ed0 and the file-name buffer at 0x3fd0.
+- Programs use 0x4000..0xf7ff. Bank 3 stays in slot 3.
+- The CPU stack grows down from 0xf9ff to 0xf800. bdio data starts at 0xfa00.
+  The command line starts at 0xfa52, sector buffers at 0xfa80 and file buffers at 0xfb80.
+  The pending line starts at 0xfe00 and common code at 0xfe40. KIL stays at 0xffff.
 
 ## roadmap
 1. extending catalog to have file creation dates

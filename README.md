@@ -1,11 +1,11 @@
 I have always wanted to build 8bit computer, as i am to lazy to work with hardware, this is the closest thing to that. Ultimate goal is to have a language compiler working for it.
 
-**That goal is reached.** The current machine, the **BC64**, runs its own toolchain: the B compiler (three passes), the
-assembler and the linker run on the BC64 itself and build its programs (since `bc64-v1.0`). It also runs in a web browser
+**That goal is reached.** The current machine, **bc128**, runs its own B compiler, assembler and linker.
+The toolchain has built its own programs since `bc64-v1.0`. The emulator also runs in a web browser
 (the [web console](docs/01-emulator.md#how-to-build-and-run-the-web-console), live at
 <https://bcichonski.github.io/bc16/> once Pages is enabled).
 
-Detailed documentation of the current BC64 (emulator, assembler, compiler, bcOS, bdos, the toolchain on the BC64 and the web
+Detailed documentation of bc128 (emulator, assembler, compiler, bcOS, bdos, the toolchain on the BC64 and the web
 console) is in [docs/](docs/README.md). What could come next, the **bc64-2** generation, is analysed in
 [docs/analysis/](docs/analysis/README.md).
 
@@ -25,14 +25,21 @@ bcc bdos/helloworld                             # build a program: helloworld.b 
 cd .. && python run_tests.py                    # run all the tests
 ```
 
-The current build runs on **bc64+** by default, including `./run`, the web console and the e2e tests.
-Both B compilers target the bc8186. The host assembler defaults to it too. The ROM and boot loader
-use `--cpu bc8183` so they run on all three profiles. Use `bc64 ROM --machine bc64` with bc64 release
-discs. With freshly built discs that profile stops at the first bc8186 instruction in `BDOS.SYS`.
-Use `bc64 ROM --machine bc128` for the bc8186 with 128 KB of banked RAM. The current discs
-use the [memory bus chip](docs/01-emulator.md#memory-bus-chip) at its reset mapping.
+**bc128 is the default** for the CLI, `./run`, web console and e2e tests. The built discs use
+[banked memory](docs/05-bdos.md#bc128-layout). Both B compilers target the bc8186.
+The host assembler defaults to it too. The ROM and boot loader use `--cpu bc8183`.
 
-Only sources are committed. The ROM (`bcos_v1_3_0.b81`), the discs (`src/os.bdd`, `src/utils.bdd`, `src/bcc.bdd`, `src/basm.bdd`, `src/work.bdd`) and everything else the build
+| Discs | Profiles that run them |
+|---|---|
+| Current `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd`, `work.bdd` and source discs | `bc128` |
+| `bc64-v2.0` | `bc64+`, `bc128` |
+| `bc64-v1.0` | `bc64`, `bc64+`, `bc128` |
+
+For legacy software, get the matching [release zip](#releases). Use its ROM and discs, for example
+`bc64 ROM --machine bc64+ --disk-a os.bdd` for `bc64-v2.0`. Use the tools from that release to
+build legacy programs. Current tools build only for bc128.
+
+The frozen `bc64-v2.0` disc is test data. The ROM (`bcos_v1_3_0.b81`), the discs (`src/os.bdd`, `src/utils.bdd`, `src/bcc.bdd`, `src/basm.bdd`, `src/work.bdd`) and everything else the build
 produces (`.basm`, `.btap`, `.sector(s)`, and `.genb` from `bc.py --verbose`) are ignored by git. A fresh clone must
 build first, before `./run` or the tests (`./run` tells you so if something is missing):
 
@@ -41,7 +48,7 @@ cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc
 ```
 
 `python run_tests.py` builds the pipeline itself before the end-to-end tests (`--no-build` skips that). If you only
-want to run the machine, use the `bc64` zip from the Release page: it has the built ROM and the discs `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`. Run it with disk A `os.bdd`, and answer `utils.bdd` at the `Disk B name:` prompt for the default two-disc session.
+want to run a released version, use its zip from the Release page. It has the built ROM and the discs `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`. Run it with disk A `os.bdd`, and answer `utils.bdd` at the `Disk B name:` prompt for the default two-disc session.
 
 `debug`, `fddtest` and the programs in `src/bc/code/` aren't part of the pipeline. Build them on demand with
 `./bcc <name>` (for example `./bcc bdos/debug`).
@@ -67,9 +74,7 @@ E2E has three tiers:
   parallel (`e2e (<area>)`, timeout 60 minutes each). The assembler has no e2e module of its own yet; it is covered by unit tests and by
   every other area.
 
-Nightly (03:00 UTC) and manual runs schedule the full tier of every area on both `bc64+` and `bc128`.
-The extra `e2e-bc128` jobs compare against the `bc64+` goldens without regenerating them. PRs cover
-`bc128` boot and monitor sessions in the happy tier.
+Nightly and manual runs cover every area on bc128. PRs compare profiles with the monitor and a frozen legacy disc.
 
 A red master run must be fixed right away: a later push that touches other areas runs only its own areas and can turn the badge green while the failure remains.
 
@@ -140,7 +145,7 @@ Every machine generation is a tagged GitHub Release with a zip. The tags are:
 | `bc64-v0.1` | BC64 preview (bc64 tags start at `v0.1`, and pre-1.0 means in progress) | the merge commit of #109, tagged by the owner |
 | `bc64-v1.0` | BC64 (bc8183 CPU; first full release, the toolchain runs on the BC64) | a `master` commit, tagged by the owner |
 | `bc64-v1.0-emu-v2.0`, `bc64-v1.0-emu-v2.1` | BC64 v1.0 software with the emulator of the web console (`bc64_machine.py`, `bc64_web.py`, #275–#279, #6) | the merge commit of #294, tagged by the owner |
-| `bc64-v2.0` | bc64+ (the current machine: the BC64 with the bc8186 CPU) | a `master` commit, tagged by the owner |
+| `bc64-v2.0` | bc64+ (the BC64 with the bc8186 CPU) | a `master` commit, tagged by the owner |
 | `bc-v0.5` | an early tag that already existed | |
 
 What the zips contain:
@@ -293,15 +298,15 @@ and the build scripts. Building from source needs `pip install -e .` (it install
 - B has no address operator, so the frame-address instruction is available in assembly only (#341).
 - BLINK links at most 254 sections (#236).
 
-## the machine at a glance (bc64-v2.0)
+## the machine at a glance (bc128)
 
 | Part | What it is |
 |---|---|
-| CPU | **bc8183** and **bc8186** v1.6 (20261228): 8-bit accumulator `A` and flags `F`; register pairs `CS:CI`, `DS:DI` and the stack `SS:SI`; 16-bit add, sub, mul, div, mod, and, or, xor, shifts, not, inc, dec on the pairs; relative jumps `jmr` (7-bit) and `jrx` (15-bit) and the relative call `clr`; a tagged CPU stack; no interrupts. The default `bc64+` and the banked `bc128` profiles run the **bc8186**: a superset with the registers `ei xi es xs`, the pairs `esei xsxi`, the frame `mov` forms `#[xsxi+o]` (short loads and stores in compiled B since #301) and the block instructions `cpl esei`, `cpr esei` and `fil esei` (#302). Nominal clock (speculative, at 10 clocks per instruction): 3–4 MHz for the bc8181 to bc8183 (bc8183: 0.29–0.40 MIPS), 13 MHz for the bc8186 (1.26–1.28 MIPS), see [Nominal clock and speed](docs/01-emulator.md#nominal-clock-and-speed). Reference: [docs/01-emulator.md](docs/01-emulator.md#the-cpus-bc8183-and-bc8186), instruction set: [docs/02-assembler.md](docs/02-assembler.md#instruction-set) |
-| Memory | 64 KB flat on `bc64` and `bc64+`, four 16 KB slots into 128 KB on `bc128`. Current layout at reset: bcOS `0x0000–0x0d3d`, bdos `0x0d80–0x5fff` (with its file buffers), user programs from `0x6000` (40,958 bytes, shared with the stacks) |
+| CPU | **bc8183** and **bc8186** v1.6 (20261228): 8-bit accumulator `A` and flags `F`; register pairs `CS:CI`, `DS:DI` and the stack `SS:SI`; 16-bit add, sub, mul, div, mod, and, or, xor, shifts, not, inc, dec on the pairs; relative jumps `jmr` (7-bit) and `jrx` (15-bit) and the relative call `clr`; a tagged CPU stack; no interrupts. The default `bc128` and the flat `bc64+` profiles run the **bc8186**: a superset with the registers `ei xi es xs`, the pairs `esei xsxi`, the frame `mov` forms `#[xsxi+o]` (short loads and stores in compiled B since #301) and the block instructions `cpl esei`, `cpr esei` and `fil esei` (#302). Nominal clock (speculative, at 10 clocks per instruction): 3–4 MHz for the bc8181 to bc8183 (bc8183: 0.29–0.40 MIPS), 13 MHz for the bc8186 (1.26–1.28 MIPS), see [Nominal clock and speed](docs/01-emulator.md#nominal-clock-and-speed). Reference: [docs/01-emulator.md](docs/01-emulator.md#the-cpus-bc8183-and-bc8186), instruction set: [docs/02-assembler.md](docs/02-assembler.md#instruction-set) |
+| Memory | 64 KB flat on `bc64` and `bc64+`. On `bc128` four 16 KB slots map eight banks. bdos runs in bank 7. Programs use `0x4000–0xf7ff` (47,104 bytes). The common area starts at `0xf800`. |
 | Devices | terminal keyboard `0x0`, terminal printer `0x1`, tape recorder `0x2`, real-time clock `0x3`, random generator `0x5`, two floppy drives `0x8` (256 KB discs: 128 tracks × 16 sectors × 128 bytes, DMA). On `bc128` only, memory bus chip at `0x6` (slots 0–1) and `0x4` (slots 2–3) |
 | ROM | bcOS 1.3: the monitor, tape routines and the `os_metacall` system-call table ([docs/04-bcos.md](docs/04-bcos.md)) |
-| OS | bdos 1.1: boot loader, the bdio file layer, a shell with a search path over both drives, the BFS file system (flat catalog, contiguous files) ([docs/05-bdos.md](docs/05-bdos.md)) |
+| OS | bdos 1.5: boot loader, the bdio file layer, a shell with a search path over both drives, the BFS file system (flat catalog, contiguous files) ([docs/05-bdos.md](docs/05-bdos.md)) |
 | Language | B 1.5: `word`/`byte`, C operator precedence, `if`/`else`/`while`/`return`, block scopes, raw-byte `asm` ([docs/03-compiler.md](docs/03-compiler.md)) |
 | Programs | system utilities `ls`, `cp`, `rm`, `cat`, `cha`, `format`; apps TextEd 1.2, calc 1.1, theodore 1.1; the toolchain BASM, BLINK, BCC, BCC2, BCC3 ([docs/06-bcc64.md](docs/06-bcc64.md)) |
 | Emulator | Python (only `parsy` for the host tools), about 1.3 M instructions/s natively and 0.6–0.65 M in Chrome; the same code runs in the browser under Pyodide |
@@ -333,7 +338,7 @@ timer, a serial port for machine-to-machine links, bdos 2.0, faster assemblers a
 easy use, full-screen tools and games. The recommended route is in
 [docs/analysis/08-roadmap.md](docs/analysis/08-roadmap.md). It is a proposal: the owner's decisions so far are in its
 [decision table](docs/analysis/README.md#decisions-for-the-owner); the bc64+ and BC128 steps are filed as issues
-(#299–#311). The default is bc64+. Phase 2 starts with the `bc128` profile (#305).
+(#299–#311). The default is now bc128. Its [program layout](docs/05-bdos.md#bc128-layout) arrived in #307.
 
 # BC32
 ## roadmap
