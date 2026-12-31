@@ -12,7 +12,7 @@
 | `bc81asmc_ast.py` | one dataclass per instruction/directive, each with its own `emit()`; opcodes and encodings come from `src/bc818x_isa.py` |
 | `bc81asmc_pre.py` | the pre-pass: `#include`, `#define` and `#link` lines, the header reader, assembler parts (`#include X.basm`, the line map, `expand_source`) and the define table (see [`#include`, `#define` and `#link`](#include-define-and-link)) |
 | `bc81asmc_diag.py` | error records (`Diagnostic`, `AssemblerError`), the `file:line:col` formatter, parsy `ParseError` conversion |
-| `bc81asmc_obj.py` | object mode: `--obj` turns one parsed program into a BOF v1 module (see [Object files](#object-files---obj)); the BOF writer, reader and dump are in the shared `src/bof.py` |
+| `bc81asmc_obj.py` | object mode: `--obj` turns one parsed program into a BOF v2 module (see [Object files](#object-files---obj)); the BOF writer, reader and dump are in the shared `src/bof.py` |
 | `bc81asmc_listing.py` | the `.lst` listing and `.map` symbol map text (no I/O); `read_map` parses a map for other tools |
 | `tests/bc81asmc_tests.py` | unit tests (need `parsy`) |
 | `grammar.txt` | early informal grammar sketch |
@@ -25,7 +25,7 @@
 pip install -e .                                  # once, from the repo root: parsy + the console commands
 bc81asmc [--verbose] path/to/file.basm           # from any directory
 python bc81asmc/bc81asmc.py [--verbose] path/to/file.basm   # the same, from src/
-bc81asmc --obj path/to/file.basm                  # write path/to/file.o (BOF v1) instead of the .btap
+bc81asmc --obj path/to/file.basm                  # write path/to/file.o (BOF v2) instead of the .btap
 bc81asmc --dump path/to/file.o                    # print the records of an object file
 bc81asmc --cpu bc8183 path/to/file.basm           # check for compatibility with the bc8183
 ```
@@ -41,11 +41,11 @@ bc81asmc --cpu bc8183 path/to/file.basm           # check for compatibility with
   without them. The build scripts write `<name>.lst` and `<name>.map` next to each `.btap`. The ROM is the exception
   (G18): it is linked from objects, so `bcos.map` comes from `blink.py --rom --map` and `bcos.lst` is the listing of the
   joined flat text of `bcos.basm` and its modules (`src/bcos_rom.py`).
-- `--obj` writes a BOF v1 object file `path/to/file.o` **instead of** the `.btap` (no `.btap` is written). See
+- `--obj` writes a BOF v2 object file `path/to/file.o` **instead of** the `.btap` (no `.btap` is written). See
   [Object files](#object-files---obj). `--obj` cannot be combined with `--lst` or `--map` (usage error, exit status 2).
 - `--dump FILE.o` reads an object file and prints one line per record on stdout (exit `0`). It takes the `.o` as
   the one input file and cannot be combined with `--obj`, `--lst` or `--map` (usage error, exit status 2). A file
-  that is not valid BOF v1 gives one error line on stderr and exit status `1`. See [the dump format](#the-dump-format).
+  that is not valid BOF v2 gives one error line on stderr and exit status `1`. See [the dump format](#the-dump-format).
 - `--cpu NAME` (`bc8186`, the CLI and API default, or `bc8183`) is the CPU to assemble for. Each instruction form of the table
   in `src/bc818x_isa.py` is tagged with the CPU that has it, and `bc8186` is a superset of `bc8183`. A line that emits
   a form the chosen CPU does not have is an error, reported at the line's position (see [Errors](#errors)): the line emits
@@ -294,13 +294,13 @@ same program can share them:
 #codelimit ADDR        ; the end of the code (the limit the B compiler checks)
 ```
 
-`ADDR` is one hex number, `0x` optional, one or more hex digits in either case (`0x6000`, `0X6000`, `6000`), with a
+`ADDR` is one hex number, `0x` optional, one or more hex digits in either case (`0x4000`, `0X4000`, `4000`), with a
 value up to `0xffff`. A trailing `;` comment is allowed. The rules of a directive line (blank or end of line after the
 word, no address, no bytes, line numbers kept) are the same as for `#include`, `#define` and `#link` above.
 
 - In a flat build (no `--obj`) the line does nothing: it is listed as a `;` line and emits no bytes, so the `.btap` is
   the same as without it. The flat program's `.org` still gives its start address.
-- With `--obj` each line writes one `ad` record (`ADDR` in `--dump`), in source order, repeats included: `#code 0x6000`
+- With `--obj` each line writes one `ad` record (`ADDR` in `--dump`), in source order, repeats included: `#code 0x4000`
   gives `ad` kind 0 (code), `#heap` kind 1 (heap), `#codelimit` kind 2 (codelimit), decided in
   [A15](specs/memory/design-decisions.md#a15-code-heap-and-codelimit-lines-write-ad-records-with---obj-and-do-nothing-in-a-flat-build).
   The records are placed by line with the `NEED` records (see [Record order](#record-order-and-flushing)).
@@ -597,11 +597,11 @@ msg:            .db 'Hello!', 0x0a, 0x0d, 0x00
 ## Object files (`--obj`)
 
 `bc81asmc --obj file.basm` writes a relocatable object file `file.o` (beside the source) **instead of** the `.btap`.
-The format is BOF v1, a stream of `tag, length, content` records, frozen in design decision
-[G15](specs/memory/design-decisions.md#g15-object-files-are-bof-v1-a-record-stream-whose-layout-is-frozen). The worked
+The format is BOF v2, a stream of `tag, length, content` records, frozen in design decision
+[G15](specs/memory/design-decisions.md#g15-object-files-are-bof-v2-a-record-stream-whose-layout-is-frozen). The worked
 byte-exact example `HELLO.O` is in [the design page](07-toolchain-design.md#object-file-format); the
 assembler produces exactly those 99 bytes from the matching source. The decisions behind this mode are in
-[A14](specs/memory/design-decisions.md#a14---obj-writes-bof-v1-object-files-names-are-classified-after-a-layout-pass-declarations-in-any-order). The records are written by `src/bof.py`, the module that `blink.py` (#117)
+[A14](specs/memory/design-decisions.md#a14---obj-writes-bof-v2-object-files-names-are-classified-after-a-layout-pass-declarations-in-any-order). The records are written by `src/bof.py`, the module that `blink.py` (#117)
 and `bc --obj` (#121) share. Any error means no `.o` is written (exit status `1`). Without `--obj` nothing changes: every
 source assembles to the same `.btap` as before. To link the objects into a `.prg`, see [the linker section](03-compiler.md#linker-blinkpy).
 
@@ -725,7 +725,7 @@ Names are text, `GLOBL`, `LABEL` and `CODE` show their offset in the section (`@
 entries show the offset and the target as `symbol k 'name'` or `label n`. Example (the `HELLO.O` source of doc 07):
 
 ```
-0000  b0 HEADER   version 01 module 'HELLO'
+0000  b0 HEADER   version 02 module 'HELLO'
 0008  de NEED     'STDIO'
 000f  55 SECTSTAT 'F_main'
 0017  91 GLOBL    'F_main' @0000
@@ -742,7 +742,7 @@ entries show the offset and the target as `symbol k 'name'` or `label n`. Exampl
 0061  ed END
 ```
 
-A file that is not BOF v1 (wrong first tag, version other than `01`, a truncated record, an unknown tag, `END` not last)
+A file that is not BOF v2 (wrong first tag, version other than `02`, a truncated record, an unknown tag, `END` not last)
 gives one line on stderr, `FILE: error: at byte offset N: <message>`, and exit status `1`. A file that cannot be read
 gives `FILE: error: cannot read the file: <reason>`, also exit status `1`.
 

@@ -32,14 +32,14 @@ DATA_FILES = [("T247A.TXT", b"AA"), ("T247B.TXT", b"BB"), ("T247C.TXT", b"CC"), 
 FIRST_DELETED = "HELLOWRD.PRG"
 NEW_FILE = "T247N.TXT"
 
-PROGRAM = """#code 0x6000
-#heap 0xa000
+PROGRAM = """#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b
 #include stdio.b
 
-#define BUF_ADDR 0xa100
+#define BUF_ADDR 0x8100
 #define NOTFOUND 0xe0
 
 byte show(word Pname)

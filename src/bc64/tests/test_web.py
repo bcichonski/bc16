@@ -331,6 +331,34 @@ class AtPromptTests(unittest.TestCase):
         self.assertIsNone(m.at_prompt())
 
 
+class Page0PromptTests(unittest.TestCase):
+    PAGE0 = 0x00dc
+    SHELL128 = bc64_web.BDOS128_CMDPROMPTADDR
+
+    def waiting(self, buf, pc, page0=PAGE0):
+        m = at_loop(buf, status_steps=False, pc=pc)
+        m.page0_readstr_loop = page0
+        self.assertEqual(m.step(10)[0], "wait")
+        return m
+
+    def test_both_pairs_are_seen(self):
+        self.assertEqual(self.waiting(self.SHELL128, self.PAGE0).at_prompt(), "shell")
+        self.assertEqual(self.waiting(SHELL, LOOP).at_prompt(), "shell")
+        self.assertEqual(self.waiting(BUF, LOOP).at_prompt(), "monitor")
+
+    def test_pairs_are_not_mixed(self):
+        self.assertIsNone(self.waiting(self.SHELL128, LOOP).at_prompt())
+        self.assertIsNone(self.waiting(SHELL, self.PAGE0).at_prompt())
+        self.assertIsNone(self.waiting(BUF, self.PAGE0).at_prompt())
+
+    def test_without_the_page0_address_the_bc128_shell_is_not_seen(self):
+        self.assertIsNone(self.waiting(self.SHELL128, self.PAGE0, page0=None).at_prompt())
+
+    def test_constructor_takes_the_page0_address(self):
+        m = WebMachine(readstr_loop=0x100, promptbuf=0x200, page0_readstr_loop=self.PAGE0)
+        self.assertEqual(m.page0_readstr_loop, self.PAGE0)
+
+
 class MediaTests(unittest.TestCase):
     def test_insert_refused_outside_a_prompt(self):
         m = make([0x00] * 4)
@@ -390,6 +418,22 @@ class MapReaderTests(unittest.TestCase):
         with self.assertRaises(ValueError) as cm:
             bc64_web.read_map_addresses(self._write(text))
         self.assertIn("var_promptbuf", str(cm.exception))
+
+
+class Page0MapReaderTests(unittest.TestCase):
+    def read(self, text):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "bdos7.map")
+            with open(path, "w") as f:
+                f.write(text)
+            return bc64_web.read_page0_address(path)
+
+    def test_address_and_missing_label(self):
+        self.assertEqual(self.read("0x00dc label readstr_loop\n"), 0x00dc)
+        with self.assertRaisesRegex(ValueError, "readstr_loop.*bdos7.map"):
+            self.read("0x00dc label other\n")
 
 
 class KeyMapTests(unittest.TestCase):

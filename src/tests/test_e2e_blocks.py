@@ -22,8 +22,8 @@ RUNTIME_O = os.path.join(h.SRC, "bc", "runtime.o")
 SCENARIO = "blocks_run"
 MAX_INSTRUCTIONS = 300000000
 
-PROGRAM = """#code 0x6000
-#heap 0xa000
+PROGRAM = """#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b

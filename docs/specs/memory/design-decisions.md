@@ -35,35 +35,23 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Purpose:** every component knows where the others live without a loader or relocation.
 - **Rationale:** relocatable executables and memory management are on the roadmap and need
   much more toolchain work. Fixed addresses keep the boot loader and shell tiny.
-- **Legacy layout:**
-  - bcOS: `0x0000`
-  - bdio variables: `0x0d80`
-  - shell command line: `0x0dd2`
-  - boot sector: `0x0e00`
-  - bdos: `0x0f00` (13,204 bytes, `__end` at `0x4294` in #356)
-  - file buffers: `0x5c00` (`0x5c00–0x5dff`, 4 × 128 bytes)
-  - used-sector map: `0x5e00–0x5eff` (256 bytes, one bit per sector, D12)
-  - pending shell command: `0x5f00–0x5f2c` (45 bytes, `BDIO_CHAINADDR`, D23)
-  - `0x5f2d–0x5fcf`: unused; heap `0x5fd0`, temporary file-name buffer `0x5fe0`
-  - user programs: `0x6000`
-  - CPU stack: from `0xfffe`, downwards
-  - `0xffff`: start-up `KIL` (last byte of bank 3 on `bc128`, E23)
-
-- **128 layout** ([D24](#d24-bdos-on-bc128-306), `src/bdos/bc128/layout.h`):
+- **Legacy releases through `bc64-v2.0`** load bdos at `0x0f00` and programs at `0x6000`.
+  Use those releases for their full maps and tools (D25).
+- **Current bc128 map** ([D24](#d24-bdos-on-bc128-306), `src/bdos/bdioh.h`)
   - bank 0 at boot has bcOS at `0x0000`, the boot sector at `0x0e00` and the installer at `0x0f00`.
-  - bank 7 in slot 0 has page 0 at `0x0000–0x027f` and the kernel at `0x0280–0x35f2`.
-    The variable stack starts at `__end` (`0x3558`). The code limit is `0x3ad0`.
+  - bank 7 in slot 0 has page 0 at `0x0000–0x027f` and the 13,223-byte kernel at `0x0280–0x3626`.
+    The variable stack starts at `__end` (`0x3627`). The code limit is `0x3ad0`.
     The used-sector map occupies `0x3ed0–0x3fcf` and the shell name buffer `0x3fd0–0x3fff`.
-  - programs use `0x6000–0xf7ff` in slots 1–3. The start address `0x4000` is open (#307).
+  - programs use `0x4000–0xf7ff` in slots 1–3. The heap stops before the common area.
   - bank 3 stays in slot 3. The CPU stack grows down from `0xf9ff` to `0xf800`.
     bdio variables, descriptors and fatal state start at `0xfa00`. The command line starts at `0xfa52`.
     Sector buffers start at `0xfa80` and `0xfb00`. Five file buffers fill `0xfb80–0xfdff`.
     The pending command uses `0xfe00–0xfe2c`. Common code has `0xfe40–0xfffe` and `KIL` stays at `0xffff`.
 
-  Legacy constants live in `bdioh.h`, `boot.basm`, and each program's `#code`/`#heap`. A change
+  Map constants live in `bdioh.h`, `boot.basm`, and each program's `#code`/`#heap`. A change
   to the map is a cross-cutting story: update all of them plus `docs/05-bdos.md`.
   The map is checked at build time: `boot.basm` asserts the boot sector size (`<= 0x0e80`), the
-  compiler asserts every program's image ends below its `#heap` and `bdos.b` ends below `0x5c00`
+  compiler asserts every program's image ends below its `#heap` and `bdos.b` ends below `0x3ad0`
   (`#codelimit`), and bcOS asserts its contract addresses (`os_metacall`, `os_metatab`, `os_bdiocall_slot`,
   `os_vartab`) and `user_mem <= 0x0d80` in `bcos.basm` (#30, #8). The symbol maps of a build are
   checked against this table by `python3 scripts/check_memory_map.py` (its test builds fresh maps), #9.
@@ -122,7 +110,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Usage:**
   - `0x00` = ok;
   - error codes are grouped by high nibble: `0x0X` command errors, `0xcX` catalog,
-    `0xeX` drive/file, `0xfX` system (`0xfd` is the B division by zero, C23);
+    `0xeX` drive/file, `0xfX` system. `0xfb` is the bdio exec result `not a bc128 program` (D25).
+    `0xfd` is the B division by zero fatal (C23).
   - bdio results: a value `< 0xe0` is a file handle, `>= 0xe0` is an error;
   - one value per meaning: a code never has two meanings. A retired value is never reused
     (`0xe5` is retired; drive not ready on open is `0xe1`, the owner's choice, #38);
@@ -209,13 +198,15 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ### G17. The reference linker fixes the link rules that BLINK will copy
 - **Purpose:** one set of link rules for the host linker `blink.py` (#117) and for BLINK on the BC64 (#126). `blink.py` links
-  BOF v1 objects (G15) into a raw image, so real links prove the object format and the algorithm before BASM (phase 2) and
+  BOF v2 objects (G15) into a raw image, so real links prove the object format and the algorithm before BASM (phase 2) and
   BLINK (phase 3) copy them. The rules below are the contract: a change to one is a change to both, like G15.
 - **Rationale:** the linker decides what the program image is, so what it keeps, where it places things and which checks stop a
   link must be fixed before a second implementation exists. Doing it on the host first, with unit tests, catches a wrong rule
   before BLINK copies it. The algorithm is in [07, "What the linker does"](../../07-toolchain-design.md#what-the-linker-does)
   and ["Linker algorithm (BLINK)"](../../07-toolchain-design.md#linker-algorithm-blink); the decisions that depart from
   it or fill a gap are below.
+- **Addresses (#307).** Both linkers default to `#code 0x4000`. Higher addresses fail the link.
+  Lower addresses are for system images such as the kernel at `0x0280`. ROM links use G18.
 - **Usage:**
   - **command line:** `cd src && python3 blink.py NAME [--lib DIR] [--map FILE]`. `NAME` is a module name or a path, with or without `.o`; the
     main object is `NAME.o` (lower case). The output is `NAME.prg` beside the main object: a raw image loaded at `#code`;
@@ -242,11 +233,11 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     `; bc81asmc map NAME.prg (linked by blink)`, then `; org 0xHHHH end 0xHHHH` (`#code` and `__end`), then one
     `0xHHHH label NAME` line per global symbol (`__end`, and `__heap` when defined), sorted by address, then name. It is
     written only by a clean link, through a temp file, so an error creates no map and leaves an old one as it was.
-    `scripts/check_memory_map.py` reads it; a linked `bdos.map` has no `sys_codeend`, so it is checked by `__end < 0x5c00`.
+    `scripts/check_memory_map.py` reads it; a linked `bdos.map` has no `sys_codeend`, so it is checked by `__end < 0x3ad0`.
 - **Trade-offs:** requiring `F_main` also for an assembly-only program is the conservative reading of the issue, and `__heap`
   without a `#heap` is undefined rather than an error: both are assumptions to revisit with #121. There is no `disc full` check
   (no disc on the host; BLINK has it, phase 3), no library archive (`LIBB.L`, later) and no dependence on #188: the linker reads
-  every G15 record, so BOF v1 does not change for two-pass `--obj`. Keeping `F_main` as a root until #121 costs nothing once the
+  every G15 record, so the record format does not change for two-pass `--obj`. Keeping `F_main` as a root until #121 costs nothing once the
   entry calls it, and keeps an assembly-only program linkable now.
 
 ### G18. The bcOS ROM is linked from an `.org` main object and relocatable modules (#252)
@@ -319,7 +310,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - **superset rule:** `bc8186` is a superset of `bc8183`. A CPU runs the forms tagged with its own name and the names
     below it (`cpu_features`). So a form the CPU lacks is one whose tag is above its own name;
   - **profiles:** `MACHINES` in `src/bc64/bc64_machine.py` maps a name to its CPU and bank count: `bc64` → bc8183,
-    `bc64+` → bc8186 (default since #301 for the CLI, `./run`, web console, e2e and measurements),
+    `bc64+` → bc8186,
     `bc128` → bc8186 with eight banks and the memory bus chip (E23). The first two use flat 64 KB RAM
     (`bank_count=None`) and have no chip. `--machine` takes its choices from that table;
   - **stop semantics:** a form the CPU lacks, and an unknown `5F` 16-bit ALU code, stop the CPU like an unknown `EXT`
@@ -331,10 +322,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     explicitly, so there is one bc8183 ROM for every machine (owner, 2026-12-15);
   - **e2e:** `run_tests.py --machine NAME` sets `BC64_E2E_MACHINE` for the e2e suite only. Goldens follow the default
     profile. The runner refuses updates elsewhere (exit 2) and the writers enforce the same rule. The happy tier
-    compares monitor and system disc sessions across profiles. Nightly and manual CI add `bc128` (G13).
-  - **measurement:** `scripts/measurements/baseline.py` measures bc64+ by default. See `docs/01-emulator.md` for the #299 bc64 comparison.
-- **Trade-offs:** `bc64` remains available for bc64 release binaries. With current discs it executes the ROM and boot
-  sector, then stops cleanly at the first bc8186 instruction of `BDOS.SYS`.
+    compares monitor and legacy disc sessions across profiles. The default is `bc128` (D25).
+  - **measurement:** `scripts/measurements/baseline.py` uses bc128. See `docs/01-emulator.md` for earlier results.
+- **Trade-offs:** the flat profiles run released software. Current discs need the bank ports.
 
 ### G21. The bc8186 frame instructions from experiment A to the shipped runtime (#215, #301)
 - **Purpose:** measure whether a CPU with a frame pointer and frame-relative `mov` pays, before BASM, BCC3 or any
@@ -360,7 +350,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     replace the prototype's separate `RT8186` and bdio variant. The program wrapper reloads the mirror after a
     metacall, so the kernel need not save the caller's `xsxi` with `mov pp, xsxi`.
   - **one compiler target (G23):** both compilers emit bc8186 code. The proposed CPU record and mixed-link
-    check were dropped. BOF v1 is unchanged.
+    check were dropped. the BOF record format is unchanged.
   - **the register-register 16-bit form** `5F k8 pq` stays bc8183's on both CPUs (D-9).
   - **BASM (#300, G25):** BASM takes all frame forms and block forms (G24) from the generated table of C32. `mov pp, :label` and `mov pp, 0xHHHH` (A18) are its `.BAI` kind 0x82.
 - **Trade-offs:** ABI v2 keeps BCC2 and the IR unchanged. The aggregate results do not isolate the cost of frame
@@ -403,7 +393,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Targets (D-5, D-6, D-7).** G20 sets the machine and assembler defaults. The `bc.py` CLI (flat and object),
   `bc_ir.expand` and BCC3 always target bc8186. There is no compiler `--cpu`. The host Python API
   (`compile`, `Context`, `render`, `object_entry_text`) had a bc8183 default as a frozen test reference until #327.
-  Both compiler pipelines now have one target, so neither BOF v1 nor the linkers need a CPU field or mixed-link check.
+  Both compiler pipelines now have one target, so neither BOF v2 nor the linkers need a CPU field or mixed-link check.
 - **Removal (#327, supersedes #301 D-6).** The bc8183 template set is removed, with the `cpu` keyword that selected it:
   the bc8183 variable templates, the C21 table and its helpers and re-exports, the CPU aliases in `bc_ir` that lost their
   use, and the `cpu` parameters of `compile`, `Context`, `object_entry_text`, `render`, `is_long_offset`, `constant_store`
@@ -454,7 +444,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   `E5` storing the low byte or full word. This covers assignments, arguments and variadic counts.
   A label or any other intervening op prevents combining. Larger offsets keep the load and long
   runtime store. Both host paths share `bc_ir.constant_store` and BCC3 checks on both reads.
-  Both ops remain in IR v1, so BCC2, BOF v1 and ABI v2 stay unchanged. The bc8183 reference templates
+  Both ops remain in IR v1, so BCC2, the BOF records and ABI v2 stay unchanged. The bc8183 reference templates
   that were the host's other set were removed in #327 (G23). Arguments travel through frame slots. `csci` is unspecified after assignment and
   on falling off the end of a function without `return`.
 - **Goldens (D-7).** Only load dots in `shared_modules_{ac1,rdr,preobj}_run` changed with image
@@ -473,15 +463,15 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   It does not call `stackvar8gt8/16` or `stackvar8st8/16`. The helpers stay in `runtime.basm` for bc8183 code and for the
   host's long-offset forms (G16, "Short access"). G16's "assembly can also use the runtime" stays true; this decision says
   what the modules do. Offsets and constants are literal hex (the host assembler rejects a `#define` name there).
-- **Kernel-boundary rule.** `xsxi` mirrors `sys_stackhead` only in code entered by a B call. Where the kernel enters or leaves
-  a program (`bdio_call`, `bdio_run`, `bdio_fatal`), `xsxi` may belong to the program or hold any value (a bc8183 binary of the
-  bc64 release), so those routines set `xsxi` from the bdos `sys_stackhead` before they use a frame access. In `bdio_call` the
-  three stores come after that set, and `a`, `csci` and `dsdi` survive it on the CPU stack.
+- **Kernel boundary.** On entry to `bdio_call`, `xsxi` belongs to the caller. Save `a`, `csci` and
+  `dsdi` on the CPU stack and set `xsxi` from the kernel head before the three frame stores.
+  `bdio_run` reads its argument with the kernel frame still active. After `com_run` or `com_fatal`
+  returns, restore the saved kernel head and `xsxi` before using the frame again (D19).
 - **Register rule.** The returned `csci` is the same as before the conversion in every routine, also where no result is
   documented (callers use it whole, C3): `putb` and `bdio_fddout` return `cs` = 0, `ci` = the byte, `putdigit` returns `cs` = 1,
   `ci` = the digit, `puts` and `putsnl` return `cs` = the high byte of the address, `ci` = 1, and `poke8` returns the address.
   `xsxi`, `sys_stackhead` and `sssi` are unchanged on return. `a`, `dsdi`, `esei` and the flags stay caller-saved (G16).
-- **Scope.** Applied to `stda`, `stdioa`, `stringsa`, `stdmema`, `bdosha`, `bdioa` and `bdiosect` in `src/bdos/` and to `basma`
+- **Scope.** Applied to `stda`, `stdioa`, `stringsa`, `stdmema`, `bdosha` and `bdioa` in `src/bdos/` and to `basma`
   and `basm2a` in `src/bcc64/`: none of them calls a `stackvar8*` helper any more. BASM and BASM2 assemble all of them to the
   object `bc81asmc --obj` writes (`test_e2e_basm_lib_*`, `test_e2e_basm_prea`).
 - **`printf` deviation (D-10).** The old helper read the offset as sign-magnitude, so from the 63rd extra argument (offset
@@ -801,7 +791,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - every other host interaction completes synchronously: media come from the host ([E18](#e18-media-are-chosen-by-the-host-media_prompts-switches-the-console-prompts)), and output is buffered and drained per slice;
   - the guard: before rewinding, `WebMachine` reads the `IN` that raised, from the opcode at `PC - 1`; its port is the value the `IN` itself resolved: the immediate operand, or for the register form the port register read after the CPU advanced PC past the opcode (so when the port register is `PC`, the port is that advanced PC, as `IN a, #pc` resolves it). A port other than `0` raises `RuntimeError`, so a `NeedInput` from any other device is a loud failure. The unit test uses a fake device on another port to check this;
   - `step(n)` returns `running`, `wait` or `halted`; `halted` is sticky; `n < 1` raises `ValueError`; an exception propagates and the buffered output is kept for `drain()`;
-  - prompt detection, `WebMachine.at_prompt()`: `"shell"` or `"monitor"` only when the last status is `wait`, PC is `readstr_loop`, and the buffer pointer that `READSTR` pushed on entry is `0x0dd2` (the shell command line, `BDIO_CMDPROMPTADDR`) or `var_promptbuf` (the monitor buffer). Both addresses come from `bcos.map` (`read_map_addresses`); `readstr_loop` is exported by `bcoslib.basm` for this, and the ROM bytes do not change;
+  - `WebMachine.at_prompt()` requires `wait` and checks the read loop and saved buffer together. The shell uses the loop from `bdos7.map` with `0xfa52`. The ROM loop from `bcos.map` uses `var_promptbuf` for the monitor or `0x0dd2` for a legacy shell.
   - `insert_disc` and `insert_tape` are allowed only at a prompt, otherwise `MediaNotAllowed`. This is the rule that keeps a disc or tape from changing under a running program;
   - the ROM and the discs are host-side inputs. The machine is built from them with `WebMachine(rom, readstr_loop, promptbuf, disk_a, disk_b, tape, random_seed)`.
 - **Trade-offs:** the rule holds only while the keyboard is the one deferred read. A new device that needs host input must complete synchronously or get its own decision. Prompt detection reads `READSTR`'s stack frame, so a change to that frame layout breaks `at_prompt`; the e2e module `src/tests/test_e2e_web.py` checks it on the real ROM. The guard is a runtime check, and the unit test in `src/bc64/tests/test_web.py` covers it. Builds on [G8](#g8-no-interrupts-devices-are-polled-through-status-ports): no interrupts, so the wait is a polled, resumable stop and not a callback.
@@ -836,12 +826,12 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 - **Trade-offs:** the window does not refresh while the machine runs (live values would need polling). The decoder (`bc818x_disasm.py`) is not a disassembler tool: one instruction, no listing, no labels.
 - **Related:** E19 (the keyboard wait and rewind), G14 (the ISA table), the owner's rule of explicit over hidden state.
 
-### E22. Opt-in stack marks for bc64+ (#304)
+### E22. Opt-in stack marks (#304, #307)
 - **Purpose:** measure bdos and program stack use without changing guest code or adding checks to normal execution.
 - **Rationale:** `--stack-marks FILE` installs wrappers on the first-byte handlers for `psh`, `cal`/`clr`, `ret` and `E6`. They read registers after a successful instruction. Without the option the decode table stays untouched.
 - **Usage:**
-  - ABI v2 mirrors `sys_stackhead` in `xsxi`. Observe `mov xsxi, pp` to see head changes without watching every store or looking up the cell in each image. Heads below `0x6000` belong to bdos, heads at or above it to the program.
-  - A call to `0x6000` after bdos starts opens a program window. A call to `0x0008` with `F = 0x37` opens a bdos call window. Track `sssi` minima with and without nested calls. A return above the saved entry level closes each window it leaves, including on fatal escape.
+  - ABI v2 mirrors `sys_stackhead` in `xsxi`. Observe `mov xsxi, pp` to see head changes without watching every store or looking up the cell in each image. Heads below `0x4000` belong to bdos, heads at or above it to the program.
+  - A call to `0x4000` after the kernel starts at `0x0280` in bank 7 opens a program window. A call to `0x0008` with `F = 0x37` opens a bdos window. Ignore the repeat from common code. A return above the saved level closes each window it leaves, including on fatal escape.
   - At the first head write the image is still intact. Match its exclusive end and CRC-32 against the built `.prg` files because tests can reuse a disc name for a different image.
 - **Trade-offs:** the marks depend on the current memory map and call convention. The bc8183 lacks `xsxi`. Observed depths cannot bound recursion on other inputs.
 - **Related:** G2, D13, D19, [measurement method and results](../../01-emulator.md#bdos-size-and-stack-depths).
@@ -1055,8 +1045,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   a label-like constant needs a `.def`; a bad value is reported at its use, not at its `#define`; a header cannot hold
   code.
 
-### A14. `--obj` writes BOF v1 object files; names are classified after a layout pass, declarations in any order
-- **Purpose:** make `bc81asmc --obj file.basm` write a relocatable `file.o` in BOF v1 (G15), the byte-exact reference
+### A14. `--obj` writes BOF v2 object files; names are classified after a layout pass, declarations in any order
+- **Purpose:** make `bc81asmc --obj file.basm` write a relocatable `file.o` in BOF v2 (G15), the byte-exact reference
   that BASM (phase 2) must reproduce and the input of `blink.py` (#117) (issue #115, roadmap step 33). Changed by #188: the
   object is written in two passes, on the host and in BASM2, so it is smaller and the declaration order rules are gone.
 - **Rationale:**
@@ -1110,7 +1100,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - supersedes the note in A14 that `ad` records have no assembler syntax.
   - identifiers may start with `_` (A2, T5), so an object can reference the linker symbols `__end` and `__heap` (G17) with `.extern` and `:name`; flat builds are unchanged.
 - **Usage:**
-  - `#code 0x6000`, `#heap 0xf000`, `#codelimit 0x5c00` in a `.basm` (or `.b`) file; `bc81asmc --dump file.o` shows them as `ADDR`;
+  - `#code 0x4000` and `#heap 0xd000` in a program or `#codelimit 0x3ad0` in the kernel give `ADDR` records in `bc81asmc --dump file.o`.
   - the syntax and the error text are in `docs/02-assembler.md`, "`#code`, `#heap` and `#codelimit`".
 - **Trade-offs:** the assembler does not check that the addresses make sense (a `#heap` below `#code`, or a
   `#codelimit` past the heap): that is the linker's check (`blink.py`, "conflicting" and "image end" errors), not the
@@ -1295,10 +1285,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `src/bc/runtime.basm` is the only source of the routines. Edit the `.basm`, not Python. No blank lines
     (`bc81asmc` rejects them);
   - layout: a preamble (a header comment, `.extern sys_stackhead` and `sys_heaphead`, one `.global` per section
-    label, except the `os_metacall` `.def`); then the entry section `runtime_entry` (the banner comment and the
-    8-byte head, always emitted; the program entry stub was planned here for #121 but went to `F_main`'s section, see C13:
-    a stub here needs `__heap`, which is undefined without `#heap`); then one `.sect NAME` per routine or
-    data label, in the order the runtime emits them;
+    label, except the `os_metacall` `.def`). The first section, `runtime_entry`, holds the bc128
+    check and descriptor (D25). The main stub is in `F_main` (C13). One `.sect NAME` follows per
+    routine or data label. Flat builds use the check only at `#code 0x4000`.
   - `.global` is each section's own label (the routines, `sys_stdprntf`, `sys_seektmp`), not internal labels such as
     `poke16_ok`, so generated code in another module can call or load them;
   - `bc_stdlib.py` loads the file and keeps its public names; each `.sect` becomes a `Fragment` whose `deps` are the
@@ -1323,11 +1312,11 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - each module keeps its state in `RDR_CTX_LEN`, `PRE_CTX_LEN` or `BOFW_CTX_LEN` bytes of caller memory; PRE also takes a define table of caller memory, and the RDR context is at PRE's offset 0; nothing is added to `bdosh.b` or `std.b`;
   - the modules print `NAME.EXT:line: error|warning: text` (the `bc81asmc` form, decimal line numbers) and return a documented error result; the caller stops;
   - PRE replaces defined names outside `"..."` strings, `'c'` char literals and `//` comments, with no exception for `asm` strings; a redefinition with another value warns; PRE does not strip comments, the tool does;
-  - BOFW writes the BOF v1 records of G15 through the one buffered write handle, with the same bytes as `bof.BofWriter` for the same calls; `extrn` keeps no name table, so the caller declares each name once and dedupes names itself;
+  - BOFW writes the BOF v2 records of G15 through the one buffered write handle, with the same bytes as `bof.BofWriter` for the same calls; `extrn` keeps no name table, so the caller declares each name once and dedupes names itself;
   - the contracts, the limits (80-character lines, 255-byte code units, 3 include levels) and the file-kind rule are in `docs/06-bcc64.md`, "Shared tool modules (RDR, PRE, BOFW)".
 - **Trade-offs:** the three modules are only as small as their callers allow: every program that includes one pays for every function it contains (until dead-code elimination, C9, keeps only what is called). The caller owns the memory and must size the contexts. Three include levels are less than the host B sources nest, which is enough for BASM's `.h` includes but not for the compiler passes, which will need more. A plain file whose first line looks like a texted record is read as texted. A BOF file is sector padded after `END`, and readers ignore the padding (G15; owner decision on #118).
 
-### C13. Object mode (`bc --obj`) writes a BOF v1 object through `bc81asmc --obj`, with `F_name` globals; `#include X.b` reads `X.h` and links `X.o` (#121, #126)
+### C13. Object mode (`bc --obj`) writes a BOF v2 object through `bc81asmc --obj`, with `F_name` globals; `#include X.b` reads `X.h` and links `X.o` (#121, #126)
 - **Purpose:** let a B program be linked with other modules (G15, G17, `blink.py`) instead of being one image, starting with
   one object per source file.
 - **Rationale:** `bc` already emits assembly text, and `bc81asmc --obj` (A14) is the one BOF writer (`bof.py`). So object
@@ -1351,8 +1340,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - the entry stub is at the head of `F_main`'s section: it sets `sys_stackhead` to `__end` and `sys_heaphead` to `__heap`,
     calls `F_main` and returns. The two cells `sys_stackhead` and `sys_heaphead` follow the `ret`, so they are never run.
     `runtime_entry` falls through into the stub;
-  - a module that defines `main` must have a `#heap` line (A3): without it the default heap address would lie inside bdos
-    when the program is linked at 0x6000, so `bc --obj` reports `object mode: a module with main needs #heap` and exits 1
+  - a module that defines `main` must have a `#heap` line (A3): without it the default heap address would lie below program memory
+    when the program is linked at 0x4000, so `bc --obj` reports `object mode: a module with main needs #heap` and exits 1
     with no `.o`. A module without `main` is allowed and needs no `#heap`; the linker reports a missing `F_main`.
 - **Trade-offs:** a library must have a header, and a program that uses a library's functions declares them through the header
   and the link (a `.b` library may not rely on the program's include order, see D15). The compiler emits the whole of each object, and only the linker's dead-code elimination removes unused code.
@@ -1519,7 +1508,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - an existing `NAME.PRG` is an error and is never touched; the user deletes it first (owner decision, #105 A2). Disc full is
     decided from the gap that `bdio_fcreate` chose for the new file, and BLINK then deletes that new empty file. BLINK has no
     copy of bdio's allocation rule, so it cannot drift from it. BLINK deletes only a file it created;
-  - the tables are at fixed addresses (`blink.h`: `BL_VARS` at `0xb600` up to the name table's end at `0xfc00`), sized from the
+  - the tables are at fixed addresses (`blink.h`: `BL_VARS` at `0x9600` up to the name table's end at `0xdc00`), sized from the
     BASM link, the largest measured (#207, D2/D3): modules 32 × 40 B, sections 250 × 10 B, symbols 512 (1,024 B), labels 200
     (600 B), references and relative fixes 4,608 B, names 6,596 B; a full table is `too many <what>` and nothing is written;
   - #214 (A5/A6) moved `#heap` (`0xce00` → `0xcc00`) and the tables up to `BL_REFS` down by `0x200` into the code room #211/#214
@@ -1557,7 +1546,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     22.0–25.9, 27.6–36.6 and 16.7–20.1 KB, 66.3–82.6 KB in all against 91.9 KB of room, so three always fit in total;
   - `.TOK` and `.IR` keep the formats of doc 07, so the oracles `bc --tok` (#130) and `bc --ir` (#131) stay valid. Changing
     `.IR` to make BCC2 fit needs the owner;
-  - BCC2 is the tight program: 30,640 B is its hard budget (it keeps 10.3 KB of the 40,958 B of user memory for data and
+  - BCC2 is the tight program: 30,640 B is its hard budget (it keeps 10.3 KB of the legacy 40,958 B of user memory for data and
     stack). If its spike (#107, measured after #211–#214) is over, #107 brings it under **inside the three programs**, in this
     order: (1) hand-written `.basm` modules for hot and table code (C14, ~0.5–1.5 KB); (2) moving work that does not change
     the `.IR` contract to a neighbour with room (identifier interning and keyword lookup into BCC, constant shortcuts into
@@ -1818,7 +1807,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 
 ### C29. BCC3 (pass 3) on the BC64: `bcc3 [d:]name` writes the byte-identical `.o` (#108)
 - **Purpose:** the third compiler program (C20) runs on the BC64. It reads `NAME.IR` (C27, written by BCC2, C28) and writes
-  `NAME.O`, the BOF v1 object (G15) that `bc --obj` writes (C13), so the chain `bcc`, `bcc2`, `bcc3`, `blink` compiles and links
+  `NAME.O`, the BOF v2 object (G15) that `bc --obj` writes (C13), so the chain `bcc`, `bcc2`, `bcc3`, `blink` compiles and links
   a program on the machine.
 - **Context:** `bc --obj` is the oracle: `bc_ir.expand` and `bc81asmc --obj` give the same object bytes. BCC3 must match it byte for
   byte for the corpus (the seven programs and the nine compiler-disc libraries; `bdio.b` is left out as BDOS-internal, as in
@@ -1881,9 +1870,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - **Errors:** a string literal directly next to an identifier, a number or a char literal is `only string literals can be
     joined` (host `bc`: `<file>, line <n>: …` in `--tok`, the usual output in the other modes; BCC: `NAME.EXT:line: error: …`).
     The over-length error keeps its existing text.
-  - **BCC join buffer:** `BCC_JBUF` (`0xf952`, 256 bytes, the join limit 254 plus one), with `BCC_MARKED`, `BCC_LAST` and
-    `BCC_JLEN` before it. The CPU stack is 1,452 bytes (`0xfa52`–`0xfffe`). BCC.PRG grew by 557 bytes (+2.7 %) to 21,393 bytes;
-    the `bcc64/bcc` row of `src/bc/code_size.csv` records it (A2).
+  - **BCC join buffer:** `BCC_JBUF` (`0xd952`, 256 bytes, the join limit 254 plus one), with `BCC_MARKED`, `BCC_LAST` and
+    `BCC_JLEN` before it. The CPU stack uses the common area (G2). In #260 BCC.PRG grew by 557 bytes (+2.7 %) to 21,393 bytes, as
+    recorded by the `bcc64/bcc` row of `src/bc/code_size.csv` (A2).
 - **Consequences:** `docs/03-compiler.md` (Literals, Operators, Token stream) and `docs/06-bcc64.md` (BCC section) describe the join;
   the "BCC cannot receive a longer string" note of C29 and of the D17 text is superseded by the BCC length check.
 
@@ -1975,8 +1964,7 @@ saved only 29 byte comparisons on `ls` (813 → 784), added 19 code bytes and co
 overall. PRE stores names as written. See the [final measurements](../../06-bcc64.md#pre-lookup-measurements-249).
 
 ### O1. The ROM stays minimal; features go to libraries or bdos
-- **Purpose:** keep bcOS under its fixed ceiling (it ends (exclusive) at `0x0d3e`, last byte `0x0d3d`, and bdos
-  variables start at `0x0d80`).
+- **Purpose:** keep bcOS below `0x0d80`. Its last byte is at `0x0d3d`.
 - **Rationale:** the ROM can't be updated by programs, and its size directly limits RAM
   for bdos and apps.
 - **Usage:**
@@ -2099,7 +2087,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Rationale:** a micro-kernel style, as in early DOS/CP/M. Built-ins are limited to
   `exit`, `bcos`, `help` and `a:`/`b:`.
 - **Usage:**
-  - a program is `NAME.PRG` with the X attribute, built with `#code 0x6000`;
+  - a program is `NAME.PRG` with the X attribute, built with `#code 0x4000`;
   - it reads its arguments from `BDIO_CMDPROMPTADDR` (`upstring` + `strnextword`);
   - it supports `-h` for usage and `[d:]` drive prefixes on file arguments;
   - it ends with a normal return;
@@ -2126,9 +2114,9 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Rationale:** the same indirection as bcOS lets bdos move internally. Packing arguments
   into `CSCI`/`DSDI` fits the register convention (G4).
 - **Usage:**
-  - call numbers live in `bdioh.b`: `0x0X` sectors and drives, `0x1X` files;
+  - call numbers live in `bdioh.h`: `0x0X` sectors and drives, `0x1X` files;
   - wrappers in `bdosh.b` pack the arguments (e.g. `(handle << 8) | sectors`);
-  - extra parameters go through fixed variables (e.g. the length at `0x0d92`);
+  - extra parameters go through fixed variables (e.g. the length at `0xfa12`);
   - shell-only internals stay out of the dispatcher.
 - **Trade-offs:** an extra indirection per call; argument packing is easy to get wrong in
   new wrappers.
@@ -2137,10 +2125,9 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Purpose:** predictable memory use in a fixed map (G2).
 - **Rationale:** a kernel heap allocator would cost code size and could fail at run time.
 - **Usage:**
-  - 1 write and 3 read file descriptors in fixed tables (`0x0d94`, `0x0da4`), 10 bytes
-    each;
-  - one 128-byte buffer per handle at `0x5c00` (write handle, then 3 read handles);
-  - sector buffers at `0x0e00`/`0x0e80`;
+  - one write and four read descriptors at `0xfa14` and `0xfa24`, 10 bytes each.
+  - one 128-byte buffer per handle from `0xfb80`, write first.
+  - sector buffers at `0xfa80` and `0xfb00`.
   - opening more files returns an error rather than allocating;
   - `malloc` (`stdmem.b`) is for user programs, which choose their own `#heap`.
 - **Trade-offs:** hard limits on open files; buffered I/O is limited to one sector of
@@ -2218,7 +2205,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Rationale:** the size of a file is unknown when it is created, so a rule that picks a gap that fits would need the size up front, and growing a file in place would move others. Choosing the largest gap and never moving a file touches no other file; the cost is that a file that grows past its gap is cut at the gap end. The reserved area is fixed by constants, not by catalog entries, so a damaged or hand-edited catalog cannot send a write into the boot sector, the catalog or the BDOS range. The used-sector map is built only in `fcreate`, the one place that allocates, so a drive change reads only the free-sector total that `ls` shows.
 - **Usage:**
   - reserved, never allocated: boot 0/0, catalog 0/1–1/15 and BDOS 2/0–11/15 (`BDIO_DISC_BOOTSECT`, `BDIO_DISC_FCATFIRSTSECT`/`LASTSECT`, `BDIO_DISC_BDOSFIRSTSECT`/`LASTSECT`); allocatable 12/0..127/15, 1,856 sectors (`BDIO_DISC_ALLOCFIRSTSECT` up to `BDIO_DISC_SECTORS`, D20);
-  - `fcreate` builds the used-sector map at `0x5e00` (`BDIO_USEDMAP_ADDR`, 256 bytes) from a fresh catalog scan, takes the longest free run (the tail of the disc counts; on a tie the lowest start wins), starts the entry at its start with length 1 and limits the write handle to the gap end; with no free sector it returns `BDIO_FILE_DISC_FULL` (`0xf3`) and writes no catalog entry;
+  - `fcreate` builds the used-sector map at `0x3ed0` (`BDIO_USEDMAP_ADDR`, 256 bytes) from a fresh catalog scan, takes the longest free run (the tail of the disc counts; on a tie the lowest start wins), starts the entry at its start with length 1 and limits the write handle to the gap end; with no free sector it returns `BDIO_FILE_DISC_FULL` (`0xf3`) and writes no catalog entry;
   - a write that needs a sector at or past the gap end writes nothing more; `fclose` then saves the catalog entry with the sectors that were written and returns `BDIO_FILE_DISC_FULL` instead of the handle. The file is never moved and no other file is touched;
   - `ftool importtext` uses the same rule and tie-break, and fails with `disc full` before it writes when the text does not fit the largest gap;
   - `ls` prints the total free sectors of the allocatable area (`BDIO_VAR_FCAT_TOTALFREE`), computed at catalog read; the used-sector map is not built there;
@@ -2235,17 +2222,15 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Usage:**
   - the stub `bdio_call:` is inside `.sect F_bdio_install` of `bdioa.basm`, after the `ret` of `F_bdio_install`, so the
     section that installs the stub brings it along (every section stays a global `F_name` section). It stores A (byte,
-    offset 0), CSCI (word, offset 1) and DSDI (word, offset 3) at the current `sys_stackhead` with the runtime store
-    helpers, calls `F_bdio_dispatch` and returns with the result in CSCI. It has no frame of its own, so it does not move
-    `sys_stackhead` (G16). It needs C17, since a module calls a B function;
+    offset 0), CSCI (word, offset 1) and DSDI (word, offset 3) through `xsxi` (G26), calls `F_bdio_dispatch`
+    and returns its result in CSCI. The stub has no frame of its own (G16, C17).
   - `bdio_dispatch(byte regA, word regCSCI, word regDSDI)` in `bdio.b` is the former `bdio_call` body; branches, call
     numbers and results are unchanged. A new bdio call is a branch there;
-  - `bdio_load(Pfnameext)` (shell-only, `bdio.b`) finds, loads and checks a program and returns `BDIO_FEXEC_OK`; it does
+  - `bdio_load(Pfnameext)` (shell-only, `bdiofile.b`) finds, loads and checks a program and returns `BDIO_FEXEC_OK`; it does
     not run it. The shell's `execute` reselects the original drive, calls `putnl()`, then starts the loaded program with
-    the B call `bdio_run(BDIO_USERMEM)` (`F_bdio_run`, a leaf that calls the address), so the dispatcher's frame lies
-    above the frame of `execute`;
-  - `bdio_install()` writes the address of `bdio_call` into slot `0x37` (`0x007a`); `main` calls it. The slot address is a
-    `.def bdio_slotaddr, 0x007a` in `bdioa.basm`, since the BASM library test (`test_e2e_basm_lib_6`) copies only `bdioh.h`;
+    the B call `bdio_run(BDIO_USERMEM)`. `F_bdio_run` calls `com_run`, which saves the CPU stack pointer,
+    switches banks and calls the program. The dispatcher's frame lies above the frame of `execute`.
+  - `bdio_install()` puts `bdio_call` in bank 7 slot `0x37` (`0x007a`). Bank 0 uses `com_call` (D24).
   - `bdos_halt()` (`F_bdos_halt` in `bdosa.basm`) is `kil`; `bdio_fddout(byte value)` writes `value` to `FDD_PORT`, and
     `bdio_configure`, `bdio_iosec` and `bdio_setdrive` send their bytes through it in the order the asm did;
   - `putdecwnl` calls `putnl()` instead of a text `cal :print_newline`;
@@ -2272,7 +2257,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Trade-offs:** `b:xyz` used to change the drive and ignore `xyz`; it now runs `XYZ.PRG` from B. A same-named program on the active drive that cannot run (for example, no X attribute) hides the one on the other drive; the user runs that copy with its prefix (`a:NAME` or `b:NAME`). From A with no disc in B, a mistyped name asks for a disc
   (`Disk B name:`).
 
-### D15. Libraries are objects; every disc program and `BDOS.SYS` is linked by `blink.py` (#126)
+### D15. Libraries are objects; every disc program and the kernel are linked by `blink.py` (#126)
 - **Purpose:** build the discs from linked images, not from flat compiles, so each library function exists once per image and the
   pipeline uses the object format and linker that BLINK (phase 3) will copy.
 - **Rationale:** since #121 `bc --obj` writes objects and since #117 `blink.py` links them, but the build still pasted every library
@@ -2291,12 +2276,12 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
     defines and stdio functions it uses, adds `#include bdioh.h`, `#include stdio.h` and `#link stdio` itself: a flat
     `#include bdosh.b` used to bring them in through `bdioh.b` -> `stdio.b`, an object build sees only `bdosh.h`;
   - **build:** `./buildos` assembles `runtime.basm` and every `*a.basm` with `bc81asmc --obj`, compiles every library with
-    `bc --obj`, then `./bcl bdos`. `./bcl path/name` is `bc --obj path/name.b` then `blink.py path/name --map path/name.map`.
+    `bc --obj`, then `./bcl bdos/bdos` and `bdos128.py` (D24). `./bcl path/name` is `bc --obj path/name.b` then `blink.py path/name --map path/name.map`.
     `buildtools` and `buildapps` run `./bcl` for each program; `buildasm` stages the sources and the library objects in
     `build/asm`, builds the bcc64 libraries (`rdr pre bofw basmi`) with `bc --obj`, `basma`, `basm2a` and `prea` with
     `bc81asmc --obj`, and links `basm` and `basm2`. blink finds the library objects in the main object's folder and
     `runtime.o` in `src/bc/`, so no `--lib` is given;
-  - **discs:** the manifests name the `.prg` files (`BDOS.SYS` is `bdos/bdos.prg`, `BASM.PRG` is `build/asm/basm.prg`);
+  - **discs:** the manifests name the `.prg` files (`BDOS.SYS` is `build/bdos128/bdos128.prg`, `BASM.PRG` is `build/asm/basm.prg`);
     `makedisc` converts only the boot sector. `*.prg` is ignored by git;
   - **flat mode stays** (`./bcc`) for the ROM, the boot loader, `debug`, `fddtest`, `src/bc/code/*` and the e2e probe programs;
   - `scripts/code_size.py` also measures the linked images as `prg/<stem>` rows, next to the flat rows.
@@ -2309,8 +2294,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 
 ### D16. The compiler, assembler and work discs; every text file on a disc is TextEd; library stems are at most 8 characters (#129)
 - **Purpose:** ready-made discs for working on the BC64: a compiler disc for drive A (the tools, the runtime and the library objects
-  and headers), the assembler disc with the library headers, and an empty work disc for drive B. The bc64 release zip ships the five
-  legacy discs (see Usage).
+  and headers), the assembler disc with library headers and an empty work disc for drive B.
 - **Rationale:** TextEd records are the official source format of the BC64 toolchain (owner, #129; an open item of
   the retired self-hosting roadmap). A disc holds no plain text, so one reader format serves every source on a disc. RDR's
   plain-text reading stays for host files and tests; only what goes on a disc is fixed. A library stem is at most 8 characters because
@@ -2327,8 +2311,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - manifest option `kind=text`: mkdisc encodes the host text file as a TextEd file, as `ftool importtext` does (D6, D10). Any encoding
     error is a `MkdiscError` naming the manifest line, raised before anything is written. `kind` is not allowed with `role=`, and no other
     `kind` value is accepted. Every text file on a disc is `kind=text`;
-  - `mkdisc` prints the free sectors of each disc it writes; `makedisc` builds the five legacy images (`os.bdd`, `utils.bdd`, `bcc.bdd`,
-    `basm.bdd`, `work.bdd`) and then calls `build128` for `os128.bdd` (D24).
+  - `mkdisc` prints the free sectors. `makedisc` builds `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`.
   - the bc64 release zip ships the five images as built outputs next to the ROM (`scripts/make_release.py` `BC64_BUILT_FILES`); a missing
     one is refused with the build hint;
   - BLINK and BCC are not on the compiler disc yet: each later story (#105, #106–#108) adds its program line to `bcc.bddmanifest`;
@@ -2369,18 +2352,14 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Rationale:** the owner asked that `fatal` escape to bdos and accepted that memory may be corrupted
   (#136). bdos loads and runs the program, so the shell is the place to return to. Outside bdos, and
   when no program runs, the old halt stays.
-- **Legacy layout** (see [D24](#d24-bdos-on-bc128-306) for the BC128 escape):
-  - `bdio_run` (`bdioa.basm`, D13) saves the CPU stack pointer (`ss:si`) in `BDIO_VAR_FATAL_SP`
-    (`0x0dcc`) and bdos's `sys_stackhead` in `BDIO_VAR_FATAL_STACKHEAD` (`0x0dce`) before it calls the
-    program. A non-zero saved stack pointer means a program runs; a normal return clears it;
-  - `bdio_install` (shell start-up) saves bcOS slot `0x14` (`fatal`, table address `0x0034`) in
-    `BDIO_VAR_FATAL_ORIG` (`0x0dd0`) and writes `bdio_fatal` into that slot, as it does for slot `0x37`;
-  - `bdio_fatal` with no program running jumps to the saved original `fatal`: the output and the halt
-    are as before. With a program running it prints `fatal error XX at AAAA` (AAAA is the caller of the
-    runtime `fatal`), restores `sys_stackhead` and the CPU stack pointer, clears the record, discards any
-    pending command (D23) and returns as `bdio_run` does, so the shell prompt comes back;
-  - when the shell leaves to bcOS (`bcos`), `bdos.b` puts the original slot back, so a later metacall
-    `0x14` never enters an abandoned bdos image; `exit` halts anyway;
+- **Recovery (D24).** The installer saves bcOS slot `0x14` (`0x0034`) at `0xfa50` and installs `com_fatal`.
+  - `bdio_run` saves the kernel's `sys_stackhead` at `0xfa4e`. `com_run` records `ss:si` at `0xfa4c`
+    before switching banks and calling the program. A nonzero pointer means a program is running.
+  - With no program, `com_fatal` jumps to the original handler, which halts. Otherwise it prints
+    `fatal error XX at AAAA` with the return address of the runtime fatal call, drops the pending command
+    and restores the CPU stack and kernel mapping. As on normal return, `bdio_run` restores the B head
+    and `xsxi` and clears the saved pointer.
+  - `com_eject` restores the original slot when the shell leaves for the monitor.
   - bcOS's own direct `cal :fatal` (monitor `q`, `os_end`, `os12_comperror`) does not use the slot and
     still halts.
 - **Trade-offs:** the program's memory may be corrupted after the escape, and its open file handles are
@@ -2393,7 +2372,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - the drive has 128 tracks (`FloppyDriveV1.TRACKS`): 128 × 16 × 128 B = 262,144 B per disc. `ftool`, `ftool mkdisc` and the e2e harness derive their sizes from it, and a new empty disc is 256 KB;
   - bdio geometry (`bdioh.h`): `FDD_TRACKS` `0x80`, `BDIO_DISC_SECTORS` `0x0800` (2,048), `BDIO_DISC_ALLOCSECTORS` `0x0740` (1,856, allocatable 12/0..127/15), `BDIO_DISC_ENDTRACKSECT` `0x8000`. The constants are literal hex, so BASM reads them as written; `test_bdioh_disc_full` keeps them consistent;
   - `ls` on an empty disc shows 1,856 free sectors (`0740`);
-  - the file buffers move down to `0x5c00` and the 256-byte used-sector map sits at `0x5e00` (G2, D12); bdos code must end below `0x5c00`.
+  - the five file buffers are in the common area. The used-sector map stays in bank 7 (G2, D12).
 - **Trade-offs:** a 128 KB image from an older release is not supported; reads past its end return whatever the host file gives. The roadmap row 48k in doc 08 still says old images keep working; the status PR that follows fixes it. Addressing beyond 128 tracks (#40, linear 80 × 32) is a later geometry change.
 
 ### D21. bdio_fdelete keeps the catalog compact (#247)
@@ -2435,19 +2414,18 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - the planned entry carries the patched bytes, and the input file is never modified;
   - three guards against drift: an `.assert` in `boot.basm` fixes the address of the instruction, a unit test assembles the real `boot.basm` through `mkdisc`, and the e2e test counts the reads on the built disc;
   - someone who writes a new `BDOS.SYS` over the slot with `ftool importsector` must also import `bdos/boot.sector`, or rebuild the disc with `mkdisc`.
-- **Trade-offs:** the catalog still shows the 160-sector slot for `BDOS.SYS` (D8), so `ls -a` does not show the real length. The kernel must end below `0x5c00`; in #45 it ended at `0x450e`, leaving 5,874 bytes. The kernel diet of #45 removed 27 bytes (13,865 → 13,838): the unused write to `0x0d90` in `bdio_new_fcat` (nothing reads it), an unused local, a needless copy and a result that is overwritten. The define `BDIO_VAR_FCAT_NEWENTRYADDR` stays, and `0x0d90` is reserved.
+- **Trade-offs:** the catalog still shows the 160-sector slot for `BDOS.SYS` (D8), so `ls -a` does not show the real length. The kernel must end below `0x3ad0`. In #45 it ended at `0x450e`, leaving 5,874 bytes. The kernel diet of #45 removed 27 bytes (13,865 → 13,838): the unused write to `0x0d90` in `bdio_new_fcat` (nothing reads it), an unused local, a needless copy and a result that is overwritten. The define `BDIO_VAR_FCAT_NEWENTRYADDR` stays, and `0xfa10` is reserved.
 
 ### D23. A program can leave one command for the next shell prompt (#132)
 - **Purpose.** One `bcc hello` builds `HELLO.PRG` even though each pass occupies the same program memory.
 - **Decision.** Only the shell loads and runs programs (`bdio_load`, `bdio_run`). Each pass closes its files,
   prints `ok`, requests its successor and returns normally. Each program starts with fresh stacks.
   The shell needs no return code to decide whether to continue.
-- **Storage.** The bdio variables below `0x0dd2` leave no room for another line. Reserve 45 bytes at
-  `0x5f00` between the used-sector map and the heap. This keeps the current arguments intact.
+- **Storage.** Reserve 45 bytes at `0xfe00` for the pending line, separate from the current arguments.
 - **Call.** `bdio_chain(Pcmdline)` (`0x1b`) replaces the pending line and returns the number of characters
   copied, excluding NUL. Empty input or more than 44 characters clears the request and returns zero.
   The last call wins. The call leaves the disc and `BDIO_VAR_LASTERROR` alone.
-- **Lifetime.** Before reading keys the shell copies the line to `0x0dd2`, clears the request, echoes
+- **Lifetime.** Before reading keys the shell copies the line to `0xfa52`, clears the request, echoes
   the line and dispatches it normally (D14). A load failure cannot retry it. Start-up and runtime fatal
   recovery (D19) clear it too. A program can deliberately request itself again.
 - **Compiler.** BCC → BCC2 → BCC3 → BLINK, passing the source drive explicitly. Each pass checks the word
@@ -2464,23 +2442,42 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   program memory first. The used-sector map and name buffer stay in bank 7 (G2).
 - **Boot.** The existing loader starts the installer in bank 0. It copies common code into bank 3
   and fills bank 7 through slot 2. A separate link gives bank 7 a call table and copies of the
-  bcOS routines it needs (G18). This keeps the same runtime in both layouts.
+  bcOS routines it needs (G18). Slot `0x37` initially points to `com_call` for the kernel's runtime check.
 - **Calls.** Bank 0 slot `0x37` enters common code. It saves port `0x6`, selects bank 7 in slot 0,
   repeats the call and restores the saved mapping (E23). The program runs with banks 0–3.
   Return and fatal recovery (D19) restore banks 7, 1, 2, 3. Eject restores the original bcOS fatal slot.
-- **Build.** `build128` builds `os128.bdd` from staged sources. Add each new fixed address in
-  `bdioh.h` in the range `0x0d80–0x5fff` to `bc128/layout.h` too. Programs need the staged addresses.
-  The load address stays at `0x6000` pending #307. See the [BC128 layout](../../05-bdos.md#bc128-layout).
+- **Programs.** `bdio_run` calls `com_run` to enter programs at `0x4000`. A fatal returns through
+  `com_fatal` to the same cleanup in `bdio_run`. See the [bc128 map](../../05-bdos.md#bc128-layout).
+- **Build.** `./buildos` runs `bdos128.py` to combine installer, common code, page 0 and kernel.
+  All discs share this 14,631-byte `BDOS.SYS` and the addresses in `bdioh.h`. The legacy map
+  belongs to releases through `bc64-v2.0`.
+
+### D25. Programs for bc128 (#307)
+
+- **Owner decision (2026-12-30).** bdos 1.5 loads programs at `0x4000`. The tools build only
+  the bc128 layout. Use the released tools for legacy programs. Keep existing names and use
+  bc128 in new text. The default profile is `bc128` for the CLI, web console, tests and measurements.
+- **Compatibility.** Keep released shells unchanged. BOF v2 identifies bc128 objects (G15).
+  The shared runtime entry carries `BP`, `0x0128` and the linked address at offset 4. Checking
+  all three lets the shell reject unmarked programs and system images with `0xfb` (G7).
+- **Start-up.** Before touching bc128 data, read slot `0x37` at `0x007a`. A pointer below
+  `0xf800` means legacy or absent bdos. Print `needs bDOS 1.5 (bc128)` and return. A released
+  shell enters at `0x6000`, so use relative jumps, adjust the message by `0x2000` and use only
+  bc8183 instructions. This tests the layout without calling bdos. The #306 prototype also passes.
+- **Rejected port test.** Access to the bank ports stops the emulator on either flat profile.
+  On bc128 a legacy disc and a running program can both show the reset mapping.
+- **G12 exception.** Keep `src/bc64/testdata/legacy/os-bc64-v2.0.bdd.gz` as a frozen test input.
+  It supplies a real released shell offline. Current tools cannot rebuild it.
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).
 - **Rationale:** compiler output churned every PR that touched the compiler, and the ignore list had drifted from what was tracked (37 tracked-but-ignored files).
 - **Usage:**
   - a `.basm` with a `.b` of the same name in the same folder is a build output; ignored, never committed;
-  - ignored: `.genb`, `.btap`, `.lst`, `.map` (the assembler listing and symbol map, #9), `.sector(s)`, `.b81`, `.bdd`, including the ROM `bcos_v1_3_0.b81` and `src/os.bdd`. Committed exceptions: `bdos/testb.sectors` (the only tracked binary), hand-written `.basm` (`bcos.basm`, `boot.basm`, `examples/*.basm`);
+  - ignored: `.genb`, `.btap`, `.lst`, `.map` (the assembler listing and symbol map, #9), `.sector(s)`, `.b81`, `.bdd`, including the ROM `bcos_v1_3_0.b81` and `src/os.bdd`. Committed exceptions: `bdos/testb.sectors` and the frozen legacy disc (D25), hand-written `.basm` (`bcos.basm`, `boot.basm`, `examples/*.basm`);
   - every `.basm` written by `bc` starts with `; generated by bc from <name>.b - do not edit`;
   - CI guards it: `git ls-files -i -c --exclude-standard` must print nothing, no tracked `X.basm` may sit beside a tracked `X.b`, and the e2e job runs `run_tests.py --group e2e` (which builds) and fails if `git status` is not clean afterwards; nothing is restored;
-  - `run_tests.py` (all and e2e) builds `buildos`, `buildtools`, `buildapps`, `makedisc` first; `--no-build` skips it, `--group unit` never builds; every e2e test boots a temp copy of the fresh `os.bdd`; the real-ROM tests are in `test_e2e_rom.py`;
+  - `run_tests.py` (all and e2e) builds `buildos`, `buildtools`, `buildapps`, `makedisc` first; `--no-build` skips it, `--group unit` never builds; current shell tests boot a temp copy of the fresh `os.bdd`; the real-ROM tests are in `test_e2e_rom.py`;
   - `release.yml` builds, checks the tree is clean, runs the tests with `--no-build` and zips the built ROM and the discs (`scripts/make_release.py` `BC64_BUILT_FILES`); people who only want to run the machine use the bc64 Release zip;
   - after a fresh clone, build with `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc` before `./run` or the e2e tests (`./run` says so); `debug`, `fddtest` and `src/bc/code/*` are built on demand with `./bcc`.
 - **Trade-offs:** a fresh clone needs a build before it runs; a build failure fails the e2e job; the e2e tests are slower by the build time.
@@ -2516,8 +2513,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
     `--jobs 1` and `--update-golden` run one process (goldens are shared between modules);
   - CI (`.github/workflows/tests.yml`): `unit` on push and PR; `e2e-happy` on PR only (timeout 5 minutes; after the happy-path run it also builds the source discs with `./makesrcdisc`, so an overflow fails the PR); on push to `master`, and on the nightly 03:00 UTC and manual runs (every area), `e2e-areas` selects
     the areas and an `e2e (<area>)` matrix job runs each (timeout 60 minutes, `fail-fast: false`); a docs-only push runs no e2e job;
-  - nightly and manual runs also schedule `e2e-bc128` after `unit` and `e2e-areas`. Each area runs the full
-    tier with `--machine bc128` (60 minutes, `fail-fast: false`). Only the default jobs regenerate goldens;
+  - nightly and manual runs cover every area on the default profile, `bc128`.
   - a new e2e test is added to the map, and to `HAPPY` only if it is a main flow;
   - development loop (D10, changed by #319): while developing, run the tests of what you touch (`python3 -m unittest` in the suite directory;
     `run_tests.py --group e2e --module NAME` for an e2e module). One impacted run, `--group unit` then `--group e2e --changed origin/master --tier quick`
@@ -2539,7 +2535,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - to change an encoding, edit the module and `docs/02-assembler.md`, add tests on both sides, and extend the agreement and form-table tests.
 - **Trade-offs:** the tools now share one import outside their own folders, so each must find `src/` on its path. A mistake in the module breaks both tools at once, which the agreement and form-table tests are there to catch.
 
-### G15. Object files are BOF v1, a record stream whose layout is frozen
+### G15. Object files are BOF v2, a record stream whose layout is frozen
 - **Purpose:** one object format for every tool that writes or reads `.o` files: `bc81asmc --obj` (#115), `bc --obj` (#121), the
   linkers `blink.py` (#117) and BLINK, and later BASM and BCC3 on the machine. The layout is a contract between them, like G1 (#113).
 - **Rationale:** bdos files are read strictly in order (no seek) and a writer can't know sizes before it writes, so the format is a
@@ -2592,10 +2588,11 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
     first section of the first linked object, the entry (the runtime entry stub, or the entry of an assembly-only program), which
     is placed at `#code`. The runtime entry stub refers to `F_main`, so a B program's roots are the same as "from `main`" today.
     Section offsets start at 0 either way, and fix-ups in a `SECTABS` section resolve like any other;
-  - version: the header content starts with `version = 01`. A reader rejects any other version; any change to a record layout or
-    a flag meaning bumps it;
+  - The version byte in the header is `02` for the bc128 layout. All records have the same format as in version 1.
+    Both linkers reject `01` (legacy) and ask for a recompile. Old linkers reject `02` as unknown.
+    Change the version for any change to a record layout or flag meaning.
   - reader rule (owner, #118): a reader stops at `END` and ignores any bytes after it, because bdos files are whole sectors, so a `.o`
-    written on the BC64 has zero padding after `END`. This changes no layout, so the version stays `01`; writers write nothing after `END`;
+    written on disc can have zero padding after `END`. Writers stop at `END`.
   - worked example: the byte-exact `HELLO.O` of `word main() { puts("hi"); return 0; }` is in
     [07, "Object file format"](../../07-toolchain-design.md#object-file-format).
 - **Trade-offs:** no index, so a linker reads every object twice (symbols, then emit); a `CODE` record holds at most 255 bytes and an
@@ -2618,7 +2615,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   set `xsxi` to the new head, including around nested arguments. The first preserves `csci`, the second returns
   the head in it.
 - **Kernel crossings (#301).** In `bdioa.basm`, `bdio_call` sets `xsxi` from the kernel head before dispatch,
-  `bdio_run` reloads it when the program returns and `bdio_fatal` reloads it after restoring the kernel head (D19).
+  and `bdio_run` restores the saved kernel head and its mirror after either `com_run` or `com_fatal` returns (D19).
   The stub leaves the kernel mirror in place. The frameless `F_bdio_call` in `bdosha.basm` saves the result
   on the CPU stack across `peek16` of its own program's head, sets `xsxi` and restores the result in `csci`.
 - **Short access (#214, C21; no compiler emits it since #327).** The eight C21 entries in `runtime.basm` are still there, but

@@ -12,10 +12,10 @@ The site is written to DIR (default dist/web/ in the repo root) and holds:
                  a note is printed and the rest is still built)
     bc64py.zip   bc818x_isa.py, bc64.py and the top-level src/bc64/*.py, entries at the zip root
     rom/         the bcOS ROM, bytes unchanged
-    discs/       every *.bdd disc image directly in src/ (the release discs first, then the rest), except
-                 the discs in NOT_PUBLISHED (src/os128.bdd, the 128 system disc, until #311)
+    discs/       every *.bdd disc image directly in src/ (the release discs first, then the rest)
     manifest.json  generator ("make_web"), commit, build_date, rom{path,version}, discs[{name,path,group}], readstr_loop,
-                 var_promptbuf (the two addresses read from bcos.map)
+                 var_promptbuf (the two addresses read from bcos.map), page0_readstr_loop (readstr_loop of bdos's
+                 page 0, read from build/bdos128/bdos7.map)
 
 The site is staged in a temp folder beside DIR and swapped in only when complete. An existing DIR
 is replaced only when it is empty or holds a manifest.json with "generator": "make_web" (written by this script). Build failures
@@ -39,11 +39,10 @@ sys.path.insert(0, SCRIPTS)
 import make_release  # noqa: E402
 
 MAP_NAME = "bcos.map"
+PAGE0_MAP = "src/build/bdos128/bdos7.map"
 ROM_NAME_RE = re.compile(r"^bcos_v(\d+)_(\d+)_(\d+)\.b81$")
 GENERATOR = "make_web"
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
-# discs in src/ that the site leaves out, with the reason: the 128 system disc waits for its shipping story (#311)
-NOT_PUBLISHED = ("src/os128.bdd",)
 REQUIRED_SOURCES = ("src/bc818x_isa.py", "src/bc64.py", "src/bc64/__init__.py",
                     "src/bc64/bc64_web.py")
 
@@ -65,15 +64,12 @@ def rom_path():
 
 
 def disc_paths(built_root):
-    """Repo-relative paths of every .bdd directly in src/: the release discs first, then the rest.
-
-    The discs in NOT_PUBLISHED are left out.
-    """
+    """Repo-relative paths of every .bdd directly in src/: the release discs first, then the rest."""
     required = [p for p in make_release.BC64_BUILT_FILES if p.endswith(".bdd")]
     found = os.listdir(join(built_root, "src")) if os.path.isdir(join(built_root, "src")) else []
     extra = sorted(name for name in found if name.endswith(".bdd")
                    and os.path.isfile(os.path.join(join(built_root, "src"), name))
-                   and "src/" + name not in required and "src/" + name not in NOT_PUBLISHED)
+                   and "src/" + name not in required)
     return required + ["src/" + name for name in extra]
 
 
@@ -93,7 +89,7 @@ def disc_group(name):
 
 
 def check_inputs(root, built_root):
-    for path in make_release.BC64_BUILT_FILES + (rom_path().rsplit("/", 1)[0] + "/" + MAP_NAME,):
+    for path in make_release.BC64_BUILT_FILES + (rom_path().rsplit("/", 1)[0] + "/" + MAP_NAME, PAGE0_MAP):
         if not os.path.isfile(join(built_root, path)):
             raise WebError("%s is missing: build first (in src/: %s)"
                            % (path, make_release.BUILD_COMMAND))
@@ -102,8 +98,9 @@ def check_inputs(root, built_root):
             raise WebError("%s is missing from the sources" % path)
 
 
-def read_addresses(root, map_file):
-    """(readstr_loop, var_promptbuf) from bcos.map, through bc64_web (the one parser)."""
+def read_addresses(root, map_file, page0_map):
+    """(readstr_loop, var_promptbuf) from bcos.map and readstr_loop from page 0's map, through bc64_web
+    (the one parser)."""
     src = join(root, "src")
     # Import from this source root only: modules cached by an earlier call would hide a
     # missing dependency here, so they are set aside and put back afterwards.
@@ -117,10 +114,13 @@ def read_addresses(root, map_file):
             bc64_web = importlib.import_module("bc64.bc64_web")
         except (ImportError, SyntaxError) as error:
             raise WebError("cannot import bc64.bc64_web from %s (%s)" % (src, error))
+        current = map_file
         try:
-            return bc64_web.read_map_addresses(map_file)
+            addresses = bc64_web.read_map_addresses(map_file)
+            current = page0_map
+            return addresses + (bc64_web.read_page0_address(page0_map),)
         except (ValueError, OSError) as error:
-            raise WebError("%s: %s" % (map_file, error))
+            raise WebError("%s: %s" % (current, error))
     finally:
         sys.path.remove(src)
         for name in [n for n in sys.modules
@@ -274,7 +274,8 @@ def make_web(root, out_dir, built_root=None, commit=None, build_date=None, note=
     check_output(out_dir)
     check_inputs(root, built_root)
     rom = rom_path()
-    addresses = read_addresses(root, join(built_root, rom.rsplit("/", 1)[0] + "/" + MAP_NAME))
+    addresses = read_addresses(root, join(built_root, rom.rsplit("/", 1)[0] + "/" + MAP_NAME),
+                               join(built_root, PAGE0_MAP))
     version = rom_version(rom)
     if commit is None:
         try:
@@ -293,6 +294,7 @@ def make_web(root, out_dir, built_root=None, commit=None, build_date=None, note=
                   for p in disc_paths(built_root)],
         "readstr_loop": addresses[0],
         "var_promptbuf": addresses[1],
+        "page0_readstr_loop": addresses[2],
     }
     try:
         publish(root, built_root, out_dir, manifest)

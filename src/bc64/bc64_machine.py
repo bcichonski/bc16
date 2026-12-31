@@ -17,7 +17,7 @@ class MachineProfile:
         self.bank_count = bank_count  # None for flat 64 KB memory
 
 
-DEFAULT_MACHINE = 'bc64+'
+DEFAULT_MACHINE = 'bc128'
 MACHINES = {
     'bc64': MachineProfile('bc64', bc818x_isa.CPU_BC8183),
     'bc64+': MachineProfile('bc64+', bc818x_isa.CPU_BC8186),

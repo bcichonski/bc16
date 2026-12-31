@@ -1,13 +1,13 @@
-#code 0x6000
-#heap 0xa000
+#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b
 #include bofw.b
 
-#define CTX 0xb000
-#define DATA 0xb800
-#define FIXES 0xba00
+#define CTX 0x9000
+#define DATA 0x9800
+#define FIXES 0x9a00
 
 // Writes OUT.O with every record kind and every flush rule, then two error files.
 // The test replays the same calls with bof.BofWriter (keep the two in step).

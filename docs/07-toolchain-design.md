@@ -21,9 +21,9 @@ numbers next to them are the stories in [CHANGELOG.md](CHANGELOG.md).
 | Question | Answer |
 |---|---|
 | How is a program built on the machine? | `bcc hello` runs BCC, BCC2, BCC3 and BLINK (#132). The files on the work disc progress from `.B` → `.TOK` → `.IR` → `.O` → `.PRG` |
-| Why three compiler programs? | a file holds at most 255 sectors (32,640 B), and user memory is 40,958 B shared with the stacks. Each pass has a hard budget of 30,640 B (C20); measured: BCC 20,836 B, BCC2 20,095 B, BCC3 20,390 B |
+| Why three compiler programs? | A file holds at most 255 sectors (32,640 bytes). The image, B variable stack and heap share 47,104 bytes. The linked passes use 20,244 bytes (BCC), 18,858 (BCC2) and 18,978 (BCC3). |
 | Why no assembly text between compiler and assembler? | generated assembly is bigger than a disc (`texted.basm` was 208 KB); BCC3 writes machine code from about 30 fixed templates |
-| How are B and assembly mixed? | assembly lives in `.basm` modules that follow the frozen B ABI (G16) and export `F_name`; B keeps only a raw-byte `asm` statement; both compile to BOF v1 objects that BLINK joins |
+| How are B and assembly mixed? | assembly lives in `.basm` modules that follow the frozen B ABI (G16) and export `F_name`; B keeps only a raw-byte `asm` statement; both compile to BOF v2 objects that BLINK joins |
 | How does the linker find the libraries? | from `#link` lines, carried in the objects as `NEED` records; `RUNTIME.O` is always linked first |
 | How fast? | budgets in emulator instructions: compiling `helloworld` ≤ 30 M, linking it ≤ 15 M (about a minute and 30 s at 0.5 M instructions/s); compiling `texted.b` is 362 M instructions (about 15 minutes) |
 
@@ -49,7 +49,7 @@ numbers next to them are the stories in [CHANGELOG.md](CHANGELOG.md).
  B>bcc2 B:HELLO           HELLO.TOK ──► HELLO.IR    (deletes .TOK)
  B>bcc3 B:HELLO           HELLO.IR  ──► HELLO.O     (deletes .IR)
  B>blink B:HELLO          HELLO.O + A:RUNTIME.O + A:STD.O … ──► HELLO.PRG
- B>hello                  shell loads HELLO.PRG to 0x6000 and runs it
+ B>hello                  shell loads HELLO.PRG to 0x4000 and runs it
 ```
 
 This is the plan of #209 (decision C20, decided by the owner 2026-12-03): exactly three
@@ -472,7 +472,8 @@ word util_sum(word a, word b);    #link stda       (the assembly routines)
 searched on the main object's drive, then on A.
 
 **Output:** one file, `NAME.PRG`, on the main object's drive. It is a raw image for
-`0x6000`, as today.
+`0x4000` by default. Both linkers reject a higher `#code`. A lower address is for a system image,
+such as the bdos kernel at `0x0280`.
 
 1. Read the name from the command line. Start the module list with `RUNTIME` and `NAME`.
 2. **Pass 1.** Take the next module from the list that hasn't been read. Open its object
@@ -488,7 +489,7 @@ searched on the main object's drive, then on A.
 4. Mark the sections reachable from the roots (every `SECTABS` section, and the entry: the first
    section of the first linked object, the runtime entry stub, which reaches `F_main`). Report every
    undefined symbol that a marked section uses, with the module that uses it.
-5. Give each marked section its address, from the `#code` address (default `0x6000`), in
+5. Give each marked section its address, from the `#code` address (default `0x4000`), in
    list order. The runtime entry
    section is first.
 6. **Check the size before writing anything:**
@@ -700,8 +701,8 @@ assembly text for a whole program is far bigger than the disc (see [At a glance]
 
 ### Object file format
 
-The object format is "BOF v1", and it is decided: design decision
-[G15](specs/memory/design-decisions.md#g15-object-files-are-bof-v1-a-record-stream-whose-layout-is-frozen)
+The object format is "BOF v2", and it is decided: design decision
+[G15](specs/memory/design-decisions.md#g15-object-files-are-bof-v2-a-record-stream-whose-layout-is-frozen)
 records it (record layout decided 2026-11-13, `SECTSTAT`/`SECTABS` in #113). It is a record stream in a normal
 BFS file, written through the buffered write call and read strictly in order: there is no
 index, because bdos has no seek and the writer can't know sizes before it writes. All
@@ -767,7 +768,7 @@ the fix records that follow it patch bytes inside it; each `offset` is a positio
 gives exactly these 99 bytes, one record per line (`'…'` is the ASCII of the hex before it):
 
 ```
-b0 06 01 48 45 4c 4c 4f          header: version 01, module 'HELLO'
+b0 06 02 48 45 4c 4c 4f          header: version 02, module 'HELLO'
 de 05 53 54 44 49 4f             NEED 'STDIO', from '#link stdio' in STDIO.H
 55 06 46 5f 6d 61 69 6e          SECTSTAT: relocatable section 'F_main'
 91 06 46 5f 6d 61 69 6e          GLOBL 'F_main' at offset 0
@@ -881,7 +882,7 @@ any other.
 - **Symbols the linker defines:** `__end` (the end of the image: today's `sys_stackhead`
   sits there and the variable stack grows from it) and `__heap` (the `#heap` address).
 - **Program addresses** come from the `ad` records of all linked objects: `#code` is the
-  base address (default `0x6000`), `#heap` the heap address, `#codelimit` an upper limit
+  base address (default `0x4000`), `#heap` the heap address, `#codelimit` an upper limit
   for the end of the image. Two objects that give different values for the same one are a
   link error naming both modules.
 - **Libraries.** First version: plain `.o` files on the development disc, found through
@@ -898,11 +899,11 @@ any other.
 2. **Mark** the sections reachable from the roots: every `SECTABS` section and the entry, the first
    section of the first linked object (for a B program: the runtime entry stub, which
    reaches `F_main`), following the reference lists. Report undefined symbols that are reachable.
-3. **Lay out** the live sections from `0x6000` in order. Each one gets its address.
+3. **Lay out** the live sections from `0x4000` in order. Each one gets its address.
 4. **Pass 2, emit.** For each object, read it again. For each live section, keep its local
    label offsets (the module's array from pass 1), apply the fix records, and write the bytes to
    the single write handle. The output is today's `.PRG` format: a raw image loaded at
-   `0x6000`. The shell needs no change.
+   `0x4000`. The shell checks the [runtime descriptor](03-compiler.md#program-start-on-bc128) before entry.
 
 Memory: about 3 KB of tables for a program the size of `BDOS.SYS`. The linker itself is
 estimated at 600–900 lines of B, about 8–11 KB plus libraries. **It fits easily.** It
@@ -913,18 +914,18 @@ must be known before the first byte is written.
 
 ## Programs bigger than memory
 
-The limits are 32,640 bytes per file and about 38 KB of usable memory (40.9 KB minus the
-stacks). Three ways past them, from simplest:
+A file holds up to 32,640 bytes. The image, B variable stack and heap share 47,104 bytes.
+The CPU stack is separate. Larger programs have several options.
 
 <a id="chaining"></a>
 **1. Chaining (#132, D23).** Each program can leave one command for the shell. BCC, BCC2
 and BCC3 pass data through disc files. After closing its files and printing `ok`, each pass
 requests the next command and returns. BLINK ends the build. Running the result is a separate command.
 
-- `bdio_chain(Pcmdline)` (`0x1b`) copies up to 44 characters plus NUL into `0x5f00` and returns
+- `bdio_chain(Pcmdline)` (`0x1b`) copies up to 44 characters plus NUL into `0xfe00` and returns
   the character count. Each call replaces the previous request. An empty or overlong line
   cancels it and returns zero.
-- Before reading keys the shell copies the line to `0x0dd2`, clears the pending buffer and
+- Before reading keys the shell copies the line to `0xfa52`, clears the pending buffer and
   echoes the command after the prompt. Normal command lookup applies. Only the shell calls
   `bdio_load` and `bdio_run`, so each pass starts with fresh stacks.
 - A failed pass requests nothing. Start-up and runtime fatal recovery discard a pending line.
@@ -932,7 +933,7 @@ requests the next command and returns. BLINK ends the build. Running the result 
 
 **2. Overlays: one program, with parts loaded on demand.** This is the classic CP/M and
 Turbo Pascal technique.
-- The program is split into a **root**, which is always loaded at `0x6000`, and
+- The program is split into a **root**, which is always loaded at `0x4000`, and
   **overlays**, which share one region after the root. Each overlay is its own file
   (`PROG.OV1`, `PROG.OV2`, …), linked at the overlay region's base address.
 - The linker generates a stub for each overlay entry point. The stub loads the overlay if
@@ -953,7 +954,7 @@ in memory but streams everything else, and texted could page its buffer. This is
 per-program design choice, not infrastructure.
 
 **4. Plan B: extend the file system.** Use a 2-byte file length in catalog v2 (bdos 1.1b,
-already on the bdos roadmap). It removes the 32 KB file limit, but not the 40 KB memory
+already on the bdos roadmap). It removes the 32 KB file limit, but not the 47,104-byte memory
 limit, so overlays are still needed above that. It changes the catalog format, which
 touches `bdio.b`, `ls`, `cp`, `rm`, `cha`, `format`, `makedisc` and the e2e catalog reader.
 That's why it's plan B: worth it only if plan A turns out not to be enough.
@@ -1074,7 +1075,7 @@ phase 3.1 (steps 48g-48j) and are listed with their estimates on BLINK's own cod
 [Experiment A](analysis/01-machine.md#experiment-a-results-215) measured frame-relative access on the host.
 Since #301 BCC3 and host `bc` use short frame loads and stores and `mov xsxi, pp` under ABI v2.
 The [templates and bdio boundary rules](03-compiler.md#bc8186-code-generation-301) keep BCC2, the IR
-and BOF v1 unchanged. In #318, both compilers combine `LDC` immediately followed by `STVB` or `STVW`
+and BOF records unchanged. In #318, both compilers combine `LDC` immediately followed by `STVB` or `STVW`
 at offsets −127 through +127 into a single `E5`. The same rule covers locals, arguments and the variadic
 count. BASM accepts every frame form. B has no `&x`, so `E4` is assembly only (#341).
 
@@ -1119,7 +1120,7 @@ All on the `bc64` branch at `c433c1e`, 2026-11-09, from `src/`:
 - **Emulator speed (2026-12-02):** a headless run of `basm.bdd` with `--max-instructions`
   5,000,000 and 20,000,000, timed on the host: 9.95 s and 40.9 s, so about 0.49 million instructions
   per second. The BLINK link time is the wall time of its e2e test (boot, link, run a HELLO).
-- **Workloads (#299, #301, #318):** `scripts/measurements/baseline.py` (default `bc64+` since #301) runs three workloads in one
+- **Workloads (#299, #301, #318):** `scripts/measurements/baseline.py` (default `bc128` since #307) runs three workloads in one
   process on temp copies of the discs: a boot to `A>`, the `texted.b` compile in three separate sessions (BCC, BCC2, BCC3, each with `-s`)
   and the `BDOS.SYS` link with BLINK. Each share is its session minus a boot-and-`exit` session on the same discs (the
   D6 difference method); the guest instructions come from the counted run loop, the seconds are the wall time of the

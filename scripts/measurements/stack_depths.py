@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Measure BDOS.SYS and observed bc64+ stack depths (#304).
+"""Measure BDOS.SYS and observed bc128 stack depths (#304).
 
     python3 scripts/measurements/stack_depths.py [--tier quick|full] [--jobs N]
         [--keep DIR | --from DIR | --size-only]
 
-Needs a built tree (ROM, five discs, linked programs, bdos map and objects)
-and the normal e2e prerequisites. Never builds. Allow a few minutes on 12 CPUs
+Needs a built tree (ROM, five discs, linked programs, BDOS.SYS, bdos map and
+objects) and the normal e2e prerequisites. Never builds. Allow a few minutes on 12 CPUs
 for quick (quick tier plus the whole slow corpus modules), much longer for
 full. --keep saves marks in a new or empty directory. --from reads saved
 marks against the current build without running tests. --size-only skips
 sessions and prints just the image split.
 
 Depths in bytes are observed maxima, not worst-case bounds. Total CPU depth
-is 0xfffe minus the lowest SSSI, including shell frames and nested calls.
+is 0xf9ff minus the lowest SSSI, including shell frames and nested calls.
 Own depth starts just after the program entry call, with and without time
 inside bdos calls. Shell depth is total depth outside programs after bdos
 starts. Call depth starts just after CAL :os_metacall. Variable depth is
@@ -45,11 +45,9 @@ import bof
 import check_memory_map
 import ftool_mkdisc
 import run_tests
-from bc64.bc64_machine import STACK_TOP
-from bc64.bc64_marks import BDOS, PROGRAM
+from bc64.bc64_marks import BDOS, CPU_STACK_TOP, PROGRAM
 
-BANK = 16384
-COPIES = 512  # Estimated bcOS routine copies for BC128.
+SYSTEM = 'build/bdos128/bdos128.prg'  # BDOS.SYS as composed by bdos128.py
 OTHER = 'other programs'
 
 
@@ -94,7 +92,7 @@ def split_size(src, image_size):
     return sizes
 
 
-def size_table(sizes):
+def size_table(sizes, system_size):
     groups = {'shell': {'BDOS', 'BDOSA'}, 'bdio': {'BDIO', 'BDIOH', 'BDIOA'}}
     groups['libraries'] = sizes.keys() - groups['shell'] - groups['bdio']
     rows = ['| Component | Bytes | Objects (bytes) |', '| --- | ---: | --- |']
@@ -103,9 +101,11 @@ def size_table(sizes):
         detail = ', '.join(f'{m}.O ({sizes[m]})' for m in members)
         rows.append(f'| {group} | {sum(sizes[m] for m in members)} | {detail} |')
     total = sum(sizes.values())
-    rows += [f'| BDOS.SYS | {total} | |',
-             f'| Free in {BANK} B | {BANK - total} | |',
-             f'| Free after estimated {COPIES} B of bcOS copies | {BANK - total - COPIES} | |']
+    free = check_memory_map.KERNEL_LIMIT - BDOS - total
+    rows += [f'| kernel | {total} | |',
+             f'| installer, common code, page 0 | {system_size - total} | |',
+             f'| BDOS.SYS | {system_size} | |',
+             f'| Free for the kernel in bank 7 | {free} | |']
     return '\n'.join(rows)
 
 
@@ -166,7 +166,7 @@ class Depths:
     def add(self, window, scenario):
         entry = window['entry_sssi']
         low = window['min_sssi']
-        total = STACK_TOP - low
+        total = CPU_STACK_TOP - low
         if not self.runs or total > self.total:
             self.total, self.scenario = total, scenario
         self.runs += 1
@@ -193,8 +193,8 @@ def aggregate(directory, bdos_key, images):
                 continue
             used += 1
             values = {'bdos variable stack': bdos['max_head'] - bdos_key[0],
-                      'bdos CPU, shell': STACK_TOP - bdos['min_sssi'],
-                      'Session CPU, total': STACK_TOP - marks['min_sssi']}
+                      'bdos CPU, shell': CPU_STACK_TOP - bdos['min_sssi'],
+                      'Session CPU, total': CPU_STACK_TOP - marks['min_sssi']}
             call = marks['calls']['deepest']
             if call is not None:
                 values['bdos CPU, in a call'] = call['entry_sssi'] - call['min_sssi']
@@ -231,10 +231,13 @@ def stack_tables(maxima, depths, discs):
 
 def report(args):
     data = (SRC / 'bdos/bdos.prg').read_bytes()
+    system = (SRC / SYSTEM).read_bytes()
+    if not system.endswith(data):
+        raise ValueError(f'{SYSTEM} does not end with bdos/bdos.prg: build again')
     sizes = split_size(SRC, len(data))
-    title = f"bc64+ · {date.today()} · commit {run_tests.git_head(ROOT)[:12]}"
+    title = f"bc128 · {date.today()} · commit {run_tests.git_head(ROOT)[:12]}"
     if args.size_only:
-        return title + '\n\n' + size_table(sizes)
+        return title + '\n\n' + size_table(sizes, len(system))
     images, discs = disc_programs(SRC)
     key = image_key(data, BDOS)
     if args.source:
@@ -251,7 +254,7 @@ def report(args):
             results = aggregate(directory, key, images)
     used, excluded, maxima, depths = results
     return '\n\n'.join([title, f'{selection}. Sessions used: {used}, left out: {excluded}.',
-                        size_table(sizes), stack_tables(maxima, depths, discs)])
+                        size_table(sizes, len(system)), stack_tables(maxima, depths, discs)])
 
 
 def main(argv=None):

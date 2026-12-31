@@ -11,8 +11,8 @@ import e2e_harness as h
 
 SRC = Path(h.SRC)
 BDOS = SRC / "bdos"
-HEADER = """#code 0x6000
-#heap 0xa000
+HEADER = """#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b

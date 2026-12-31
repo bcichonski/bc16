@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure PRE lookup in BCC and BASM on a built bc64+ tree (#249).
+"""Measure PRE lookup in BCC and BASM on a built bc128 tree (#249).
 
 Usage: python3 scripts/measurements/pre_lookup.py [--root PATH] [--workload NAME] ...
 Repeat --workload to select sources (default: all five). PATH defaults to this repo.
@@ -30,6 +30,7 @@ if __name__ == '__main__':
 import baseline
 from baseline import BaselineError, check_session, format_int
 
+MACHINE = 'bc128'  # the built discs need it (#307)
 WORKLOADS = {'helloworld': 'bcc', 'ls': 'bcc', 'texted': 'bcc', 'bdioa': 'basm', 'bdosha': 'basm'}
 
 
@@ -132,7 +133,7 @@ def measure(m, name, counter):
 
 
 def format_report(sizes, rows):
-    lines = ['Profile `bc64+`. Linked sizes in bytes: ' +
+    lines = ['Profile `%s`. ' % MACHINE + 'Linked sizes in bytes: ' +
              ', '.join('`%s.PRG` %s' % (tool.upper(), format_int(size)) for tool, size in sizes.items()) + '.', '',
              '| Workload | Net instructions | Lookup instructions | Share | Lookups | Native seconds (net) | Load (1 min) |',
              '| :--- | ---: | ---: | ---: | ---: | ---: | ---: |']
@@ -154,7 +155,7 @@ def main(argv):
         sizes = {tool: (asm / (tool + '.prg')).stat().st_size for tool in ('bcc', 'basm')}
         rows = []
         with tempfile.TemporaryDirectory(prefix='pre_lookup_') as work, patch.object(baseline, 'SRC', str(src)):
-            m = baseline.Measure('bc64+', work)
+            m = baseline.Measure(MACHINE, work)
             for name in args.workload or WORKLOADS:
                 symbols = (asm / (WORKLOADS[name] + '.map')).read_text()
                 counter = LookupCounter(address(symbols, 'F_main'), address(symbols, 'F_pre_lookup'))

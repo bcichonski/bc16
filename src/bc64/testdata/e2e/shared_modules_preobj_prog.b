@@ -1,13 +1,13 @@
-#code 0x6000
-#heap 0xbf00
+#code 0x4000
+#heap 0x9f00
 
 #include std.b
 #include bdosh.b
 #include rdr.b
 #include pre.b
 
-#define CTX 0xc000
-#define TABLE 0xc400
+#define CTX 0xa000
+#define TABLE 0xa400
 
 byte putwhere(word Pctx)
 {

@@ -11,12 +11,14 @@ import unittest
 from unittest.mock import patch
 
 import e2e_harness as h
+import ftool_mkdisc
+import legacy_disc
 
 SRC = Path(h.SRC)
-STAGE = SRC / "build/bdos128"
-DISK = SRC / "os128.bdd"
+BDOS = SRC / "bdos"
+DISK = SRC / "os.bdd"
 ROUND_TRIP = "cp test.b b:copy.b\ncp b:copy.b back.b\n"
-HEADER = """#code 0x6000
+HEADER = """#code 0x4000
 #heap 0xe000
 #include std.b
 #include bdosh.b
@@ -26,7 +28,7 @@ HEADER = """#code 0x6000
 word ports()
 byte high(byte mapping)
 byte low(byte mapping)
-word slotone()
+word slottwo()
 word nested(word stub)
 word stackptr()
 byte jump(word target)
@@ -38,7 +40,7 @@ BANKS = """\
 .global F_ports
 .global F_high
 .global F_low
-.global F_slotone
+.global F_slottwo
 .global F_nested
 .global F_stackptr
 .global F_jump
@@ -78,14 +80,22 @@ F_jump:         mov a, 0x00
                 cal :stackvar8gt16
                 xor a
                 jmp z, csci
-.sect F_slotone
-; Run the read from slot 2 while bank 5 hides the program in slot 1.
-F_slotone:      mov csci, :readboot
-                mov dsdi, 0x9000
-                mov esei, 0x0080
-                cpl esei
-                mov csci, 0x9000
-                cal csci
+.sect F_slottwo
+; Read a sector into bank 5 in slot 2; the program's own code is in slot 1.
+F_slottwo:      mov di, 0x04
+                mov a, 0x53
+                out #di, a
+                mov csci, 0x0000
+                mov dsdi, 0x8000
+                mov a, 0x00
+                mov f, 0x37
+                cal :metacall
+; Return the observed high mapping in cs and the sector status in ci.
+                mov di, 0x04
+                in a, #di
+                mov cs, a
+                mov a, 0x23
+                out #di, a
                 psh cs
                 psh ci
                 mov dsdi, :sys_stackhead
@@ -93,21 +103,6 @@ F_slotone:      mov csci, :readboot
                 mov xsxi, csci
                 pop ci
                 pop cs
-                ret
-readboot:       mov di, 0x06
-                mov a, 0x05
-                out #di, a
-                mov csci, 0x0000
-                mov dsdi, 0x4000
-                mov a, 0x00
-                mov f, 0x37
-                cal :metacall
-; Return the observed low mapping in cs and the sector status in ci.
-                mov di, 0x06
-                in a, #di
-                mov cs, a
-                mov a, 0x01
-                out #di, a
                 ret
 .sect F_nested
 ; Call the address saved from bank 0, even though page 0 is now bank 7.
@@ -157,10 +152,10 @@ byte main()
     printf("entry %w stub %w%n", ports(), stub);
     if(stub != 0xfe40) { return 1; }
 
-    mfill(0x4000, 128, 0xa5);
-    result <- slotone();
-    printf("slot1 %w%n", result);
-    dump(0x4000);
+    mfill(0x8000, 128, 0xa5);
+    result <- slottwo();
+    printf("slot2 %w%n", result);
+    dump(0x8000);
     high(0x53);
     dump(0x8000);
     high(0x23);
@@ -333,8 +328,9 @@ class Bdos128Tests(unittest.TestCase):
 
     def install(self, name, source):
         for pattern in ("*.h", "*.o"):
-            for lib in STAGE.glob(pattern):
+            for lib in BDOS.glob(pattern):
                 shutil.copy(lib, self.folder)
+        shutil.copy(SRC / "bc/runtime.o", self.folder)
         (self.folder / "banks.basm").write_text(BANKS, encoding="ascii")
         self.tool("bc81asmc/bc81asmc.py", "--obj", "banks.basm")
         (self.folder / (name + ".b")).write_text(HEADER + source, encoding="ascii")
@@ -373,7 +369,8 @@ class Bdos128Tests(unittest.TestCase):
                                  h.read_file(paths[drive], name)[1])
 
         outputs = []
-        for disk in (h.OS_DISK, DISK):
+        legacy = legacy_disc.unpack_to(str(self.folder / "legacy.bdd"))
+        for disk in (legacy, DISK):
             out = self.session(commands, disk=disk, inspect=inspect)
             self.assertIn("A>ls -a", out)
             self.assertIn("BDOS    .SYS", out)
@@ -381,7 +378,16 @@ class Bdos128Tests(unittest.TestCase):
             self.assertIn("A>exit\n\rbye!", out)
             self.assertNotIn("error", out)
             self.assertRegex(out, r"[0-9A-F]{4} bytes free")
-            outputs.append(re.sub(r"[0-9A-F]{4} bytes free", "bytes free", out))
+            # the programs differ in size, so each listing is checked against its own catalog
+            for entry in h.read_catalog(disk):
+                attributes = "".join(letter if entry.attributes & bit else "-"
+                                     for letter, bit in ((a, ftool_mkdisc.ATTRIBUTES[a]) for a in "SRWX"))
+                self.assertIn("%-8s.%-3s %s %04X %02X %02X %02X" % (
+                    entry.name, entry.ext, attributes, entry.length * h.SECTOR_SIZE,
+                    entry.track, entry.sector, entry.length), out)
+            masked = h.apply_masks(out.replace("\r", "").encode("latin-1"), h.DISC_MASKS).decode("latin-1")
+            masked = masked.replace("bDOS 1.5 shell", "bDOS 1.1 shell")
+            outputs.append(re.sub(r"[0-9A-F]{4} bytes free", "bytes free", masked))
         self.assertEqual(*outputs)
 
     def test_calls_and_slot_two_file_read(self):
@@ -409,7 +415,7 @@ class Bdos128Tests(unittest.TestCase):
         out = self.session("windows\nexit\n")
         boot = hexline(DISK.read_bytes()[:128])
         self.assertIn("entry 0123 stub FE40", out)
-        self.assertIn("slot1 0500\n\r" + "A5" * 128 + "\n\r" + boot, out)
+        self.assertIn("slot2 5300\n\r" + "A5" * 128 + "\n\r" + boot, out)
         self.assertIn("nested 0000 ports 7123\n\r" + boot, out)
 
     def test_five_live_buffers_survive_create(self):
@@ -476,7 +482,7 @@ byte main()
 """)
         call = b"\x11\x5a\xa8" + labels["fatal"].to_bytes(2, "big")
         self.assertEqual(image.count(call), 1)
-        site = 0x6000 + image.index(call, labels["F_crash"] - 0x6000) + len(call)
+        site = 0x4000 + image.index(call, labels["F_crash"] - 0x4000) + len(call)
         out = self.session("boom normal\nhellowrd\nboom data\nhellowrd\nexit\n")
         self.assertNotIn("stale", out)
         self.assertNotIn("unreachable", out)
@@ -485,7 +491,7 @@ byte main()
                                   r"\s+A>hellowrd\s+Hello world!\s+10\s+A>")
 
     def test_service_fatal_twice(self):
-        kernel = symbols(STAGE / "bdos.map")
+        kernel = symbols(BDOS / "bdos.map")
         target = kernel["F_bdio_random"]
         self.assertLess(target, 0x4000)
         # Patch the kernel through slot 2 with mov a, 0x6b / cal :fatal.
@@ -570,7 +576,7 @@ byte main()
         old.write_bytes(image)
         out = self.session("exit\n", rom=old)
         self.assertIn("bDOS needs bcOS 1.3 or newer, this ROM is older", out)
-        self.assertNotIn("bDOS 1.1 shell", out)
+        self.assertNotIn("bDOS 1.5 shell", out)
         self.assertNotIn("A>", out)
 
     def test_rom_write_protection(self):

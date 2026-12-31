@@ -34,10 +34,10 @@ REGENERATE = (
     "then inspect the git diff by eye and commit it."
 )
 
-TRANSCRIPT_MARKERS = [b"bDOS 1.1 shell", b"A>ls", b"HELLOWRD.PRG", b"TEST    .B", b"sectors free",
+TRANSCRIPT_MARKERS = [b"bDOS 1.5 shell", b"A>ls", b"HELLOWRD.PRG", b"TEST    .B", b"sectors free",
                       b"A>cat -c test.b", b"first line", b"A>hellowrd", b"Hello world!", b"A>exit",
                       b"bye!"]
-LIVE_MARKERS = [b"bDOS 1.1 shell", b"A>ls", b"listing files of drive A:", b"HELLOWRD.PRG",
+LIVE_MARKERS = [b"bDOS 1.5 shell", b"A>ls", b"listing files of drive A:", b"HELLOWRD.PRG",
                 b"sectors free", b"A>hellowrd", b"Hello world!", b"A>exit", b"bye!"]
 
 

@@ -20,16 +20,17 @@ BC = os.path.join(h.SRC, "bc", "bc.py")
 BLINK = os.path.join(h.SRC, "blink.py")
 BDOS_DIR = os.path.join(h.SRC, "bdos")
 RUNTIME_O = os.path.join(h.SRC, "bc", "runtime.o")
+BC81ASMC = os.path.join(h.SRC, "bc81asmc", "bc81asmc.py")
 BCOS_MAP = os.path.join(h.SRC, "bc81asmc", "bcOS", "bcos.map")
 BDOS_MAP = os.path.join(BDOS_DIR, "bdos.map")
 SCENARIO = "bdos_fatal_escape"
 MAX_INSTRUCTIONS = 100000000
 CODE = 0x5a
-ORG = 0x6000
+ORG = 0x4000
 SLOT_FATAL = 0x0034  # os_metatab 0x000c + 2 * 0x14
 
-PROGRAM = """#code 0x6000
-#heap 0xa000
+PROGRAM = """#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b
@@ -56,15 +57,16 @@ byte main()
 }
 """ % CODE
 
-# fallback (no program runs): the program clears BDIO_VAR_FATAL_SP (0x0dcc) itself, so bdio_fatal must
-# continue into bcOS's own fatal. The reference variant instead writes the saved bcOS fatal
-# (BDIO_VAR_FATAL_ORIG 0x0dd0) back into slot 0x14 (0x0034): the path from before bdio_fatal existed.
-FALLBACK_PROGRAM = """#code 0x6000
-#heap 0xa000
+# fallback (no program runs): the program clears BDIO_VAR_FATAL_SP itself, so com_fatal must continue into bcOS's
+# own fatal. The reference variant instead writes the saved bcOS fatal (BDIO_VAR_FATAL_ORIG) back into slot 0x14
+# (BDIO_BCOS_FATALSLOT, in bank 0, which is in slot 0 while a program runs): the path without the bdos escape.
+FALLBACK_PROGRAM = """#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b
 #include stdio.b
+#include bdioh.h
 
 byte main()
 {
@@ -75,28 +77,47 @@ byte main()
     return 0;
 }
 """
-FALLBACK_NO_PROGRAM = "poke16(0x0dcc, 0x0000);"
-FALLBACK_ORIGINAL = "memcpy(0x0dd0, 0x0034, 2);"
+FALLBACK_NO_PROGRAM = "poke16(BDIO_VAR_FATAL_SP, 0x0000);"
+FALLBACK_ORIGINAL = "memcpy(BDIO_VAR_FATAL_ORIG, BDIO_BCOS_FATALSLOT, 2);"
+
+# The kernel is in bank 7: the program maps it into slot 2 (port 4) to patch it. Its heap is above slot 2.
+BANKS = """\
+.global F_high
+.extern stackvar8gt8
+.sect F_high
+F_high:         mov a, 0x00
+                cal :stackvar8gt8
+                mov a, ci
+                mov di, 0x04
+                out #di, a
+                ret
+"""
+WINDOW = 0x8000  # slot 2
 
 # a fatal raised inside bdos while it services the program's bdio call: the program overwrites the
 # start of bdos's bdio_random with `mov a, CODE; cal :fatal` (bdos's own runtime fatal, from bdos.map)
 # and then asks bdos for a random number (BDIO_RANDOM through slot 0x37).
-SERVICE_PROGRAM = """#code 0x6000
-#heap 0xa000
+SERVICE_PROGRAM = """#code 0x4000
+#heap 0xe000
 
 #include std.b
 #include bdosh.b
 #include stdio.b
 #include random.b
+#link banks
+
+byte high(byte mapping)
 
 byte main()
 {
     putsnl("start");
+    high(0x73);
     poke8(0x%04x, 0x11);
     poke8(0x%04x, 0x%02x);
     poke8(0x%04x, 0xa8);
     poke8(0x%04x, 0x%02x);
     poke8(0x%04x, 0x%02x);
+    high(0x23);
     random(5);
     putsnl("not reached");
     return 0;
@@ -105,7 +126,8 @@ byte main()
 
 
 def service_program(target, fatal):
-    return SERVICE_PROGRAM % (target, target + 1, CODE, target + 2, target + 3, fatal >> 8, target + 4, fatal & 0xff)
+    at = WINDOW + target
+    return SERVICE_PROGRAM % (at, at + 1, CODE, at + 2, at + 3, fatal >> 8, at + 4, fatal & 0xff)
 
 
 def read_map(path):
@@ -128,10 +150,14 @@ class BdosFatalEscapeTests(unittest.TestCase):
                 " ".join(os.path.basename(a) for a in args), result.returncode,
                 result.stdout.decode("latin-1")[-3000:], result.stderr.decode("latin-1")[-3000:]))
 
-    def build_obj(self, folder, program=PROGRAM):
+    def build_obj(self, folder, program=PROGRAM, asm=None):
         for lib in glob.glob(os.path.join(BDOS_DIR, "*.h")) + glob.glob(os.path.join(BDOS_DIR, "*.o")):
             shutil.copy(lib, folder)
         shutil.copy(RUNTIME_O, folder)
+        if asm:
+            with open(os.path.join(folder, "banks.basm"), "w", newline="\n") as handle:
+                handle.write(asm)
+            self.run_tool(folder, BC81ASMC, "--obj", "banks.basm")
         with open(os.path.join(folder, "prog.b"), "w", newline="\n") as handle:
             handle.write(program)
         self.run_tool(folder, BC, "--obj", "prog.b")
@@ -202,9 +228,10 @@ class BdosFatalEscapeTests(unittest.TestCase):
     def test_fatal_in_bdio_service_returns_to_shell(self):
         symbols = read_map(BDOS_MAP)
         target = symbols["F_bdio_random"]
+        self.assertLess(target, 0x4000)  # bank 7 is one 16 KB slot
         site = target + 5
         with tempfile.TemporaryDirectory() as tmp:
-            image, _ = self.build_obj(tmp, service_program(target, symbols["fatal"]))
+            image, _ = self.build_obj(tmp, service_program(target, symbols["fatal"]), BANKS)
             disk = os.path.join(tmp, "e2e.bdd")
             shutil.copyfile(h.OS_DISK, disk)
             h.disc_put(disk, "E2ESERV.PRG", image)

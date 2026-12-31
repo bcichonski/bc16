@@ -20,6 +20,7 @@ import tempfile
 import unittest
 
 import blink
+import bof
 import e2e_harness as h
 
 BCC_DISK = os.path.join(h.SRC, "bcc.bdd")
@@ -50,8 +51,8 @@ SOURCES = {
              "                ret\n",
     "conf": "#link conf2\n#heap 0xc000\n" + MAIN,
     "conf2": "#heap 0xd000\n.global other\n.sect other\nother:\n                ret\n",
-    "heap": "#heap 0x6010\n.global F_main\n.sect F_main\nF_main:\n" + zeros(32) + "                ret\n",
-    "climit": "#codelimit 0x6010\n.global F_main\n.sect F_main\nF_main:\n" + zeros(32) + "                ret\n",
+    "heap": "#heap 0x4010\n.global F_main\n.sect F_main\nF_main:\n" + zeros(32) + "                ret\n",
+    "climit": "#codelimit 0x4010\n.global F_main\n.sect F_main\nF_main:\n" + zeros(32) + "                ret\n",
     "rel": ".global F_main\n.sect F_main\nF_main:\n                xor a\n                jmr z, :far\n"
            "                ret\n.sect away\n" + zeros(200) + "far:\n                ret\n",
     "ex": MAIN,
@@ -66,13 +67,13 @@ EXPECTED = {
     "dup": ("duplicate symbol twice", rb"blink: error: duplicate symbol twice: defined by module DUP and module DUP2"),
     "undef": ("undefined symbol nowhere", rb"blink: error: undefined symbol nowhere \(used by module UNDEF\)"),
     "conf": ("conflicting #heap", rb"blink: error: conflicting #heap: C000 in module CONF, D000 in module CONF2"),
-    "heap": ("reaches #heap", rb"blink: error: image end 6029 reaches #heap 6010"),
-    "climit": ("reaches #codelimit", rb"blink: error: image end 6029 reaches #codelimit 6010"),
+    "heap": ("reaches #heap", rb"blink: error: image end 4068 reaches #heap 4010"),
+    "climit": ("reaches #codelimit", rb"blink: error: image end 4068 reaches #codelimit 4010"),
     "rel": ("relative jump to REL label 0 out of range",
             rb"blink: error: relative jump to REL label 0 out of range \(used by module REL\)"),
     "ex": (None, rb"blink: error: EX\.PRG exists, delete it first"),
     "df": (None, rb"blink: error: disc full: DF\.PRG needs 10 sectors, the largest free gap is 8"),
-    "big": ("program too big: 33013 bytes", rb"blink: error: program too big: 33013 bytes, at most 32640"),
+    "big": ("program too big: 33076 bytes", rb"blink: error: program too big: 33076 bytes, at most 32640"),
 }
 
 
@@ -183,6 +184,34 @@ class BlinkErrorTests(unittest.TestCase):
 
     def test_program_too_big(self):
         self.run_errors(["big", "big2"], ["big"], fragmented=False)
+
+    def test_legacy_object_is_refused(self):
+        kept = {}
+
+        def keep(paths):
+            kept["catalog"] = catalog(paths["b"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "old.basm")
+            with open(path, "w") as handle:
+                handle.write(MAIN)
+            subprocess.run([sys.executable, ASM, "--obj", path], cwd=tmp, stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=300, check=True)
+            with open(os.path.join(tmp, "old.o"), "rb") as handle:
+                data = handle.read()
+            legacy = data[:2] + bytes([bof.LEGACY_VERSION]) + data[3:]
+            with open(os.path.join(tmp, "old.o"), "wb") as handle:
+                handle.write(legacy)
+            shutil.copy(RUNTIME_O, tmp)
+            errors = blink.link_program(os.path.join(tmp, "old"), tmp).errors
+            self.assertTrue(any("legacy layout, compile it again" in e for e in errors), errors)
+            work = os.path.join(tmp, "work.bdd")
+            shutil.copyfile(WORK_DISK, work)
+            h.disc_put(work, "OLD.O", legacy, attributes=h.ATTR_R)
+            before = catalog(work)
+            out = session(tmp, "bcc64_blink_errors_old", b"b:\nblink old\nexit\n", work, inspect=keep)
+        self.assertRegex(out, rb"blink: error: module OLD: OLD\.O is for the legacy layout, compile it again")
+        self.assertEqual(before, kept["catalog"])
 
 
 if __name__ == "__main__":

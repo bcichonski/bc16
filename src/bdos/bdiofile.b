@@ -373,21 +373,26 @@ byte bdio_fclose(byte fhandle)
 
 word bdio_freemem()
 {
-    //returns how much free memory we are leaving for the user
-    //this is estimated value based on the difference
-    //between the BDIO_USERMEM and tip of the system stack
+    //returns the size of the memory of a program: from BDIO_USERMEM to the
+    //common area
 
-    word Pprocstackhead;
-
-    Pprocstackhead <- bdio_get_procstackhead();
-    return (Pprocstackhead - BDIO_USERMEM);
+    return (COM_BASE - BDIO_USERMEM);
 }
+
+// program descriptor, written by the runtime's entry section (runtime.basm):
+//   'BP', the layout and the address the image was linked for
+#define BDIO_PROGOFF_MARK 4
+#define BDIO_PROGOFF_LAYOUT 6
+#define BDIO_PROGOFF_ADDR 8
+#define BDIO_PROG_MARK 0x4250
+#define BDIO_PROG_LAYOUT 0x0128
 
 byte bdio_load(word Pfnameext)
 {
     //looks for file of given name on the active drive
     //if exists check if it has exec attribute
     //if so loads the file into memory (it has to be sufficient!)
+    //and refuses an image that is not a program of this layout
     //returns BDIO_FEXEC_OK when loaded; the caller runs it with
     //bdio_run(BDIO_USERMEM)
     //(split from running so the shell can reselect the drive in between)
@@ -440,7 +445,16 @@ byte bdio_load(word Pfnameext)
                         {
                             bdio_fclose(fhandle);
                             fclosed <- TRUE;
-                            result <- BDIO_FEXEC_OK;
+                            result <- BDIO_FEXEC_NOTBC128;
+                            if(((#(BDIO_USERMEM + BDIO_PROGOFF_MARK)) =
+                                    BDIO_PROG_MARK) &&
+                                    ((#(BDIO_USERMEM + BDIO_PROGOFF_LAYOUT)) =
+                                    BDIO_PROG_LAYOUT) &&
+                                    ((#(BDIO_USERMEM + BDIO_PROGOFF_ADDR)) =
+                                    BDIO_USERMEM))
+                            {
+                                result <- BDIO_FEXEC_OK;
+                            }
                         }
                     }
                 }

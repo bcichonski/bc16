@@ -394,9 +394,9 @@ class LinkAssertTests(RomTestCase):
         self.obj('RUNTIME', module(('entry', None, b'\x11')), self.lib_dir)
         self.obj('HELLO', module(('F_main', 'F_main', b'\xb0')))
         link = blink.link_program(os.path.join(self.main_dir, 'hello'), lib_dir=self.lib_dir,
-                                  asserts=[blink.LinkAssert(':F_main = 0x6001'),
-                                           blink.LinkAssert(':__end <= 0x6001')])
-        self.assertOneError(link, 'assertion failed: :__end <= 0x6001 (0x6002 <= 0x6001)')
+                                  asserts=[blink.LinkAssert(':F_main = 0x4001'),
+                                           blink.LinkAssert(':__end <= 0x4001')])
+        self.assertOneError(link, 'assertion failed: :__end <= 0x4001 (0x4002 <= 0x4001)')
 
 
 ROM_MAIN = ("#link romb\n"

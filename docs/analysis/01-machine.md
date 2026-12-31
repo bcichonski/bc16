@@ -9,7 +9,7 @@ the devices. How the emulator implements it (speed, machine profiles, rendering,
 | Part | Today | Reference |
 |---|---|---|
 | CPU | **bc8183**, version 1.2 (20240814; the comment in `src/bc64/bc818x_cpu.py`). 8-bit `A` and `F`; three register pairs `CS:CI`, `DS:DI`, `SS:SI` (the stack); 16-bit ALU on the pairs (`add sub mul div mod and or xor shl shr not inc dec`); relative jumps `jmr` (7-bit) and `jrx` (15-bit), relative call `clr`; a **tagged** CPU stack (3 bytes per push or call); no interrupts | [01-emulator.md](../01-emulator.md#the-cpus-bc8183-and-bc8186), [02-assembler.md](../02-assembler.md#instruction-set) |
-| Memory | 64 KB flat, all RAM. bcOS `0x0000–0x0d3d` (66 bytes of headroom up to `0x0d80`), bdos `0x0d80–0x5fff` (about 21 KB with its buffers), user programs `0x6000–0xfffe` (40,958 B shared with the CPU stack and the B variable stack) | [05-bdos.md](../05-bdos.md#memory-map-bc64-bdos-11) |
+| Memory | 64 KB flat, all RAM. bcOS `0x0000–0x0d3d` (66 bytes of headroom up to `0x0d80`), bdos `0x0d80–0x5fff` (about 21 KB with its buffers), user programs `0x6000–0xfffe` (40,958 B shared with the CPU stack and the B variable stack) | [05-bdos.md](../05-bdos.md#bc128-layout) |
 | Keyboard, port `0x0` | `IN` **blocks** until a key arrives; no status bit, no extended keys | E19 |
 | Printer, port `0x1` | a byte stream to the host terminal; the status is always ready. Control bytes are passed through unchanged | |
 | Tape `0x2`, clock `0x3`, random `0x5` | tape bit-stream device; RTC with seconds resolution (no ticks); 8-bit hardware random numbers | |
@@ -433,10 +433,10 @@ did it. The owner's decisions (2026-12-14):
 
 ### Two layouts
 
-**Legacy (frozen).** `os.bdd` uses the reset mapping on `bc128`: bcOS, bdos at `0x0f00`, programs at
+**Legacy releases through `bc64-v2.0`.** Their `os.bdd` uses the reset mapping on `bc128`, with bdos at `0x0f00` and programs at
 `0x6000`, the CPU stack from `0xfffe`. The CPU is the same bc8186 as on `bc64+`.
 
-**128 (#306).** [`os128.bdd`](../05-bdos.md#bc128-layout) requires `--machine bc128`.
+**Current discs (#307).** [All built discs](../05-bdos.md#bc128-layout) require bc128, the default profile.
 A bdos call switches slot 0 to bank 7. The caller's buffers in slots 1 and 2 stay visible.
 
 | Slot | While a program runs | During a bdos call |
@@ -454,7 +454,7 @@ The rules that follow:
   copies of routines for 13 slots and their helpers. The link uses `blink.py --rom --gc` (G18).
 - **The installer runs in bank 0.** It fills bank 7 through slot 2 and sets bcOS slots `0x14` and
   `0x37` before common code switches slot 0. Programs read the command line at `0xfa52`.
-  The shell cannot detect legacy programs that still read `0x0dd2`.
+  The shell checks the program descriptor at offset 4 and refuses legacy programs.
 
 **M7 — decided (owner, 2026-12-30)**
 
@@ -462,14 +462,14 @@ The shell stays in bank 7. It shares libraries with bdio and calls it directly. 
 buffers and strings would disappear during a bdos call. Bank 0 is the fallback if bdos outgrows
 bank 7. The common area takes 2 KB at `0xf800–0xffff` in bank 3.
 
-**Measured layout.** The maps and files in `src/build/bdos128/` give these sizes (#306).
+**Measured layout.** `src/bdos/bdos.map` and `src/build/bdos128/` give a 14,631-byte `BDOS.SYS`.
 
 | Bank | Contents | Space |
 |---|---|---|
 | 0 | bcOS at `0x0000–0x0d3d`. The 234-byte installer starts at `0x0f00`. | After installation, 12,928 bytes above the reserved first `0x0d80` bytes |
 | 7 | Page 0 at `0x0000` | 516 of 640 bytes |
-| 7 | Shell, bdio and libraries at `0x0280–0x3557` | 13,016 bytes. Another 1,400 bytes fit before the code limit at `0x3ad0`. |
-| 7 | B variable stack from `0x3558` up to the used-sector map | 2,424 bytes now, at least 1,024 at the code limit |
+| 7 | Shell, bdio and libraries at `0x0280–0x3626` | 13,223 bytes. `__end` must stay below `0x3ad0`. |
+| 7 | B variable stack from `0x3627` up to the used-sector map | 2,217 bytes, with at least 1,024 reserved |
 | 7 | Used-sector map at `0x3ed0` and shell name buffer at `0x3fd0` | 256 and 48 bytes |
 
 | Common area in bank 3 | Contents | Bytes |
@@ -485,9 +485,10 @@ bank 7. The common area takes 2 KB at `0xf800–0xffff` in bank 3.
 The [legacy measurements](../01-emulator.md#bdos-size-and-stack-depths) reached 90 bytes for bdos
 variables and 154 bytes for the CPU stack. These are observations on bc64+, not upper bounds.
 The CPU stack grows down from the bottom part of the common area. An overflow reaches program
-memory first. The bdos data lie above the stack. The fixed buffer in `ls` leaves 384 stack bytes.
+memory first. The bdos data lie above the stack. The `ls` catalog buffer is now at `0xd800`.
 
-Programs start at `0x6000`. **A move to `0x4000` remains open (#307).**
+Programs use `0x4000–0xf7ff` (47,104 bytes). For #308, slot 1 holds the first 16 KB of the program.
+A data bank can use slot 2 if the program keeps live code and data out of that slot.
 
 **Free banks** (4–6, and whatever a 128 program does not map) can also hold a RAM disc `M:` (a bdos driver; the
 toolchain's `.TOK` and `.IR` never touch a floppy) and BLINK overlays.
@@ -642,7 +643,7 @@ addressing, which the hard disc needs anyway.
    (`mov` with `#[xsxi+o]`) under ABI v2; then BASM and BCC for the forms that pay; then the block ops `cpl`/`cpr`/`fil` (signed support has reserved encodings);
    ABI v3 and `enter`/`leave` only if the measurements after the prototype ask for them. Measure the sizes and stack
    depths BC128 depends on.
-2. **BC128**: the memory bus chip, the 128 layout (bdos in bank 7, the common area in bank 3, program start `0x6000` pending #307),
+2. **BC128**: the memory bus chip, the 128 layout (bdos in bank 7, the common area in bank 3, program start `0x4000`),
    data banks for programs, the RAM disc.
 3. Alongside, from step 1: keyboard status and extended keys; the explicit screen mode with terminal control codes; the
    readable tick counter.

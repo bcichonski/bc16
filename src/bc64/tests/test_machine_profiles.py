@@ -41,9 +41,9 @@ def make_machine(rom, **kwargs):
 
 
 class ProfileTests(unittest.TestCase):
-    def test_default_profile_is_bc64_plus_with_bc8186_cpu(self):
+    def test_default_profile_is_bc128_with_bc8186_cpu(self):
         machine = make_machine(KIL)
-        self.assertEqual(machine.profile.name, "bc64+")
+        self.assertEqual(machine.profile.name, "bc128")
         self.assertEqual(machine.cpu.cpu_name, bc818x_isa.CPU_BC8186)
 
     def test_bc64_has_bc818x_cpu(self):
@@ -63,7 +63,7 @@ class ProfileTests(unittest.TestCase):
     def test_positional_construction_still_works(self):
         env = bc64_env.ScriptedEnvironment(debug=False, input_source=io.BytesIO(b""))
         machine = bc64_machine.Bc64(env, False, True, 7)
-        self.assertEqual(machine.profile.name, "bc64+")
+        self.assertEqual(machine.profile.name, "bc128")
 
 
 class InstructionCountTests(unittest.TestCase):
@@ -101,7 +101,7 @@ class CliTests(unittest.TestCase):
         return self.module.build_parser().parse_args(list(args))
 
     def test_default_and_both_names(self):
-        self.assertEqual(self.parse().machine, "bc64+")
+        self.assertEqual(self.parse().machine, "bc128")
         self.assertEqual(self.parse("--machine", "bc64").machine, "bc64")
         self.assertEqual(self.parse("--machine", "bc64+").machine, "bc64+")
 

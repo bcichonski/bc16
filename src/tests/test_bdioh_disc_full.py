@@ -32,22 +32,24 @@ class BdiohDiscFullTests(unittest.TestCase):
         self.assertEqual(d["BDIO_DISC_ALLOCFIRSTSECT"] // 8, d["BDIO_USEDMAP_RESERVEDLEN"])
         self.assertEqual(d["BDIO_DISC_SECTORS"] // 8, d["BDIO_USEDMAP_LEN"])
         self.assertEqual(d["FDD_TRACKS"] << 8, d["BDIO_DISC_ENDTRACKSECT"])
-        # the map sits between the last handle buffer and the bdos heap
-        self.assertGreaterEqual(d["BDIO_USEDMAP_ADDR"], d["BDIO_FDESCBUF_ADDR"] + 4 * d["BDIO_SECTBUF_LEN"])
-        self.assertLessEqual(d["BDIO_USEDMAP_ADDR"] + d["BDIO_USEDMAP_LEN"], 0x5fd0)
+        # the map sits in bank 7, between the kernel and the shell's name buffer
+        self.assertGreaterEqual(d["BDIO_USEDMAP_ADDR"], d["BDOS7_CODELIMIT"])
+        self.assertLessEqual(d["BDIO_USEDMAP_ADDR"] + d["BDIO_USEDMAP_LEN"], d["FNAMETEMP_ADDR"])
 
     def test_used_map_does_not_overlap_the_file_buffers(self):
         d = dict(codes.defines())
-        buffers_end = d["BDIO_FDESCBUF_ADDR"] + 4 * d["BDIO_SECTBUF_LEN"]
-        self.assertGreaterEqual(d["BDIO_USEDMAP_ADDR"], buffers_end)
+        # the map is in bank 7, the buffers (the write handle and four read handles) in the common area
+        self.assertLess(d["BDIO_USEDMAP_ADDR"] + d["BDIO_USEDMAP_LEN"], d["COM_BASE"])
+        self.assertGreaterEqual(d["BDIO_FDESCBUF_ADDR"], d["COM_DATA"])
+        self.assertLessEqual(d["BDIO_FDESCBUF_ADDR"] + 5 * d["BDIO_SECTBUF_LEN"], d["BDIO_CHAINADDR"])
 
-    def test_bdos_codelimit_is_the_file_buffer_address(self):
+    def test_bdos_memory_directives_are_the_bank_7_addresses(self):
         d = dict(codes.defines())
         path = os.path.join(os.path.dirname(codes.BDIOH), "bdos.b")
         with open(path, encoding="utf8") as f:
-            match = re.search(r"(?m)^#codelimit\s+(0x[0-9a-fA-F]+)", f.read())
-        self.assertIsNotNone(match)
-        self.assertEqual(d["BDIO_FDESCBUF_ADDR"], int(match.group(1), 16))
+            found = dict(re.findall(r"(?m)^#(code|heap|codelimit)\s+(0x[0-9a-fA-F]+)", f.read()))
+        self.assertEqual({"code": d["BDOS7_CODE"], "heap": d["BDOS7_HEAP"], "codelimit": d["BDOS7_CODELIMIT"]},
+                         {name: int(value, 16) for name, value in found.items()})
 
 
 if __name__ == "__main__":

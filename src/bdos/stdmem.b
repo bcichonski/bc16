@@ -1,5 +1,6 @@
 #include stdmem.h
 #include std.h
+#include bdioh.h
 #link stdmema
 #link std
 
@@ -31,8 +32,8 @@ word malloc(word size)
     //to data)
     //returns NULL (0) when it is impossible to allocate the given size: a
     //chunk at the end of the heap (with the new terminal node after it) would
-    //reach into MALLOC_STACKRESERVE below the CPU stack pointer, read from
-    //sssi (mstackptr)
+    //reach into the common area (COM_BASE) or into MALLOC_STACKRESERVE below
+    //the CPU stack pointer, read from sssi (mstackptr)
     word PlastNode;
     word PfirstFree;
     word Plimit;
@@ -51,10 +52,15 @@ word malloc(word size)
 
     if(PfirstFree = PlastNode) {
         //end of the heap: the chunk data and the terminal node after it
-        //(4 bytes) must end MALLOC_STACKRESERVE below the CPU stack pointer
-        //sssi; compared as a difference, so a large size never wraps (the
-        //first test keeps the difference >= 1)
-        Plimit <- mstackptr() - MALLOC_STACKRESERVE - 4;
+        //(4 bytes) must end below COM_BASE and MALLOC_STACKRESERVE below the
+        //CPU stack pointer sssi; compared as a difference, so a large size
+        //never wraps (the first test keeps the difference >= 1)
+        Plimit <- mstackptr() - MALLOC_STACKRESERVE;
+        if(Plimit > COM_BASE)
+        {
+            Plimit <- COM_BASE;
+        }
+        Plimit <- Plimit - 4;
         if((PfirstFree >= Plimit) || (size >= Plimit - PfirstFree)) {
             return NULL;
         }
@@ -137,7 +143,12 @@ word mtotal()
         Pcurr <- #(Pcurr + 2);
     }
 
+    //the free space ends at the common area or at the CPU stack pointer
     Pcurr <- mstackptr();
+    if(Pcurr > COM_BASE)
+    {
+        Pcurr <- COM_BASE;
+    }
     Pcurr <- Pcurr - Plast;
 
     return Pcurr;

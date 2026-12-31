@@ -17,6 +17,7 @@ from bc64 import bc64_machine
 from bc64 import bc64_web
 
 BCOS_MAP = os.path.join(os.path.dirname(h.ROM), "bcos.map")
+PAGE0_MAP = os.path.join(h.SRC, "build", "bdos128", "bdos7.map")
 WORK_DISK = os.path.join(h.SRC, "work.bdd")
 BCC_DISK = os.path.join(h.SRC, "bcc.bdd")
 RANDOM_SEED = 7
@@ -121,6 +122,12 @@ class WebEquivalenceBase(unittest.TestCase):
         except Exception as exc:
             self.fail("step(%d) raised %r; %s" % (n, exc, msg))
 
+    def shell_machine(self):
+        """A machine that also sees the bc128 shell, which waits in page 0 of bank 7."""
+        m = self.machine()
+        m.page0_readstr_loop = bc64_web.read_page0_address(PAGE0_MAP)
+        return m
+
     def run_to_wait(self, m, rng, msg=None):
         """Run random slices until the machine waits for a key; returns the output."""
         out = bytearray()
@@ -178,9 +185,9 @@ class WebEquivalenceTests(WebEquivalenceBase):
 class WebHotSwapTests(WebEquivalenceBase):
     def test_swap_discs_without_reset(self):
         rng = random.Random(1)
-        m = self.machine()
+        m = self.shell_machine()
         boot = self.run_to_wait(m, rng)
-        h.assert_markers(boot, [b"bcOS 1.3", b"bDOS 1.1 shell"])
+        h.assert_markers(boot, [b"bcOS 1.3", b"bDOS 1.5 shell"])
         out = self.send(m, b"ls b:\r", rng)
         h.assert_markers(out, [row("TEXTED", "PRG")])
         outputs = [out]
@@ -198,13 +205,13 @@ class WebHotSwapTests(WebEquivalenceBase):
         # no reset: the boot banner never comes back after the swaps
         for text in outputs:
             self.assertNotIn(b"bcOS 1.3", text)
-            self.assertNotIn(b"bDOS 1.1", text)
+            self.assertNotIn(b"bDOS 1.5", text)
 
 
 class WebPromptTests(WebEquivalenceBase):
     def test_at_prompt_states(self):
         rng = random.Random(2)
-        m = self.machine()
+        m = self.shell_machine()
         self.assertIsNone(m.at_prompt())
         self.run_to_wait(m, rng)
         self.assertEqual(m.at_prompt(), "shell")
@@ -215,13 +222,13 @@ class WebPromptTests(WebEquivalenceBase):
         m.type_keys(b"ls\r")
         # run until READSTR has returned to the shell: the ls itself is running
         cpu = m.computer.cpu
-        readstr_end = m.readstr_loop + 0x80
+        readstr_end = m.page0_readstr_loop + 0x80
         started = False
         for _ in range(MAX_STEPS):
             status, _ = m.step(1)
             self.assertEqual(status, bc64_web.STATUS_RUNNING)
             pc = cpu.pc.get()
-            if pc < m.readstr_loop - 3 or pc >= readstr_end:
+            if pc < m.page0_readstr_loop - 3 or pc >= readstr_end:
                 started = True
                 break
         self.assertTrue(started)
@@ -294,11 +301,11 @@ class WebRewindGuardTests(WebEquivalenceBase):
 
 class WebInspectTests(WebEquivalenceBase):
     def test_step_at_shell_prompt_and_run_back_to_keyboard_in(self):
-        m = self.machine()
+        m = self.shell_machine()
         boot = self.run_to_wait(m, random.Random(RANDOM_SEED))
         self.assertTrue(boot.endswith(b"A>"))
         self.assertEqual(m.at_prompt(), "shell")
-        readstr_loop, _ = bc64_web.read_map_addresses(BCOS_MAP)
+        readstr_loop = m.page0_readstr_loop
         prompt = m.inspect_cpu()
         self.assertEqual(prompt["registers"]["pc"], readstr_loop)
         self.assertEqual(prompt["instruction"], {

@@ -1,7 +1,7 @@
 # BC64 documentation
 
 BC64 is an imaginary 8-bit computer that exists only as an emulator, with its own complete
-software stack, all in this repository. The pages below describe the current `master` branch.
+software stack, all in this repository. The current build targets **bc128**. See the [disc and profile guide](../README.md#getting-started) for legacy releases.
 
 | Page | Covers |
 |---|---|
@@ -9,7 +9,7 @@ software stack, all in this repository. The pages below describe the current `ma
 | [02-assembler.md](02-assembler.md) | `bc81asmc`: assembly syntax, directives, full instruction set with encodings, `.btap` output |
 | [03-compiler.md](03-compiler.md) | `bc`: the B language (types, operators, statements, functions), preprocessor, code generation model, libraries |
 | [04-bcos.md](04-bcos.md) | bcOS 1.3 ROM monitor: boot, command line, tape format, `os_metacall` system call table |
-| [05-bdos.md](05-bdos.md) | bdos 1.1: boot loader, memory map, BFS disk format, bdio API, shell, disc utilities, building `os.bdd` |
+| [05-bdos.md](05-bdos.md) | bdos 1.5 for bc128: boot loader, memory map, BFS disk format, bdio API, shell, disc utilities, building `os.bdd` |
 | [06-bcc64.md](06-bcc64.md) | the BC64 toolchain written in B (`src/bcc64/`): the shared modules RDR, PRE and BOFW, BASM, BLINK and the compiler passes BCC, BCC2 and BCC3 |
 | [07-toolchain-design.md](07-toolchain-design.md) | why the toolchain on the BC64 is built as it is: discs, memory and speed budgets, `.TOK` and `.IR`, mixing B and assembly, the object format, the linker algorithm, programs bigger than memory |
 | [08-web-console.md](08-web-console.md) | why the web console is built as it is: Pyodide in a Web Worker, the sliced loop and the keyboard rewind, media at a prompt, UX principles |
@@ -32,7 +32,7 @@ Project process files:
 ```
   B source (.b) ──bc──► .basm ──bc81asmc──► .btap ──ftool──► .b81 ROM / disk sectors
                                                                │
-  bc64.py emulator ◄── bcOS ROM at 0x0000 ──boots──► bdos from os.bdd ──runs──► .PRG at 0x6000
+  bc64.py emulator ◄── bcOS ROM at 0x0000 ──boots──► bdos from os.bdd ──runs──► .PRG at 0x4000
 ```
 
 Quick start (needs Python >= 3.10; in a venv run `pip install -e .` once from the repo root), from `src/`. The ROM and

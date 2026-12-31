@@ -14,8 +14,8 @@ SCENARIO = "printf_run"
 MAX_INSTRUCTIONS = 200000000
 
 # Each case prints "<" + printf output + ">" and a newline (putc is not a printf directive).
-PROGRAM = """#code 0x6000
-#heap 0xa000
+PROGRAM = """#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b

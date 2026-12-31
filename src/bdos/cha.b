@@ -1,5 +1,5 @@
-#code 0x6000
-#heap 0xa000
+#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b
@@ -11,7 +11,7 @@
 #define MODE_SET 0x10
 #define MODE_UNSET 0x20
 #define MODE_HELP 0x40
-#define INFILEBDIONAME_ADDR 0xa7f0
+#define INFILEBDIONAME_ADDR 0x87f0
 
 byte changeattributes(byte sourcedrive, word Psourcefileext, byte options)
 {

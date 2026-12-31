@@ -225,7 +225,15 @@ byte blink_pass1(byte mi)
 
     done <- 0;
     tag <- blink_rrec();
-    if((tag != BL_T_HEADER) || (peek8(BL_V_RECLEN) < 2) || (peek8(BL_REC) != 1))
+    if((tag != BL_T_HEADER) || (peek8(BL_V_RECLEN) < 2))
+    {
+        done <- 2;
+    }
+    else if(peek8(BL_REC) = BL_BOF_LEGACY)
+    {
+        done <- 3;
+    }
+    else if(peek8(BL_REC) != BL_BOF_VERSION)
     {
         done <- 2;
     }
@@ -351,6 +359,12 @@ byte blink_pass1(byte mi)
     {
         poke8(BL_V_INC, 1);
         blink_fail("module %: bad object %.O", mi, 0, 0, 0, 0);
+    }
+    if(done = 3)
+    {
+        poke8(BL_V_INC, 1);
+        blink_fail("module %: %.O is for the legacy layout, compile it again",
+            mi, 0, 0, 0, 0);
     }
 }
 
@@ -613,6 +627,10 @@ byte blink_layout()
     if(peek8(BL_V_ADDRS))
     {
         code <- #(BL_V_ADDRS + 2);
+    }
+    if(code > BL_DEFCODE)
+    {
+        blink_fail("#code $: a program starts at $", 0, code, BL_DEFCODE, 0, 0);
     }
     poke16(BL_V_CODE, code);
     poke16(BL_V_END, code);

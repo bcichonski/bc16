@@ -38,43 +38,43 @@
 // every CODE record with the fix records after it and writes the image through
 // BL_OBUF (BL_RSECT sectors per call).
 //
-// Memory (G2): the code is at 0x6000 and must end below #heap 0xb400 (the build
-// asserts it; BLINK ends at 0xae3a, about
-// 1.4 KB of room for growth); the PRG is at most 32,640 bytes. The B variable
+// Memory (G2): the code is at 0x4000 and must end below #heap 0x9400 (the build
+// asserts it; BLINK ends near 0x8600, about
+// 3.5 KB of room for growth); the PRG is at most 32,640 bytes. The B variable
 // stack (C2) grows up from the end of the
-// image, below 0xb600. The tables are above it, up to the CPU stack that grows
-// down from 0xfffe (1 KB, as BASM's; it
-// holds only return addresses and temporaries):
-//   BL_VARS   0xb600  the state of the link (BL_V_*), zeroed at the start, 0x80
+// image, below 0x9600. The tables are above it:
+//   BL_VARS   0x9600  the state of the link (BL_V_*), zeroed at the start, 0x80
 //   bytes
-//   BL_HASH   0xb680  64 hash chain heads of the name table (words)
-//   BL_HDR    0xb700  the 2-byte header of the last record; BL_OUT the output
+//   BL_HASH   0x9680  64 hash chain heads of the name table (words)
+//   BL_HDR    0x9700  the 2-byte header of the last record; BL_OUT the output
 //   catalog name (12 bytes)
-//   BL_REC    0xb720  the content of the last non-CODE record (256 bytes, NUL
+//   BL_REC    0x9720  the content of the last non-CODE record (256 bytes, NUL
 //   after the content)
-//   BL_CODE   0xb820  the content of the last CODE record (256 bytes)
-//   BL_RBUF   0xb920  the read buffer, BL_RSECT sectors; during mark it holds
+//   BL_CODE   0x9820  the content of the last CODE record (256 bytes)
+//   BL_RBUF   0x9920  the read buffer, BL_RSECT sectors; during mark it holds
 //   BL_RPT (undefined symbols already
 //                     reported, 4 bytes each) and BL_WORK (the work stack, one
 //                     byte per section, BL_MAXSEC bytes)
-//   BL_MODS   0xbb20  the modules, BL_MLEN bytes each, at most BL_MAXMOD (32)
-//   BL_SECS   0xc020  the sections, BL_SLEN bytes each, at most BL_MAXSEC (250;
+//   BL_MODS   0x9b20  the modules, BL_MLEN bytes each, at most BL_MAXMOD (32)
+//   BL_SECS   0xa020  the sections, BL_SLEN bytes each, at most BL_MAXSEC (250;
 //   the section index is a byte, 254 at most)
-//   BL_SYMS   0xc9e4  the symbol arrays of all modules (words: name entry), up
+//   BL_SYMS   0xa9e4  the symbol arrays of all modules (words: name entry), up
 //   to BL_SYMSEND (1,024 bytes, 512 symbols)
-//   BL_LABS   0xcde4  the local-label arrays of all modules (3 bytes: section,
+//   BL_LABS   0xade4  the local-label arrays of all modules (3 bytes: section,
 //   offset), up to BL_LABSEND (600 bytes,
 //                     200 labels)
-//   BL_REFS   0xd03c  the reference sets of all sections (words: fix target),
+//   BL_REFS   0xb03c  the reference sets of all sections (words: fix target),
 //   growing up, and the relative fixes
 //                     (6 bytes: section, tag, offset, target) growing down from
 //                     BL_REFSEND, sharing 4,608 bytes;
 //                     pass 2 reuses its first BL_BUFLEN bytes as the write
 //                     buffer BL_OBUF
-//   BL_NAMES  0xe23c  the name table (entries: next, section, module, value,
+//   BL_NAMES  0xc23c  the name table (entries: next, section, module, value,
 //   length, name, NUL), up to BL_NAMESEND
 //                     (6,596 bytes)
-//   0xfc00..0xfffe    the CPU stack
+// Program memory ends at 0xf800 (COM_BASE, bdioh.h); the CPU stack is in the
+// common area above it.
+// The CPU stack holds only return addresses and temporaries.
 // #207 moved the tables down by 0x1800 into the code room #211-#214 freed and
 // re-sized them (C19) so that BASM2 and BASM
 // link on the BC64: modules 17 -> 32, sections 170 -> 250, symbols 256 -> 512
@@ -88,82 +88,80 @@
 //   BASM2      16, 169, 289,  67, 1202 + 26, 171 names of 3,221 bytes
 //   BASM       17, 195, 347,  80, 1388 + 26, 197 names of 3,738 bytes
 // Measured on the BC64 (#207), linking BASM and BASM2: the B variable stack
-// reaches 0xae7b (65 bytes above __end 0xae3a,
-// so BL_VARS - __end = 1,990 bytes is 30 times the high-water mark), the CPU
-// stack stays above 0xffab (low-water mark;
-// 0xfc00 is 0x3ab bytes below). A full table is the error "too many <what>" and
-// nothing is written.
+// reaches 65 bytes above __end (it has over 4 KB, up to BL_VARS), the CPU
+// stack takes less than 96 bytes.
+// A full table is the error "too many <what>" and nothing is written.
 
 #define BL_MAXIMAGE 32640
-#define BL_DEFCODE 0x6000
+#define BL_DEFCODE 0x4000
 #define BL_RSECT 0x04
 #define BL_BUFLEN 0x0200
 
-#define BL_VARS 0xb600
+#define BL_VARS 0x9600
 #define BL_VARSLEN 0x0080
-#define BL_HASH 0xb680
+#define BL_HASH 0x9680
 #define BL_HASHLEN 0x0080
-#define BL_HDR 0xb700
-#define BL_OUT 0xb710
-#define BL_REC 0xb720
-#define BL_CODE 0xb820
-#define BL_RBUF 0xb920
-#define BL_RPT 0xb920
+#define BL_HDR 0x9700
+#define BL_OUT 0x9710
+#define BL_REC 0x9720
+#define BL_CODE 0x9820
+#define BL_RBUF 0x9920
+#define BL_RPT 0x9920
 #define BL_MAXRPT 32
-#define BL_WORK 0xb9a0
-#define BL_MODS 0xbb20
+#define BL_WORK 0x99a0
+#define BL_MODS 0x9b20
 #define BL_MLEN 40
 #define BL_MAXMOD 32
-#define BL_SECS 0xc020
+#define BL_SECS 0xa020
 #define BL_SLEN 10
 #define BL_MAXSEC 250
-#define BL_SYMS 0xc9e4
-#define BL_SYMSEND 0xcde4
-#define BL_LABS 0xcde4
-#define BL_LABSEND 0xd03c
-#define BL_REFS 0xd03c
-#define BL_OBUF 0xd03c
-#define BL_REFSEND 0xe23c
-#define BL_NAMES 0xe23c
-#define BL_NAMESEND 0xfc00
+#define BL_SYMS 0xa9e4
+#define BL_SYMSEND 0xade4
+#define BL_LABS 0xade4
+#define BL_LABSEND 0xb03c
+#define BL_REFS 0xb03c
+#define BL_OBUF 0xb03c
+#define BL_REFSEND 0xc23c
+#define BL_NAMES 0xc23c
+#define BL_NAMESEND 0xdc00
 
 // the state (offsets in BL_VARS are fixed addresses)
-#define BL_V_NMOD 0xb600
-#define BL_V_NSEC 0xb601
-#define BL_V_ERR 0xb602
-#define BL_V_INC 0xb603
-#define BL_V_FULL 0xb604
-#define BL_V_DRIVE 0xb605
-#define BL_V_SEC 0xb606
-#define BL_V_ENTRY 0xb607
-#define BL_V_MAIN 0xb608
-#define BL_V_OVF 0xb609
-#define BL_V_RH 0xb60a
-#define BL_V_RDRV 0xb60b
-#define BL_V_WH 0xb60c
-#define BL_V_RECLEN 0xb60d
-#define BL_V_NRPT 0xb60e
-#define BL_V_KEPT 0xb60f
-#define BL_V_RPOS 0xb610
-#define BL_V_RLEN 0xb612
-#define BL_V_OPOS 0xb614
-#define BL_V_CODE 0xb616
-#define BL_V_END 0xb618
-#define BL_V_SIZE 0xb61a
-#define BL_V_NAMETOP 0xb61c
-#define BL_V_SYMTOP 0xb61e
-#define BL_V_LABTOP 0xb620
-#define BL_V_REFTOP 0xb622
-#define BL_V_ENDE 0xb624
-#define BL_V_HEAPE 0xb626
-#define BL_V_NAME 0xb628
-#define BL_V_WORKTOP 0xb62a
-#define BL_V_RELBOT 0xb62c
-#define BL_V_RELSEC 0xb62e
-#define BL_V_CBASE 0xb630
+#define BL_V_NMOD 0x9600
+#define BL_V_NSEC 0x9601
+#define BL_V_ERR 0x9602
+#define BL_V_INC 0x9603
+#define BL_V_FULL 0x9604
+#define BL_V_DRIVE 0x9605
+#define BL_V_SEC 0x9606
+#define BL_V_ENTRY 0x9607
+#define BL_V_MAIN 0x9608
+#define BL_V_OVF 0x9609
+#define BL_V_RH 0x960a
+#define BL_V_RDRV 0x960b
+#define BL_V_WH 0x960c
+#define BL_V_RECLEN 0x960d
+#define BL_V_NRPT 0x960e
+#define BL_V_KEPT 0x960f
+#define BL_V_RPOS 0x9610
+#define BL_V_RLEN 0x9612
+#define BL_V_OPOS 0x9614
+#define BL_V_CODE 0x9616
+#define BL_V_END 0x9618
+#define BL_V_SIZE 0x961a
+#define BL_V_NAMETOP 0x961c
+#define BL_V_SYMTOP 0x961e
+#define BL_V_LABTOP 0x9620
+#define BL_V_REFTOP 0x9622
+#define BL_V_ENDE 0x9624
+#define BL_V_HEAPE 0x9626
+#define BL_V_NAME 0x9628
+#define BL_V_WORKTOP 0x962a
+#define BL_V_RELBOT 0x962c
+#define BL_V_RELSEC 0x962e
+#define BL_V_CBASE 0x9630
 // the ADDR values: 4 bytes per kind (set, module, value word); kind 0 #code, 1
 // #heap, 2 #codelimit
-#define BL_V_ADDRS 0xb640
+#define BL_V_ADDRS 0x9640
 
 // a module (BL_MLEN bytes): catalog name X.O (11 characters + NUL, first byte 0
 // when the name is over 8 characters),
@@ -207,6 +205,9 @@
 
 // BOF v1 record tags (G15)
 #define BL_T_HEADER 0xb0
+// the version byte of a header: 02 is read, 01 (legacy layout) named
+#define BL_BOF_VERSION 0x02
+#define BL_BOF_LEGACY 0x01
 #define BL_T_EXTRN 0xee
 #define BL_T_NEED 0xde
 #define BL_T_ADDR 0xad

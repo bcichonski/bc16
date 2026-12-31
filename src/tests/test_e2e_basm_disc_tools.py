@@ -33,7 +33,7 @@ class BasmDiscToolsTests(unittest.TestCase):
             with open(script, "w", newline="\n") as handle:
                 handle.write("ls\ncat -c std.h\nexit\n")
             out = h.run_session("basm_disc_tools", script, disks={"a": ASM_DISK}, max_instructions=LIMIT)
-        h.assert_markers(out, [b"bDOS 1.1 shell", b"A>ls"] + ls_lines
+        h.assert_markers(out, [b"bDOS 1.5 shell", b"A>ls"] + ls_lines
                          + [b"A>cat -c std.h", head, b"A>exit", b"bye!"])
 
 

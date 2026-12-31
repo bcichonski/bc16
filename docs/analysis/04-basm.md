@@ -11,7 +11,7 @@ BASM's output stays byte-identical to `bc81asmc --obj` (the test that holds the 
   comments, `.org .db .def .assert`, the object directives `.global .extern .sect`, `#include`/`#define`/`#link` from
   `.h` files (A13), `hi(:x)`/`lo(:x)` in `.db` (A12), `#include X.basm` parts (A17). No expressions, no macros, no
   conditional assembly.
-- **Output:** `.btap` (flat), `.o` (BOF v1, two-pass since #188, A14), `.lst` and `.map` on the host.
+- **Output:** `.btap` (flat), `.o` (BOF v2, two-pass since #188, A14), `.lst` and `.map` on the host.
 - **BASM on the BC64:** two programs, because the shared modules (RDR, PRE, BOFW) and the runtime alone are 26.7 KB of the
   32,640-byte file limit (C16). After [#318](../06-bcc64.md#linked-images-and-room-318), `BASM.PRG` is 26,186 B
   (6,454 B of room) and `BASM2.PRG` is 22,257 B (10,383 B of room). Pass 2 holds about 150 names
@@ -68,7 +68,7 @@ evaluated by the assembler, never by the linker:
 
 - `+ - * / & | << >>` and parentheses on numbers and `#define`d names (`mov a, BDIO_FREAD + 1`);
 - `:label + n` and `:label - n` where the label is in the same section or an `.org` file (resolved in pass 2), and as a
-  BOF fix with an **addend** otherwise. BOF v1 has no addend (G15: "there is no addend"), so this one needs a BOF v1.1
+  BOF fix with an **addend** otherwise. BOF v2 has no addend (G15: "there is no addend"), so this one needs a new BOF
   record (`ABS16A` with a 2-byte addend) and a BLINK change; it can be left out at first;
 - `sizeof`-style helpers are not needed: `.def` + expressions do it.
 

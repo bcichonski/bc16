@@ -89,7 +89,7 @@ class UtilsDiscSessionTests(unittest.TestCase):
             with open(script, "w", newline="\n") as handle:
                 handle.write("ls\nexit\n")
             out = h.run_session("utils_solo", script, disks={"a": h.UTILS_DISK}, max_instructions=LIMIT)
-        h.assert_markers(out, [b"bDOS 1.1 shell", b"A>", b"error: E0 file not found", b"bye!"])
+        h.assert_markers(out, [b"bDOS 1.5 shell", b"A>", b"error: E0 file not found", b"bye!"])
 
     def test_hellowrd_runs_from_b_and_returns_to_b_prompt(self):
         with tempfile.TemporaryDirectory() as tmp:

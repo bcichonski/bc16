@@ -1,5 +1,5 @@
-#code 0x6000
-#heap 0xf000
+#code 0x4000
+#heap 0xd000
 #link fddtesta
 
 #include std.b

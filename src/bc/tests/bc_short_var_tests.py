@@ -191,7 +191,7 @@ class TestEntryDeadCodeObj(unittest.TestCase):
 
     def link_labels(self, name, source):
         with open(os.path.join(self.tmp, name + '.b'), 'w', encoding='utf8', newline='\n') as f:
-            f.write('#code 0x6000\n#heap 0xf000\n' + source)
+            f.write('#code 0x4000\n#heap 0xf000\n' + source)
         res = self.run_py(BC, '--obj', name + '.b')
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         res = self.run_py(BLINK, name, '--lib', self.tmp, '--map', name + '.map')
@@ -201,7 +201,7 @@ class TestEntryDeadCodeObj(unittest.TestCase):
 
     def write_source(self, name, source):
         with open(os.path.join(self.tmp, name + '.b'), 'w', encoding='utf8', newline='\n') as f:
-            f.write('#code 0x6000\n#heap 0xf000\n' + source)
+            f.write('#code 0x4000\n#heap 0xf000\n' + source)
 
     def link_map(self, name):
         res = self.run_py(BLINK, name, '--lib', self.tmp, '--map', name + '.map')

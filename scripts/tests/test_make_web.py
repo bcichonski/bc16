@@ -26,6 +26,8 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 BUILD_DATE = "2026-12-10T12:00:00Z"
 MAP_TEXT = "0x0100 label other\n0x0abc label readstr_loop\n0x0def label var_promptbuf\n"
 MAP_PATH = "src/bc81asmc/bcOS/bcos.map"
+PAGE0_MAP_PATH = "src/build/bdos128/bdos7.map"
+PAGE0_MAP_TEXT = "0x0123 label readstr_loop\n"
 
 
 def write(path, data):
@@ -47,6 +49,7 @@ def write_built(built, extra_discs=(), map_text=MAP_TEXT):
     for name in extra_discs:
         write(os.path.join(built, "src", name), b"stand-in extra " + name.encode())
     write(os.path.join(built, *MAP_PATH.split("/")), map_text)
+    write(os.path.join(built, *PAGE0_MAP_PATH.split("/")), PAGE0_MAP_TEXT)
 
 
 class MakeWebCase(unittest.TestCase):
@@ -172,6 +175,7 @@ class ManifestTests(MakeWebCase):
         from bc64 import bc64_web
         expected = bc64_web.read_map_addresses(os.path.join(self.built, *MAP_PATH.split("/")))
         self.assertEqual((manifest["readstr_loop"], manifest["var_promptbuf"]), expected)
+        self.assertEqual(manifest["page0_readstr_loop"], 0x0123)
         self.assertIsInstance(manifest["readstr_loop"], int)
         self.assertEqual(manifest["generator"], "make_web")
         self.assertRegex(manifest["commit"], r"^[0-9a-f]{40}$")
@@ -194,7 +198,7 @@ def make_web_required_discs():
 
 class MissingInputTests(MakeWebCase):
     def test_each_missing_build_output_is_named_and_nothing_is_written(self):
-        required = list(make_release.BC64_BUILT_FILES) + [MAP_PATH]
+        required = list(make_release.BC64_BUILT_FILES) + [MAP_PATH, PAGE0_MAP_PATH]
         for missing in required:
             with self.subTest(missing=missing):
                 shutil.rmtree(self.built, ignore_errors=True)
@@ -213,6 +217,15 @@ class MissingInputTests(MakeWebCase):
             self.build()
         self.assertIn("var_promptbuf", str(caught.exception))
         self.assertIn("bcos.map", str(caught.exception))
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_missing_page0_label_names_page0_map(self):
+        write_built(self.built)
+        write(os.path.join(self.built, *PAGE0_MAP_PATH.split("/")), "0x0100 label other\n")
+        with self.assertRaises(make_web.WebError) as caught:
+            self.build()
+        self.assertIn("readstr_loop", str(caught.exception))
+        self.assertIn("bdos7.map", str(caught.exception))
         self.assertFalse(os.path.exists(self.out))
 
     def test_malformed_address_names_the_map(self):
@@ -481,7 +494,7 @@ class NoThirdPartyTests(MakeWebCase):
 
 class RealOutputTests(MakeWebCase):
     def test_real_build_outputs_give_the_addresses_of_the_real_map(self):
-        needed = list(make_release.BC64_BUILT_FILES) + [MAP_PATH]
+        needed = list(make_release.BC64_BUILT_FILES) + [MAP_PATH, PAGE0_MAP_PATH]
         absent = [p for p in needed if not os.path.isfile(os.path.join(ROOT, *p.split("/")))]
         if absent:
             self.skipTest("no build outputs (%s missing); run %s in src/"
@@ -493,6 +506,8 @@ class RealOutputTests(MakeWebCase):
         expected = bc64_web.read_map_addresses(os.path.join(ROOT, *MAP_PATH.split("/")))
         manifest = self.manifest()
         self.assertEqual((manifest["readstr_loop"], manifest["var_promptbuf"]), expected)
+        self.assertEqual(manifest["page0_readstr_loop"],
+                         bc64_web.read_page0_address(os.path.join(ROOT, *PAGE0_MAP_PATH.split("/"))))
 
 
 class DiscGroupTests(MakeWebCase):
@@ -515,14 +530,12 @@ class DiscGroupTests(MakeWebCase):
         self.assertEqual(make_web.disc_group("sourcelike.bdd"), "work")
 
 
-class NotPublishedDiscTests(MakeWebCase):
-    def test_site_leaves_out_the_128_system_disc_and_keeps_the_other_extra_disc(self):
-        write_built(self.built, extra_discs=("os128.bdd", "srcbdos.bdd"))
+class ExtraDiscTests(MakeWebCase):
+    def test_site_publishes_a_source_disc_after_the_required_discs(self):
+        write_built(self.built, extra_discs=("srcbdos.bdd",))
         self.build()
         names = [d["name"] for d in self.manifest()["discs"]]
-        self.assertNotIn("os128.bdd", names)
         self.assertIn("srcbdos.bdd", names)
-        self.assertFalse(os.path.exists(os.path.join(self.out, "discs", "os128.bdd")))
         self.assertTrue(os.path.isfile(os.path.join(self.out, "discs", "srcbdos.bdd")))
         self.assertEqual(names[:len(make_web_required_discs())], make_web_required_discs_names())
 

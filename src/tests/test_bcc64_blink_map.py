@@ -20,10 +20,11 @@ def defines():
 class BlinkMapTests(unittest.TestCase):
     def test_tables_are_contiguous_and_end_at_the_cpu_stack(self):
         d = defines()
+        self.assertLessEqual(d["BL_NAMESEND"], 0xf800)  # the common area, which holds the CPU stack
         self.assertEqual(d["BL_SYMSEND"], d["BL_LABS"])
         self.assertEqual(d["BL_LABSEND"], d["BL_REFS"])
         self.assertEqual(d["BL_REFSEND"], d["BL_NAMES"])
-        self.assertEqual(0xfc00, d["BL_NAMESEND"])
+        self.assertEqual(0xdc00, d["BL_NAMESEND"])
         previous = d["BL_VARS"]
         for start, end in TABLES:
             with self.subTest(table=start):

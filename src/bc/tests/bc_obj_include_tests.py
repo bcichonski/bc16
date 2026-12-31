@@ -43,7 +43,7 @@ word otherfn(word a)
     return libtwice(a);
 }
 """
-PROG = """#code 0x6000
+PROG = """#code 0x4000
 #heap 0xf000
 #include lib.b
 #link other
@@ -132,7 +132,7 @@ class ObjIncludeTests(unittest.TestCase):
 
     def test_flat_mode_still_pastes_the_body(self):
         self.write('lib.b', LIB)
-        res = self.bc('user', source='#code 0x6000\n#heap 0xf000\n#include lib.b\n'
+        res = self.bc('user', source='#code 0x4000\n#heap 0xf000\n#include lib.b\n'
                                      'byte main()\n{\n    word r;\n    r <- libtwice(2);\n}\n')
         self.assertEqual(res.returncode, 0, res.stderr)
         with open(os.path.join(self.tmp, 'user.basm'), encoding='utf8') as f:

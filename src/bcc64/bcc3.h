@@ -69,34 +69,34 @@
 // (bc81asmc fills a relative jump to a
 // label of the same section); a label that read 1 has not laid out is an error.
 //
-// Memory (G2): the code is at 0x6000 and must end below #heap 0xd000 (the build
+// Memory (G2): the code is at 0x4000 and must end below #heap 0xb000 (the build
 // asserts it; the budget is 30,640 bytes
 // of PRG, C20). The B variable stack grows up from the end of the code, below
-// 0xd400 (no deep recursion). The data is
-// above it, up to the CPU stack that grows down from 0xfffe:
-//   BCC3_BOFW    0xd400  the BOFW context (BOFW_CTX_LEN, 1,568 bytes)
-//   BCC3_SYMS    0xda40  the symbol table, BCC3_SMAX (160) entries (the corpus
+// 0xb400 (no deep recursion). The data is
+// above it:
+//   BCC3_BOFW    0xb400  the BOFW context (BOFW_CTX_LEN, 1,568 bytes)
+//   BCC3_SYMS    0xba40  the symbol table, BCC3_SMAX (160) entries (the corpus
 //   max is 71)
-//   BCC3_FORD    0xdf40  the defined functions in definition order, a byte
+//   BCC3_FORD    0xbf40  the defined functions in definition order, a byte
 //   (symbol number) each, BCC3_SMAX bytes
-//   BCC3_NAMES   0xe000  the symbol names, BCC3_NAMESLEN bytes (3,072)
-//   BCC3_LOFS    0xec00  IR label number -> offset in its section (0xffff: not
+//   BCC3_NAMES   0xc000  the symbol names, BCC3_NAMESLEN bytes (3,072)
+//   BCC3_LOFS    0xcc00  IR label number -> offset in its section (0xffff: not
 //   laid out), BCC3_LMAX (512) words
 //                        (the corpus max is 83)
-//   BCC3_POOL    0xf000  the strings of the open function (length word, bytes),
+//   BCC3_POOL    0xd000  the strings of the open function (length word, bytes),
 //   BCC3_POOLLEN bytes (1,536; the corpus
 //                        max is 297 bytes, 12 strings)
-//   BCC3_UNIT    0xf600  the bytes of the current line (at most 255)
-//   BCC3_TMP     0xf700  a name read from the .IR (NUL-terminated, 256 bytes)
-//   BCC3_IN      0xf800  the input buffer, BCC3_INLEN bytes (one bdio read each
+//   BCC3_UNIT    0xd600  the bytes of the current line (at most 255)
+//   BCC3_TMP     0xd700  a name read from the .IR (NUL-terminated, 256 bytes)
+//   BCC3_IN      0xd800  the input buffer, BCC3_INLEN bytes (one bdio read each
 //   time it is empty)
-//   BCC3_FIX     0xf880  the fixes of the current line, 4 bytes each (kind,
+//   BCC3_FIX     0xd880  the fixes of the current line, 4 bytes each (kind,
 //   offset, target word), BCC3_FIXMAX (64)
-//   BCC3_RTNUM   0xf980  runtime name id -> object symbol number (word,
+//   BCC3_RTNUM   0xd980  runtime name id -> object symbol number (word,
 //   BOFW_NONE before its EXTRN), BCC3_RTMAX (48)
-//   BCC3_ADDRS   0xf9e0  the ADDR ops of read 1 (kind, value word), BCC3_AMAX
+//   BCC3_ADDRS   0xd9e0  the ADDR ops of read 1 (kind, value word), BCC3_AMAX
 //   (8)
-//   BCC3_STATE   0xfa00  the state below (main zeroes
+//   BCC3_STATE   0xda00  the state below (main zeroes
 //   BCC3_STATE..BCC3_STATEEND):
 //     BCC3_FAILED 1 after an error; BCC3_DRIVE the drive of the files; BCC3_IH
 //     the .IR handle, BCC3_IOPEN 1 while it
@@ -111,61 +111,62 @@
 //     BCC3_POOL; BCC3_SNEXT the next LABEL number of read 2; BCC3_SBASE the
 //     LABEL number of the first string of the
 //     open function
-//   BCC3_NAME    0xfa20  catalog name of the .IR (NUL-terminated); BCC3_OUT the
+//   BCC3_NAME    0xda20  catalog name of the .IR (NUL-terminated); BCC3_OUT the
 //   .O name; BCC3_MOD the module name
-//   BCC3_RTN     0xfa50  a runtime name (NUL-terminated, bcc3_rtname)
-// That leaves 1,422 bytes (0xfa70-0xfffe) for the CPU stack.
+//   BCC3_RTN     0xda50  a runtime name (NUL-terminated, bcc3_rtname)
+// Program memory ends at 0xf800 (COM_BASE, bdioh.h); the CPU stack is in the
+// common area above it.
 
 #define BCC3_OK 0x00
 #define BCC3_ERR 0x03
 #define BCC3_NONE 0xffff
 #define BCC3_LOCAL 0x8000
 
-#define BCC3_BOFW 0xd400
-#define BCC3_SYMS 0xda40
+#define BCC3_BOFW 0xb400
+#define BCC3_SYMS 0xba40
 #define BCC3_SMAX 160
-#define BCC3_FORD 0xdf40
-#define BCC3_NAMES 0xe000
+#define BCC3_FORD 0xbf40
+#define BCC3_NAMES 0xc000
 #define BCC3_NAMESLEN 0x0c00
-#define BCC3_LOFS 0xec00
+#define BCC3_LOFS 0xcc00
 #define BCC3_LMAX 0x0200
-#define BCC3_POOL 0xf000
+#define BCC3_POOL 0xd000
 #define BCC3_POOLLEN 0x0600
-#define BCC3_UNIT 0xf600
-#define BCC3_TMP 0xf700
-#define BCC3_IN 0xf800
+#define BCC3_UNIT 0xd600
+#define BCC3_TMP 0xd700
+#define BCC3_IN 0xd800
 #define BCC3_INLEN 0x80
-#define BCC3_FIX 0xf880
+#define BCC3_FIX 0xd880
 #define BCC3_FIXMAX 64
-#define BCC3_RTNUM 0xf980
+#define BCC3_RTNUM 0xd980
 #define BCC3_RTMAX 48
-#define BCC3_ADDRS 0xf9e0
+#define BCC3_ADDRS 0xd9e0
 #define BCC3_AMAX 8
-#define BCC3_STATE 0xfa00
-#define BCC3_FAILED 0xfa00
-#define BCC3_DRIVE 0xfa01
-#define BCC3_IH 0xfa02
-#define BCC3_IOPEN 0xfa03
-#define BCC3_READ 0xfa04
-#define BCC3_INPOS 0xfa05
-#define BCC3_INEND 0xfa06
-#define BCC3_NADDR 0xfa07
-#define BCC3_ULEN 0xfa08
-#define BCC3_NFIX 0xfa09
-#define BCC3_NSYM 0xfa0a
-#define BCC3_NFUNC 0xfa0c
-#define BCC3_NAMEUSED 0xfa0e
-#define BCC3_SOFF 0xfa10
-#define BCC3_CUR 0xfa12
-#define BCC3_NSTR 0xfa14
-#define BCC3_POOLUSED 0xfa16
-#define BCC3_SNEXT 0xfa18
-#define BCC3_SBASE 0xfa1a
-#define BCC3_NAME 0xfa20
-#define BCC3_OUT 0xfa30
-#define BCC3_MOD 0xfa40
-#define BCC3_STATEEND 0xfa50
-#define BCC3_RTN 0xfa50
+#define BCC3_STATE 0xda00
+#define BCC3_FAILED 0xda00
+#define BCC3_DRIVE 0xda01
+#define BCC3_IH 0xda02
+#define BCC3_IOPEN 0xda03
+#define BCC3_READ 0xda04
+#define BCC3_INPOS 0xda05
+#define BCC3_INEND 0xda06
+#define BCC3_NADDR 0xda07
+#define BCC3_ULEN 0xda08
+#define BCC3_NFIX 0xda09
+#define BCC3_NSYM 0xda0a
+#define BCC3_NFUNC 0xda0c
+#define BCC3_NAMEUSED 0xda0e
+#define BCC3_SOFF 0xda10
+#define BCC3_CUR 0xda12
+#define BCC3_NSTR 0xda14
+#define BCC3_POOLUSED 0xda16
+#define BCC3_SNEXT 0xda18
+#define BCC3_SBASE 0xda1a
+#define BCC3_NAME 0xda20
+#define BCC3_OUT 0xda30
+#define BCC3_MOD 0xda40
+#define BCC3_STATEEND 0xda50
+#define BCC3_RTN 0xda50
 
 // symbol table entry
 #define BCC3_S_NAME 0

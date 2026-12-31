@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the source discs srcbdos.bdd, srcbasm.bdd, srcbcc.bdd and srcblink.bdd: the bdos and bcc64 sources as TextEd files
-# on bootable discs (scripts/make_source_discs.py). Needs bdos/boot.sector and bdos/bdos.prg (buildos, makedisc).
+# on bootable discs (scripts/make_source_discs.py). Needs bdos/boot.sector and build/bdos128/bdos128.prg (buildos, makedisc).
 # Pick the Python interpreter: winpty python on Git Bash (Windows), else python3, else python.
 if command -v winpty >/dev/null 2>&1; then
     PY="winpty python"

@@ -20,7 +20,7 @@ SRC_DIR = os.path.dirname(ASM_DIR)
 
 # doc 07 "Object file format", worked example HELLO.O (99 bytes)
 HELLO_O = bytes.fromhex(
-    'b0 06 01 48 45 4c 4c 4f'
+    'b0 06 02 48 45 4c 4c 4f'
     'de 05 53 54 44 49 4f'
     '55 06 46 5f 6d 61 69 6e'
     '91 06 46 5f 6d 61 69 6e'

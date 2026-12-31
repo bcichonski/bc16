@@ -19,8 +19,8 @@ import blink
 import e2e_harness as h
 import test_e2e_bcc64_blink as base
 
-MAIN_B = b"""#code 0x6000
-#heap 0xf000
+MAIN_B = b"""#code 0x4000
+#heap 0xd000
 
 #include std.b
 #include stdio.b

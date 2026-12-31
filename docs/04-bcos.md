@@ -34,7 +34,7 @@ Each source stays a TextEd file (80 characters per line, at most 255 sectors). A
 | 1.0 (BC16) | tape-only monitor |
 | 1.1 (BC32) | more library routines (some moved in from the B compiler stdlib); detects the floppy drive at boot and starts bdos from it |
 | 1.2 (BC64) | uses the bc8183 16-bit instructions. The software `inc16/dec16/add16/sub16/mul16/div16` routines are removed; their table slots now point to `os12_comperror` (fatal error `0xce`) |
-| 1.3 (BC64) | new system call `0x34` (`os_version`) returns the ROM version. bdos 1.1 refuses a ROM older than 1.3 at start-up (see [05-bdos.md](05-bdos.md)) |
+| 1.3 (BC64) | new system call `0x34` (`os_version`) returns the ROM version. bdos 1.5 refuses a ROM older than 1.3 at start-up (see [05-bdos.md](05-bdos.md)) |
 
 ## Boot sequence
 
@@ -169,7 +169,7 @@ Register notation: `csci`/`dsdi` are 16-bit pairs, and `#dsdi` means "the buffer
 | `33` | `strncpy` | copy a string with a length limit |
 | `34` | `os_version` | `csci` = the ROM version: major in `cs`, minor in `ci` (1.3 = `0x0103`); `a` and `dsdi` are unchanged |
 | `35`–`36` | *(empty)* | |
-| `37` | bdio hook | bdos fills `0x007a` with `bdio_call` on the legacy layout or the common call stub on the 128 layout |
+| `37` | bdio hook | the installer writes `com_call` at `0x007a` in bank 0. `bdio_install` sets the same slot to `bdio_call` in bank 7 |
 
 On the [BC128 layout](05-bdos.md#bc128-layout), the installer sets bank 0 slots `0x14` and `0x37`
 to common code in bank 3. Bank 7 has its own table at the same address. Its slot `0x37` holds

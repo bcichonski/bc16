@@ -17,7 +17,7 @@ Every source is stored as a TextEd file (decision D16, `kind=text` of `ftool mkd
 header that is already on the compiler disc (the `kind=text` lines of src/bcc.bddmanifest) is left out
 of srcbdos: those are the standard headers. A disc starts with the boot, catalog and system lines of
 src/work.bddmanifest, so it is bootable like work.bdd; it needs the built bdos/boot.sector and
-bdos/bdos.prg, so run the build first: ./buildos && ./makedisc.
+build/bdos128/bdos128.prg, so run the build first: ./buildos && ./makedisc.
 
 Only git-tracked files are taken (build outputs such as a generated X.basm beside X.b are never tracked).
 EXCLUDED lists files to leave off on purpose; it is empty since #252, when the oversized sources were split into parts.

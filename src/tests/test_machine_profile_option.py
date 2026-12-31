@@ -72,7 +72,7 @@ class RunTestsMachineTests(unittest.TestCase):
     def test_golden_update_on_a_non_default_machine_exits_2(self):
         code, calls, err = self.run_main(["--no-build", "--update-golden", "--machine", "bc64"])
         self.assertEqual(code, 2)
-        self.assertIn("bc64+", err)
+        self.assertIn("bc128", err)
         self.assertEqual(calls, [])
 
     def test_inherited_variables_are_checked_too(self):
@@ -89,11 +89,11 @@ class RunTestsMachineTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("e2e", dict(calls))
 
-    def test_golden_update_on_bc64_plus_is_allowed(self):
-        code, calls, _err = self.run_main(["--no-build", "--update-golden", "--machine", "bc64+"])
+    def test_golden_update_on_bc128_is_allowed(self):
+        code, calls, _err = self.run_main(["--no-build", "--update-golden", "--machine", "bc128"])
         self.assertEqual(code, 0)
         env = dict(calls)["e2e"]
-        self.assertEqual((env["BC64_UPDATE_GOLDEN"], env["BC64_E2E_MACHINE"]), ("1", "bc64+"))
+        self.assertEqual((env["BC64_UPDATE_GOLDEN"], env["BC64_E2E_MACHINE"]), ("1", "bc128"))
 
 
 class HarnessMachineTests(unittest.TestCase):
@@ -130,9 +130,9 @@ class HarnessMachineTests(unittest.TestCase):
             with mock.patch.dict(os.environ, env):
                 with self.assertRaises(AssertionError) as caught:
                     h.check_golden(golden, b"x")
-            self.assertIn("bc64+", str(caught.exception))
+            self.assertIn("bc128", str(caught.exception))
             self.assertFalse(os.path.exists(golden))
-            env["BC64_E2E_MACHINE"] = "bc64+"
+            env["BC64_E2E_MACHINE"] = "bc128"
             with mock.patch.dict(os.environ, env), contextlib.redirect_stderr(io.StringIO()):
                 h.check_golden(golden, b"x")
             self.assertTrue(os.path.exists(golden))

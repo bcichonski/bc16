@@ -82,7 +82,7 @@
 #define BOFW_ERR 0x03
 #define BOFW_NONE 0xffff
 
-#define BOFW_VERSION 0x01
+#define BOFW_VERSION 0x02
 #define BOFW_MAXREC 255
 #define BOFW_MAXFIX 320
 #define BOFW_MAXLABEL 0x7fff

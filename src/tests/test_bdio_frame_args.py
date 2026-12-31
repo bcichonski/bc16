@@ -1,6 +1,6 @@
 """The arguments of a bdio call on both sides of the program boundary (#356): frame loads and stores (`#[xsxi+n]`).
 
-Runs the real routines of bdosha.basm, bdioa.basm and bc128/bdiosect.basm on a bc8186 CPU, headless, with the
+Runs the real routines of bdosha.basm and bdioa.basm on a bc8186 CPU, headless, with the
 harness of test_xsxi_abi. The bdio_call stub is entered with the program's xsxi, so its stores must use the bdos
 head; F_bdio_call and F_bdio_run read their arguments through their own head.
 Run from src/: python3 -m unittest tests.test_bdio_frame_args
@@ -8,16 +8,14 @@ Run from src/: python3 -m unittest tests.test_bdio_frame_args
 import os
 import unittest
 
-from tests.test_xsxi_abi import (BDOS, DRIVER_AT, HEAD, Run, assemble, closure, head_cell, module_fragments, read,
-                                 runtime_deps_of, runtime_fragments, parse_module)
+from tests.test_xsxi_abi import (BDOS, DRIVER_AT, HEAD, Run, assemble, closure, head_cell, module_fragments,
+                                 runtime_deps_of, runtime_fragments)
 
 STACK = 0x9000           # the CPU stack pointer of every run, clear of the code and both heads
 STACK_ROOM = 0x100
 CALL_FRAME = 3           # bytes of one `cal` on the CPU stack
 FOREIGN = 0x5A00         # the head of another program
 OTHER_HEAD = 0x3456
-FATAL_SP = 0x0DCC        # BDIO_VAR_FATAL_SP of bdioh.h
-FATAL_STACKHEAD = 0x0DCE
 FDD_PORT = 0x08
 
 
@@ -180,56 +178,38 @@ class BdioFddoutTests(FrameArgsTestCase):
                 self.assert_balanced(run)
 
 
-# what the program (or the common code) sees: csci and the recorded stack pointer; then it moves the head cell and xsxi
-VISIT = ("           mov dsdi, :got_csci\n"
+# The stand-in for com_run records the address in csci, then changes both heads.
+VISIT = ("fake_run:  mov dsdi, :got_csci\n"
          "           cal :poke16\n"
-         "           mov dsdi, 0x{0:04x}\n"
-         "           cal :peek16\n"
-         "           mov dsdi, :got_sp\n"
-         "           cal :poke16\n"
-         "           mov csci, 0x{1:04x}\n"
+         "           mov csci, 0x{0:04x}\n"
          "           mov dsdi, :sys_stackhead\n"
          "           cal :poke16\n"
-         "           mov csci, 0x{2:04x}\n"
+         "           mov csci, 0x{1:04x}\n"
          "           mov xsxi, csci\n"
          "           ret\n"
          "got_csci: .db 0x00, 0x00\n"
-         "got_sp: .db 0x00, 0x00\n"
          "run_run: cal :F_bdio_run\n"
-         "         kil\n").format(FATAL_SP, OTHER_HEAD, FOREIGN)
+         "         kil\n").format(OTHER_HEAD, FOREIGN)
 
 
 class BdioRunTests(FrameArgsTestCase):
-    def assert_ended(self, run):
-        """The end of both variants: result 0 and no program recorded as running."""
-        self.assertEqual(run.pair("csci"), 0x0000)
-        self.assertEqual(run.word(FATAL_SP), 0x0000)
-        self.assertEqual(run.word(FATAL_STACKHEAD), HEAD)
-
-    def test_the_legacy_variant_starts_the_program_and_leaves_the_head_cell_alone(self):
-        image = build(".org 0x{0:04x}\nfake_prog:\n".format(DRIVER_AT) + VISIT,
+    def test_bdio_run_passes_the_address_to_com_run_and_restores_the_head(self):
+        with open(os.path.join(BDOS, "bdioh.h"), encoding="utf8") as handle:
+            defines = {parts[1]: int(parts[2], 0) for parts in (line.split() for line in handle)
+                       if len(parts) == 3 and parts[0] == "#define" and parts[2].startswith("0x")}
+        com_run = defines["COM_RUN"]
+        fatal_sp = defines["BDIO_VAR_FATAL_SP"]
+        image = build(".org 0x{0:04x}\n".format(com_run) + VISIT,
                       sections("bdioa", "F_bdio_run"), "bdioh.h")
         run = self.new_run(image)
-        run.word(HEAD, run.labels["fake_prog"])
-        run.run("run_run")
-        self.assertEqual(run.word(run.labels["got_csci"]), run.labels["fake_prog"])
-        self.assertEqual(run.word(run.labels["got_sp"]), STACK - CALL_FRAME)
-        self.assert_ended(run)
-        # xsxi follows the cell as the program left it; the cell is not written back
-        self.assert_balanced(run, head=OTHER_HEAD)
-
-    def test_the_bdiosect_variant_passes_the_address_on_and_restores_the_head(self):
-        _exports, fragments = parse_module(read(os.path.join(BDOS, "bc128", "bdiosect.basm")), "bdiosect")
-        # the stand-in for com_run lies at COM_RUN, the address the section calls
-        image = build(".org 0x{0:04x}\nfake_run:\n".format(DRIVER_AT) + VISIT,
-                      [f for f in fragments if f.name == "F_bdio_run"], "bdioh.h",
-                      prefix="#define COM_RUN 0x{0:04x}\n".format(DRIVER_AT))
-        run = self.new_run(image)
-        self.assertEqual(run.labels["fake_run"], DRIVER_AT)
+        self.assertEqual(run.labels["fake_run"], com_run)
         run.word(HEAD, 0x6123)
+        run.word(fatal_sp, 0x1234)
         run.run("run_run")
         self.assertEqual(run.word(run.labels["got_csci"]), 0x6123)
-        self.assert_ended(run)
+        self.assertEqual(run.pair("csci"), 0x0000)
+        self.assertEqual(run.word(fatal_sp), 0x0000)
+        self.assertEqual(run.word(defines["BDIO_VAR_FATAL_STACKHEAD"]), HEAD)
         self.assert_balanced(run)
 
 

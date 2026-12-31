@@ -21,6 +21,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 DISCS = ('os.bdd', 'utils.bdd', 'bcc.bdd', 'work.bdd')
+MACHINE = 'bc128'  # the sessions boot the built discs, which need it (#307)
 SIZES = (0x10000, 0x400)
 BUDGET = 96
 
@@ -237,7 +238,7 @@ def session(name, src):
 
     baseline.SRC = str(src)
     with tempfile.TemporaryDirectory(prefix='cpu_digest_') as work:
-        measure = baseline.Measure('bc64+', work)
+        measure = baseline.Measure(MACHINE, work)
         a, b = Path(work) / 'a.bdd', Path(work) / 'b.bdd'
         if name == 'calc':
             shutil.copyfile(measure.os_disk, a)
@@ -252,7 +253,7 @@ def session(name, src):
             keys = b'bcc b:texted\n'
         env = WebEnvironment()
         env.keys.extend(keys.replace(b'\n', b'\r'))
-        m = Bc64(env, False, random_seed=0)
+        m = Bc64(env, False, random_seed=0, machine=MACHINE)
         import_rom(measure.h.ROM, env, m.mem)
         m.write_top_kil()
         try:

@@ -1,5 +1,5 @@
-#code 0x6000
-#heap 0xe100
+#code 0x4000
+#heap 0xc100
 
 #include std.b
 #include bdosh.b
@@ -7,10 +7,10 @@
 #include pre.b
 #include bofw.b
 
-#define PCTX 0xd000
-#define TABLE 0xd400
-#define BCTX 0xd800
-#define FIXES 0xe000
+#define PCTX 0xb000
+#define TABLE 0xb400
+#define BCTX 0xb800
+#define FIXES 0xc000
 
 byte putwhere(word Pctx)
 {

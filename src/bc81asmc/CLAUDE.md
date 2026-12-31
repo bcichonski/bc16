@@ -8,7 +8,7 @@ Reference: `docs/02-assembler.md` has the syntax and full instruction encoding.
 ```bash
 cd src && python3 bc81asmc/bc81asmc.py --verbose path/file.basm   # -> path/file.btap (always btap)
 cd src && python3 bc81asmc/bc81asmc.py --lst path/file.lst --map path/file.map path/file.basm   # also the listing and the symbol map (both optional)
-cd src && python3 bc81asmc/bc81asmc.py --obj path/file.basm       # -> path/file.o (BOF v1) instead of the .btap; not with --lst/--map
+cd src && python3 bc81asmc/bc81asmc.py --obj path/file.basm       # -> path/file.o (BOF v2) instead of the .btap; not with --lst/--map
 cd src && python3 bc81asmc/bc81asmc.py --dump path/file.o         # print the records of an object file, one per line
 cd src && python3 bc81asmc/bc81asmc.py --cpu bc8183 path/file.basm   # ROM and boot loader target, rejects bc8186 forms and registers
 bc81asmc --verbose path/file.basm                                 # same via the console command (`pip install -e .`), any directory

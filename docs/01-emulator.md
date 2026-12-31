@@ -56,8 +56,8 @@ python bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 d      # any 2nd argument turns on 
 | `--output FILE` | file that receives a copy of every printer byte |
 | `--max-instructions N` | stop with exit code 3 after `N` instructions (at least 1) without a halt |
 | `--random-seed N` | seed the port `0x5` random generator with `N` (decimal or `0x` hex, at least 0; a bad value is exit 2), so a run is reproducible. Without it the generator is seeded from the system |
-| `--stack-marks FILE` | write one JSON object with [stack marks](#bdos-size-and-stack-depths) when the session ends, including on end of input, instruction limit or exception. The bdos figures apply only to the legacy layout (`0x0f00`) |
-| `--machine NAME` | the machine profile, `bc64+` (the default), `bc64` or `bc128`; see [Machine profiles](#machine-profiles). An unknown name is a usage error (exit 2) |
+| `--stack-marks FILE` | write one JSON object with [stack marks](#bdos-size-and-stack-depths) when the session ends, including on end of input, instruction limit or exception. The bdos figures use the bc128 layout |
+| `--machine NAME` | the machine profile, `bc128` (the default), `bc64` or `bc64+`; see [Machine profiles](#machine-profiles). An unknown name is a usage error (exit 2) |
 | `--protect-rom[=warn\|stop]` | optional ROM write protection (off by default, see [Memory](#memory)): `warn` (the default when no mode is given) prints the address, PC and value on stderr and lets the write proceed; `stop` halts the CPU cleanly without writing. An unknown mode is a usage error (exit 2) |
 | `-h`, `--help` | list the options |
 
@@ -71,17 +71,16 @@ All options are optional and can be combined.
 | Profile | CPU | Memory and devices |
 |---|---|---|
 | `bc64` | bc8183 | 64 KB flat RAM, keyboard, printer, tape, clock, random generator and floppy port |
-| `bc64+` (default) | bc8186 | the same as `bc64` |
-| `bc128` | bc8186 | 128 KB in eight banks, the same peripherals plus the [memory bus chip](#memory-bus-chip) |
+| `bc64+` | bc8186 | the same as `bc64` |
+| `bc128` (default) | bc8186 | 128 KB in eight banks, the same peripherals plus the [memory bus chip](#memory-bus-chip) |
 
-Since #301 the CLI, `./run`, web console, e2e suite and measurement script share `DEFAULT_MACHINE` (`bc64+`).
-Use `--machine bc64` for bc64 release binaries. All three profiles execute the bc8183 ROM and boot loader.
-With the five legacy discs, `bc64` stops at the first bc8186 instruction in `BDOS.SYS` (stderr diagnostic, exit 0, `bc64.dmp`).
+The CLI, `./run`, web console, e2e suite and measurements default to `bc128`.
+All built discs need its [banked layout](05-bdos.md#bc128-layout). On `bc64` and `bc64+`
+the installer reaches empty bank ports and the emulator ends with `KeyError`.
 
-The legacy system disc `os.bdd` boots on `bc128` with the reset mapping, using the same layout as `bc64+`.
-The sixth disc, [`os128.bdd`](05-bdos.md#bc128-layout), requires **`--machine bc128`**.
-On `bc64` and `bc64+` the emulator ends with `KeyError` when the installer uses the bank ports.
-Python callers can pass `machine='bc128'` to `Bc64` or `WebMachine`.
+All profiles run the ROM and boot loader. Use the released discs and tools for legacy software.
+`bc64-v1.0` runs on all three profiles. `bc64-v2.0` runs on `bc64+` and `bc128` at the reset
+mapping. On `bc64` it stops at the first bc8186 instruction in `BDOS.SYS`.
 
 `bc64` and `bc64+` differ only in the CPU. The bc8186 has the registers and frame instructions of experiment A
 (#215, [The bc8186 additions](#the-bc8186-additions-215)) and [block copy and fill](#block-copy-and-fill-302). A
@@ -162,9 +161,6 @@ printf 'ls\nhellowrd\nexit\n' | python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 --
 This boots bcOS from the ROM, mounts `os.bdd` as drive A, runs `ls` and `hellowrd`, and exits. The ROM,
 `os.bdd` and `utils.bdd` come from the build (`cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`); they are not committed.
 
-The same build produces `os128.bdd`. Boot a copy with `--machine bc128 --disk-a os128.bdd`.
-The other profiles lack the bank ports.
-
 The default two-disc session mounts `utils.bdd` as drive B too. From `src/`, on copies of the discs:
 
 ```bash
@@ -178,8 +174,8 @@ and stops the system. `--disk-b` answers the `Disk B name:` prompt the same way 
 ```
 bcOS 1.3
 booting from FDDlding
-bDOS 1.1 shell
-9FF5 bytes free
+bDOS 1.5 shell
+B800 bytes free
 reading disc...
 A>b:
 B>texted
@@ -212,7 +208,7 @@ printer output with a golden file. They are the `test_e2e_*.py` modules in `src/
 | `test_e2e_theodore.py` | theodore on `utils.bdd`, on the default A/B setup: `b:` then `theodore`. The game and quit paths, and `theodore` not found when only `os.bdd` is booted |
 | `test_e2e_toolchain.py` | a B program compiled, assembled, put on a disc and run |
 | `test_e2e_harness.py` | self-tests of the harness |
-| `test_e2e_machine_profiles.py` | monitor and system disc on all three profiles, including the clean stop on `bc64` and a comparison of `bc64+` with `bc128` (printer bytes, dump and boot instruction count) |
+| `test_e2e_machine_profiles.py` | monitor and released `bc64-v2.0` disc on all three profiles, including the clean stop on `bc64` and a comparison of `bc64+` with `bc128` (printer bytes, dump and boot instruction count) |
 | `test_e2e_bc8186_exec.py` | compiled B on the normal build, including recursion, nested calls and bdio boundaries |
 | `test_e2e_layout_shift.py` | the bdos scenarios and the smoke session on a disc with a grown `HELLOWRD.PRG`; proves layout changes need no golden edit |
 | `test_cpu_run_to.py`, `test_web_run_to.py`, `test_web_inspect.py`, `test_disasm.py` (in `src/bc64/tests/`) | the run with a stop address in the CPU and in `WebMachine.step`, `inspect_cpu`, and the one-instruction decoder (the decoder also against the assembler, in `src/bc81asmc/tests/bc81asmc_disasm_tests.py`) |
@@ -233,7 +229,7 @@ Nothing is written into `src/`, and the built `src/os.bdd` is never changed (eac
 
 ```bash
 python3 run_tests.py < /dev/null              # from the repo root: all suites; builds first, then e2e
-python3 run_tests.py --group e2e --machine bc64+ < /dev/null  # explicit default profile
+python3 run_tests.py --group e2e --machine bc128 < /dev/null  # explicit default profile
 python3 run_tests.py --group e2e --no-build < /dev/null   # e2e only, no build (outputs must exist)
 python3 run_tests.py --group e2e --tier happy < /dev/null # only the happy-path tests (main flows; what a pull request runs)
 python3 run_tests.py --group e2e --changed origin/master < /dev/null # only the e2e areas affected since origin/master (none: nothing runs)
@@ -245,9 +241,8 @@ cd src && python3 -m unittest tests.test_e2e_bdos   # one module
 The area of each module, the happy-path list and the rules that decide which areas CI runs for a change are in
 `src/tests/e2e_areas.py`; the test pyramid and the tiers are described in `README.md`, "Testing".
 
-`--machine NAME` sets `BC64_E2E_MACHINE` for e2e launches. The default `bc64+` owns the goldens.
-PRs run the profile comparisons in the happy tier. Nightly and manual CI also schedule the full tier
-on `bc128` by area (`e2e-bc128`), comparing against the same goldens.
+`--machine NAME` sets `BC64_E2E_MACHINE` for e2e launches. The default `bc128` owns the goldens.
+PRs compare profiles in the happy tier. Nightly and manual CI run every area on bc128.
 On another profile `--update-golden` exits 2 and the writers also refuse updates.
 
 The wall time of one emulator session is limited by its instruction budget (`max_instructions`, the test limit); the harness derives the wall ceiling
@@ -305,8 +300,8 @@ So a program that changes size needs no test or golden edit.
 ### Discs
 
 - Monitor scenarios use `--no-floppy` and no disc.
-- `test_e2e_bdos128.py` uses `src/os128.bdd` with `--machine bc128`.
-- Legacy shell scenarios boot a temp copy of the freshly built `src/os.bdd`. `os.bdd` is not committed, so
+- `test_e2e_bdos128.py` uses `src/os.bdd`. `test_e2e_layout_refusal.py` also uses the frozen `bc64-v2.0` disc.
+- Shell scenarios boot a temp copy of the freshly built `src/os.bdd`. `os.bdd` is not committed, so
   build it first (`python3 run_tests.py` does, unless `--no-build`). A change in bdos or a program shows
   in the goldens.
 - TextEd scenarios boot a temp copy of `src/os.bdd` in A and a temp copy of `src/utils.bdd` in B. They
@@ -363,8 +358,7 @@ to each `run_session` command with a unique file name starting with the scenario
 
 The script assigns each span in `bdos.map` from one global symbol to the next (or `__end`)
 to the object defining the first symbol. The entry stub and cells before the first function
-count towards the shell. Shared library code counts once under libraries. For the separate
-BC128 build, see the [measured layout](05-bdos.md#memory-after-installation).
+count towards the shell. Shared library code counts once under libraries. See the [current bc128 map](05-bdos.md#memory-after-installation).
 
 | Component | Bytes | Objects (bytes) |
 | --- | ---: | --- |
@@ -375,8 +369,8 @@ BC128 build, see the [measured layout](05-bdos.md#memory-after-installation).
 
 ### Stack marks
 
-The bdos figures from `--stack-marks` apply only to the legacy layout. The emulator looks for
-bdos at `0x0f00`. On `os128.bdd` that address holds the installer. The kernel runs at `0x0280` in bank 7.
+Current marks track the kernel at `0x0280` in bank 7 and programs at `0x4000`. The call through
+slot `0x37` counts once. The repeated call from common code into bank 7 adds no second mark.
 
 The emulator records absolute pointers. It tracks the lowest `sssi` and watches writes to `xsxi`,
 which mirrors the ABI v2 variable-stack head. The first head gives the image end before the entry
@@ -394,9 +388,9 @@ The bc8183 lacks `xsxi`, so it supplies no heads or image identities.
   arguments stored past the head for routines without a frame.
 - **Shell** is total CPU depth after bdos starts while no program runs, including bdio work the shell calls directly.
 - **In a call** measures down from `sssi` just after `cal :os_metacall` to `0x0008` with `F = 0x37`.
-- **Total** is `0xfffe` minus the lowest `sssi` during the session or program run. It includes the
-  shell's outstanding frames and nested bdos calls. The session total sizes the BC128 common area.
-- **Own** measures down from `sssi` just after the call to the program at `0x6000`, including its bdos calls.
+- **Total** uses the stack top minus the lowest `sssi`, including shell frames and nested calls.
+  The top is `0xf9ff` on bc128 and was `0xfffe` in the bc64+ measurements below.
+- **Own** starts just after the program call, including bdos calls.
   **Own without bdos** uses the same entry level and excludes time inside those calls.
 
 ### CPU stack by program
@@ -454,10 +448,8 @@ For BCC2, `bcc2_corpus_cp` gave 154 B total and 142 B own, while `bcc2_corpus_te
     covering `org` up to the first `var_*` label inside the image (falling back to `user_mem` when
     no `var_*` label is present, else `end`) while excluding the bcOS slots written legitimately at
     run time:
-    - table slot `0x14` (`os_metatab + 0x28`, `0x0034–0x0035`), which bdos redirects to
-      `bdio_fatal` at start-up and restores on `bcos` (D19);
-    - table slot `0x37` (`os_bdiocall_slot`, `0x007a–0x007b`), which bdos fills with `bdio_call`
-      at start-up (G1);
+    - table slot `0x14` (`0x0034–0x0035`), which the installer sets to `com_fatal` and `com_eject` restores on `bcos` (D19).
+    - table slot `0x37` (`0x007a–0x007b`), which the installer sets to `com_call` (D24).
     - the bcOS variables (`var_*` labels, `0x0d12–0x0d3c` in bcOS 1.3, up to `user_mem` at
       `0x0d3d`).
     When no `.map` file is found beside the ROM, the bcOS 1.3 default ranges apply:
@@ -475,7 +467,7 @@ For BCC2, `bcc2_corpus_cp` gave 154 B total and 142 B own, while `bcc2_corpus_te
 - At startup the CPU stack pointer `SS:SI` is `0xfffe`, and the emulator writes `0xff` (`KIL`)
   at `0xffff` after the ROM load. On `bc128` this is the last byte of bank 3. Mapping another bank
   into slot 3 exposes that bank's last byte at `0xffff`. The stack also uses the current mapping.
-- The CPU stack grows downwards from `0xfffe`. A stack instruction (`PSH`, `POP`, `CAL`, `RET`)
+- The CPU stack grows downwards from `0xfffe` at reset. The installer moves it to `0xf9ff`. A stack instruction (`PSH`, `POP`, `CAL`, `RET`)
   that would read past the top of memory (an empty stack) or write below `0x0000` (overflow)
   stops the CPU cleanly, like `KIL`: nothing is changed, the PC stays on the instruction, and one
   line goes to stderr. The exit code is 0 and `bc64.dmp` is written. A `RET` whose top frame is a
@@ -890,9 +882,9 @@ failure (also used for a track or sector out of range on a write, a short write,
 `bc64/bc64_web.py` is the browser-side machine: pure Python and stdlib only, so it also runs under
 Pyodide. It runs the same machine as the console in slices, and it never blocks on the host. Only the keyboard may defer host input (the `IN` on port 0x0 stops in `wait`); every other host interaction (floppy, tape, printer, clock, random) completes synchronously ([E19](specs/memory/design-decisions.md)).
 
-- `WebMachine(rom, readstr_loop, promptbuf, disk_a=, disk_b=, tape=, random_seed=)` powers on with the
+- `WebMachine(rom, readstr_loop, promptbuf, disk_a=, disk_b=, tape=, random_seed=, machine=, page0_readstr_loop=)` powers on with the
   discs and cassette given (each is a host path, or `None`); the two addresses come from `bcos.map`
-  (`read_map_addresses(path)`).
+  (`read_map_addresses(path)`). For bc128 shell prompts, pass `page0_readstr_loop` from `bdos7.map` too.
 - `step(n)` runs at most `n` instructions (`n` < 1 is `ValueError`) and returns `(status, output)`.
   The statuses are `"running"` (the slice ended), `"wait"` (the program reads the keyboard with no key
   queued) and `"halted"` (a `KIL`, or an empty-stack `RET`; sticky). `drain()` returns the printer
@@ -948,7 +940,7 @@ Open `http://localhost:8000/` in Chrome (the server prints the port). At power-o
 *CPU* in the toolbar opens the CPU window (registers, flags, the instruction at PC, *Step* and *Run to*); see
 [Web machine](#web-machine-bc64_webpy).
 
-`scripts/make_web.py` leaves `os128.bdd` out of the web console. It is not published yet.
+`scripts/make_web.py` packages the bc128 discs and reads the shell's `readstr_loop` from `bdos7.map`.
 The drive picker groups the discs into **System** (the release discs), **Source** (the `src*` source discs from
 `./makesrcdisc`) and **Work** (`work.bdd`, blanks and uploads). *Upload…* in the picker inserts your own disc image into
 the chosen drive: the file must be exactly 262,144 bytes (128 × 16 × 128), it is refused otherwise, and the name is
@@ -1092,7 +1084,7 @@ The `BDOS.SYS` link with BLINK and BASM on `bdioa.basm` are not compared: their 
 
 To reproduce #299 use its bc8183 build with `python3 scripts/measurements/baseline.py --machine bc64`.
 For #301, #302 or #318 rebuild the corresponding tree with `cd src && ./buildos && ./buildtools && ./buildapps && ./makedisc`, then run
-`python3 scripts/measurements/baseline.py` from the repository root on the default `bc64+` profile.
+`python3 scripts/measurements/baseline.py` from the repository root on the default `bc128` profile.
 The method is in [07-toolchain-design.md](07-toolchain-design.md#appendix-measurements).
 
 **Code sizes against #299.** Each delta compares the same CSV id. `prg/` measures linked files and

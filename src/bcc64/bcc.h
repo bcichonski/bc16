@@ -35,71 +35,71 @@
 // number BCC_KEY | their code.
 // LINK list (BCC_LINKS): entries length (byte), the name.
 //
-// Memory (G2): the code is at 0x6000 and must end below #heap 0xc800 (the build
+// Memory (G2): the code is at 0x4000 and must end below #heap 0xa800 (the build
 // asserts it), the PRG is at most
 // 32,640 bytes. The B variable stack grows up from the end of the code, below
-// 0xca00. The data is above it, up to the
-// CPU stack that grows down from 0xfffe:
-//   BCC_PRE     0xca00  PRE context (PRE_CTX_LEN, its RDR context is the first
+// 0xaa00. The data is above it:
+//   BCC_PRE     0xaa00  PRE context (PRE_CTX_LEN, its RDR context is the first
 //   part)
-//   BCC_TABLE   0xcd00  the PRE define table, BCC_TABLELEN bytes (5,632; the
-//   corpus needs 4,636, texted)
-//   BCC_IDS     0xe300  the identifier table, BCC_IDSLEN bytes (5,120: 256
+//   BCC_TABLE   0xad00  the PRE define table, BCC_TABLELEN bytes (5,632; the
+//   corpus needs 5,186, format)
+//   BCC_IDS     0xc300  the identifier table, BCC_IDSLEN bytes (5,120: 256
 //   names of 15 characters; the corpus
 //                       needs 160 identifiers, 1,696 bytes of names)
-//   BCC_HASH    0xf700  64 chain heads (words) of the identifier table
-//   BCC_LINKS   0xf780  the LINK list, BCC_LINKSLEN bytes (256: 16 names of 15
+//   BCC_HASH    0xd700  64 chain heads (words) of the identifier table
+//   BCC_LINKS   0xd780  the LINK list, BCC_LINKSLEN bytes (256: 16 names of 15
 //   characters)
-//   BCC_BUF     0xf880  the output buffer, BCC_BUFLEN bytes (one bdio write
+//   BCC_BUF     0xd880  the output buffer, BCC_BUFLEN bytes (one bdio write
 //   each time it is full)
-//   BCC_NAME    0xf900  catalog name of the source; BCC_OUT the .TOK name;
+//   BCC_NAME    0xd900  catalog name of the source; BCC_OUT the .TOK name;
 //   BCC_FILE the file of the last FILE marker
-//   BCC_FNAME   0xf930  the FILE marker being built (length, NAME.EXT)
-//   BCC_LINE    0xf940  the line of the last LINE marker
-//   BCC_HANDLE  0xf942  the .TOK handle; BCC_FAILED 1 after an error; BCC_POS
+//   BCC_FNAME   0xd930  the FILE marker being built (length, NAME.EXT)
+//   BCC_LINE    0xd940  the line of the last LINE marker
+//   BCC_HANDLE  0xd942  the .TOK handle; BCC_FAILED 1 after an error; BCC_POS
 //   bytes in BCC_BUF
-//   BCC_IDUSED  0xf946  bytes used in BCC_IDS; BCC_IDNEXT the number of the
+//   BCC_IDUSED  0xd946  bytes used in BCC_IDS; BCC_IDNEXT the number of the
 //   next identifier; BCC_LINKUSED the
-//                       bytes used in BCC_LINKS; BCC_DRIVE (0xf94c) the drive
+//                       bytes used in BCC_LINKS; BCC_DRIVE (0xd94c) the drive
 //                       of the .TOK
-//   BCC_MARKED  0xf94e  1 once the current line's markers are written
-//   BCC_LAST    0xf94f  the kind of the last token (BCC_K_*), BCC_K_STR while
-//                       a literal is pending; BCC_JLEN (0xf950) its length;
+//   BCC_MARKED  0xd94e  1 once the current line's markers are written
+//   BCC_LAST    0xd94f  the kind of the last token (BCC_K_*), BCC_K_STR while
+//                       a literal is pending; BCC_JLEN (0xd950) its length;
 //                       up to BCC_VARSEND (main zeroes BCC_HASH..BCC_VARSEND)
-//   BCC_JBUF    0xf952  the pending joined literal (#260), BCC_JBUFLEN bytes
+//   BCC_JBUF    0xd952  the pending joined literal (#260), BCC_JBUFLEN bytes
 //                       (256); adjacent literals join up to BCC_JMAX (254)
-// That leaves 1,452 bytes (0xfa52-0xfffe) for the CPU stack.
+// Program memory ends at 0xf800 (COM_BASE, bdioh.h); the CPU stack is in the
+// common area above it.
 
 #define BCC_OK 0x00
 #define BCC_ERR 0x03
 
-#define BCC_PRE 0xca00
-#define BCC_TABLE 0xcd00
+#define BCC_PRE 0xaa00
+#define BCC_TABLE 0xad00
 #define BCC_TABLELEN 0x1600
-#define BCC_IDS 0xe300
+#define BCC_IDS 0xc300
 #define BCC_IDSLEN 0x1400
-#define BCC_HASH 0xf700
-#define BCC_LINKS 0xf780
+#define BCC_HASH 0xd700
+#define BCC_LINKS 0xd780
 #define BCC_LINKSLEN 0x100
-#define BCC_BUF 0xf880
+#define BCC_BUF 0xd880
 #define BCC_BUFLEN 0x80
-#define BCC_NAME 0xf900
-#define BCC_OUT 0xf910
-#define BCC_FILE 0xf920
-#define BCC_FNAME 0xf930
-#define BCC_LINE 0xf940
-#define BCC_HANDLE 0xf942
-#define BCC_FAILED 0xf943
-#define BCC_POS 0xf944
-#define BCC_IDUSED 0xf946
-#define BCC_IDNEXT 0xf948
-#define BCC_LINKUSED 0xf94a
-#define BCC_DRIVE 0xf94c
-#define BCC_MARKED 0xf94e
-#define BCC_LAST 0xf94f
-#define BCC_JLEN 0xf950
-#define BCC_VARSEND 0xf952
-#define BCC_JBUF 0xf952
+#define BCC_NAME 0xd900
+#define BCC_OUT 0xd910
+#define BCC_FILE 0xd920
+#define BCC_FNAME 0xd930
+#define BCC_LINE 0xd940
+#define BCC_HANDLE 0xd942
+#define BCC_FAILED 0xd943
+#define BCC_POS 0xd944
+#define BCC_IDUSED 0xd946
+#define BCC_IDNEXT 0xd948
+#define BCC_LINKUSED 0xd94a
+#define BCC_DRIVE 0xd94c
+#define BCC_MARKED 0xd94e
+#define BCC_LAST 0xd94f
+#define BCC_JLEN 0xd950
+#define BCC_VARSEND 0xd952
+#define BCC_JBUF 0xd952
 #define BCC_JBUFLEN 0x100
 #define BCC_JMAX 254
 

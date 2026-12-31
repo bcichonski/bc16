@@ -1,5 +1,5 @@
-#code 0x6000
-#heap 0xa000
+#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b

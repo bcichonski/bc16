@@ -1,5 +1,5 @@
-#code 0x6000
-#heap 0xf000
+#code 0x4000
+#heap 0xd000
 
 #include std.b
 #include stdmem.b
@@ -10,7 +10,7 @@
 // calc v1.1: a four-function calculator for bdos (CALC.PRG on utils.bdd).
 // Numbers are unsigned 16-bit words (1..5 decimal digits, up to 65535); results
 // wrap modulo 65536.
-// The input buffer comes from malloc; nothing below 0x6000 is touched.
+// The input buffer comes from malloc; nothing below 0x4000 is touched.
 
 #define CALCBUFLEN 8
 

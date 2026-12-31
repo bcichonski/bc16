@@ -1,16 +1,16 @@
-#code 0x6000
-#heap 0xa000
+#code 0x4000
+#heap 0x8000
 
 #include std.b
 #include bdosh.b
 
-#define SRC 0xb000
-#define DST 0xc000
+#define SRC 0x9000
+#define DST 0xa000
 #define LEN 589
 #define PAD 51
 
-#define WBAD 0xb800
-#define RBAD 0xb801
+#define WBAD 0x9800
+#define RBAD 0x9801
 
 word wr(byte h, word off, word n)
 {

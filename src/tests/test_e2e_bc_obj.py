@@ -21,8 +21,8 @@ MAX_INSTRUCTIONS = 300000000
 MODULES = ("stda", "stdioa")  # the library modules the programs below #link (#122)
 
 MAIN = """\
-#code 0x6000
-#heap 0xf000
+#code 0x4000
+#heap 0xd000
 
 #include std.b
 #include stdio.b

@@ -363,6 +363,15 @@ class ModuleSelectionTests(unittest.TestCase):
             self.assertNotIn("test_e2e_rom", selected, path)
             self.assertFalse(areas.MODULE_USES["test_e2e_bcos"]["boots"])
 
+    def test_every_part_of_the_system_file_selects_all_booting_modules(self):
+        # BDOS.SYS is the installer, the common code and page 0 beside the kernel (bdos128.py)
+        for part in ("bdosinst", "bdoscom", "bdos7"):
+            path = "src/bdos/bc128/%s.basm" % part
+            self.assertTrue(os.path.isfile(os.path.join(REPO, path)), path)
+            selected = self.selected(path)
+            self.assertLessEqual(_booting_modules(), selected, path)
+            self.assertNotIn("test_e2e_bcos", selected, path)
+
     def test_global_path_selects_every_module(self):
         every = set(areas.discover_modules(HERE))
         for path in ("src/bc/bc.py", "src/tests/e2e_harness.py", "run_tests.py", "src/somewhere/new.bin"):

@@ -27,6 +27,7 @@ import fnmatch
 import glob
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -72,6 +73,8 @@ MODULE_AREA = {
     "test_e2e_double_sided": "bdos",
     "test_e2e_rm_alloc": "bdos",
     "test_e2e_ls_free": "bdos",
+    "test_e2e_memory_layout": "bdos",
+    "test_e2e_layout_refusal": "bdos",
     "test_e2e_web": "emulator",  # the web console, WebMachine (docs/01-emulator.md; #319 wrong-area)
     "test_e2e_compile_cycles": "bdos",
     "test_e2e_disc": "bdos",
@@ -296,7 +299,9 @@ DISC_MANIFESTS = {
 PROGRAM_DIRS = ("src/bdos", "src/bcc64")
 # Where a bare #include / #link name is looked up after the including file's own folder (§2.4.5).
 SOURCE_DIRS = ("src/bdos", "src/bcc64", "src/bc")
-BOOT_SOURCES = ("src/bdos/boot.basm", "src/bdos/bdos.b")  # BDOS.SYS and its loader: the boot closure
+# BDOS.SYS (kernel, installer, common code, page 0) and its loader: the boot closure
+BOOT_SOURCES = ("src/bdos/boot.basm", "src/bdos/bdos.b", "src/bdos/bc128/bdosinst.basm",
+                "src/bdos/bc128/bdoscom.basm", "src/bdos/bc128/bdos7.basm")
 
 
 def _uses(programs=(), discs=(), pins=(), builds=(), boots=True, every=False):
@@ -361,7 +366,8 @@ MODULE_USES = {
     # emulator
     "test_e2e_harness": _uses(programs=("ls", "cat", "helloworld"), discs=(_OS,), pins=_TESTB),
     "test_e2e_stack_marks": _uses(programs=("ls",)),
-    "test_e2e_machine_profiles": _uses(programs=("ls", "cat", "helloworld"), pins=_TESTB),
+    # boots the frozen legacy disc (src/bc64/testdata/legacy, global), never a built bdos
+    "test_e2e_machine_profiles": _uses(boots=False),
     "test_e2e_rom_protect": _uses(programs=("ls", "cat", "cp", "rm", "texted"), discs=(_OS, _UTILS), pins=_TESTB),
     # the hot swap checks file names in the catalogs of utils.bdd, work.bdd and bcc.bdd (names only, never
     # sizes or contents): their manifests are its pins
@@ -389,7 +395,7 @@ MODULE_USES = {
                            discs=(_OS,), pins=_TESTB),
     "test_e2e_bdos128": _uses(programs=("ls", "helloworld", "cp", "rm"), discs=(_OS,),
                               builds=_SHELL_LIBS,
-                              pins=_TESTB + ("src/bdos/bc128/*", "src/disc128.bddmanifest")),
+                              pins=_TESTB),
     "test_e2e_bdos_args": _uses(programs=("ls", "cp", "rm", "cat", "cha", "helloworld"), discs=(_OS, _UTILS)),
     "test_e2e_bdos_chain": _uses(builds=_SHELL_LIBS, discs=(_OS,)),
     "test_e2e_bdos_cmdtable": _uses(programs=("ls", "cp", "rm", "cat", "cha", "format"), discs=(_OS, _UTILS)),
@@ -406,6 +412,11 @@ MODULE_USES = {
     "test_e2e_double_sided": _uses(programs=("ls", "cp", "helloworld"), discs=(_OS,)),
     "test_e2e_rm_alloc": _uses(programs=("ls", "cp", "rm", "cat", "helloworld"), discs=(_OS,)),
     "test_e2e_ls_free": _uses(programs=("ls",), discs=(_OS,)),
+    "test_e2e_memory_layout": _uses(programs=("ls",), discs=(_OS,),
+                                    builds=_SHELL_LIBS + ("src/bdos/stdmem.b",)),
+    # also boots the frozen legacy disc (src/bc64/testdata/legacy, global)
+    "test_e2e_layout_refusal": _uses(programs=("ls", "helloworld", "texted"), discs=(_OS, _UTILS),
+                                     builds=_SHELL_LIBS + ("src/bdos/bdos.b",)),
     "test_e2e_compile_cycles": _uses(programs=("cp", "rm", "cat", "helloworld"), discs=(_OS,)),
     "test_e2e_disc": _uses(programs=("ls", "cp", "rm", "cat", "cha", "format"), discs=(_OS,)),
     "test_e2e_utils_disc": _uses(programs=("ls", "helloworld", "texted", "theodore"), discs=(_OS, _UTILS)),
@@ -451,8 +462,7 @@ MODULE_USES = {
     "test_e2e_basm_lib_6": _basm_lib("bdioa"),
     "test_e2e_basm_prea": _uses(
         programs=_BASM_PASSES,
-        builds=("src/bcc64/prea.basm", "src/bcc64/basma.basm", "src/bcc64/basm2a.basm",
-                "src/bdos/bc128/bdiosect.basm", "src/bdos/bc128/layout.h")),
+        builds=("src/bcc64/prea.basm", "src/bcc64/basma.basm", "src/bcc64/basm2a.basm")),
     "test_e2e_basm2_errors": _uses(programs=_BASM_PASSES),
     "test_e2e_basm2_order": _uses(programs=_BASM_PASSES),
     "test_e2e_basm2_forms_generated": _uses(programs=("basm2",)),
@@ -596,7 +606,7 @@ def _directives(full):
 def _resolve(name, folder, root):
     """Repo path of the file name as seen from folder: the folder itself, then SOURCE_DIRS."""
     for directory in (folder,) + SOURCE_DIRS:
-        rel = directory + "/" + name if directory else name
+        rel = posixpath.normpath(directory + "/" + name if directory else name)
         if os.path.isfile(os.path.join(root, rel)):
             return rel
     return None
@@ -656,6 +666,9 @@ def disc_sources(disc, root=REPO_ROOT):
             built = folder + "/" + fields[1]
             directory, _, name = built.rpartition("/")
             stem, ext = os.path.splitext(name)
+            if directory == folder + "/build/bdos128":
+                sources.extend(BOOT_SOURCES)  # BDOS.SYS, composed by bdos128.py
+                continue
             if directory == folder + "/build/asm":
                 directory = "src/bcc64"
             if ext in (".prg", ".o", ".sector"):

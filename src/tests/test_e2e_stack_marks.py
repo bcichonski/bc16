@@ -30,13 +30,13 @@ class StackMarksTests(unittest.TestCase):
             marks = json.loads(h.read_bytes(paths["stack_marks"]))
 
         bdos = marks["bdos"]
-        self.assertEqual(bdos["image"], built_image("bdos.prg", 0x0f00))
+        self.assertEqual(bdos["image"], built_image("bdos.prg", 0x0280))
         self.assertGreater(bdos["max_head"], bdos["image"]["end"])
-        self.assertLess(bdos["max_head"], 0x5c00)
+        self.assertLess(bdos["max_head"], 0x3ed0)
         self.assertGreater(marks["calls"]["count"], 0)
         self.assertEqual(len(marks["programs"]), 1)
         program = marks["programs"][0]
-        self.assertEqual(program["image"], built_image("ls.prg", 0x6000))
+        self.assertEqual(program["image"], built_image("ls.prg", 0x4000))
         # The CPU stack grows down, so a deeper stack has a smaller pointer.
         self.assertLessEqual(program["min_sssi"], program["min_sssi_without_bdos"])
         self.assertLessEqual(program["min_sssi_without_bdos"], program["entry_sssi"])
