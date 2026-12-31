@@ -167,7 +167,7 @@ word bcc3_rtname(byte id)
          "stackvarset16";
     if(id >= BCC3_RT_GT16)
     {
-        P <- "gt16 gteq16 eq16 divc modc peek16";
+        P <- "gt16 gteq16 eq16 divc modc peek16 __stack";
         id <- id - BCC3_RT_GT16;
     }
     P <- bcc3_skip(P, ' ', id);

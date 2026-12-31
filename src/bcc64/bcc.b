@@ -564,7 +564,7 @@ byte bcc_pass(byte drive)
                 }
                 if(result >= PRE_EV_CODE)
                 {
-                    //ADDR kind value: #code 0, #heap 1, #codelimit 2
+                    //ADDR kind value: PRE address events in BOF order
                     bcc_begin(BCC_K_OTHER);
                     bcc_put(BCC_T_ADDR);
                     bcc_put(result - PRE_EV_CODE);

@@ -26,6 +26,7 @@ if _SRC not in _sys.path:
     _sys.path.append(_SRC)
 
 import bc818x_isa as isa
+import bc_tok
 
 TARGET_CPU = isa.CPU_BC8186
 
@@ -242,7 +243,7 @@ _OPS = [
 ]
 
 # ADDR kinds, as in .TOK
-ADDR_KINDS = ('code', 'heap', 'codelimit')
+ADDR_KINDS = bc_tok.ADDR_NAMES
 
 OPS = {op.name: op for op in _OPS}           # name -> Op
 OPS_BY_CODE = {op.code: op for op in _OPS}   # code -> Op
@@ -317,6 +318,8 @@ def _encode_payload(op, payload):
         if kind == 'u8':
             if not isinstance(value, int) or not 0 <= value <= 255:
                 raise IrError('value {0!r} does not fit 8 bits'.format(value))
+            if op.name == 'ADDR' and value >= len(ADDR_KINDS):
+                raise IrError('unknown ADDR kind {0}'.format(value))
             out.append(value)
         elif kind in ('u16', 'label', 'sym'):
             out += _word(value)
@@ -414,6 +417,8 @@ def decode(data):
                     else:
                         raise IrFormatError('unknown raw asm item kind {0} at offset {1}'.format(item_kind, pos - 1))
                 payload.append(tuple(items))
+        if op.name == 'ADDR' and payload[0] >= len(ADDR_KINDS):
+            raise IrFormatError('unknown ADDR kind {0}'.format(payload[0]))
         ops.append((op.name, tuple(payload)))
 
 
@@ -481,7 +486,7 @@ def dump(data):
             elif kind == 'u8' and name == 'FUNC':
                 fields.append('global' if value & 1 else 'local')
             elif kind == 'u8' and name == 'ADDR':
-                fields.append(ADDR_KINDS[value] if value < len(ADDR_KINDS) else str(value))
+                fields.append(ADDR_KINDS[value])
             elif kind == 'u16':
                 fields.append('0x{0:04x}'.format(value))
             elif kind == 's16':
@@ -537,8 +542,6 @@ def expand(data, source = None):
         elif name == 'LINK':
             link_names.append(payload[0])
         elif name == 'ADDR':
-            if payload[0] >= len(ADDR_KINDS):
-                raise IrFormatError('unknown ADDR kind {0}'.format(payload[0]))
             addr_directives.append((ADDR_KINDS[payload[0]], payload[1]))
         elif name == 'FUNC':
             if function is not None:
@@ -555,7 +558,7 @@ def expand(data, source = None):
             fname, label, global_, code, strings_text = function
             head = ''
             if fname == 'main':
-                head = bc_ast.object_entry_text(label)
+                head = bc_ast.object_entry_text(label, addr_directives)
                 globals_ += [label, bc_ast.STACKHEAD, bc_ast.HEAPHEAD]
             elif global_:
                 globals_.append(label)

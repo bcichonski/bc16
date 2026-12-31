@@ -8,15 +8,39 @@ linker does" and "Linker algorithm (BLINK)") on top of `bof.read_records` (G15):
    folder, then in the library folder (`src/bc/`, or `lib_dir`);
 2. pass 1 collects the `ad` addresses, sections, globals, local labels and each section's
    references, and keeps every CODE record with its fix records for pass 2;
-3. duplicate globals (also `__end`/`__heap`, which the linker defines) and conflicting `ad` values
-   are errors;
+3. duplicate globals (also `__end`/`__heap`/`__stack`, which the linker defines) and conflicting
+   `ad` values are errors;
 4. mark: the roots are every SECTABS section, the entry (the first section of the first module)
    and the section defining `F_main` (D3); an undefined symbol used by a kept section is an error;
 5. layout from `#code` (default 0x4000, where a program starts; below it is a system image such as
    the bdos kernel, above it is an error): the entry, then `F_main`'s section (D10), then the other
    kept SECTSTAT sections in module-list order, then section order. `__end` is the address after
-   the last placed byte, `__heap` the `#heap` address (D12);
-6. size checks: over 32,640 bytes, or the end reaching `#heap` / `#codelimit`.
+   the last placed byte, `__heap` the `#heap` address (D12), `__stack` the `#stack` address. Both
+   are undefined without their directive;
+6. size checks: over 32,640 bytes, or the end reaching `#heap` / `#codelimit` / `#stack`.
+
+Stack placement (`#stack ADDR`, #367): only the module that defines `F_main` may have it, because
+only its entry stub loads `__stack`. `#stack` must be below `#heap`. How deep the stack grows is not
+checked.
+
+Overlays (`#overlay ADDR`, #367): the directive makes its own module an overlay. "The root" is
+everything else: the image `NAME.prg` of step 5.
+
+- symbols, references and the mark step cover the whole link: root and overlays refer to each other
+  by name. Whether a called bank is mapped is not checked;
+- the kept SECTSTAT sections of an overlay are laid out from its address, in section order. Several
+  overlays may have the same address;
+- an overlay's area goes from its address to the end of that 16 KB slot, or to 0xf800 in slot 3. A
+  loader writes whole sectors, so an overlay occupies its size rounded up to 128 bytes;
+- while the `ad` records are collected, an `#overlay` is rejected in RUNTIME, in a ROM link and
+  below 0x4000, and a second value in one module is a conflict. After the mark step it is rejected
+  in the module that defines `F_main`. A rejected directive is ignored from then on: the module
+  belongs to the root. After a conflict the first value counts;
+- after the size checks of the root, each overlay with at least one byte is checked, in module-list
+  order: the root's end above its address; its area too full; otherwise `#stack`, then `#heap`,
+  inside its occupied sectors;
+- an overlay is written as `X.ovr` (X = the module) beside `NAME.prg`. One without a kept byte is
+  not checked and writes no file.
 
 `link_layout()` runs steps 1-6 and returns a `Link`. Every error found is collected in
 `Link.errors` as a complete `blink: error: ...` line (D8); nothing is written by this part.
@@ -31,13 +55,16 @@ REL15 (`jrx`, `clr`) is `target - p - 1`, where p is the address of the placehol
 sign-magnitude (G5) within +-127 / +-32767. A jump out of range is an error naming the symbol
 (AC-3). `main()` writes `NAME.prg` (lower case, beside the main object, D2) only when the whole
 link, pass 2 included, found no error (D5): on error nothing is created and an old file is left
-as it was.
+as it was. The `.ovr` files and the maps follow the same rule: all outputs are first written as temp
+files, and put in place only when every one of them could be written.
 
 `--map FILE` also writes the global symbols of the link as a symbol map in the `bc81asmc --map`
 text format (`map_text`, `write_map`): `; bc81asmc map NAME.prg (linked by blink)`, then
 `; org 0xHHHH end 0xHHHH` (org = `#code`, end = `__end`), then one `0xHHHH label NAME` line per
-global (`__end` and `__heap` included when defined), sorted by address, then name. It is written
-only on a clean link, through a temp file, like the `.prg`.
+global (`__end`, `__heap` and `__stack` included when defined), sorted by address, then name. It is
+written only on a clean link, through a temp file, like the `.prg`. FILE holds the globals of the
+root. Each overlay that writes an `X.ovr` gets its own `x.map` beside FILE with its module's globals,
+because several overlays may share addresses.
 
 SECTABS sections (D4) are resolved like the others (so their range errors are reported), but a
 `.prg` is one raw image loaded at `#code` and cannot hold bytes at another address: a kept
@@ -53,8 +80,9 @@ section) and relocatable modules.
   sections in module-list order, then section order. All sections are kept by default.
   `--rom --gc` (`rom=True, gc=True`) keeps only the absolute section and the sections reachable
   from it. Dropped sections contribute neither symbols to the map nor undefined-symbol errors;
-- `__end` is defined (the address after the last placed byte), `__heap` is not;
-- the program limits (32,640 bytes, `#heap`, `#codelimit`) do not apply and `#code` is ignored;
+- `__end` is defined (the address after the last placed byte), `__heap` and `__stack` are not;
+- the program limits (32,640 bytes, `#heap`, `#codelimit`, `#stack`) do not apply and `#code` is
+  ignored. `#overlay` is an error;
   an image end past 0xffff, an undefined symbol, a duplicate global, a jump out of range and any
   other absolute section (a second `.org` object) are errors;
 - the output is the raw image, `NAME.b81` beside the main object or the `--out FILE`, written only
@@ -83,9 +111,17 @@ FIRST_MODULE = 'RUNTIME'
 MAIN_SYMBOL = 'F_main'
 END_SYMBOL = '__end'
 HEAP_SYMBOL = '__heap'
-LINKER_SYMBOLS = (END_SYMBOL, HEAP_SYMBOL)
+STACK_SYMBOL = '__stack'
+LINKER_SYMBOLS = (END_SYMBOL, HEAP_SYMBOL, STACK_SYMBOL)
+# linker symbols that exist only with their directive: name -> ADDR kind
+ADDR_SYMBOLS = {HEAP_SYMBOL: bof.ADDR_HEAP, STACK_SYMBOL: bof.ADDR_STACK}
 ROM_LINKER_SYMBOLS = (END_SYMBOL,)
 ROM_SUFFIX = '.b81'
+OVERLAY_SUFFIX = '.ovr'
+MIN_OVERLAY = 0x4000            # below it is bcOS or bdos
+SLOT_SIZE = 0x4000              # an overlay's area ends with its 16 KB slot
+COMMON_AREA = 0xf800            # ... or here in slot 3
+SECTOR_SIZE = 128
 ERROR_PREFIX = 'blink: error: '
 DEFAULT_LIB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bc')
 COMMAND_LINE = 'the command line'
@@ -155,6 +191,7 @@ class Module:
         self.needs = []
         self.addrs = []             # (kind, value)
         self.absolutes = []         # (name, value) from ABS records
+        self.overlay = None         # its Overlay, or None: the module belongs to the root
 
     def target_name(self, target):
         """Readable name of a fix target: the symbol name, or `MODULE label n`."""
@@ -163,6 +200,49 @@ class Module:
         if target < len(self.symbols):
             return self.symbols[target]
         return '%s symbol %d' % (self.name, target)
+
+
+class Overlay:
+    """The area of a module with `#overlay`: its own address and its own file `X.ovr`."""
+
+    def __init__(self, module, address):
+        self.module = module
+        self.address = address
+        self.size = 0               # bytes of the kept sections; 0: no file is written
+        self.image = None           # pass 2: the bytes of the file (set by resolve)
+
+    @property
+    def name(self):
+        return self.module.name
+
+    @property
+    def file_name(self):
+        return self.module.list_name.lower() + OVERLAY_SUFFIX
+
+    @property
+    def map_name(self):
+        return self.module.list_name.lower() + '.map'
+
+    @property
+    def end(self):
+        return self.address + self.size
+
+    @property
+    def sectors(self):
+        return (self.size + SECTOR_SIZE - 1) // SECTOR_SIZE
+
+    @property
+    def occupied_end(self):
+        """The address after the last sector a loader writes."""
+        return self.address + self.sectors * SECTOR_SIZE
+
+    @property
+    def area_end(self):
+        return min((self.address // SLOT_SIZE + 1) * SLOT_SIZE, COMMON_AREA)
+
+    def report(self):
+        return 'blink: %s -> %s, %d bytes at %04x' % (
+            self.name, self.file_name if self.size else 'no file', self.size, self.address)
 
 
 class Definition:
@@ -190,13 +270,13 @@ class Link:
         self.out = out              # the output file chosen on the command line (ROM mode), or None
         self.modules = []
         self.globals = {}           # name -> Definition
-        self.addrs = {}             # ADDR kind -> (value, module name)
+        self.addrs = {}             # ADDR kind -> (value, module name); not #overlay
         self.entry = None
         self.main_section = None
-        self.kept = []              # kept sections in layout order: placed SECTSTAT, then SECTABS
+        self.kept = []              # kept sections: SECTSTAT of the root, of the overlays, then SECTABS
         self.dropped = []           # dropped sections, module/section order
         self.code = DEFAULT_CODE
-        self.size = 0               # bytes of the appended image (SECTSTAT sections)
+        self.size = 0               # bytes of the appended image (SECTSTAT sections of the root)
         self.end = DEFAULT_CODE     # address after the last placed byte
         self.symbols = {}           # name -> address of every resolved global
         self.errors = []
@@ -208,9 +288,14 @@ class Link:
         return not self.errors
 
     @property
+    def overlays(self):
+        """The overlays in module-list order."""
+        return [m.overlay for m in self.modules if m.overlay is not None]
+
+    @property
     def placed(self):
-        """The kept SECTSTAT sections in image order."""
-        return [s for s in self.kept if not s.absolute]
+        """The root's kept SECTSTAT sections in image order."""
+        return [s for s in self.kept if not s.absolute and s.module.overlay is None]
 
     def error(self, message):
         self.errors.append(ERROR_PREFIX + message)
@@ -234,9 +319,15 @@ class Link:
             return self.out
         return os.path.join(self.main_dir, self.name.lower() + (ROM_SUFFIX if self.rom else '.prg'))
 
+    def overlay_path(self, overlay):
+        """`X.ovr`, lower case, beside `NAME.prg`."""
+        return os.path.join(self.main_dir, overlay.file_name)
+
     def report(self):
-        return 'blink: %s -> %s, %d bytes, %d sections kept, %d dropped' % (
-            self.name, os.path.basename(self.output_path), self.size, len(self.kept), len(self.dropped))
+        """One line for the root (its counts cover the whole link), then one line per overlay."""
+        lines = ['blink: %s -> %s, %d bytes, %d sections kept, %d dropped' % (
+            self.name, os.path.basename(self.output_path), self.size, len(self.kept), len(self.dropped))]
+        return '\n'.join(lines + [overlay.report() for overlay in self.overlays])
 
 
 # ---------------------------------------------------------------------------------------
@@ -344,12 +435,30 @@ def _read_modules(link, name):
 def _collect_addrs(link):
     for module in link.modules:
         for kind, value in module.addrs:
+            if kind == bof.ADDR_OVERLAY:
+                _collect_overlay(link, module, value)
+                continue
             seen = link.addrs.get(kind)
             if seen is None:
                 link.addrs[kind] = (value, module.name)
             elif seen[0] != value:
                 link.error('conflicting %s: %04x in module %s, %04x in module %s'
                            % (bof.ADDR_KINDS[kind], seen[0], seen[1], value, module.name))
+
+
+def _collect_overlay(link, module, address):
+    """One `#overlay` of `module`. A rejected one leaves the module as it is."""
+    if link.rom:
+        link.error('ROM link: module %s has #overlay %04x' % (module.name, address))
+    elif module.list_name == FIRST_MODULE:
+        link.error('module %s cannot be an overlay: it has the entry' % module.name)
+    elif address < MIN_OVERLAY:
+        link.error('module %s: #overlay %04x is below %04x' % (module.name, address, MIN_OVERLAY))
+    elif module.overlay is None:
+        module.overlay = Overlay(module, address)
+    elif module.overlay.address != address:
+        link.error('conflicting #overlay in module %s: %04x and %04x'
+                   % (module.name, module.overlay.address, address))
 
 
 def _define(link, definition):
@@ -392,8 +501,8 @@ def _target_section(link, module, target):
     definition = link.globals.get(name)
     if definition is None:
         return None, name
-    if name == HEAP_SYMBOL and definition.module is None and bof.ADDR_HEAP not in link.addrs:
-        return None, name           # D12: no #heap, no __heap
+    if definition.module is None and name in ADDR_SYMBOLS and ADDR_SYMBOLS[name] not in link.addrs:
+        return None, name           # D12: no #heap, no __heap; no #stack, no __stack
     return definition.section, None
 
 
@@ -471,6 +580,28 @@ def _mark_rom(link, gc):
 # ---------------------------------------------------------------------------------------
 # Layout and size checks
 # ---------------------------------------------------------------------------------------
+def _check_main_module(link):
+    """The rules that need the module of `F_main`: it is no overlay, and only it has `#stack`."""
+    if link.main_section is None:
+        return                      # reported by _mark
+    main = link.main_section.module
+    if main.overlay is not None:
+        link.error('module %s cannot be an overlay: it defines %s' % (main.name, MAIN_SYMBOL))
+        main.overlay = None
+    for module in link.modules:
+        if module is not main and any(kind == bof.ADDR_STACK for kind, _ in module.addrs):
+            link.error('#stack in module %s: only module %s, which defines %s, can have it'
+                       % (module.name, main.name, MAIN_SYMBOL))
+
+
+def _place(sections, address):
+    """Give `sections` consecutive addresses from `address`; returns the address after them."""
+    for s in sections:
+        s.address = address
+        address += s.size
+    return address
+
+
 def _layout(link):
     sections = [s for m in link.modules for s in m.sections]
     if bof.ADDR_CODE in link.addrs:
@@ -481,13 +612,14 @@ def _layout(link):
     for first in (link.entry, link.main_section):
         if first is not None and first.kept and not first.absolute and first not in order:
             order.append(first)
-    order += [s for s in sections if s.kept and not s.absolute and s not in order]
-    address = link.code
-    for s in order:
-        s.address = address
-        address += s.size
-    link.size = address - link.code
-    link.end = address
+    order += [s for s in sections if s.kept and not s.absolute and s.module.overlay is None
+              and s not in order]
+    link.end = _place(order, link.code)
+    link.size = link.end - link.code
+    for overlay in link.overlays:
+        own = [s for s in overlay.module.sections if s.kept and not s.absolute]
+        overlay.size = _place(own, overlay.address) - overlay.address
+        order += own
     link.kept = order + [s for s in sections if s.kept and s.absolute]
     link.dropped = [s for s in sections if not s.kept]
     for name, definition in link.globals.items():
@@ -498,8 +630,9 @@ def _layout(link):
         elif definition.section.kept:
             link.symbols[name] = definition.section.address + definition.offset
     link.symbols[END_SYMBOL] = link.end
-    if bof.ADDR_HEAP in link.addrs:
-        link.symbols[HEAP_SYMBOL] = link.addrs[bof.ADDR_HEAP][0]
+    for name, kind in ADDR_SYMBOLS.items():
+        if kind in link.addrs:
+            link.symbols[name] = link.addrs[kind][0]
 
 
 def _layout_rom(link):
@@ -536,11 +669,18 @@ def _check(link):
         link.error('program too big: %d bytes, at most %d' % (link.size, MAX_IMAGE_SIZE))
     if link.end > 0x10000:
         link.error('image end %05x is beyond the address space' % link.end)
-    for kind in (bof.ADDR_HEAP, bof.ADDR_CODELIMIT):
+    for kind in (bof.ADDR_HEAP, bof.ADDR_CODELIMIT, bof.ADDR_STACK):
         if kind in link.addrs:
             limit = link.addrs[kind][0]
             if link.end >= limit:
                 link.error('image end %04x reaches %s %04x' % (link.end, bof.ADDR_KINDS[kind], limit))
+    if bof.ADDR_STACK in link.addrs and bof.ADDR_HEAP in link.addrs:
+        stack, heap = link.addrs[bof.ADDR_STACK][0], link.addrs[bof.ADDR_HEAP][0]
+        if stack >= heap:
+            link.error('#stack %04x is not below #heap %04x' % (stack, heap))
+    for overlay in link.overlays:
+        if overlay.size:
+            _check_overlay(link, overlay)
     spans = [(link.code, link.end, 'the program image')] if link.size else []
     spans += [(s.address, s.address + s.size, s.describe())
               for s in link.kept if s.absolute and s.size]
@@ -549,6 +689,23 @@ def _check(link):
             if a0 < b1 and b0 < a1:
                 link.error('%s (%04x-%04x) overlaps %s (%04x-%04x)'
                            % (what_a, a0, a1 - 1, what_b, b0, b1 - 1))
+
+
+def _check_overlay(link, overlay):
+    if link.end > overlay.address:
+        link.error('image end %04x is above overlay %s at %04x'
+                   % (link.end, overlay.name, overlay.address))
+    if overlay.occupied_end > overlay.area_end:
+        link.error('overlay %s too big: %d bytes (%d sectors) at %04x, its area ends at %04x'
+                   % (overlay.name, overlay.size, overlay.sectors, overlay.address, overlay.area_end))
+        return
+    for kind in (bof.ADDR_STACK, bof.ADDR_HEAP):
+        if kind in link.addrs:
+            value = link.addrs[kind][0]
+            if overlay.address <= value < overlay.occupied_end:
+                link.error('%s %04x is inside overlay %s (%04x-%04x)'
+                           % (bof.ADDR_KINDS[kind], value, overlay.name, overlay.address,
+                              overlay.occupied_end - 1))
 
 
 # ---------------------------------------------------------------------------------------
@@ -710,15 +867,21 @@ def section_bytes(link, section):
 
 
 def resolve(link):
-    """Pass 2: build `link.image` in memory from the kept sections. Nothing is written."""
+    """Pass 2: build `link.image` and each `Overlay.image` in memory from the kept sections. Nothing
+    is written."""
     if link.incomplete or not link.modules or (link.rom and link.entry is None):
         return link
     image = bytearray(link.size)
+    overlay_images = {overlay: bytearray(overlay.size) for overlay in link.overlays}
     for section in link.kept:
         if link.rom and section.absolute and section is not link.entry:
             continue                # a second absolute section: reported by _mark_rom
         data = section_bytes(link, section)
-        if not section.absolute or (link.rom and section is link.entry):
+        if not section.absolute and section.module.overlay is not None:
+            overlay = section.module.overlay
+            start = section.address - overlay.address
+            overlay_images[overlay][start:start + len(data)] = data
+        elif not section.absolute or (link.rom and section is link.entry):
             start = section.address - link.code
             image[start:start + len(data)] = data
         elif data:
@@ -726,6 +889,8 @@ def resolve(link):
                        % (section.describe(), section.address, len(data),
                           os.path.basename(link.output_path), link.code))
     link.image = bytes(image)
+    for overlay, data in overlay_images.items():
+        overlay.image = bytes(data)
     return link
 
 
@@ -735,46 +900,89 @@ def link_program(name, lib_dir=None, rom=False, out=None, asserts=None, gc=False
     return resolve(link_layout(name, lib_dir, rom, out, asserts, gc))
 
 
-def write_output(link):
-    """Write `link.image` to `link.output_path` through a temp file, so a failed write never
-    leaves a partial `.prg`. Only for a clean link."""
+class OutputError(OSError):
+    """The output file `path` cannot be written."""
+
+    def __init__(self, path, reason):
+        super().__init__('%s: %s' % (path, reason))
+        self.path = path
+        self.reason = reason
+
+
+def write_files(files):
+    """Write every (path, bytes) of `files`, or none: all go to temp files first and are put in
+    place only when every temp file is complete. Raises OutputError."""
+    written = []
+    path = None
+    try:
+        seen = set()
+        for path, data in files:
+            key = os.path.normcase(os.path.abspath(path))
+            if key in seen:
+                raise OutputError(path, 'two output files have this name')
+            seen.add(key)
+            if os.path.isdir(path):
+                raise OutputError(path, 'it is a folder')
+            written.append(path + '.tmp')
+            with open(path + '.tmp', 'wb') as fh:
+                fh.write(data)
+        for path, _ in files:
+            os.replace(path + '.tmp', path)
+    except OSError as e:
+        for tmp in written:
+            if os.path.isfile(tmp):
+                os.remove(tmp)
+        if isinstance(e, OutputError):
+            raise
+        raise OutputError(path, e) from e
+
+
+def _require_clean(link):
     if not link.ok or link.image is None:
         raise ValueError('the link has errors: nothing is written')
-    path = link.output_path
-    tmp = path + '.tmp'
-    try:
-        with open(tmp, 'wb') as fh:
-            fh.write(link.image)
-        os.replace(tmp, path)
-    except OSError:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        raise
-    return path
 
 
-def map_text(link):
-    """The symbol map of a clean link in the `bc81asmc --map` format (D9)."""
-    lines = ['; bc81asmc map %s (linked by blink)' % os.path.basename(link.output_path),
-             '; org 0x%04x end 0x%04x' % (link.code, link.end)]
+def output_files(link):
+    """(path, bytes) of `NAME.prg` and of each overlay file of a clean link."""
+    _require_clean(link)
+    return [(link.output_path, link.image)] + [
+        (link.overlay_path(overlay), overlay.image) for overlay in link.overlays if overlay.size]
+
+
+def map_files(link, path):
+    """(path, bytes) of the root's map `path` and of each overlay's `x.map` beside it."""
+    _require_clean(link)
+    folder = os.path.dirname(path)
+    return [(path, map_text(link).encode('utf8'))] + [
+        (os.path.join(folder, overlay.map_name), map_text(link, overlay).encode('utf8'))
+        for overlay in link.overlays if overlay.size]
+
+
+def write_output(link):
+    """Write the `output_files` of a clean link, all or none; returns `link.output_path`."""
+    write_files(output_files(link))
+    return link.output_path
+
+
+def map_text(link, overlay=None):
+    """The symbol map of a clean link in the `bc81asmc --map` format (D9): the globals of the root
+    (with the linker's own symbols), or those of `overlay`'s module."""
+    if overlay is None:
+        file_name, org, end = os.path.basename(link.output_path), link.code, link.end
+    else:
+        file_name, org, end = overlay.file_name, overlay.address, overlay.end
+    lines = ['; bc81asmc map %s (linked by blink)' % file_name,
+             '; org 0x%04x end 0x%04x' % (org, end)]
     for name, value in sorted(link.symbols.items(), key=lambda item: (item[1], item[0])):
-        lines.append('0x%04x label %s' % (value, name))
+        module = link.globals[name].module
+        if (None if module is None else module.overlay) is overlay:
+            lines.append('0x%04x label %s' % (value, name))
     return '\n'.join(lines) + '\n'
 
 
 def write_map(link, path):
-    """Write `map_text(link)` to `path` through a temp file. Only for a clean link."""
-    if not link.ok or link.image is None:
-        raise ValueError('the link has errors: nothing is written')
-    tmp = path + '.tmp'
-    try:
-        with open(tmp, 'w', encoding='utf8', newline='') as fh:
-            fh.write(map_text(link))
-        os.replace(tmp, path)
-    except OSError:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        raise
+    """Write the `map_files` of a clean link, all or none; returns `path`."""
+    write_files(map_files(link, path))
     return path
 
 
@@ -784,7 +992,8 @@ def main(argv=None):
     parser.add_argument('--lib', metavar='DIR', default=None,
                         help='the library folder (default: src/bc/, the folder of runtime.o)')
     parser.add_argument('--map', metavar='FILE', default=None,
-                        help='also write the symbol map (bc81asmc --map format) to FILE on a clean link')
+                        help='also write the symbol map (bc81asmc --map format) to FILE on a clean link, '
+                             'and x.map beside it for each overlay X')
     parser.add_argument('--rom', action='store_true',
                         help='ROM link mode (G18): no RUNTIME, the image starts at the '
                              'main object\'s .org section; writes NAME.b81 (or --out)')
@@ -813,17 +1022,14 @@ def main(argv=None):
         for message in link.errors:
             sys.stderr.write(message + '\n')
         return 1
-    try:
-        write_output(link)
-    except OSError as e:
-        sys.stderr.write(ERROR_PREFIX + 'cannot write %s: %s\n' % (link.output_path, e))
-        return 1
+    files = output_files(link)
     if args.map is not None:
-        try:
-            write_map(link, args.map)
-        except OSError as e:
-            sys.stderr.write(ERROR_PREFIX + 'cannot write %s: %s\n' % (args.map, e))
-            return 1
+        files += map_files(link, args.map)
+    try:
+        write_files(files)
+    except OutputError as e:
+        sys.stderr.write(ERROR_PREFIX + 'cannot write %s: %s\n' % (e.path, e.reason))
+        return 1
     print(link.report())
     return 0
 
@@ -856,6 +1062,7 @@ def link_layout(name, lib_dir=None, rom=False, out=None, asserts=None, gc=False)
         _check_rom(link)
     else:
         _mark(link)
+        _check_main_module(link)
         _layout(link)
         _check(link)
     check_asserts(link, asserts or [])

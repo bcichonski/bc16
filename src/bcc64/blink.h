@@ -1,5 +1,5 @@
 // blink.h - BLINK.PRG, the linker of the BC64 toolchain (issue 105): NAME.O +
-// RUNTIME.O + NEEDs to NAME.PRG.
+// RUNTIME.O + NEEDs to NAME.PRG, and one X.OVR per overlay module (issue 367).
 //
 // A bdos program built from the bdos libraries only (no RDR, PRE or BOFW).
 // src/blink.py is its specification
@@ -14,15 +14,22 @@
 //                       of the argument is ignored. No argument
 //                       prints the usage. A clean link prints
 //                       "blink: NAME -> NAME.PRG, <size> bytes, <kept> sections
-//                       kept, <dropped> dropped".
+//                       kept, <dropped> dropped", then one line per overlay:
+//                       "blink: X -> X.OVR, <size> bytes at <address>".
+// #stack ADDR is the linker symbol __stack; only the module of F_main has it.
+// #overlay ADDR makes its module an overlay: it is laid out from its own
+// address, in the same link and with the same names, and it is written to X.OVR
+// (attributes R W) beside NAME.PRG. The rest of the program is the root.
+// Overlays may share an address. The area of one ends with its 16 KB slot, or
+// at the common area; an overlay counts in whole sectors.
 // Every error prints "blink: error: <text>" naming the symbol, module or file.
 // All of them but disc full are found
-// before the output file is touched (pass 1, mark, layout, checks,
-// relative-jump ranges). An existing NAME.PRG is an
-// error (it is never touched: delete it first). Disc full compares the image's
-// sectors with the gap bdio_fcreate
-// chose for the new NAME.PRG; it and a failed write in pass 2 delete the
-// NAME.PRG BLINK created, nothing else.
+// before an output file is touched (pass 1, mark, layout, checks,
+// relative-jump ranges). An existing NAME.PRG or X.OVR is an
+// error (it is never touched: delete it first). Disc full compares the sectors
+// of a file with the gap bdio_fcreate
+// chose for it; it and a failed write in pass 2 delete every
+// file this run created (BL_V_MADE), nothing else.
 // A relative fix whose target is in its own section is checked at the end of
 // that section (the distance does not
 // depend on the layout); the others are kept and checked after the layout.
@@ -36,11 +43,12 @@
 // Pass 2 re-reads the objects in layout order (the entry, F_main's section,
 // then the module/section order), patches
 // every CODE record with the fix records after it and writes the image through
-// BL_OBUF (BL_RSECT sectors per call).
+// BL_OBUF (BL_RSECT sectors per call). It writes the root first, then each
+// overlay in module order, one open output file at a time.
 //
 // Memory (G2): the code is at 0x4000 and must end below #heap 0x9400 (the build
-// asserts it; BLINK ends near 0x8600, about
-// 3.5 KB of room for growth); the PRG is at most 32,640 bytes. The B variable
+// asserts it; BLINK ends near 0x9200, so
+// about 600 bytes are left); the PRG is at most 32,640 bytes. The B variable
 // stack (C2) grows up from the end of the
 // image, below 0x9600. The tables are above it:
 //   BL_VARS   0x9600  the state of the link (BL_V_*), zeroed at the start, 0x80
@@ -72,6 +80,8 @@
 //   BL_NAMES  0xc23c  the name table (entries: next, section, module, value,
 //   length, name, NUL), up to BL_NAMESEND
 //                     (6,596 bytes)
+//   BL_OVLS   0xdc00  the overlay of each module, BL_OLEN bytes each, zeroed at
+//   the start (128 bytes, up to 0xdc80)
 // Program memory ends at 0xf800 (COM_BASE, bdioh.h); the CPU stack is in the
 // common area above it.
 // The CPU stack holds only return addresses and temporaries.
@@ -94,6 +104,7 @@
 
 #define BL_MAXIMAGE 32640
 #define BL_DEFCODE 0x4000
+#define BL_MINOVL 0x4000
 #define BL_RSECT 0x04
 #define BL_BUFLEN 0x0200
 
@@ -124,6 +135,9 @@
 #define BL_REFSEND 0xc23c
 #define BL_NAMES 0xc23c
 #define BL_NAMESEND 0xdc00
+#define BL_OVLS 0xdc00
+#define BL_OLEN 4
+#define BL_OVLSLEN 0x0080
 
 // the state (offsets in BL_VARS are fixed addresses)
 #define BL_V_NMOD 0x9600
@@ -159,9 +173,19 @@
 #define BL_V_RELBOT 0x962c
 #define BL_V_RELSEC 0x962e
 #define BL_V_CBASE 0x9630
+#define BL_V_STACKE 0x9632
+// the current output: its module's list name (BL_OUT is its catalog name)
+#define BL_V_ONAME 0x9634
+// every output below this number was created by this run (0 NAME.PRG, else the
+// module number of an overlay)
+#define BL_V_MADE 0x9636
 // the ADDR values: 4 bytes per kind (set, module, value word); kind 0 #code, 1
-// #heap, 2 #codelimit
+// #heap, 2 #codelimit, 3 #stack
 #define BL_V_ADDRS 0x9640
+#define BL_V_HEAP 0x9644
+#define BL_V_STACK 0x964c
+// one byte per module (BL_MAXMOD): 1 when it has #stack
+#define BL_V_STKS 0x9650
 
 // a module (BL_MLEN bytes): catalog name X.O (11 characters + NUL, first byte 0
 // when the name is over 8 characters),
@@ -178,6 +202,11 @@
 #define BL_M_NSYM 34
 #define BL_M_LAB 36
 #define BL_M_NLAB 38
+
+// an overlay (BL_OLEN bytes): address (0: the module is in the root), size of
+// its kept sections
+#define BL_O_ADDR 0
+#define BL_O_SIZE 2
 
 // a section (BL_SLEN bytes): module, flags, size, address, reference set,
 // reference count
@@ -228,10 +257,14 @@
 byte blink_usage()
 word blink_mod(byte mi)
 word blink_sec(byte s)
+word blink_ovl(byte mi)
 byte blink_mname(byte mi)
 byte blink_owner(byte mi)
 byte blink_tname(byte mi, word t)
+byte blink_putout()
 byte blink_fail(word Ptext, byte mi, word a, word b, word c, word d)
+byte blink_err2(word Ptext, byte mi, word a, word b)
+byte blink_err(word Ptext, byte mi)
 byte blink_many(word Pwhat)
 word blink_kind(byte kind)
 byte blink_enter(byte drive)
@@ -248,6 +281,7 @@ byte blink_fix(byte tag, byte s, byte o, word t)
 byte blink_rel(word R, word P)
 byte blink_relcut(byte mi)
 byte blink_label(byte mi, byte s)
+byte blink_addovl(byte mi, word addr)
 byte blink_addr(byte mi)
 byte blink_pass1(byte mi)
 byte blink_tsec(byte mi, word t)
@@ -255,12 +289,22 @@ word blink_taddr(byte mi, word t)
 byte blink_keep(byte s)
 byte blink_undef(byte mi, word t)
 byte blink_mark()
+byte blink_mainmod()
 byte blink_place(byte s)
 byte blink_layout()
+byte blink_inovl(byte mi, byte kind, word bytes)
+byte blink_ckovl(byte mi)
 byte blink_check()
 byte blink_owrite(byte sectors)
 byte blink_oput(word P, word n)
 byte blink_patch(byte tag, word P, word a, word p, byte mi, word t)
 byte blink_fixes(byte tag, byte mi, word pbase)
 byte blink_emit(byte mi, byte only)
+byte blink_isout(byte o)
+byte blink_setout(byte o)
+byte blink_undo()
+byte blink_root()
+byte blink_write(byte o)
 byte blink_pass2()
+byte blink_repovl()
+byte blink_lsym(word Pname, word Pcell)

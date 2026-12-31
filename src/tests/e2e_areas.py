@@ -53,6 +53,7 @@ MODULE_AREA = {
     "test_e2e_conditions": "compiler",
     "test_e2e_precedence": "compiler",
     "test_e2e_blink": "compiler",
+    "test_e2e_placement": "compiler",
     "test_e2e_bc_obj": "compiler",
     "test_e2e_bcos": "bcos",
     "test_e2e_rom": "bcos",
@@ -132,6 +133,7 @@ MODULE_AREA = {
     "test_e2e_bcc64_pre_hash": "bcc64",
     "test_e2e_bcc64_blink_errors": "bcc64",
     "test_e2e_bcc64_blink_link": "bcc64",
+    "test_e2e_bcc64_blink_placement": "bcc64",
     "test_e2e_bcc64_blink_bdos": "bcc64",
     "test_e2e_bcc64_blink_basm2": "bcc64",
     "test_e2e_bcc64_blink_basm": "bcc64",
@@ -145,6 +147,7 @@ MODULE_AREA = {
     "test_e2e_bcc64_bcc_corpus_programs_3": "bcc64",
     "test_e2e_bcc64_bcc_corpus_texted": "bcc64",
     "test_e2e_bcc64_bcc_join": "bcc64",
+    "test_e2e_bcc64_placement": "bcc64",
     "test_e2e_bcc64_bcc_parts": "bcc64",
     "test_e2e_bcc64_bcc2_smoke": "bcc64",
     "test_e2e_bcc64_bcc2_hello": "bcc64",
@@ -206,6 +209,7 @@ HAPPY = (
     "test_e2e_toolchain",
     "test_e2e_return",
     "test_e2e_blink",
+    "test_e2e_placement.PlacementTests.test_overlay_calls",
     "test_e2e_harness.SessionRunnerTests.test_real_boot_returns_output_and_leaves_source_untouched",
     "test_e2e_harness.CatalogTests",
 )
@@ -385,6 +389,7 @@ MODULE_USES = {
     "test_e2e_conditions": _uses(builds=_SHELL_LIBS),
     "test_e2e_precedence": _uses(builds=_SHELL_LIBS),
     "test_e2e_blink": _uses(),  # an assembly-only program and the runtime (global)
+    "test_e2e_placement": _uses(builds=_SHELL_LIBS + ("src/bdos/bank.b",), discs=(_OS,)),
     "test_e2e_bc_obj": _uses(builds=("src/bdos/std.b", "src/bdos/stdio.b", "src/bdos/helloworld.b")),
     # bcos: the monitor and the ROM, no floppy
     "test_e2e_bcos": _uses(boots=False),
@@ -480,6 +485,9 @@ MODULE_USES = {
     # bcc64: the linker BLINK (A = bcc.bdd, whose objects it links)
     "test_e2e_bcc64_blink": _reads_work(_uses(programs=("blink",), discs=(_BCC,))),
     "test_e2e_bcc64_blink_errors": _reads_work(_uses(programs=("blink",), discs=(_BCC,))),
+    # it links the programs of test_e2e_placement and some assembly modules, and runs one
+    "test_e2e_bcc64_blink_placement": _reads_work(_uses(programs=("blink",), discs=(_BCC,),
+                                                        builds=_SHELL_LIBS + ("src/bdos/bank.b",))),
     # it links CHA on the BC64 and compares with the host-built src/bdos/cha.prg and cha.o
     "test_e2e_bcc64_blink_link": _reads_work(_uses(programs=("blink",), discs=(_BCC,), builds=("src/bdos/cha.b",))),
     "test_e2e_bcc64_blink_bdos": _reads_work(_uses(programs=("blink",), discs=(_BCC,), builds=("src/bdos/bdos.b",))),
@@ -500,6 +508,7 @@ MODULE_USES = {
     "test_e2e_bcc64_bcc_corpus_programs_3": _bcc_corpus("bcc", "cat"),
     "test_e2e_bcc64_bcc_corpus_texted": _bcc_corpus("bcc", "texted"),
     "test_e2e_bcc64_bcc_join": _reads_work(_uses(programs=("bcc",), pins=_HEADERS)),
+    "test_e2e_bcc64_placement": _reads_work(_uses(programs=("bcc", "bcc2", "bcc3") + _BASM_PASSES)),
     "test_e2e_bcc64_bcc_parts": _reads_work(_uses(programs=("bcc", "bcc2"), pins=_HEADERS)),
     "test_e2e_bcc64_bcc2_smoke": _reads_work(_uses(programs=("bcc2",), pins=_HEADERS)),
     "test_e2e_bcc64_bcc2_hello": _reads_work(_uses(programs=("bcc", "bcc2"), pins=("src/bdos/helloworld.b",) + _HEADERS)),

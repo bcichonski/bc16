@@ -1,7 +1,7 @@
 """`.TOK` token stream (#130): the lexer, the writer (`encode`) and the reader (`decode`).
 
 `bc --tok f.b` writes `f.tok`, the oracle BCC (#106) is compared with byte for byte. The token-mode
-preprocessing (defines, includes, #link, #code/#heap/#codelimit, file and line of every line) is in
+preprocessing (defines, includes, #link, address directives, file and line of every line) is in
 `bc.py` (`tokenize`), with the compiler's own preprocessing rules; this module only lexes the text that
 comes out of it and writes / reads the bytes.
 
@@ -11,7 +11,7 @@ A token is a `(kind, value)` pair:
     ('NUM', value)           number (decimal, 0x hex or 'c'), 0..0xffff
     ('STR', text)            string literal without the quotes: STR (0-255 bytes) or STRW (256+, #130 D11)
     ('LINK', name)           a #link (or the link of an object-mode #include X.b)
-    ('ADDR', (kind, value))  #code (kind 0), #heap (1), #codelimit (2)
+    ('ADDR', (kind, value))  #code (kind 0), #heap (1), #codelimit (2), #stack (3), #overlay (4)
 `decode` also returns the markers ('FILE', name) and ('LINE', number).
 """
 import re
@@ -36,7 +36,8 @@ UNARY = ('#', '!', '~')  # 30-32
 # 40-4f in this order, then '!=' = 50 (17 operators, #130 D3)
 BINARY = ('*', '/', '%', '+', '-', '&', '|', '<<', '>>', '<=', '>=', '>', '<', '&&', '||', '=', '!=')
 
-ADDR_KINDS = {'code': 0, 'heap': 1, 'codelimit': 2}
+ADDR_NAMES = ('code', 'heap', 'codelimit', 'stack', 'overlay')
+ADDR_KINDS = {name: kind for kind, name in enumerate(ADDR_NAMES)}
 
 SYMBOL_CODES = {}
 SYMBOL_CODES.update({text: 0x10 + i for i, text in enumerate(KEYWORDS)})
@@ -205,6 +206,8 @@ def encode(items):
             out += _counted(value, 'link name')
         elif kind == 'ADDR':
             addr_kind, address = value
+            if addr_kind not in ADDR_KINDS.values():
+                raise TokError('unknown ADDR kind {0}'.format(addr_kind))
             if address > MAX_WORD:
                 raise TokError('address 0x{0:x} is above 0xffff'.format(address))
             out.append(ADDR)
@@ -276,6 +279,8 @@ def decode(data):
             tokens.append(('STR', take(word()).decode('latin-1')))
         elif code == ADDR:
             kind = take(1)[0]
+            if kind >= len(ADDR_NAMES):
+                raise TokFormatError('unknown ADDR kind {0}'.format(kind))
             tokens.append(('ADDR', (kind, word())))
         elif code >= ID_BASE:
             tokens.append(('ID', identifier(code - ID_BASE)))

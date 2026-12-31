@@ -368,6 +368,14 @@ byte pre_directive(word Pctx, word Ptext)
     {
         return PRE_D_CODELIMIT;
     }
+    if(pre_isword(Pword, len, "stack"))
+    {
+        return PRE_D_STACK;
+    }
+    if(pre_isword(Pword, len, "overlay"))
+    {
+        return PRE_D_OVERLAY;
+    }
     return PRE_D_NONE;
 }
 
@@ -452,7 +460,7 @@ byte pre_link(word Pctx)
 
 byte pre_hex(word Pctx)
 {
-    //the hex value after #code / #heap / #codelimit into the context: PRE_OK or
+    //the hex value of an address directive into the context: PRE_OK or
     //PRE_ERR (printed)
     word Ptext;
     word value;

@@ -23,7 +23,7 @@ codeSegment = 0x1000
 heapSegment = 0x3000
 codeLimit = None
 linkNames = []  # #link names of the current compile, first-seen order (written by --obj, #121)
-addrDirectives = []  # #code/#heap/#codelimit of the current compile: (kind, address), source order, repeats kept
+addrDirectives = []  # address directives of the current compile: (kind, address), source order, repeats kept
 lastContext = None  # the Context of the last compile() (--ir reads its recorded ops, #131)
 irDirectives = []  # the same #link / #addr directives as IR ops (bc_ir), in source order (--ir, #131)
 mainFunctions = set()  # functions whose body is in the main source file or a part (C31), not a header (--obj, D3a)
@@ -42,11 +42,11 @@ def compile(ast, verbose, obj=False, asm_extensions=False, *, source_map=None, s
     bc_log.set_verbose(verbose)
     context = Context(codeSegment, heapSegment, False, codeLimit, obj, asm_extensions,
                       source_map=source_map, source_comments=source_comments)
+    context.addr_directives = list(addrDirectives)
     if not obj:
         context.module_labels, context.module_fragments = load_modules(linkNames)
     if obj:
         context.main_functions = set(mainFunctions)
-        context.addr_directives = list(addrDirectives)
         context.link_names = list(linkNames)
         context.ir_directives = list(irDirectives)
     global lastContext
@@ -289,7 +289,8 @@ def apply_defines(line, defines, asm_extensions=False, *, replacements=None):
     out.append(substitute(code_start, length))
     return ''.join(out)
 
-ADDR_SET_TRACE = {'codelimit': 'Code limit', 'code': 'Code segment', 'heap': 'Heap segment'}
+ADDR_SET_TRACE = {'codelimit': 'Code limit', 'code': 'Code segment', 'heap': 'Heap segment',
+                  'stack': 'Stack address', 'overlay': 'Overlay address'}
 
 def source_error(message, location):
     bc_log.error(message, location=location)
@@ -303,7 +304,7 @@ def read_directive(newline, defines, defaultdir, obj, location=None):
         ('include', FILE, LINK, PART) read FILE from `defaultdir`; LINK is NAME for an object-mode #include NAME.b
                                       of a library (C13); PART is True for an object-mode #include NAME.b with no
                                       NAME.h: NAME.b is pasted as a part of the including module (C31)
-        ('addr', KIND, VALUE)         #codelimit / #code / #heap, KIND 'codelimit' / 'code' / 'heap'
+        ('addr', KIND, VALUE)         address directive, KIND in bc_tok.ADDR_KINDS
         ('comment',)                  a line starting with //
     Reports directive errors at the # and exits 1."""
     if(newline.startswith('#define')):
@@ -341,12 +342,19 @@ def read_directive(newline, defines, defaultdir, obj, location=None):
                 source_error('object mode: #include {0}: neither {1} nor {0} found'.format(fname, header), location)
         return ('include', fname, link, part)
 
-    for kind in ('codelimit', 'code', 'heap'):
-        if newline.startswith('#' + kind):
+    if newline.startswith('#'):
+        parts = newline.split()
+        kind = parts[0][1:]
+        if kind in bc_tok.ADDR_KINDS:
             try:
-                return ('addr', kind, int(newline[len(kind) + 2:], 16))
+                value = int(newline[len(kind) + 1:], 16)
+                if value < 0:
+                    raise ValueError
             except ValueError:
                 source_error('malformed address: {}'.format(newline), location)
+            if value > 0xffff:
+                source_error('address above 0xffff: {}'.format(newline), location)
+            return ('addr', kind, value)
 
     if(newline.startswith('//')):
         return ('comment',)
@@ -433,7 +441,7 @@ def preprocess_with_map(input, verbose, defaultdir, obj=False, asm_extensions=Fa
                 codeLimit = value
             elif kind == 'code':
                 codeSegment = value
-            else:
+            elif kind == 'heap':
                 heapSegment = value
             addrDirectives.append((kind, value))
             irDirectives.append(('ADDR', (bc_tok.ADDR_KINDS[kind], value)))
@@ -447,7 +455,7 @@ def tokenize(infile, verbose=False, asm_extensions=False):
     """Token mode (--tok, #130): the `.TOK` bytes of `infile` and the files it #includes. The same
     directive rules as preprocess() in object mode (read_directive, apply_defines); every line keeps its
     file and its texted line number (10 x host line, blank lines counted). A #link and the link of an
-    #include NAME.b become one LINK token each (first-seen order), #code/#heap/#codelimit an ADDR token.
+    #include NAME.b become one LINK token each (first-seen order), each address directive an ADDR token.
     A part (#include NAME.b with no NAME.h, C31) gives no LINK; its lines follow under its own FILE marker.
     Any error is reported and exits 1."""
     bc_log.set_verbose(verbose)
@@ -492,8 +500,6 @@ def tokenize(infile, verbose=False, asm_extensions=False):
         if directive[0] == 'include':
             bc_log.trace('Including file {}'.format(directive[1]))
         elif directive[0] == 'addr':
-            if directive[2] > 0xffff:
-                source_error('address above 0xffff: {}'.format(newline), location)
             items.append((location, ('ADDR', (bc_tok.ADDR_KINDS[directive[1]], directive[2]))))
 
     # encode consumes one item at a time. Keep its full origin until that item has been written.

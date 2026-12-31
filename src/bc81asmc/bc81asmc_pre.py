@@ -4,7 +4,7 @@ The pre-pass reads the main source line by line. A line whose first non-blank te
 or `#link` (followed by a blank or the end of the line) is a directive; it is replaced by a bare `;` comment line in the
 text handed to the parser, so a directive line has no address and no bytes. Every other line is passed on unchanged.
 
-`#code`, `#heap` and `#codelimit` lines (`#code ADDR`, the B spelling of the address: `0x6000`, `6000`, `0X6000`) are
+Address lines (`#code ADDR`, the B spelling of the address: `0x6000`, `6000`, `0X6000`) are
 recorded the same way and blanked too; `--obj` writes an `ad` record for each (A15). A malformed one is an error.
 
 `#include NAME.basm` in the main source or in a part is an assembler **part** (A17): the lines of NAME.basm are pasted
@@ -28,7 +28,7 @@ Define table API (for the resolution of names in operands, T2):
     result.defines         a DefineTable
     result.link_names      the #link names, first-seen order, no duplicates
     result.link_occurrences every #link in reading order, repeats included: LinkOccurrence(name, parser line)
-    result.addr_directives every #code/#heap/#codelimit in reading order: AddrDirective(kind, value, parser line)
+    result.addr_directives every address directive in reading order: AddrDirective(kind, value, parser line)
     result.diagnostics     errors and warnings, in reading order, already at their own file and line
                            (Diagnostic.file/.text name a header or a part)
     result.errors          True when there is any error (then the run must stop before parsing)
@@ -62,10 +62,10 @@ import bof
 IDENTIFIER = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 PART_SUFFIX = '.basm'
 DIRECTIVE = re.compile(r'([ \t]*)#(include|define|link)(?=[ \t]|$)')
-ADDR_DIRECTIVE = re.compile(r'([ \t]*)#(code|heap|codelimit)(?=[ \t]|$)')
+ADDR_DIRECTIVE = re.compile(r'([ \t]*)#(code|heap|codelimit|stack|overlay)(?=[ \t]|$)')
 # the B compiler's spelling of an address: int(text, 16), so 0x6000, 0X6000 and 6000 are the same value
 ADDR_VALUE = re.compile(r'(?:0[xX])?[0-9A-Fa-f]+')
-ADDR_KINDS = {'code': bof.ADDR_CODE, 'heap': bof.ADDR_HEAP, 'codelimit': bof.ADDR_CODELIMIT}
+ADDR_KINDS = {name[1:]: kind for kind, name in bof.ADDR_KINDS.items()}
 PROTOTYPE = re.compile(r'(?:byte|word)[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\([^()]*\)[ \t]*(?:\*\*\*)?[ \t]*;?[ \t]*(?://.*)?')
 # the bc8186 names are register names on every --cpu (#215, D-7)
 RESERVED = frozenset(isa.REGISTER_NAMES) | frozenset(isa.PAIR_NAMES) \
@@ -75,7 +75,7 @@ RESERVED = frozenset(isa.REGISTER_NAMES) | frozenset(isa.PAIR_NAMES) \
 # one `#link` line in reading order; `line` is the parser line it belongs to (a header's #link: the #include line)
 LinkOccurrence = namedtuple('LinkOccurrence', 'name line')
 
-# one `#code`, `#heap` or `#codelimit` line: `kind` is a bof.ADDR_* value, `value` the address, `line` the parser line
+# one address directive: `kind` is a bof.ADDR_* value, `value` the address, `line` the parser line
 AddrDirective = namedtuple('AddrDirective', 'kind value line')
 
 
@@ -240,7 +240,7 @@ class _Prepass:
         return match.group(2) == 'include' and len(parts) == 1 and parts[0].endswith(PART_SUFFIX)
 
     def addr_directive(self, match, line, line_no, file, text, parser_line):
-        """Handles one `#code`, `#heap` or `#codelimit` line of the main source or a part (not a header)."""
+        """Handles one address directive of the main source or a part (not a header)."""
         kind = match.group(2)
         column = match.start(2)  # 1-based column of the '#'
         parts = strip_comment(line[match.end(2):], ';').split()

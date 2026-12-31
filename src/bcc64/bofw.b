@@ -359,7 +359,7 @@ byte bofw_addr(word Pctx, byte kind, word value)
     {
         return BOFW_ERR;
     }
-    if(kind > BOFW_ADDR_CODELIMIT)
+    if(kind > BOFW_ADDR_OVERLAY)
     {
         return bofw_fail(Pctx, "bad ADDR kind");
     }
