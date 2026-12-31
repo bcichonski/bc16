@@ -961,7 +961,10 @@ That's why it's plan B: worth it only if plan A turns out not to be enough.
 
 **5. Hardware options** (not part of either plan; they change the machine): bank-switched
 memory behind an I/O port, or the bigger 80 × 32 discs of roadmap item 7. The bigger discs
-would remove the development-disc squeeze (the compiler disc `bcc.bdd` has 869 sectors free).
+would remove the development-disc squeeze (the compiler disc `bcc.bdd` has 841 sectors free).
+The loader and bdio now use [linear sectors](05-bdos.md#disc-geometry) (#40).
+Only `test_e2e_geometry` built and booted 80 × 32 in the emulator. No compiler disc
+ships with that geometry.
 
 ## Measurements behind the design
 

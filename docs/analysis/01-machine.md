@@ -463,14 +463,14 @@ The shell stays in bank 7. It shares libraries with bdio and calls it directly. 
 buffers and strings would disappear during a bdos call. Bank 0 is the fallback if bdos outgrows
 bank 7. The common area takes 2 KB at `0xf800–0xffff` in bank 3.
 
-**Measured layout.** `src/bdos/bdos.map` and `src/build/bdos128/` give a 14,631-byte `BDOS.SYS`.
+**Measured layout.** `src/bdos/bdos.map` and `src/build/bdos128/` give a 13,641-byte `BDOS.SYS`.
 
 | Bank | Contents | Space |
 |---|---|---|
 | 0 | bcOS at `0x0000–0x0d3d`. The 234-byte installer starts at `0x0f00`. | After installation, 12,928 bytes above the reserved first `0x0d80` bytes |
 | 7 | Page 0 at `0x0000` | 516 of 640 bytes |
-| 7 | Shell, bdio and libraries at `0x0280–0x3626` | 13,223 bytes. `__end` must stay below `0x3ad0`. |
-| 7 | B variable stack from `0x3627` up to the used-sector map | 2,217 bytes, with at least 1,024 reserved |
+| 7 | Shell, bdio and libraries at `0x0280–0x3248` | 12,233 bytes. `__end` must stay below `0x3ad0`. |
+| 7 | B variable stack from `0x3249` up to the used-sector map | 3,207 bytes, with at least 1,024 reserved |
 | 7 | Used-sector map at `0x3ed0` and shell name buffer at `0x3fd0` | 256 and 48 bytes |
 
 | Common area in bank 3 | Contents | Bytes |
@@ -619,6 +619,9 @@ The floppy stays. Two additions, in order:
 
 Bigger floppies (#40, 80 × 32) are no longer needed for space (#216 doubled the disc), only as linear sector
 addressing, which the hard disc needs anyway.
+
+The loader and bdio now use linear sectors (#40). Only `test_e2e_geometry` built and booted
+an 80 × 32 system in the emulator. Shipped discs remain 128 × 16.
 
 ### Port plan
 

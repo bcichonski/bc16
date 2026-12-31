@@ -36,7 +36,10 @@ src/utils.bddmanifest and src/basm.bddmanifest name (a root without them has no 
 images are built in the temp copy of src/ by the real scripts (./buildos && ./buildtools &&
 ./buildapps, run through bash on LF copies of the scripts), never in the repo tree. For a prg/
 row start is the #code of the blink map (the org line), bytes is the length of the linked image
-and basm_sha is the first 12 hex digits of the SHA-256 of the image itself.
+and basm_sha is the first 12 hex digits of the SHA-256 of the image itself. The composed BDOS.SYS
+(prg/bdos128, build/bdos128/bdos128.prg from src/bdos128.py) has no map of its own: its start is the
+org line of bdosinst.map beside it, the installer, the first part of the image; the image must begin
+with the bytes of bdosinst.bin, or the row fails. Its bytes and hash cover the whole image.
 
 The CSV is an append-only log, header date,program,start,bytes,basm_sha. basm_sha is the first
 12 hex digits of the SHA-256 of the LF-normalised .basm (of the .prg image for a prg/ row), so a
@@ -87,6 +90,9 @@ PRG_BUILD = "./buildos && ./buildtools && ./buildapps"
 PRG_COPY_IGNORE = shutil.ignore_patterns("__pycache__", "tests", "build", "node_modules", "*.o", "*.prg", "*.map",
                                          "*.btap", "*.lst", "*.bdd", "*.dmp")
 MAIN_RE = re.compile(r"^\s*\w+\s+main\s*\(", re.MULTILINE)
+# Composed images without a map of their own (src/bdos128.py writes bdos128.prg, BDOS.SYS): image name -> its first part,
+# whose map beside the image gives the start address (#307, A1). The part's map is that of the installer, at 0x0f00.
+COMPOSED_IMAGES = {"bdos128.prg": "bdosinst"}
 
 
 class Measurement:
@@ -129,13 +135,30 @@ def discover_prg(root):
 
 
 def measure_image(prg_path):
-    """Measure a linked image: start = org of its blink map, bytes = image length, sha = hash of the image."""
+    """Measure a linked image: start = org of its blink map, bytes = image length, sha = hash of the image.
+
+    An image without a map of its own is measured only when it is a composed image of COMPOSED_IMAGES: its start is
+    the org of the map of its first part, beside it, after a check that the image begins with that part's bytes.
+    """
+    name = os.path.basename(prg_path)
     with open(prg_path, "rb") as handle:
         image = handle.read()
-    with open(prg_path[:-4] + ".map", "r", encoding="utf8") as handle:
+    map_path = prg_path[:-4] + ".map"
+    if not os.path.isfile(map_path) and name in COMPOSED_IMAGES:
+        part = COMPOSED_IMAGES[name]
+        folder = os.path.dirname(prg_path)
+        map_path = os.path.join(folder, part + ".map")
+        binary = os.path.join(folder, part + ".bin")
+        if not os.path.isfile(map_path) or not os.path.isfile(binary):
+            raise ValueError("%s has no map; its first part %s.map or %s.bin is missing" % (name, part, part))
+        with open(binary, "rb") as handle:
+            head = handle.read()
+        if not image.startswith(head):
+            raise ValueError("%s does not begin with the bytes of %s.bin" % (name, part))
+    with open(map_path, "r", encoding="utf8") as handle:
         match = re.search(r"^;\s*org\s+0x([0-9a-fA-F]+)", handle.read(), re.MULTILINE)
     if match is None:
-        raise ValueError("no org line in the map of " + os.path.basename(prg_path))
+        raise ValueError("no org line in the map of " + name)
     return Measurement(int(match.group(1), 16), len(image), hashlib.sha256(image).hexdigest()[:12])
 
 

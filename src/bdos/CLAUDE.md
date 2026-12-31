@@ -23,14 +23,18 @@ python3 bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81     # (or `bc64 ...`) boot; enter 
 ## BC128 layout (D24)
 
 All built discs require bc128. `./buildos` runs `bdos128.py` to compose `build/bdos128/bdos128.prg`
-(`BDOS.SYS`, 14,631 bytes). Keep shared addresses in `bdioh.h`. The shell and bdio run in bank 7.
+(`BDOS.SYS`, 13,641 bytes). Keep shared addresses in `bdioh.h`. The shell and bdio run in bank 7.
 Leave bank 3 in slot 3 for the [common area](../../docs/05-bdos.md#bc128-layout) at `0xf800–0xffff`.
 
 ## Structure
 
-- **Boot:** `boot.basm` (`.org 0x0e00`) reads sectors from `0x20` up to the last sector of
+- **Boot:** `boot.basm` (`.org 0x0e00`) counts linear sectors from `0x20` up to the last sector of
   BDOS.SYS to `0x0f00` and jumps there. `mkdisc` sets that last sector (D22); the plain
-  `boot.sector` reads up to `0xbf`.
+  `boot.sector` reads up to `0xbf`. A load error prints `err` and returns to the bcOS monitor.
+- **Geometry (D27).** Keep the [geometry block](../../docs/05-bdos.md#disc-geometry) in
+  `bdioh.h` as hex literals. The loader includes it too. Both drives and the disc must match
+  the build. bdio uses linear sector words, including `CSCI` for raw calls `0x00` and `0x01`.
+  Use `bdio_getstart` and `bdio_setstart` for v1 entries. Only `bdio_iosec` converts for the drive in bdio.
 - **`bdos.b`:** the shell `main`. It calls `bdio_install()`, which writes the `bdio_call` stub into bank 7 slot `0x37`, then takes a
   pending line before reading keys (D23). It copies the line to `0xfa52`, clears the pending buffer and
   echoes the line before dispatch. It searches the active drive first, then the other drive on a miss
@@ -86,7 +90,7 @@ Leave bank 3 in slot 3 for the [common area](../../docs/05-bdos.md#bc128-layout)
   the dispatcher.
 - **Memory map:**
   - The kernel in bank 7 has `#code 0x0280`, `#heap 0x4000` and `#codelimit 0x3ad0`.
-    It uses 13,223 bytes (`__end` at `0x3627`). Keep `0x3ed0–0x3fcf` for the used-sector map.
+    It uses 12,233 bytes (`__end` at `0x3249`). Keep `0x3ed0–0x3fcf` for the used-sector map.
   - Five file buffers use `0xfb80–0xfdff`. `BDIO_CHAINADDR` (`0xfe00–0xfe2c`) holds one pending
     command of `BDIO_CMDPROMPTLEN` bytes (45 including NUL).
   - User programs use `#code 0x4000` (`BDIO_USERMEM`). Keep the heap below `0xf800`.

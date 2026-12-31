@@ -1,55 +1,48 @@
-; bDOS Disk Operation System Boot Loader version 1.1.20261228
+; bDOS Disk Operation System Boot Loader version 1.1.20261231
 ;
 ; assuming bcos bootstrap did fdd initial configuration
 ; reads BDOS.SYS from linear sector 0x20 through the last sector below
+#include bdioh.h
                    .org 0x0e00
                    .def bd_shell, 0x0f00
-                   .def bd_sectsize, 0x0080
                    .def os_metacall, 0x0008
 bd_bootstrap:      mov a, 0x02
                    mov dsdi, :bd_boot_loadmsg
                    cal :bd_boot_oscall
-                   mov ci, 0x20
+                   mov csci, BDIO_DISC_BDOSFIRSTSECT
                    mov dsdi, :bd_shell
-bd_loop:           mov cs, 0x08
-bd_dmaconfig:      mov a, 0xf1
-                   out #cs, a
-                   mov a, ds
-                   out #cs, a
-                   mov a, di
-                   out #cs, a
-                   in a, #cs
-                   and 0x10
-                   jmr z, :bd_boot_error
-bd_readsect:       mov a, 0xf2
-                   out #cs, a
-                   mov a, ci
-                   and 0xf0
-                   shr 0x04
-                   out #cs, a
-                   mov a, ci
-                   and 0x0f
-                   out #cs, a
-                   in a, #cs
-                   and 0xe0
-                   jmr nz, :bd_boot_error
+bd_loop:           mov a, FDD_PORT
+bd_dmaconfig:      out #a, FDD_CMD_CONFIG
+                   out #a, ds
+                   out #a, di
+                   add dsdi, BDIO_SECTBUF_LEN
+bd_readsect:       out #a, FDD_CMD_READ
+                   psh cs
                    psh ci
+                   shr csci, FDD_SECTSHIFT
+                   out #a, ci
+                   pop ci
+                   pop cs
+                   psh ds
+                   mov ds, a
+                   mov a, ci
+                   and FDD_SECTMASK
+                   out #ds, a
+                   in a, #ds
+                   pop ds
+; Failed DMA setup also leaves the drive unable to read.
+                   sub FDD_STATE_READY
+                   jmr nz, :bd_boot_error
+                   nop                   ; align the mkdisc operand
 ; The default reads the whole slot. In the disc image, mkdisc replaces
 ; the operand at offset 0x3d with the last sector holding BDOS.SYS data.
 bd_dend:           mov a, 0xbf
                    .assert :bd_dend = 0x0e3c
-                   pop ci
+; The slot is shorter than 256 sectors, so its low bytes are unique.
                    sub ci
                    jmr z, :bd_boot_run
-                   psh ci
-                   mov csci, :bd_sectsize
-                   add dsdi, csci
-                   pop ci
-                   mov a, ci
-                   inc a
-                   mov ci, a
-                   xor a
-                   jmr z, :bd_loop
+                   inc csci
+                   jmr nz, :bd_loop
 bd_boot_errmsg:    .db 'err', 0x00
 bd_boot_loadmsg:   .db 'lding', 0x00
 bd_boot_oscall:    psh a
@@ -65,5 +58,7 @@ bd_boot_error:     mov a, 0x02
                    mov a, 0x2e
                    cal :bd_boot_oscall
                    kil
+                   .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+                   .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 bd_diskver:        .db 0xbd, 0x05, 0x01, 0x01
 bd_end:            .assert :bd_end <= 0x0e80

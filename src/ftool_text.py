@@ -6,7 +6,7 @@
 A TextEd file (bdos/texted.b saveLines/readLines, decision D6) is a sequence of records
 `<decimal line number> <text>` + 0x13, then one 0x00, zero padded to whole sectors.
 importtext numbers the host lines 10, 20, 30 ... and adds a new catalog entry (attributes
-R W) in the largest free gap of sectors 192..2047 (tie: lowest start), exactly where bdio puts a new file.
+R W) in the largest free gap from sector 192 (tie: lowest start), as in bdio.
 exporttext writes the text of a catalog entry back to the host, one LF-terminated line
 per record.
 
@@ -60,11 +60,13 @@ def _read_file(path, what):
         raise TextError('{}: cannot read {} ({})'.format(path, what, e.strerror or e))
 
 
-def _read_image(path):
+def _read_image(path, geometry):
     image = _read_file(path, 'disc image')
-    if len(image) != mk.IMAGE_SIZE:
+    if len(image) != geometry.image_size:
         raise TextError('{}: disc image is {} bytes, it must be exactly {}'.format(
-            path, len(image), mk.IMAGE_SIZE))
+            path, len(image), geometry.image_size))
+    if geometry.disc_sectors < mk.CATALOG_START + mk.CATALOG_SECTORS:
+        raise TextError('disc too small for the catalog')
     return image
 
 
@@ -88,7 +90,7 @@ def _write_atomic(path, data, what):
 class Entry:
     def __init__(self, index, start, length, attribs, name, ext):
         self.index = index
-        self.start = start      # linear sector (track * 16 + sector)
+        self.start = start      # linear sector
         self.length = length
         self.attribs = attribs
         self.name = name
@@ -99,7 +101,7 @@ class Entry:
         return self.start + self.length
 
 
-def read_catalog(image):
+def read_catalog(image, geometry=mk.DEFAULT_GEOMETRY):
     """Return (used entries in order, index of the first free entry)."""
     used = []
     base = mk.CATALOG_START * mk.SECTOR_SIZE
@@ -108,26 +110,27 @@ def read_catalog(image):
         if raw[3] == 0:
             return used, index
         text = raw[5:].decode('latin-1')
-        used.append(Entry(index, raw[1] * mk.SECTORS + raw[2], raw[3], raw[4],
+        start = raw[1] * geometry.sectors + raw[2]
+        used.append(Entry(index, start, raw[3], raw[4],
                           text[:mk.NAME_LEN].rstrip(), text[mk.NAME_LEN:].rstrip()))
     return used, mk.CATALOG_ENTRIES
 
 
-def _largest_gap(used):
+def _largest_gap(used, geometry):
     """(start, length) of the longest free run in the allocatable area (tie: lowest start).
 
     Same rule as bdio: sectors below ALLOC_FIRST_SECTOR are always used, whatever the
     catalog says; extents are clipped to the disc. Length 0 when nothing is free.
     """
     first = mk.ALLOC_FIRST_SECTOR
-    taken = bytearray(mk.DISC_SECTORS)
+    taken = bytearray(geometry.disc_sectors)
     for entry in used:
-        for sector in range(entry.start, min(entry.end, mk.DISC_SECTORS)):
+        for sector in range(entry.start, min(entry.end, geometry.disc_sectors)):
             taken[sector] = 1
     best_start, best_len = first, 0
     run_start = None
-    for sector in range(first, mk.DISC_SECTORS + 1):
-        if sector < mk.DISC_SECTORS and not taken[sector]:
+    for sector in range(first, geometry.disc_sectors + 1):
+        if sector < geometry.disc_sectors and not taken[sector]:
             if run_start is None:
                 run_start = sector
         elif run_start is not None:
@@ -170,15 +173,15 @@ def encode_text(data):
     return bytes(out), len(lines)
 
 
-def import_text(disc_path, host_path, name_text):
+def import_text(disc_path, host_path, name_text, geometry=mk.DEFAULT_GEOMETRY):
     """Add the host text as a new TextEd file; return a one-line summary."""
     name, ext = _name_of(name_text)
     host = _read_file(host_path, 'host file')
     data, line_count = encode_text(host)
     sectors = len(data) // mk.SECTOR_SIZE
-    image = _read_image(disc_path)
+    image = _read_image(disc_path, geometry)
 
-    used, free_index = read_catalog(image)
+    used, free_index = read_catalog(image, geometry)
     for entry in used:
         if (entry.name, entry.ext) == (name, ext):
             raise TextError('{} already exists on the disc (it is never overwritten)'.format(
@@ -186,7 +189,7 @@ def import_text(disc_path, host_path, name_text):
     if free_index >= mk.MAX_USED_ENTRIES:
         raise TextError('catalog full: {} entries used, at most {} allowed'.format(
             free_index, mk.MAX_USED_ENTRIES))
-    start, room = _largest_gap(used)
+    start, room = _largest_gap(used, geometry)
     if sectors > room:
         raise TextError('disc full: {} sectors needed, the largest free gap is {} sectors (at sector {})'.format(
             sectors, room, start))
@@ -195,13 +198,15 @@ def import_text(disc_path, host_path, name_text):
     offset = start * mk.SECTOR_SIZE
     new[offset:offset + len(data)] = data
     entry_offset = mk.CATALOG_START * mk.SECTOR_SIZE + free_index * mk.ENTRY_SIZE
-    new[entry_offset:entry_offset + 5] = bytes([free_index, start // mk.SECTORS, start % mk.SECTORS,
-                                                sectors, NEW_FILE_ATTRIBS])
+    track, sector = divmod(start, geometry.sectors)
+    new[entry_offset:entry_offset + 5] = bytes(
+        [free_index, track, sector, sectors, NEW_FILE_ATTRIBS])
     new[entry_offset + 5:entry_offset + mk.ENTRY_SIZE] = (
         name.ljust(mk.NAME_LEN) + ext.ljust(mk.EXT_LEN)).encode('ascii')
     _write_atomic(disc_path, bytes(new), 'disc image')
     return 'imported {} lines as {} ({} sectors at track {} sector {})'.format(
-        line_count, '{}.{}'.format(name, ext) if ext else name, sectors, start // mk.SECTORS, start % mk.SECTORS)
+        line_count, '{}.{}'.format(name, ext) if ext else name,
+        sectors, track, sector)
 
 
 def decode_text(data, numbers=False):
@@ -227,18 +232,19 @@ def decode_text(data, numbers=False):
     return bytes(out)
 
 
-def export_text(disc_path, name_text, host_path, numbers=False):
+def export_text(disc_path, name_text, host_path, numbers=False,
+                geometry=mk.DEFAULT_GEOMETRY):
     """Write the text of a TextEd file on the disc to the host; return a one-line summary."""
     name, ext = _name_of(name_text)
-    image = _read_image(disc_path)
-    used, _ = read_catalog(image)
+    image = _read_image(disc_path, geometry)
+    used, _ = read_catalog(image, geometry)
     label = '{}.{}'.format(name, ext) if ext else name
     for entry in used:
         if (entry.name, entry.ext) == (name, ext):
             break
     else:
         raise TextError('{} not found on the disc'.format(label))
-    if entry.end > mk.DISC_SECTORS:
+    if entry.end > geometry.disc_sectors:
         raise TextError('{} runs past the end of the disc'.format(label))
     text = decode_text(image[entry.start * mk.SECTOR_SIZE:entry.end * mk.SECTOR_SIZE], numbers)
     _write_atomic(host_path, text, 'host file')

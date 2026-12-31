@@ -47,12 +47,15 @@ def messages_of(source):
 
 class TestBootContract(unittest.TestCase):
     def test_committed_boot_assembles(self):
-        compile_source(read(BOOT))
+        with contextlib.redirect_stdout(io.StringIO()):
+            bc81asmc.assemble_text(read(BOOT), BOOT)
 
     def test_boot_with_extra_byte_fails_assert(self):
         src = read(BOOT).replace('\nbd_end:', '\n                   .db 0x00\nbd_end:')
         self.assertIn('.db 0x00', src)
-        msgs = messages_of(src)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(AssemblerError) as cm:
+            bc81asmc.assemble_text(src, BOOT)
+        msgs = [d.message for d in cm.exception.diagnostics]
         self.assertTrue(any('bd_end' in m for m in msgs), msgs)
 
 

@@ -618,12 +618,13 @@ class TestConsistencyWithFlat(unittest.TestCase):
     def test_repo_sources(self):
         for path in consistency_sources():
             with self.subTest(path=path):
-                data = obj(read_source(path), os.path.basename(path)).object_bytes
+                name = path if os.path.basename(path) == 'boot.basm' else os.path.basename(path)
+                data = obj(read_source(path), name).object_bytes
                 self.assertEqual(sum(1 for t in tags(data) if t == bof.TAG_SECTABS), 1)
                 if os.path.basename(path) == 'bcos.basm':
                     self.check_rom()    # D-12: bcos.basm links its modules into the ROM
                 else:
-                    self.check(read_source(path), os.path.basename(path))
+                    self.check(read_source(path), name)
 
     def check_rom(self):
         """`check` for the ROM: the linked image of bcos.basm and its modules against the flat joined text."""

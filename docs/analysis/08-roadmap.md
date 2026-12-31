@@ -91,7 +91,7 @@ runs programs built for its layout with access to data banks.
 
 | Step | Issue | What | Page |
 |---|---|---|---|
-| 3.1 | [#39](https://github.com/bcichonski/bc16/issues/39), [#40](https://github.com/bcichonski/bc16/issues/40), [#42](https://github.com/bcichonski/bc16/issues/42) | bdos 2.0: catalog v2, linear sectors, the boot descriptor; converter to a new image; v1 read path | [03](03-bcos-bdos.md#3-the-format-change-catalog-v2) |
+| 3.1 | [#39](https://github.com/bcichonski/bc16/issues/39), [#40](https://github.com/bcichonski/bc16/issues/40), [#42](https://github.com/bcichonski/bc16/issues/42) | bdos 2.0: catalog v2, linear sectors (**done** in bdio and the loader on v1, #40), the boot descriptor; converter to a new image; v1 read path. **Open** #39 (catalog v2 and boot descriptor) and #42 (load addresses). | [03](03-bcos-bdos.md#3-the-format-change-catalog-v2) |
 | 3.2 | [#362](https://github.com/bcichonski/bc16/issues/362) | Stop a bdio write past 255 sectors with an error. The sector count wraps and the write reports success. | [bdio](../05-bdos.md#buffered-io) |
 | 3.3 | [#363](https://github.com/bcichonski/bc16/issues/363) | Save texts over 32 KB in TextEd with catalog v2. Depends on #39 in step 3.1. | [TextEd](../05-bdos.md#texted-file-format) |
 

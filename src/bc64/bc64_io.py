@@ -1,6 +1,8 @@
 from bc64 import bc818x_cpu
 import random
 import datetime
+import re
+from typing import NamedTuple
 
 class IODevice:
     def __init__(self):
@@ -402,7 +404,9 @@ class FloppyDriveV1(IODevice):
     STATE_WR1 = 0x06
     STATE_WR2 = 0x07
 
-    def __init__(self, env, mem):
+    def __init__(self, env, mem, tracks=TRACKS, sectors=SECTORS):
+        self.tracks = tracks
+        self.sectors = sectors
         self.env = env
         self.mem = mem
         self.io_port = FloppyDriveV1.DEFAULT_IO_PORT
@@ -437,7 +441,7 @@ class FloppyDriveV1(IODevice):
     
     def create_disk(self, name):
         handle = self.env.open_file_to_write(name)
-        disksize = FloppyDriveV1.TRACKS * FloppyDriveV1.SECTORS * FloppyDriveV1.SECTOR_SIZE
+        disksize = self.tracks * self.sectors * FloppyDriveV1.SECTOR_SIZE
 
         bytes = bytearray(disksize)
         self.env.write_bytes(handle, bytes)
@@ -455,10 +459,10 @@ class FloppyDriveV1(IODevice):
         return (handle, name)
     
     def check(self, handle, name, failure_state=STATE_READ_FAILURE):
-        if self.sector < 0 or self.sector >= FloppyDriveV1.SECTORS:
+        if self.sector < 0 or self.sector >= self.sectors:
             return (handle, name, failure_state)
         
-        if self.track < 0 or self.track >= FloppyDriveV1.TRACKS:
+        if self.track < 0 or self.track >= self.tracks:
             return (handle, name, failure_state)
         
         if name is None and not self.env.media_prompts:
@@ -483,7 +487,7 @@ class FloppyDriveV1(IODevice):
             return (handle, name, state)
 
         #self.env.log("FDD({0}:{1:02x},{2:02x})>[{3:04x}]".format(self.active_drive, self.track, self.sector, self.dmaaddr));
-        position = self.track * FloppyDriveV1.SECTORS * FloppyDriveV1.SECTOR_SIZE + self.sector * FloppyDriveV1.SECTOR_SIZE
+        position = (self.track * self.sectors + self.sector) * self.SECTOR_SIZE
         self.env.move_file_handle(handle, position)
         bytes = self.env.read_bytes(handle, FloppyDriveV1.SECTOR_SIZE)
 
@@ -511,7 +515,7 @@ class FloppyDriveV1(IODevice):
             bytes[i] = self.mem.read_byte((self.dmaaddr + i) & 0xffff)
             i += 1
 
-        position = self.track * FloppyDriveV1.SECTORS * FloppyDriveV1.SECTOR_SIZE + self.sector * FloppyDriveV1.SECTOR_SIZE
+        position = (self.track * self.sectors + self.sector) * self.SECTOR_SIZE
         try:
             self.env.move_file_handle(handle, position)
             res = self.env.write_bytes(handle, bytes)
@@ -595,4 +599,28 @@ class FloppyDriveV1(IODevice):
             return
         
         self.state = FloppyDriveV1.STATE_DRIVE_FAILURE
-         
+
+
+class FloppyGeometry(NamedTuple):
+    tracks: int
+    sectors: int
+
+    @property
+    def disc_sectors(self):
+        return self.tracks * self.sectors
+
+    @property
+    def image_size(self):
+        return self.disc_sectors * FloppyDriveV1.SECTOR_SIZE
+
+
+DEFAULT_GEOMETRY = FloppyGeometry(FloppyDriveV1.TRACKS, FloppyDriveV1.SECTORS)
+
+
+def parse_geometry(text):
+    """Parse the TRACKSxSECTORS option shared by bc64 and ftool."""
+    if re.fullmatch(r'[0-9]+x[0-9]+', text):
+        tracks, sectors = map(int, text.split('x'))
+        if 1 <= tracks <= 255 and sectors in (16, 32, 64, 128):
+            return FloppyGeometry(tracks, sectors)
+    raise ValueError('expected 1-255 tracks x 16, 32, 64 or 128 sectors')

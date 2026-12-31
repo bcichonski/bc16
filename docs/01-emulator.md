@@ -50,7 +50,8 @@ python bc64.py bc81asmc/bcOS/bcos_v1_3_0.b81 d      # any 2nd argument turns on 
 |---|---|
 | `--disk-a FILE` | disk image answered to the `Disk A name:` prompt |
 | `--disk-b FILE` | disk image answered to the `Disk B name:` prompt |
-| `--no-floppy` | do not attach a floppy drive: port `0x08` reads `0x00` and writes are ignored, so bcOS skips the floppy boot. Cannot be combined with `--disk-a` or `--disk-b` (exit 2) |
+| `--floppy-geometry TRACKSxSECTORS` | Set both drives. Default `128x16`. Use decimal tracks 1–255, a lowercase `x` and 16, 32, 64 or 128 sectors per track. Invalid values exit with status 2. |
+| `--no-floppy` | do not attach a floppy drive: port `0x08` reads `0x00` and writes are ignored, so bcOS skips the floppy boot. Cannot be combined with `--disk-a`, `--disk-b` or `--floppy-geometry` (exit 2) |
 | `--tape-dir DIR` | directory where `*.btap` tape files are read and written |
 | `--input FILE` | file with the keystrokes to type; `-` reads stdin (the default when stdin is piped) |
 | `--output FILE` | file that receives a copy of every printer byte |
@@ -102,7 +103,7 @@ CPU runs, and what a bc64 machine does when it meets a bc8186 form, is in [Featu
 
 - `--no-floppy` starts bcOS with no floppy drive. Port `0x08` reads `0x00` (no READY bit) and
   ignores writes, so bcOS skips the floppy boot and goes straight to its `> ` monitor prompt. Use it
-  to test the monitor. It is a headless option. It cannot be combined with `--disk-a` or `--disk-b`:
+  to test the monitor. It is a headless option. It cannot be combined with `--disk-a`, `--disk-b` or `--floppy-geometry`:
   that is a usage error, exit 2.
 
 ### Keys and Enter
@@ -838,9 +839,15 @@ for the effect on running code, the stack and DMA.
 
 ### Port 0x8: floppy disk drive (FDD v1)
 
-There are two drives, **A** and **B**, for 3" disks. Each disk has 128 tracks ×
+There are two drives, **A** and **B**, for 3" disks. By default each disk has 128 tracks ×
 16 sectors × 128 bytes = **256 KB** (2,048 sectors). Tracks 64 to 127 are the "second side" only in
 the numbers: the emulator has no sides or heads, so the drive addresses all 128 tracks the same way.
+
+`FloppyDriveV1` uses the selected geometry for range checks, blank images and byte offsets
+(`(track × sectors per track + sector) × 128`). The commands still take two bytes, track then sector.
+The [bdos build](05-bdos.md#disc-geometry), image and drives must agree. A mismatch is not detected.
+Only `test_e2e_geometry` built and booted a system with `--floppy-geometry 80x32` in the emulator.
+All shipped discs use the default.
 
 Each disk is a host file. In console mode (`media_prompts` `True`, the default) the drive asks for the
 name on the console the first time a drive is used, adds `.bdd` to the typed name, and creates an

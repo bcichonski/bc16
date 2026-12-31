@@ -1,21 +1,20 @@
 #include bdioh.h
+#include std.h
 #include stdio.b
+#link std
 
-word bdio_tracksector_add(byte track, byte sector, byte sectorlen)
+word bdio_getstart(word Pentry)
 {
-    //calculates track sector that is a result of adding sectorlen sectors to
-    //given track/sector
-    //returns word value in which first byte is track, second is sector
-    word result;
-    word sectors;
+    //returns the linear start sector of the catalog entry at Pentry
+    return (peek8(Pentry + BDIO_FCAT_ENTRYOFF_STARTTRACK) << FDD_SECTSHIFT) +
+        peek8(Pentry + BDIO_FCAT_ENTRYOFF_STARTSECTOR);
+}
 
-    sectors <- (track << 4) | sector;
-    sectors <- sectors + sectorlen;
-
-    result <- (sectors >> 4) << 8;
-    result <- result | (sectors & 0x0f);
-
-    return result;
+byte bdio_setstart(word Pentry, word sector)
+{
+    //stores the linear start sector in the catalog entry at Pentry
+    poke8(Pentry + BDIO_FCAT_ENTRYOFF_STARTTRACK, sector >> FDD_SECTSHIFT);
+    poke8(Pentry + BDIO_FCAT_ENTRYOFF_STARTSECTOR, sector & FDD_SECTMASK);
 }
 
 byte bdio_printexecres(byte execres)

@@ -31,7 +31,6 @@ class BdiohDiscFullTests(unittest.TestCase):
                          d["BDIO_DISC_ALLOCSECTORS"])
         self.assertEqual(d["BDIO_DISC_ALLOCFIRSTSECT"] // 8, d["BDIO_USEDMAP_RESERVEDLEN"])
         self.assertEqual(d["BDIO_DISC_SECTORS"] // 8, d["BDIO_USEDMAP_LEN"])
-        self.assertEqual(d["FDD_TRACKS"] << 8, d["BDIO_DISC_ENDTRACKSECT"])
         # the map sits in bank 7, between the kernel and the shell's name buffer
         self.assertGreaterEqual(d["BDIO_USEDMAP_ADDR"], d["BDOS7_CODELIMIT"])
         self.assertLessEqual(d["BDIO_USEDMAP_ADDR"] + d["BDIO_USEDMAP_LEN"], d["FNAMETEMP_ADDR"])

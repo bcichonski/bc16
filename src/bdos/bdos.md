@@ -15,7 +15,11 @@ stated in `src/disc.bddmanifest`. `ftool mkdisc` builds the disc from it and che
 actual positions and lengths.
 
 ### disk catalog table
-max length = 31 sectors (track 0 sector 1 to the end of track 1)
+The catalog occupies linear sectors 1 through 31. The boot sector is 0, the BDOS.SYS slot
+is 0x20 through 0xbf and allocation starts at 0xc0. The v1 entry stores the start as
+track and sector. bdio_getstart and bdio_setstart convert it to and from a linear word.
+The [geometry](../../docs/05-bdos.md#disc-geometry) is fixed at build time (default 128 × 16).
+A mismatch with the drive or image is not detected.
 
 #### single catalog entry
 max 248 entries per disk (31 sectors * 8)
@@ -54,8 +58,11 @@ key assumptions
 ## bdio
 call numbers as dispatched by bdio_call (see bdioh.b and bdosh.b wrappers)
 ### low level unbuffered disk io
-0x00: bdio_readsect(track, sector, Pmembuf) - read sector and write it to memory
-0x01: bdio_writesect(track, sector, Pmembuf) - write sector from memory
+Calls 0x00 and 0x01 take a linear sector word in CSCI and a buffer address in DSDI.
+Rebuild callers for these signatures. Only bdio_iosec converts to drive coordinates in bdio.
+
+0x00: bdio_readsect(sector, Pmembuf) - read sector and write it to memory
+0x01: bdio_writesect(sector, Pmembuf) - write sector from memory
 0x02: bdio_setdrive(drive, silent) - selects active drive, rereads catalog unless silent
 0x03: bdio_getdrive() - return number of active drive
 ### high level file io
@@ -89,14 +96,17 @@ bcOS slot 0x37 (0x007a) calls com_call in bank 0 and bdio_call in bank 7.
 
 ## [bc128 memory map](../../docs/05-bdos.md#bc128-layout)
 
-BDOS.SYS occupies 14,631 bytes. The boot sector at 0x0e00 loads it at 0x0f00.
+BDOS.SYS occupies 13,641 bytes. The boot sector at 0x0e00 loads it at 0x0f00.
+The loader counts linear sectors from 0x20. A load error prints `err` and returns to the bcOS monitor.
 The installer switches slot 0 between bank 0 (bcOS) and bank 7 (bdos).
 
-- Bank 7 holds page 0 at 0x0000 and the kernel at 0x0280..0x3626 (13,223 bytes).
-  The B variable stack starts at 0x3627. The code limit is 0x3ad0.
+- Bank 7 holds page 0 at 0x0000 and the kernel at 0x0280..0x3248 (12,233 bytes).
+  The B variable stack starts at 0x3249. The code limit is 0x3ad0.
   The used-sector map starts at 0x3ed0 and the file-name buffer at 0x3fd0.
 - Programs use 0x4000..0xf7ff. Bank 3 stays in slot 3.
 - The CPU stack grows down from 0xf9ff to 0xf800. bdio data starts at 0xfa00.
+  SCANSECT (0xfa02), FREESECT (0xfa05) and GAPEND (0xfa0a, exclusive) are linear words.
+  Each 10-byte descriptor holds the next sector at +2 and the catalog sector at +6, both words.
   The command line starts at 0xfa52, sector buffers at 0xfa80 and file buffers at 0xfb80.
   The pending line starts at 0xfe00 and common code at 0xfe40. KIL stays at 0xffff.
 

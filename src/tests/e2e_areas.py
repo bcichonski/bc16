@@ -93,6 +93,8 @@ MODULE_AREA = {
     "test_e2e_texted_commands": "bdos",
     "test_e2e_texted_disc_full": "bdos",
     "test_e2e_write_error": "bdos",
+    "test_e2e_geometry": "bdos",
+    "test_e2e_linear_sectors": "bdos",
     "test_e2e_texted_flows": "bdos",
     "test_e2e_calc": "bdos",
     "test_e2e_theodore": "bdos",
@@ -438,6 +440,16 @@ MODULE_USES = {
     "test_e2e_texted_commands": _uses(programs=("ls", "texted"), discs=(_OS, _UTILS)),
     "test_e2e_texted_disc_full": _uses(programs=("rm", "cat", "texted"), discs=(_OS, _UTILS)),
     "test_e2e_write_error": _uses(programs=("ls", "cp"), discs=(_OS,)),
+    "test_e2e_geometry": _uses(
+        programs=("ls", "helloworld", "cp", "rm", "format"), discs=(_OS,),
+        pins=_TESTB + ("src/bdos/bdioh.h", DISC_MANIFESTS[_OS]),
+        builds=BOOT_SOURCES + ("src/bc/runtime.basm",) + tuple(
+            "src/bdos/" + name for name in (
+                "ls.b", "helloworld.b", "cp.b", "rm.b", "format.b", "cha.b",
+                "cat.b", "std.b", "stdio.b", "strings.b", "stdmem.b",
+                "bdostls.b", "bdosargs.b", "bdosh.b", "bdioh.b", "bdio.b",
+                "random.b", "bank.b", "fddtesta.basm"))),
+    "test_e2e_linear_sectors": _uses(builds=_SHELL_LIBS, discs=(_OS,)),
     "test_e2e_texted_flows": _uses(programs=("ls", "texted"), discs=(_OS, _UTILS)),
     "test_e2e_calc": _uses(programs=("ls", "helloworld", "calc"), discs=(_OS, _UTILS)),
     "test_e2e_theodore": _uses(programs=("ls", "theodore"), discs=(_OS, _UTILS)),

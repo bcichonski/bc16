@@ -10,8 +10,8 @@ Manifest format (one file per line, `#` starts a comment, blank lines are ignore
 * ATTRIBS  - letters from `R W X S` in any order.
 * options, in any order, each at most once:
     role=boot|catalog|system  the three special entries (see below)
-    at=T/S                    exact start (decimal track/sector); never before the end of
-                              the previous slot, and inside the disc
+    at=T/S                    linear sector T * 16 + S, inside the disc and
+                              at or after the end of the previous slot
     max=N                     the file must be at most N sectors (N <= 255); reserves an
                               N-sector slot, so the next file without at= starts after it.
                               Without max the slot is the file's own size.
@@ -39,7 +39,7 @@ Every other file is catalogued with its real size. Files without at= follow back
 back after the previous slot.
 
 After a successful write `ftool mkdisc` prints the output file and its free sectors
-(`free_sectors`: the sectors 0..2047 outside every catalogued slot, gaps included).
+(`free_sectors`: sectors outside every catalogued slot, gaps included).
 
 Everything is validated before anything is written: on any error `MkdiscError`
 is raised and the output file is neither created nor modified.
@@ -52,6 +52,7 @@ import re
 import tempfile
 
 from bc64 import bc64_io
+from bc64.bc64_io import DEFAULT_GEOMETRY
 
 SECTOR_SIZE = bc64_io.FloppyDriveV1.SECTOR_SIZE  # 128
 SECTORS = bc64_io.FloppyDriveV1.SECTORS          # sectors per track
@@ -59,9 +60,9 @@ TRACKS = bc64_io.FloppyDriveV1.TRACKS
 DISC_SECTORS = SECTORS * TRACKS                  # 2048
 IMAGE_SIZE = DISC_SECTORS * SECTOR_SIZE          # 262144
 
-# Catalog v1 (bdos/bdioh.b BDIO_FCAT_*): track 0 sector 1 .. track 1 sector 15.
+# Catalog v1 (bdos/bdioh.b BDIO_FCAT_*): linear sectors 1..31.
 CATALOG_START = 1                                # linear sector 0/1
-CATALOG_SECTORS = 2 * SECTORS - 1                # 31
+CATALOG_SECTORS = 31
 ENTRY_SIZE = 16
 CATALOG_ENTRIES = CATALOG_SECTORS * SECTOR_SIZE // ENTRY_SIZE  # 248
 MAX_USED_ENTRIES = CATALOG_ENTRIES - 1           # 247: one entry must stay empty
@@ -73,7 +74,7 @@ EXT_LEN = 3
 BOOT_SECTOR = 0
 BOOT_DEND_OFFSET = 0x3c                          # bd_dend at 0x0e3c
 BOOT_SIGNATURE = bytes([0xbd, 0x05, 0x01, 0x01])
-SYSTEM_START = 2 * SECTORS                       # 32
+SYSTEM_START = 0x20
 SYSTEM_SECTORS = 160                             # whole loader range
 ALLOC_FIRST_SECTOR = SYSTEM_START + SYSTEM_SECTORS  # 192 = bdioh.b BDIO_DISC_ALLOCFIRSTSECT
 
@@ -115,7 +116,9 @@ class ManifestLine:
 
 
 class CatalogEntry:
-    def __init__(self, number, start, length, attribs, name, ext, data):
+    def __init__(self, number, start, length, attribs, name, ext, data,
+                 geometry=DEFAULT_GEOMETRY):
+        self.geometry = geometry
         self.number = number
         self.start = start      # linear sector
         self.length = length    # sectors
@@ -126,11 +129,11 @@ class CatalogEntry:
 
     @property
     def track(self):
-        return self.start // SECTORS
+        return self.start // self.geometry.sectors
 
     @property
     def sector(self):
-        return self.start % SECTORS
+        return self.start % self.geometry.sectors
 
     @property
     def end(self):
@@ -155,15 +158,18 @@ def _parse_attribs(text, where):
     return value
 
 
-def _parse_at(text, where):
+def _parse_at(text, where, geometry):
     match = _PLACE_RE.match(text)
     if not match:
         raise MkdiscError('{}: bad value "{}" for at (expected T/S, decimal)'.format(where, text))
     track, sector = int(match.group(1)), int(match.group(2))
-    if track >= TRACKS or sector >= SECTORS:
-        raise MkdiscError('{}: start {}/{} outside the disc ({} tracks x {} sectors)'.format(
-            where, track, sector, TRACKS, SECTORS))
-    return track * SECTORS + sector
+    # Manifest coordinates always use 16 sectors per track.
+    start = track * SECTORS + sector
+    if sector >= SECTORS or start >= geometry.disc_sectors:
+        raise MkdiscError(
+            f'{where}: start {track}/{sector} outside the disc '
+            f'({geometry.tracks} tracks x {geometry.sectors} sectors)')
+    return start
 
 
 def _parse_max(text, where):
@@ -177,7 +183,7 @@ def _parse_max(text, where):
     return value
 
 
-def _parse_options(tokens, where):
+def _parse_options(tokens, where, geometry):
     options = {}
     for token in tokens:
         key, eq, value = token.partition('=')
@@ -196,7 +202,7 @@ def _parse_options(tokens, where):
                 raise MkdiscError('{}: bad value "{}" for kind (allowed: {})'.format(where, value, ', '.join(KINDS)))
             options[key] = value
         elif key == 'at':
-            options[key] = _parse_at(value, where)
+            options[key] = _parse_at(value, where, geometry)
         else:
             options[key] = _parse_max(value, where)
     return options
@@ -220,7 +226,7 @@ def _check_role(line, where):
                 where, SYSTEM_SECTORS))
 
 
-def parse_manifest(manifest_path):
+def parse_manifest(manifest_path, geometry=DEFAULT_GEOMETRY):
     """Parse the manifest into ManifestLine objects (no source files are read)."""
     try:
         with open(manifest_path, 'r', encoding='utf-8') as f:
@@ -245,7 +251,7 @@ def parse_manifest(manifest_path):
             raise MkdiscError('{}: duplicate name "{}" ({})'.format(where, columns[0].upper(), seen[(name, ext)]))
         seen[(name, ext)] = 'already on line {}'.format(lineno)
         attribs = _parse_attribs(columns[2], where)
-        options = _parse_options(columns[3:], where)
+        options = _parse_options(columns[3:], where, geometry)
         role = options.get('role')
         if role and 'kind' in options:
             raise MkdiscError('{}: kind={} cannot be combined with role={}'.format(where, options['kind'], role))
@@ -309,11 +315,11 @@ def _patch_boot(boot, system_sectors):
     return bytes(data)
 
 
-def plan_disc(manifest_path):
+def plan_disc(manifest_path, geometry=DEFAULT_GEOMETRY):
     """Parse, size and place everything; return the list of CatalogEntry (entry order).
 
     Raises MkdiscError on the first problem; nothing is written."""
-    lines = parse_manifest(manifest_path)
+    lines = parse_manifest(manifest_path, geometry)
 
     if len(lines) > MAX_USED_ENTRIES:
         raise MkdiscError('{}: catalog full: {} entries used, at most {} allowed'.format(
@@ -362,25 +368,28 @@ def plan_disc(manifest_path):
                                   'previous slot)'.format(where, start // SECTORS, start % SECTORS,
                                                           next_free // SECTORS, next_free % SECTORS))
         end = start + slot
-        if end > DISC_SECTORS:
-            raise MkdiscError('{}: {} ({} sectors from {}/{}) does not fit: it ends past sector {}'.format(
-                where, line.disc_name, slot, start // SECTORS, start % SECTORS, DISC_SECTORS))
-        entries.append(CatalogEntry(number, start, length, attribs, line.name, line.ext, data))
+        if end > geometry.disc_sectors:
+            raise MkdiscError(
+                f'{where}: {line.disc_name} ({slot} sectors from '
+                f'{start // SECTORS}/{start % SECTORS}) does not fit: '
+                f'it ends past sector {geometry.disc_sectors}')
+        entries.append(CatalogEntry(number, start, length, attribs, line.name,
+                                    line.ext, data, geometry))
         next_free = end
 
     return entries
 
 
-def free_sectors(entries):
-    """Number of sectors of 0..2047 outside every catalogued slot (gaps count)."""
-    taken = bytearray(DISC_SECTORS)
+def free_sectors(entries, geometry=DEFAULT_GEOMETRY):
+    """Count sectors outside every catalogued slot (gaps count)."""
+    taken = bytearray(geometry.disc_sectors)
     for entry in entries:
-        for sector in range(entry.start, min(entry.end, DISC_SECTORS)):
+        for sector in range(entry.start, min(entry.end, geometry.disc_sectors)):
             taken[sector] = 1
-    return DISC_SECTORS - sum(taken)
+    return geometry.disc_sectors - sum(taken)
 
 
-def free_sectors_of_image(image):
+def free_sectors_of_image(image, geometry=DEFAULT_GEOMETRY):
     """free_sectors of a built image, read from its catalog (the first zero-length entry ends it)."""
     entries = []
     base = CATALOG_START * SECTOR_SIZE
@@ -388,8 +397,10 @@ def free_sectors_of_image(image):
         raw = image[base + number * ENTRY_SIZE:base + (number + 1) * ENTRY_SIZE]
         if raw[3] == 0:
             break
-        entries.append(CatalogEntry(number, raw[1] * SECTORS + raw[2], raw[3], raw[4], '', '', None))
-    return free_sectors(entries)
+        start = raw[1] * geometry.sectors + raw[2]
+        entries.append(CatalogEntry(number, start, raw[3], raw[4],
+                                    '', '', None, geometry))
+    return free_sectors(entries, geometry)
 
 
 def encode_catalog(entries):
@@ -405,10 +416,10 @@ def encode_catalog(entries):
     return bytes(catalog)
 
 
-def build_image(manifest_path):
+def build_image(manifest_path, geometry=DEFAULT_GEOMETRY):
     """Return the complete disc image bytes for the manifest (raises MkdiscError)."""
-    entries = plan_disc(manifest_path)
-    image = bytearray(IMAGE_SIZE)
+    entries = plan_disc(manifest_path, geometry)
+    image = bytearray(geometry.image_size)
     for entry in entries:
         if entry.data is not None:
             offset = entry.start * SECTOR_SIZE
@@ -427,9 +438,9 @@ def _output_mode(out_path):
     return 0o666 & ~umask
 
 
-def mkdisc(manifest_path, out_path):
+def mkdisc(manifest_path, out_path, geometry=DEFAULT_GEOMETRY):
     """Validate the manifest, then write the image to out_path in one step."""
-    image = build_image(manifest_path)
+    image = build_image(manifest_path, geometry)
     out_dir = os.path.dirname(os.path.abspath(out_path))
     try:
         fd, tmp_path = tempfile.mkstemp(prefix='.mkdisc-', suffix='.tmp', dir=out_dir)

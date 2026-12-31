@@ -89,17 +89,25 @@ HHHH  HH HH HH HH  source line
 An excerpt of `src/bdos/boot.lst`:
 
 ```
+                   #include bdioh.h
 0e00                                  .org 0x0e00
                                       .def bd_shell, 0x0f00
-...
-                   ;bd_dstart 0x0001
+                                      .def os_metacall, 0x0008
 0e00  11 02        bd_bootstrap:      mov a, 0x02
-0e02  19 0e 15 59                     mov dsdi, :bd_boot_loadmsg
+0e02  19 0e 15 4b                     mov dsdi, :bd_boot_loadmsg
+0e06  a8 0e 51                        cal :bd_boot_oscall
+0e09  18 00 14 20                     mov csci, BDIO_DISC_BDOSFIRSTSECT
+0e0d  19 0f 15 00                     mov dsdi, :bd_shell
+0e11  11 08        bd_loop:           mov a, FDD_PORT
 ...
-0e55  65 72 72 00  bd_boot_errmsg:    .db 'err', 0x00
+0e3c  11 bf        bd_dend:           mov a, 0xbf
+                                      .assert :bd_dend = 0x0e3c
 ...
-0e5d  67 00
+0e47  65 72 72 00  bd_boot_errmsg:    .db 'err', 0x00
+0e4b  6c 64 69 6e  bd_boot_loadmsg:   .db 'lding', 0x00
+0e4f  67 00
 ...
+0e7c  bd 05 01 01  bd_diskver:        .db 0xbd, 0x05, 0x01, 0x01
 0e80               bd_end:            .assert :bd_end <= 0x0e80
 ```
 
@@ -118,22 +126,22 @@ An excerpt of `src/bdos/boot.lst`:
 - The symbols are sorted by value, then by name. Labels and `.def`s share one namespace, so
   each name appears once. There is no by-name section.
 
-An excerpt of `src/bdos/boot.map`:
+The full `src/bdos/boot.map`:
 
 ```
 ; bc81asmc map boot.basm
 ; org 0x0e00 end 0x0e80
 0x0008 def os_metacall
-0x0080 def bd_sectsize
 0x0e00 label bd_bootstrap
-0x0e0f label bd_loop
-0x0e11 label bd_dmaconfig
-0x0e23 label bd_readsect
-0x0e55 label bd_boot_errmsg
-0x0e59 label bd_boot_loadmsg
-0x0e5f label bd_boot_oscall
-0x0e65 label bd_boot_run
-0x0e6d label bd_boot_error
+0x0e11 label bd_loop
+0x0e13 label bd_dmaconfig
+0x0e1e label bd_readsect
+0x0e3c label bd_dend
+0x0e47 label bd_boot_errmsg
+0x0e4b label bd_boot_loadmsg
+0x0e51 label bd_boot_oscall
+0x0e57 label bd_boot_run
+0x0e5f label bd_boot_error
 0x0e7c label bd_diskver
 0x0e80 label bd_end
 0x0f00 def bd_shell
