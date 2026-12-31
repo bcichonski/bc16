@@ -135,11 +135,19 @@
       "reason": "round cap (3) reached with two docs findings on T5; reworked afterwards, not re-reviewed: CODE T5 — The bdos roadmap in docs/05-bdos.md:1422 loses part of the catalog v2 / load-address recommendation (#39, #42): use of the RTC for file dates, 'and a manifest in it (still no directories, still simple allocation)' — original d5c4432:docs/05-bdos.md:1350-1351 | CODE T5 — D20 (docs/specs/memory/design-decisions.md:2383-2390) lost the owner decision of #216: old 128 KB release discs need not work, so the emulator needs no read-past-end or grow-on-write logic, and reads past the end of such an image return whatever the host file gives; docs/CHANGELOG.md:727 cites '(owner, D20)' — original d5c4432:docs/specs/memory/design-decisions.md:2370 and :2376"
     },
     "finalize": {
-      "status": "in_progress",
-      "pr_urls": []
+      "status": "done",
+      "mode": "bail_out",
+      "pr_urls": [
+        {
+          "repo": "bc16",
+          "pr_url": "https://github.com/bcichonski/bc16/pull/371",
+          "pr_pending": false
+        }
+      ]
     },
     "pr_monitor": {
-      "status": "pending",
+      "status": "skipped",
+      "reason": "bail-out draft PR",
       "repos": {}
     }
   },
