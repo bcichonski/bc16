@@ -1,0 +1,46 @@
+; BC128 data banks. The chip leaves a slot alone for a nibble of F.
+#include bdioh.h
+.global F_bank_get
+.global F_bank_map
+.global F_bank_restore
+.sect F_bank_get
+F_bank_get:
+                mov di, MAP_LOW
+                in a, #di
+                mov cs, a
+                mov di, MAP_HIGH
+                in a, #di
+                mov ci, a
+                ret
+.sect F_bank_map
+F_bank_map:
+; cs = slot, ci = bank. The caller keeps the selected slot free.
+                mov csci, #[xsxi+0x00]
+                mov a, cs
+                sub 0x01
+                jmr nz, :F_bank_map_two
+                mov di, MAP_LOW
+                mov a, ci
+                or 0xf0
+                out #di, a
+                ret
+F_bank_map_two:
+                mov di, MAP_HIGH
+                mov a, ci
+                shl 0x04
+                or 0x0f
+                out #di, a
+                ret
+.sect F_bank_restore
+F_bank_restore:
+; Only for a saved bank_get word. Read both bytes before switching.
+                mov csci, #[xsxi+0x00]
+                mov di, MAP_LOW
+                mov a, cs
+                or 0xf0
+                out #di, a
+                mov di, MAP_HIGH
+                mov a, ci
+                or 0x0f
+                out #di, a
+                ret

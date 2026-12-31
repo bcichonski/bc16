@@ -38,6 +38,8 @@ BDOSH.O       bdos/bdosh.o            R
 BDOSHA.O      bdos/bdosha.o           R
 BDIOH.O       bdos/bdioh.o            R
 RANDOM.O      bdos/random.o           R
+BANK.O        bdos/bank.o             R
+BANKA.O       bdos/banka.o            R
 # The library headers, as TextEd files (no plain text on a disc).
 STD.H         bdos/std.h              R    kind=text
 STDIO.H       bdos/stdio.h            R    kind=text
@@ -48,3 +50,4 @@ BDOSARGS.H    bdos/bdosargs.h         R    kind=text
 BDOSH.H       bdos/bdosh.h            R    kind=text
 BDIOH.H       bdos/bdioh.h            R    kind=text
 RANDOM.H      bdos/random.h           R    kind=text
+BANK.H        bdos/bank.h             R    kind=text

@@ -28,3 +28,4 @@ BDOSARGS.H    bdos/bdosargs.h         R    kind=text
 BDOSH.H       bdos/bdosh.h            R    kind=text
 BDIOH.H       bdos/bdioh.h            R    kind=text
 RANDOM.H      bdos/random.h           R    kind=text
+BANK.H        bdos/bank.h             R    kind=text

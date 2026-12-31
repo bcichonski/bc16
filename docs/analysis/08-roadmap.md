@@ -77,10 +77,12 @@ The design is in [01-machine.md](01-machine.md#memory-bc128); phase 1's numbers 
 | 2.1 ✅ | [#305](https://github.com/bcichonski/bc16/issues/305) | **Implemented (#305, E23).** `bc128` maps eight 16 KB banks into four slots through [ports `0x6` and `0x4`](../01-emulator.md#memory-bus-chip). The legacy disc boots with banks 0–3. | [01](01-machine.md#memory-bc128), [02](02-emulator.md) |
 | 2.2 ✅ | [#306](https://github.com/bcichonski/bc16/issues/306) | The installer copies page 0 and the kernel to bank 7. The common area in bank 3 holds the CPU stack, shared data and bank switching code (D24). | [01](01-machine.md#memory-bc128), [03](03-bcos-bdos.md) |
 | 2.3 ✅ | [#307](https://github.com/bcichonski/bc16/issues/307) | bdos 1.5 loads programs at `0x4000`. The shell checks the descriptor and programs check the layout at start-up. The tools build only for bc128 (D25). | [bdos](../05-bdos.md#bc128-layout), [compiler](../03-compiler.md#program-start-on-bc128) |
-| 2.4 | [#308](https://github.com/bcichonski/bc16/issues/308) | Map data banks 4–6 with a B library and try it in one program. Slot 1 holds the first 16 KB of the program. Use slot 2 only if no live code or data is hidden. | [01](01-machine.md#memory-bc128) |
-| 2.5 | [#309](https://github.com/bcichonski/bc16/issues/309) | RAM disc `M:` on free banks; the toolchain's `.TOK`/`.IR` on it, benchmarked | [03](03-bcos-bdos.md#2-files-and-handles) |
+| 2.4 ✅ | [#308](https://github.com/bcichonski/bc16/issues/308) | The B library `bank` maps data banks 4–6. TextEd holds 48 KB of line records in them (D26). | [bdos](../05-bdos.md#data-banks), [TextEd](../05-bdos.md#texted-memory-map) |
+| 2.5 | [#309](https://github.com/bcichonski/bc16/issues/309) | Settle how the RAM disc `M:` and programs share banks 4–6. Benchmark the toolchain with `.TOK` and `.IR` on `M:`. | [03](03-bcos-bdos.md#2-files-and-handles) |
 | 2.6 | [#310](https://github.com/bcichonski/bc16/issues/310) | BLINK overlays (disc and bank) | [05](05-bcc.md#4-blink) |
 | 2.7 | [#311](https://github.com/bcichonski/bc16/issues/311) | name the machine (BC128) and release | [01](01-machine.md#name) |
+| 2.8 | [#367](https://github.com/bcichonski/bc16/issues/367) | Compiler and linker directives that choose where code and the B stack go: fixed memory, bank 3 or a data bank in slot 2. Shares stubs and loading with the overlays of #310; settle first which story builds them. Needs #308. | [compiler](../03-compiler.md), [07](../07-toolchain-design.md#programs-bigger-than-memory) |
+| 2.9 | [#364](https://github.com/bcichonski/bc16/issues/364), [#365](https://github.com/bcichonski/bc16/issues/365), [#366](https://github.com/bcichonski/bc16/issues/366) | New versions of BASM/BASM2, BCC/BCC2/BCC3 and BLINK with their tables in data banks, and fewer programs: one assembler, a compiler of fewer than three passes, BLINK stays one. The images reach into slot 2 today, so merging needs #367. Needs #308. The owner sets the order; the release (2.7) does not wait for it. | [06-bcc64](../06-bcc64.md) |
 
 **Exit:** BC128 boots both layouts: the legacy disc runs every bc64 and bc64+ program unchanged, and the 128 system disc
 runs programs built for its layout with access to data banks.
@@ -90,6 +92,8 @@ runs programs built for its layout with access to data banks.
 | Step | Issue | What | Page |
 |---|---|---|---|
 | 3.1 | [#39](https://github.com/bcichonski/bc16/issues/39), [#40](https://github.com/bcichonski/bc16/issues/40), [#42](https://github.com/bcichonski/bc16/issues/42) | bdos 2.0: catalog v2, linear sectors, the boot descriptor; converter to a new image; v1 read path | [03](03-bcos-bdos.md#3-the-format-change-catalog-v2) |
+| 3.2 | [#362](https://github.com/bcichonski/bc16/issues/362) | Stop a bdio write past 255 sectors with an error. The sector count wraps and the write reports success. | [bdio](../05-bdos.md#buffered-io) |
+| 3.3 | [#363](https://github.com/bcichonski/bc16/issues/363) | Save texts over 32 KB in TextEd with catalog v2. Depends on #39 in step 3.1. | [TextEd](../05-bdos.md#texted-file-format) |
 
 **Exit:** a release with bdos 2.0.
 

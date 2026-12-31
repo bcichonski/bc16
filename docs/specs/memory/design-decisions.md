@@ -2266,7 +2266,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   and `bdosh.h` (`bdosha.basm` includes `bdosh.h`), so those headers must stay free of `#include`/`#link` lines.
 - **Usage:**
   - **library layout (bdos):** `X.h` (defines and prototypes), `X.b`, and `Xa.basm` for assembly routines; the objects are
-    `std stdio strings stdmem bdostls bdosargs bdosh bdioh bdio random`. `bdioh` is a library too (`bdioh.b` has
+    `std stdio strings stdmem bdostls bdosargs bdosh bdioh bdio random bank`. `bdioh` is a library too (`bdioh.b` has
     `bdio_tracksector_add` and `bdio_printexecres`); `bdio.h` is new and holds the prototypes of `bdio.b` (the bdio defines stay in
     `bdioh.h`; `bdio` is in the shared libs of `src/tests/e2e_areas.py`, so `bdio.b` and `bdio.h` trigger every e2e area);
   - **dependency lines:** a library `X.b` starts with `#include X.h`, then `#include Y.h` and `#link Y` for each library it
@@ -2304,7 +2304,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - `src/bcc.bddmanifest` builds `bcc.bdd` (bootable, drive A): the system files of `os.bdd`, `LS`, `CP`, `RM`, `TEXTED`, `RUNTIME.O`,
     the library `.O` files and the library `.H` files. Library files are `R` (no `W`): drive A is read-only during builds. The object
     set is closed: every module a library object needs is on the disc. `bdio`, `bdioa`, `bdosa` and `fddtesta` are not on it;
-  - `src/basm.bddmanifest` builds `basm.bdd` (bootable, drive A): the system files, `BASM.PRG`, `BASM2.PRG` and the nine library headers,
+  - `src/basm.bddmanifest` builds `basm.bdd` (bootable, drive A): the system files, `BASM.PRG`, `BASM2.PRG` and the ten library headers,
     so `#include X.h` on drive B resolves on drive A (D14 and the PRE search order);
   - `src/work.bddmanifest` builds `work.bdd` (drive B): only the three system entries (boot sector, `DISC.CAT`, `BDOS.SYS`), so it
     boots and the bdos tools, which open the catalog as a file, work on it. It has no other file. An all-zero image does not work;
@@ -2468,6 +2468,27 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   On bc128 a legacy disc and a running program can both show the reset mapping.
 - **G12 exception.** Keep `src/bc64/testdata/legacy/os-bc64-v2.0.bdd.gz` as a frozen test input.
   It supplies a real released shell offline. Current tools cannot rebuild it.
+
+### D26. Data banks for bc128 (#308)
+
+- **Owner decision (2026-12-31).** The opt-in library `bank` only reads and switches
+  mappings. The programmer of each tool and of bdos must follow the
+  [mapping rules](../../05-bdos.md#data-banks). A wrong slot or bank is undefined.
+  The owner rejected slot, bank and B stack head checks and refusal codes.
+  The caller knows which code, stack frames and data must stay visible.
+- **Slots.** Keep both slots 1 and 2 available to code below `0x4000`, such as
+  bdos in bank 7. Restricting the library to slot 2 would cost the kernel a window.
+  A disc program removes its own code if it switches slot 1. It can switch slot 2
+  when the image and B stack stay below it and the heap starts at `0xc000`.
+- **Line storage.** [TextEd](../../05-bdos.md#texted-memory-map) maps banks 4–6
+  into slot 2. A window pointer loses its meaning on a switch. A word reference
+  keeps the bank selector (1–3) in the top two bits and the offset in the low 14.
+  Zero means no line. TextEd reuses whole free places. Its records stay within a
+  bank. Ordinary `malloc` needs contiguous memory. Keep allocation in TextEd
+  so the library imposes no record format on other programs.
+- **Limits.** TextEd checks the 32,640-byte file limit before creating a file.
+  It keeps an oversized text in memory instead of splitting it across files.
+  The running program owns banks 4–6. Sharing them with a RAM disc belongs to #309.
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).

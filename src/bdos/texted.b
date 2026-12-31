@@ -1,28 +1,142 @@
 #code 0x4000
-#heap 0x8000
+#heap 0xc000
+#codelimit 0x7c00
 
 #include std.b
 #include bdosh.b
 #include stdmem.b
 #include strings.b
 #include bdostls.b
+#include bank.b
 #include bdioh.h
 #include stdio.h
 #link stdio
 
 #define MAXLINELENGTH 80
 #define MAXLINENUMBER 0xffff
-#define TEVARS_SIZE 8
+#define TEVARS_SIZE 14
 #define TEVARS_TOTALLINES 0
 #define TEVARS_PFIRSTLINE 2
 #define TEVARS_ARG1 4
 #define TEVARS_ARG2 6
+#define TEVARS_UNUSED 8
+#define TEVARS_FREE 10
+#define TEVARS_LAST 12
 #define TELINE_PNEXT 0
 #define TELINE_NUMBER 2
-#define TELINE_TEXT 4
-#define TELINE_HEADSIZE 5
+#define TELINE_SIZE 4
+#define TELINE_TEXT 5
+#define TELINE_HEADSIZE 6
+#define TEREF_FIRST 0x4000
+#define TEREF_OFFSET 0x3fff
+#define TEREF_BANK 0xc000
+#define MAXFILESIZE 32640
 #define MAXFILENAMELEN 12
 #define CHAR_LF 0x13
+
+//The lines are in the data banks 4 to 6, seen one at a time in the window at
+//BANK_WINDOW. A line is known by its reference, a word: the top two bits
+//(1 to 3) select the bank, the other 14 bits are the offset in it. The
+//reference 0 means no line and must never reach lineAddr.
+//line record: next reference (2), line number (2), size of its place (1),
+//text and NULLCHAR (TELINE_HEADSIZE counts the head and the NULLCHAR)
+//TEVARS_UNUSED: reference of the space never used, 0 when bank 6 is full
+//TEVARS_FREE: list of free places, linked by TELINE_PNEXT
+//TEVARS_LAST: the last inserted line, or 0; findPreviousLine starts there
+
+word lineAddr(word line)
+{
+    //maps the bank of the line, returns the address of its record; every
+    //address returned before is wrong when the bank changes
+    bank_map(2, (line >> 14) + BANK_FIRST - 1);
+
+    return BANK_WINDOW + (line & TEREF_OFFSET);
+}
+
+byte resetLines(word PtextedVars)
+{
+    //empties the buffer and all banks
+    mzero(PtextedVars, TEVARS_SIZE);
+    poke16(PtextedVars + TEVARS_UNUSED, TEREF_FIRST);
+}
+
+word allocLine(word PtextedVars, byte size)
+{
+    //returns the first free place of at least size bytes, or a new one;
+    //0 when there is none
+    word line;
+    word prev;
+    word next;
+    word Paddr;
+
+    prev <- 0;
+    line <- #(PtextedVars + TEVARS_FREE);
+
+    while(line)
+    {
+        Paddr <- lineAddr(line);
+        next <- #(Paddr + TELINE_PNEXT);
+
+        if(peek8(Paddr + TELINE_SIZE) >= size)
+        {
+            Paddr <- PtextedVars + TEVARS_FREE;
+            if(prev)
+            {
+                Paddr <- lineAddr(prev) + TELINE_PNEXT;
+            }
+            poke16(Paddr, next);
+
+            return line;
+        }
+
+        prev <- line;
+        line <- next;
+    }
+
+    line <- #(PtextedVars + TEVARS_UNUSED);
+
+    //a line never crosses the end of a bank; after bank 6 line wraps to 0
+    if(line && (BANK_SIZE - (line & TEREF_OFFSET) < size))
+    {
+        line <- (line & TEREF_BANK) + BANK_SIZE;
+    }
+
+    if(line)
+    {
+        poke16(PtextedVars + TEVARS_UNUSED, line + size);
+        poke8(lineAddr(line) + TELINE_SIZE, size);
+    }
+
+    return line;
+}
+
+word freeLine(word PtextedVars, word line)
+{
+    //puts the place of the line on the free list, returns the next line
+    word Paddr;
+    word next;
+
+    Paddr <- lineAddr(line);
+    next <- #(Paddr + TELINE_PNEXT);
+    poke16(Paddr + TELINE_PNEXT, #(PtextedVars + TEVARS_FREE));
+    poke16(PtextedVars + TEVARS_FREE, line);
+    poke16(PtextedVars + TEVARS_LAST, 0);
+
+    return next;
+}
+
+byte linkLine(word PtextedVars, word prev, word next)
+{
+    //makes next the line after prev, or the first line when prev is 0
+    word Paddr;
+
+    Paddr <- PtextedVars + TEVARS_PFIRSTLINE;
+    if(prev)
+    {
+        Paddr <- lineAddr(prev) + TELINE_PNEXT;
+    }
+    poke16(Paddr, next);
+}
 
 byte parse2args(word PinputBuf, word PtextedVars)
 {
@@ -61,57 +175,76 @@ byte parse2args(word PinputBuf, word PtextedVars)
 
 word findPreviousLine(word PtextedVars, word lineNumber)
 {
-    word PcurrLine;
-    word PprevLine;
-    word prevLineNumber;
-    word currLineNumber;
+    //returns the last line with a number below lineNumber, or 0
+    word line;
+    word prev;
+    word Paddr;
 
-    PcurrLine <- #(PtextedVars + TEVARS_PFIRSTLINE);
-    PprevLine <- PcurrLine;
-   
-    currLineNumber <- #(PcurrLine + TELINE_NUMBER);
-    prevLineNumber <- currLineNumber;
-    
-    while(PcurrLine && (currLineNumber < lineNumber)) 
+    prev <- 0;
+    line <- #(PtextedVars + TEVARS_LAST);
+    if(line)
     {
-        PprevLine <- PcurrLine;
-        prevLineNumber <- currLineNumber;
-
-        PcurrLine <- #(PcurrLine + TELINE_PNEXT);
-        currLineNumber <- #(PcurrLine + TELINE_NUMBER);
+        if(#(lineAddr(line) + TELINE_NUMBER) >= lineNumber)
+        {
+            line <- 0;
+        }
+    }
+    if(!line)
+    {
+        line <- #(PtextedVars + TEVARS_PFIRSTLINE);
     }
 
-    if((PcurrLine = NULL) || (currLineNumber >= lineNumber))
+    while(line)
     {
-        PcurrLine <- PprevLine;
+        Paddr <- lineAddr(line);
+        if(#(Paddr + TELINE_NUMBER) >= lineNumber)
+        {
+            return prev;
+        }
+        prev <- line;
+        line <- #(Paddr + TELINE_PNEXT);
     }
-    return PcurrLine;
+
+    return prev;
 }
 
-word findMaxLineEndAddress(word PtextedVars)
+word findNextLine(word PtextedVars, word prev)
 {
-    word PcurrLine;
-    word PmaxLineAddress;
-
-    PmaxLineAddress <- 0;
-
-    PcurrLine <- #(PtextedVars + TEVARS_PFIRSTLINE);
-    
-    while(PcurrLine) 
+    //returns the line after prev, or the first line when prev is 0
+    if(prev)
     {
-        if (PmaxLineAddress < PcurrLine) 
-        {
-            PmaxLineAddress <- PcurrLine;
-        }
-
-        PcurrLine <- #(PcurrLine + TELINE_PNEXT);
+        return #(lineAddr(prev) + TELINE_PNEXT);
     }
 
-    byte length;
-    PcurrLine <- #(PmaxLineAddress + TELINE_TEXT);
-    length <- strnlen8(PcurrLine, MAXLINELENGTH);
+    return #(PtextedVars + TEVARS_PFIRSTLINE);
+}
 
-    return PmaxLineAddress + TELINE_HEADSIZE + length;
+word findLastByte(word PtextedVars)
+{
+    //returns the reference of the last byte of the highest line, or 0
+    word line;
+    word maxLine;
+
+    maxLine <- 0;
+    line <- #(PtextedVars + TEVARS_PFIRSTLINE);
+
+    while(line)
+    {
+        if(maxLine < line)
+        {
+            maxLine <- line;
+        }
+
+        line <- #(lineAddr(line) + TELINE_PNEXT);
+    }
+
+    if(maxLine)
+    {
+        maxLine <- maxLine + TELINE_TEXT +
+            strnlen8(lineAddr(maxLine) + TELINE_TEXT, MAXLINELENGTH);
+    }
+
+    return maxLine;
 }
 
 byte setTotalLines(word PtextedVars, word change, byte inc)
@@ -133,81 +266,53 @@ byte setTotalLines(word PtextedVars, word change, byte inc)
 
 byte insertLineBuf(word PinputBuf, word PtextedVars, word lineNumber)
 {
-    byte continue;
-    continue <- 1;
+    word line;
+    word prev;
+    word next;
+    word Paddr;
+    byte replaced;
 
-    if(#PinputBuf)
+    if(!#PinputBuf)
     {
-        byte inserted;
-        word lineLength;
-        word PnewLine;
-        word PprevLine;
-        word PnextLine;
-        word prevLineNumber;
-        word nextLineNumber;
-
-        inserted <- 1;
-        prevLineNumber <- 0;
-
-        lineLength <- strnlen8(PinputBuf, MAXLINELENGTH);
-
-        PnewLine <- malloc(lineLength + TELINE_HEADSIZE);
-        if(PnewLine = NULL)
-        {
-            putsnl("Error. Out of memory.");
-            return 0;
-        }
-        poke16(PnewLine + TELINE_NUMBER, lineNumber);
-
-        strcpy(PinputBuf, PnewLine + TELINE_TEXT);
-
-        PprevLine <- findPreviousLine(PtextedVars, lineNumber);
-        if(PprevLine != NULL) 
-        {
-            prevLineNumber <- #(PprevLine + TELINE_NUMBER);
-        }
-
-        if((PprevLine != NULL) && (lineNumber > prevLineNumber)) 
-        {
-            PnextLine <- #(PprevLine + TELINE_PNEXT);
-            nextLineNumber <- #(PnextLine + TELINE_NUMBER);
-
-            if ((PnextLine = NULL) || (lineNumber < nextLineNumber)) {
-                poke16(PnewLine + TELINE_PNEXT, PnextLine);
-                poke16(PprevLine + TELINE_PNEXT, PnewLine);
-            }
-            else 
-            {
-                if (lineNumber = nextLineNumber) 
-                {
-                    word PnextNextLine;
-                    PnextNextLine <- #(PnextLine + TELINE_PNEXT);
-
-                    poke16(PprevLine + TELINE_PNEXT, PnewLine);
-                    poke16(PnewLine + TELINE_PNEXT, PnextNextLine);
-                    mfree(PnextLine);
-                    inserted <- 0;
-                }
-            }
-        }
-        else
-        {
-            poke16(PnewLine + TELINE_PNEXT, PprevLine);
-
-            poke16(PtextedVars + TEVARS_PFIRSTLINE, PnewLine);
-        }
-
-        if(inserted) 
-        {
-            setTotalLines(PtextedVars, 1, 1);
-        }
-    }
-    else
-    {
-        continue <- 0;
+        return 0;
     }
 
-    return continue;
+    line <- allocLine(PtextedVars,
+        strnlen8(PinputBuf, MAXLINELENGTH) + TELINE_HEADSIZE);
+    if(!line)
+    {
+        putsnl("Error. Out of memory.");
+        return 0;
+    }
+
+    prev <- findPreviousLine(PtextedVars, lineNumber);
+    next <- findNextLine(PtextedVars, prev);
+    replaced <- 0;
+
+    //a line with the number of the first line goes before it
+    if(prev && next)
+    {
+        if(#(lineAddr(next) + TELINE_NUMBER) = lineNumber)
+        {
+            next <- freeLine(PtextedVars, next);
+            replaced <- 1;
+        }
+    }
+
+    Paddr <- lineAddr(line);
+    poke16(Paddr + TELINE_PNEXT, next);
+    poke16(Paddr + TELINE_NUMBER, lineNumber);
+    strcpy(PinputBuf, Paddr + TELINE_TEXT);
+
+    linkLine(PtextedVars, prev, line);
+
+    if(!replaced)
+    {
+        poke16(PtextedVars + TEVARS_LAST, line);
+        setTotalLines(PtextedVars, 1, 1);
+    }
+
+    return 1;
 }
 
 byte insertLine(word PinputBuf, word PtextedVars, word lineNumber) 
@@ -257,23 +362,29 @@ byte printLines(word PinputBuf, word PtextedVars)
         lineNumberStart <- #(PtextedVars + TEVARS_ARG1);
         lineNumberEnd <- #(PtextedVars + TEVARS_ARG2);
 
-        word currentLineNumber;
-        word PcurrentLine;
-        word PlineText;
+        word line;
+        word Paddr;
 
-        PcurrentLine <- findPreviousLine(PtextedVars, lineNumberStart);
-        currentLineNumber <- #(PcurrentLine + TELINE_NUMBER);
-
-        while(PcurrentLine && (currentLineNumber <= lineNumberEnd)) 
+        //the line before the range is printed too
+        line <- findPreviousLine(PtextedVars, lineNumberStart);
+        if(!line)
         {
-            putdecw(currentLineNumber);
+            line <- #(PtextedVars + TEVARS_PFIRSTLINE);
+        }
+
+        while(line)
+        {
+            Paddr <- lineAddr(line);
+            if(#(Paddr + TELINE_NUMBER) > lineNumberEnd)
+            {
+                return 0;
+            }
+
+            putdecw(#(Paddr + TELINE_NUMBER));
             puts(" ");
-            PlineText <- PcurrentLine + TELINE_TEXT;
+            putsnl(Paddr + TELINE_TEXT);
 
-            putsnl(PlineText);
-
-            PcurrentLine <- #(PcurrentLine + TELINE_PNEXT);
-            currentLineNumber <- #(PcurrentLine + TELINE_NUMBER);
+            line <- #(Paddr + TELINE_PNEXT);
         }
     }
 }
@@ -291,71 +402,30 @@ byte deleteLines(word PinputBuf, word PtextedVars)
         lineNumberStart <- #(PtextedVars + TEVARS_ARG1);
         lineNumberEnd <- #(PtextedVars + TEVARS_ARG2);
 
-        word currentLineNumber;
-        word PcurrentLine;
-        word PstartLine;
-        word startLineNumber;
-        word PlineText;
+        word line;
+        word prev;
         word removedCount;
+        byte loop;
 
-        PstartLine <- findPreviousLine(PtextedVars, lineNumberStart);
-        PcurrentLine <- PstartLine;
-        currentLineNumber <- #(PcurrentLine + TELINE_NUMBER);
-        startLineNumber <- currentLineNumber;
-
-        if(PcurrentLine && (startLineNumber < lineNumberStart)) 
-        {
-            PcurrentLine <- #(PcurrentLine + TELINE_PNEXT);
-            currentLineNumber <- #(PcurrentLine + TELINE_NUMBER);
-        }
-        
+        prev <- findPreviousLine(PtextedVars, lineNumberStart);
+        line <- findNextLine(PtextedVars, prev);
         removedCount <- 0;
+        loop <- 1;
 
-        while(PcurrentLine && (currentLineNumber <= lineNumberEnd)) 
+        while(line && loop)
         {
-            mfree(PcurrentLine);
-            removedCount <- removedCount + 1;
-
-            PcurrentLine <- #(PcurrentLine + TELINE_PNEXT);
-            currentLineNumber <- #(PcurrentLine + TELINE_NUMBER);
-        }
-
-        if (PcurrentLine)
-        {
-            if(removedCount > 0) 
+            if(#(lineAddr(line) + TELINE_NUMBER) <= lineNumberEnd)
             {
-                if(currentLineNumber <= lineNumberEnd) 
-                {
-                    poke16(PstartLine + TELINE_PNEXT, NULL);
-                }
-                else 
-                {
-                    if(startLineNumber <= lineNumberStart) 
-                    {
-                        poke16(PstartLine + TELINE_PNEXT, PcurrentLine);
-                    }
-                    else
-                    {
-                        poke16(PtextedVars + TEVARS_PFIRSTLINE, PcurrentLine);
-                    }
-                }
+                line <- freeLine(PtextedVars, line);
+                removedCount <- removedCount + 1;
+            }
+            else
+            {
+                loop <- 0;
             }
         }
-        else
-        {
-            if(removedCount > 0) 
-            {
-                if(startLineNumber <= lineNumberStart) 
-                {
-                    poke16(PstartLine + TELINE_PNEXT, NULL);
-                }
-                else 
-                {
-                    poke16(PtextedVars + TEVARS_PFIRSTLINE, NULL);
-                }
-            }
-        }
-        
+
+        linkLine(PtextedVars, prev, line);
         setTotalLines(PtextedVars, removedCount, 0);
         putdecw(removedCount);
         putsnl(" lines removed");
@@ -364,48 +434,77 @@ byte deleteLines(word PinputBuf, word PtextedVars)
 
 byte memStat(word PinputBuf, word PtextedVars)
 {
-    word memtotal;
     word firstLineNumber;
-    word PfirstLine;
-    word PlastLineLastByte;
-    word totalLines;
+    word firstLine;
 
-    memtotal <- mtotal();
-    totalLines <- #(PtextedVars + TEVARS_TOTALLINES);
+    firstLineNumber <- 0;
+    firstLine <- #(PtextedVars + TEVARS_PFIRSTLINE);
+    if(firstLine)
+    {
+        firstLineNumber <- #(lineAddr(firstLine) + TELINE_NUMBER);
+    }
 
-    PfirstLine <- #(PtextedVars + TEVARS_PFIRSTLINE);
-    firstLineNumber <- #(PfirstLine + TELINE_NUMBER);
-
-    PlastLineLastByte <- findMaxLineEndAddress(PtextedVars);
-
-    puts("total lines: "); putdecwnl(totalLines);
+    puts("total lines: "); putdecwnl(#(PtextedVars + TEVARS_TOTALLINES));
     puts("from: ");putdecw(firstLineNumber);
-    printf(" (%w) last byte: %w%nestimated free memory: ", PfirstLine,
-        PlastLineLastByte);
-    putdecw(memtotal);putsnl(" bytes");
+    printf(" (%w) last byte: %w%nestimated free memory: ", firstLine,
+        findLastByte(PtextedVars));
+    //from the first unused reference up to 0xffff
+    putdecw(0 - #(PtextedVars + TEVARS_UNUSED));putsnl(" bytes");
+}
+
+word fileSize(word PtextedVars)
+{
+    //returns the bytes that saveLines writes: number, space, text and
+    //CHAR_LF of each line and one NULLCHAR; full banks give less than 64 KB
+    word line;
+    word number;
+    word size;
+    word Paddr;
+
+    size <- 1;
+    line <- #(PtextedVars + TEVARS_PFIRSTLINE);
+
+    while(line)
+    {
+        Paddr <- lineAddr(line);
+        size <- size + strnlen8(Paddr + TELINE_TEXT, MAXLINELENGTH) + 2;
+
+        number <- #(Paddr + TELINE_NUMBER);
+        size <- size + 1;
+        while(number > 9)
+        {
+            number <- number / 10;
+            size <- size + 1;
+        }
+
+        line <- #(Paddr + TELINE_PNEXT);
+    }
+
+    return size;
 }
 
 byte saveLines(word PtextedVars, byte fHandleOut, word Ptextbuf)
 {
-    word currentLineNumber;
-    word PcurrentLine;
+    word line;
+    word Paddr;
     word PlineText;
     byte result;
     byte lineLen;
     word i;
 
-    PcurrentLine <- #(PtextedVars + TEVARS_PFIRSTLINE);
-    currentLineNumber <- #(PcurrentLine + TELINE_NUMBER);
+    line <- #(PtextedVars + TEVARS_PFIRSTLINE);
     result <- 1;
     i<-0;
 
-    while(PcurrentLine && result) 
+    while(line && result)
     {
-        PlineText <- PcurrentLine + TELINE_TEXT;
+        //bdos writes from the window and keeps the mapping
+        Paddr <- lineAddr(line);
+        PlineText <- Paddr + TELINE_TEXT;
         lineLen <- strnlen8(PlineText, MAXLINELENGTH);
         poke8(PlineText + lineLen, CHAR_LF);
 
-        result <- strndecw(currentLineNumber, Ptextbuf,
+        result <- strndecw(#(Paddr + TELINE_NUMBER), Ptextbuf,
             BDIO_FCAT_ENTRY_NAMELEN);
         poke8(Ptextbuf + result, ' ');
         poke8(Ptextbuf + result + 1, NULLCHAR);
@@ -418,8 +517,7 @@ byte saveLines(word PtextedVars, byte fHandleOut, word Ptextbuf)
 
         poke8(PlineText + lineLen, NULLCHAR);
 
-        PcurrentLine <- #(PcurrentLine + TELINE_PNEXT);
-        currentLineNumber <- #(PcurrentLine + TELINE_NUMBER);
+        line <- #(Paddr + TELINE_PNEXT);
         i <- i + 1;
     }
 
@@ -486,6 +584,13 @@ byte saveFile(word PinputBuf, word PtextedVars)
 
     if(Ptextbuf)
     {
+        if(fileSize(PtextedVars) > MAXFILESIZE)
+        {
+            putsnl("Error. Text does not fit in a file (32640 bytes).");
+            mfree(Ptextbuf);
+            return 0;
+        }
+
         result <- bdio_fcreate(Ptextbuf,
             BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE);
 
@@ -611,8 +716,6 @@ byte readLines(word PtextedVars, byte fHandleIn, word Pbuf)
 byte loadFile(word PinputBuf, word PtextedVars)
 {
     word Pbuf;
-    word PcurrentLine;
-    word PnextLine;
     byte fHandleIn;
 
     //chunk buffer followed by the line buffer, the file name goes first
@@ -626,15 +729,7 @@ byte loadFile(word PinputBuf, word PtextedVars)
         if(fHandleIn < BDIO_FOPEN_FNAME_NOTFOUND)
         {
             //load replaces the buffer, but only once the file is open
-            PcurrentLine <- #(PtextedVars + TEVARS_PFIRSTLINE);
-            while(PcurrentLine)
-            {
-                PnextLine <- #(PcurrentLine + TELINE_PNEXT);
-                mfree(PcurrentLine);
-                PcurrentLine <- PnextLine;
-            }
-            //TEVARS_TOTALLINES and TEVARS_PFIRSTLINE
-            mzero(PtextedVars, 4);
+            resetLines(PtextedVars);
 
             readLines(PtextedVars, fHandleIn, Pbuf);
 
@@ -723,16 +818,19 @@ byte main()
 {
     word PinputBuf;
     word PtextedVars;
+    word map;
+
+    map <- bank_get();
     printf("TextEd v1.2%ntype h for help%n");
 
     PtextedVars <- malloc(TEVARS_SIZE);
-    poke16(PtextedVars + TEVARS_TOTALLINES, 0);
-    poke16(PtextedVars + TEVARS_PFIRSTLINE, NULL);
+    resetLines(PtextedVars);
     PinputBuf <- malloc(MAXLINELENGTH + 1);
 
     mainLoop(PinputBuf, PtextedVars);
 
     mfree(PinputBuf);
     mfree(PtextedVars);
+    bank_restore(map);
     putsnl("Bye!");
 }

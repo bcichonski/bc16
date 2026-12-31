@@ -38,6 +38,8 @@ ALLOWED = {
     ("e2e_bcc_corpus_lib", "program:ls"): "name of a corpus source in PROGRAMS (read as a pin by its module)",
     ("e2e_bcc_corpus_lib", "program:rm"): "name of a corpus source in PROGRAMS (read as a pin by its module)",
     ("e2e_bcc_corpus_lib", "program:texted"): "name of a corpus source in PROGRAMS (read as a pin by its module)",
+    ("e2e_bcc_corpus_lib", "source:bank.h"):
+        "HEADERS of the BCC corpus; the BLINK link modules import the helper for read_source of their own sources only",
     ("e2e_bcc_corpus_lib", "source:random.h"):
         "HEADERS of the BCC corpus; the BLINK link modules import the helper for read_source of their own sources only",
     ("e2e_bcc_corpus_lib", "source:stdmem.h"):

@@ -48,7 +48,7 @@ Leave bank 3 in slot 3 for the [common area](../../docs/05-bdos.md#bc128-layout)
   error codes, bdio call numbers and **fixed memory addresses**.
 - **No text `asm "…"`:** `src/bdos` and `src/bcc64` have none (`src/tests/test_no_text_asm.py`). Assembly goes into a
   `*a.basm` module; a module calls a B function as `F_name` (C17). Raw-byte `asm item, …;` is allowed.
-- **Libraries (#126, D15):** `std.b`, `stdio.b`, `strings.b`, `stdmem.b`, `bdostls.b`, `bdioh.b`, `bdio.b`, `random.b` (opt-in `random(max)`;
+- **Libraries (#126, D15):** `std.b`, `stdio.b`, `strings.b`, `stdmem.b`, `bdostls.b`, `bdosh.b`, `bdioh.b`, `bdio.b`, `bank.b` (D26), `random.b` (opt-in `random(max)`;
   include after `bdosh.b` in a flat build), `bdosargs.b` (opt-in argument helpers of the utilities:
   `getdrive`, `getswitch`, `argfile`, `printusage`, …; include after `bdostls.b` in a flat build). Each library is a header `X.h`, a source
   `X.b` and, for assembly routines, `Xa.basm`, and `./buildos` builds every one to `X.o` with `bc --obj`. With `--obj` a program's `#include X.b`
@@ -58,7 +58,7 @@ Leave bank 3 in slot 3 for the [common area](../../docs/05-bdos.md#bc128-layout)
   The shared tool modules RDR, PRE and BOFW of the BC64 toolchain are not here: they are in `src/bcc64/` (C12).
 - **Library modules (`*a.basm`, #122):** the assembly routines of the libraries, one `.sect F_name` + `.global F_name`
   per routine, hand-written for the bc8186 with frame instructions (G26): `stda.basm` (`std.b`), `stdioa.basm`
-  (`stdio.b`, incl. `printf`), `stringsa.basm` (`strings.b`), `stdmema.basm` (`stdmem.b`), `bdosha.basm` (`bdosh.b`), `bdioa.basm`
+  (`stdio.b`, incl. `printf`), `stringsa.basm` (`strings.b`), `stdmema.basm` (`stdmem.b`), `bdosha.basm` (`bdosh.b`), `banka.basm` (`bank.b`), `bdioa.basm`
   (`bdio.b`: FDD port output, program start, slot install and the `bdio_call` stub), `bdosa.basm` (`bdos.b`, incl. `bdos_halt`), `fddtesta.basm` (`fddtest.b`). The `.b` keeps a prototype and one `#link NAME`
   line. The routine list is in `docs/05-bdos.md` ("Library modules"). `./buildos` builds each module to `*.o`.
 - **Block operations (#302, G24).** `stda.basm` uses bc8186 frame loads and block instructions. `F_memcpy`
@@ -90,6 +90,9 @@ Leave bank 3 in slot 3 for the [common area](../../docs/05-bdos.md#bc128-layout)
   - Five file buffers use `0xfb80–0xfdff`. `BDIO_CHAINADDR` (`0xfe00–0xfe2c`) holds one pending
     command of `BDIO_CMDPROMPTLEN` bytes (45 including NUL).
   - User programs use `#code 0x4000` (`BDIO_USERMEM`). Keep the heap below `0xf800`.
+  - Follow the [data bank rules](../../docs/05-bdos.md#data-banks) in both tools and bdos.
+    `bank.b` checks nothing. Disc programs must keep slot 1 mapped. TextEd uses slot 2
+    for banks 4–6, with `#codelimit 0x7c00` and `#heap 0xc000`.
   - The `#heap` value is chosen per program. The build asserts every program's image ends below it.
 - **New or larger program on the disc:**
   1. add its `./bcl bdos/name` step to `buildtools`/`buildapps` (a new library also gets a `bc --obj` step in `buildos`);
