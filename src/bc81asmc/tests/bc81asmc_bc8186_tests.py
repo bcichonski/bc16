@@ -352,6 +352,7 @@ class RealSourceTests(unittest.TestCase):
     XSXI_SOURCES = (os.path.join('bc', 'runtime.basm'), os.path.join('bdos', 'bdioa.basm'),
                     os.path.join('bdos', 'stdioa.basm'), os.path.join('bdos', 'stringsa.basm'),
                     os.path.join('bdos', 'stdmema.basm'),
+                    os.path.join('bdos', 'banka.basm'),
                     os.path.join('bdos', 'bdosha.basm'), os.path.join('bdos', 'stda.basm'))
 
     def test_runtime_and_the_bdos_modules_are_identical_under_both_cpus(self):

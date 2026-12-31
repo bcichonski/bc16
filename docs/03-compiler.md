@@ -1041,6 +1041,7 @@ The table below lists the routines:
 | `strings.b` | `strpeek8`, `strpoke8`, `strnlen8`, `strcpy`, `strncpy`, `strncmp` (`STRCMP_EQ/LT/GT`), `strnposc`, `strnextword`, `upchar`, `upstring`, `strndecw` |
 | `bdosh.b` + `bdioh.b` | bdos system-call wrappers and constants (see [05-bdos.md](05-bdos.md)) |
 | `bdostls.b` | `bdio_fnormalize`: `name.ext` → the space-padded 8+3 catalog form |
+| `bank.b` | `bank_get()`, `bank_map(slot, bank)`, `bank_restore(map)`. See [bc128 data banks](05-bdos.md#data-banks) for the mapping rules. |
 | `random.b` | `random(max)`: random number via `BDIO_RANDOM`; include after `bdosh.b` |
 
 **Block operations (#302).** `memcpy(source, target, length)` handles overlap by copying backwards

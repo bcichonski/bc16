@@ -21,7 +21,7 @@ BC = os.path.join(h.SRC, "bc", "bc.py")
 BDOS = os.path.join(h.SRC, "bdos")
 ATTR_RW = 0x03
 HEADERS = ("std.h", "stdio.h", "strings.h", "stdmem.h", "bdostls.h", "bdosargs.h", "bdosh.h", "bdioh.h",
-           "random.h")
+           "random.h", "bank.h")
 LIBRARIES = ("std", "stdio", "strings", "stdmem", "bdostls", "bdosargs", "bdosh", "bdioh", "random")
 PROGRAMS = ("ls", "cp", "rm", "cha", "cat", "texted")
 BCC_MAX_INSTRUCTIONS = 12000000

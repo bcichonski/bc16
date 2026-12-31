@@ -20,6 +20,7 @@ Sources are in `src/bdos/`:
 | `bdosh.b` | wrappers that user programs include to call bdio |
 | `bdostls.b` | `bdio_fnormalize` (converts `name.ext` to the catalog form) |
 | `bdosargs.b` | argument helpers of the utilities (`getdrive`, `getswitch`, `argfile`, `printusage`, …); opt-in, see "Argument library" |
+| `bank.b` | [Data banks](#data-banks) on bc128. Include it to read, change or restore the mapping. |
 | `random.b` | `random(max)`: opt-in wrapper for `BDIO_RANDOM` (`0x1a`); it names `bdosh` as its dependency (`#include bdosh.h`, `#link bdosh`); a flat program still includes it after `bdosh.b` |
 | `ls.b`, `cp.b`, `rm.b`, `cat.b`, `cha.b`, `format.b` | system utilities |
 | `helloworld.b` | app on both discs: `HELLOWRD.PRG` is the smoke program on `os.bdd`, and the same build is on `utils.bdd` |
@@ -27,8 +28,8 @@ Sources are in `src/bdos/`:
 | `fddtest.b`, `debug.b` | older or test programs, not on the disc |
 | `bdos.md` | short design notes: disk format, bdio call list, memory map |
 
-**Headers.** Each shared library has a `.h` next to its `.b`: `bdioh.h`, `std.h`, `stdio.h`, `strings.h`, `stdmem.h`,
-`bdosh.h`, `bdostls.h`, `bdosargs.h` and `random.h`. A header holds the library's `#define`s (they live only
+**Headers.** Each shared library has a `.h` next to its `.b`: `bdio.h`, `bdioh.h`, `std.h`, `stdio.h`, `strings.h`, `stdmem.h`,
+`bdosh.h`, `bdostls.h`, `bdosargs.h`, `random.h` and `bank.h`. A header holds the library's `#define`s (they live only
 there, never copied into the `.b`) and one prototype for every function the `.b` defines, in the same order and with
 the same signature. Each `.b` starts with `#include X.h`. `bdio.h` (#126) holds the prototypes of `bdio.b`; the bdio defines stay in `bdioh.h`.
 Programs still include the `.b` files, which a flat build pastes and an object build (`bc --obj`) turns into `X.h` plus a link to `X.o` (see
@@ -46,7 +47,7 @@ and [D15](specs/memory/design-decisions.md#d15-libraries-are-objects-every-disc-
 a library is a header, a source and, when it has assembly routines, a module: `X.h` (defines and prototypes), `X.b` and `Xa.basm`.
 `./buildos` builds each one into an object once, and every program links it:
 
-- **Objects.** `bc --obj X.b` writes `X.o` for `std stdio strings stdmem bdostls bdosargs bdosh bdioh bdio random` (`bdioh` is a library too: `bdioh.b`
+- **Objects.** `bc --obj X.b` writes `X.o` for `std stdio strings stdmem bdostls bdosargs bdosh bdioh bdio random bank` (`bdioh` is a library too: `bdioh.b`
   holds `bdio_tracksector_add` and `bdio_printexecres`; `bdioh.h` keeps the defines). `bc81asmc --obj` writes `Xa.o` for every `*a.basm` module and
   `src/bc/runtime.o`.
 - **Include rule.** With `--obj`, a program's `#include X.b` reads `X.h` and links `X.o` (a missing `X.h` is an error, see
@@ -77,6 +78,7 @@ one `.sect F_name` with `.global F_name`. A program gets them through `#link NAM
 | `stdioa.basm` | `putdigit`, `putb`, `putc`, `putw`, `putwnl`, `putnl`, `puts`, `putsnl`, `readsn`, `printf` | `stdio.h` |
 | `stringsa.basm` | `strpeek8`, `strpoke8`, `strnlen8`, `strcpy`, `strncpy`, `upchar`, `strnextword` | `strings.h` |
 | `stdmema.basm` | `mhead`, `mseeknode`, `mstackptr` | `mhead`: `stdmem.h`; the two helpers: `stdmem.b` |
+| `banka.basm` | `bank_get`, `bank_map`, `bank_restore` | `bank.h` |
 | `bdosha.basm` | `bdio_call` (the program-side wrapper; loads `BCOSMETA_BDOSCALLNO`) | `bdosh.h` |
 | `bdioa.basm` | `bdio_getstate` (loads `FDD_PORT`), `bdio_rngbyte` (loads `BDIO_RNG_PORT`), `bdio_get_procstackhead`, `bdio_get_sysstackhead`, `bdio_fddout` (writes a byte to `FDD_PORT`), `bdio_run` (calls `com_run` in common code), `bdio_install` (writes bank 7 slot `0x37`; the `bdio_call` entry stub is in the same section) | `bdio.b` |
 | `bdosa.basm` | `eject`, `bdos_romver` (`os_version` through `os_metacall`, function `0x34`), `bdos_halt` (`kil`) | `bdos.b` |
@@ -239,6 +241,61 @@ Slots `0x14` and `0x2d` lead to common code. Unused slots raise fatal error `0xc
 - Slot 1 contains the first 16 KB of the program. Keep it mapped while that code runs.
   The `ls` catalog buffer is at `0xd800`, clear of the CPU stack.
 
+### Data banks
+
+Use `#include bank.b` to access banks 4–6 on bc128. Each holds 16 KB.
+`bank.h` defines `BANK_FIRST` (4), `BANK_LAST` (6), `BANK_SIZE` (`0x4000`)
+and `BANK_WINDOW` (the start of slot 2 at `0x8000`).
+
+| Call | Effect |
+|---|---|
+| `bank_get()` | Returns a word with one hex digit per slot, from slot 0 to slot 3. Programs start with `0x0123`. |
+| `bank_map(slot, bank)` | Changes only the selected slot. |
+| `bank_restore(map)` | Restores slots 1 and 2. Slots 0 and 3 stay put. Pass only a word saved by `bank_get()`. |
+
+**The library checks nothing. A wrong slot or bank gives an undefined result.**
+The programmer of each tool and of bdos must follow these rules. Ignore the bytes
+returned by `bank_map` and `bank_restore`. Neither call reports success or failure.
+
+- Use only slot 1 or 2. Slot 0 holds bcOS or bdos. Slot 3 holds the CPU stack and common area.
+  Map only banks 4–6 or the slot's own default bank (1 or 2).
+- **A disc program that maps slot 1 removes its own running code.** Programs load at
+  `0x4000`. Only code below `0x4000`, such as the kernel in bank 7, can use slot 1.
+- Keep all live code, runtime routines, strings, B variables, stacks and heap outside
+  the slot you switch. For slot 2, both the image and the B stack must stay below
+  `0x8000`. The stack grows up from `__end` on each call. Use `#codelimit` to leave
+  room for the deepest call. Set `#heap 0xc000` for 14 KB of heap in bank 3.
+- Banks 4–6 keep their contents between programs. Fill a bank before reading it.
+  A window address refers to your data only while its bank is mapped. A buffer that
+  crosses `0xbfff` continues in bank 3. Map the next data bank separately.
+
+bdos can read and write directly through the window. A successful or failed call
+preserves the caller's mapping. This helper reads one sector into bank 5 from a
+file open in sector mode. It returns the number of sectors read. Map bank 5 again
+to use the data after the helper returns.
+
+```b
+#code 0x4000
+#heap 0xc000
+#codelimit 0x7c00
+#include bdosh.b
+#include bank.b
+
+byte readBank(byte handle)
+{
+    word saved;
+    byte count;
+    saved <- bank_get();
+    bank_map(2, 5);
+    count <- bdio_fbinread(handle, BANK_WINDOW, 1);
+    bank_restore(saved);
+    return count;
+}
+```
+
+On return or a fatal error, even inside bdos, the shell regains `0x7123`.
+The next program starts with `0x0123`. Refusing a program leaves the mapping unchanged.
+
 ### Running programs from another layout
 
 After loading a file at `0x4000`, `bdio_load` checks six bytes at offset 4. They must be
@@ -299,10 +356,10 @@ loader and the shell work from either disc. It has seven entries:
 | `BOOTSECT.BIN` | `bdos/boot.sector` | SR | 0/0 | 1 |
 | `DISC.CAT` | (written by the tool) | SR | 0/1 | 31 |
 | `BDOS.SYS` | `build/bdos128/bdos128.prg` | SR | 2/0 | 160 |
-| `TEXTED.PRG` | `bdos/texted.prg` | RX | 12/0 | 72 |
-| `CALC.PRG` | `bdos/calc.prg` | RX | 16/8 | 23 |
-| `HELLOWRD.PRG` | `bdos/helloworld.prg` | RX | 17/15 | 4 |
-| `THEODORE.PRG` | `bdos/theodore.prg` | RX | 18/3 | 15 |
+| `TEXTED.PRG` | `bdos/texted.prg` | RX | 12/0 | 76 |
+| `CALC.PRG` | `bdos/calc.prg` | RX | 16/12 | 23 |
+| `HELLOWRD.PRG` | `bdos/helloworld.prg` | RX | 18/3 | 4 |
+| `THEODORE.PRG` | `bdos/theodore.prg` | RX | 18/7 | 15 |
 
 The positions and lengths are those of a build at the time of writing; `ls -a` shows the actual values. The
 application and game entries have no `S` attribute. Only `TEXTED.PRG` is pinned, with `at=12/0`, the first sector
@@ -631,7 +688,7 @@ Use `-h` for help in each tool. File arguments accept a drive prefix: `[d:]name.
 | `cha` | `cha [+-][SRWX] [d:]name.ext` | set or clear attributes |
 | `format` | `format [-q] d:` | the drive is required: with no drive, or a drive other than an explicit `a:` or `b:` (for example `format c:`), `format` prints the usage (as `-h`) and writes nothing. The current drive is refused (`error: cannot format the current drive`), so the disc you booted from or are working on is never formatted by mistake. Otherwise it asks `format drive X: (y/n)?` (quick: `quick format drive X: (y/n)?`); only `y` or `Y` formats, any other answer prints `format cancelled` and writes nothing. `-q` (quick) needs a disc with the system layout and writes a new catalog holding only `BOOT.BIN`, `DISC.CAT` and the disc's `BDOS.SYS` entry (kept in place), so `ls` shows no files and the disc stays a system disc; on any other disc it prints `error: drive X: is not a system disc`, then `format error: XX`, and writes nothing. A full format makes the target a **system disc**: copies the boot sector, creates the catalog, writes `BDOS.SYS` to the sectors the boot loader reads (02/00, as `mkdisc` does), so the disc boots, then copies `LS`, `CP`, `FORMAT`, `RM`, `CHA`, `CAT` from the source system disc. `format error: XX` is printed only when the format fails (0 = success, D18) |
 | `hellowrd` | `hellowrd` | prints "Hello world!" and a number. On `os.bdd` and on `utils.bdd` (same build) |
-| `texted` | `texted` | TextEd v1.2 (on `utils.bdd`, so run `b:` first), a line editor: `i <n> <s>` insert lines from `n` in steps of `s`, `p <n> <m>` print, `d <n> <m>` delete, `l <file>` load (replaces the buffer; a missing file prints the bdio error and keeps it); when the memory runs out it prints `Error. Out of memory.`, stops and keeps the lines read so far, `s <file>` save (a missing file name or number prints an error and does nothing), `m` memory stats, `h` help, `q` quit |
+| `texted` | `texted` | TextEd v1.2 (on `utils.bdd`, so run `b:` first), a line editor with [48 KB for line records](#texted-memory-map). Files hold at most [32,640 bytes](#texted-file-format). Save and reload to recover space lost to edits. `i <n> <s>` insert lines from `n` in steps of `s`, `p <n> <m>` print, `d <n> <m>` delete, `l <file>` load (replaces the buffer; a missing file prints the bdio error and keeps it); when the memory runs out it prints `Error. Out of memory.`, stops and keeps the lines read so far, `s <file>` save (a missing file name or number prints an error and does nothing), `m` memory stats, `h` help, `q` quit |
 | `theodore` | `theodore` | On `utils.bdd`, so run `b:` first. Looking for uncle Theodore v1.1, a guessing game: find uncle Theodore among train stops 0..99 with north/south hints; the start stop comes from the hardware random generator; 100 (or more) quits |
 | `calc` | `calc` | On `utils.bdd`, so run `b:` first. Calculator v1.1, a bdos program (v1.1 adds input validation and the error messages): `h` help, `q` quit, and `+`, `-`, `*`, `/` on two operands (asked for with `1>` and `2>`, the result is printed after `res>`). An operand is a decimal number from 0 to 65535; anything else prints `error: bad number` and the operation stops there. Results are unsigned 16-bit and wrap modulo 65536 (`3-5` gives 65534), and `/` truncates (`100/7` gives 14). Dividing by 0 prints `error: division by zero`. Any other command prints `error: unknown command, type h for help` |
 | `basm` | `basm [d:]name` | assembler pass 1 (`BASM.PRG`, on `basm.bdd`): reads `NAME.BAS`, writes `NAME.BAI` on the same drive. Silent on success. See "The assembler" below |
@@ -644,6 +701,11 @@ Use `-h` for help in each tool. File arguments accept a drive prefix: `[d:]name.
 `fddtest` and `debug` are in the sources but are not built onto the disc. `basm` and `basm2` are on the assembler disc and `blink` on the compiler disc, not on the system or the utilities disc.
 
 ### TextEd file format
+
+A file holds at most **32,640 bytes** (255 sectors), including line numbers, spaces,
+line endings and the final zero. For larger texts see [#363](https://github.com/bcichonski/bc16/issues/363).
+If the text exceeds the limit, `s` prints `Error. Text does not fit in a file (32640 bytes).`
+It keeps the buffer and creates no file.
 
 `s <file>` writes, and `l <file>` reads, a text file of records (`saveLines` / `readLines` in
 `texted.b`):
@@ -659,6 +721,40 @@ is skipped, and text longer than the line length is truncated. `cat -c` shows ea
 ending with ` !ln`.
 
 For host text files (`ftool importtext` and `ftool exporttext`), see "Host text files" under "Building the system disc".
+
+### TextEd memory map
+
+`TEXTED.PRG` is 9,693 bytes (76 sectors). The ranges below come from `texted.map`
+and `texted.b`. TextEd changes only slot 2 and restores the entry mapping on quit.
+
+| CPU addresses | Bank | Contents | Changes when TextEd maps a bank? |
+|---|---|---|---|
+| `0x0000–0x3fff` | 0, or 7 during a bdos call | bcOS or bdos | No |
+| `0x4000–0x65dc` | 1 | TextEd image, including runtime, library code and strings | No |
+| `0x65dd–0x7fff` | 1 | B stack grows up from `__end`. The image limit `#codelimit 0x7c00` reserves at least 1 KB. | No |
+| `0x8000–0xbfff` | 2 on entry, then 4, 5 or 6 | 16 KB window onto line records | Yes |
+| `0xc000–0xf7ff` | 3 | Heap (`#heap 0xc000`). Editor variables take 14 bytes and the input buffer takes 81. A temporary buffer takes 210 bytes on load or 12 on save. | No |
+| `0xf800–0xffff` | 3 | Common area. The CPU stack grows down from `0xf9ff` to `0xf800`. bdos data and common code follow above it. | No |
+
+Banks 4, 5 and 6 fill in that order. Each record stays in one bank. A line
+needs its text length plus six bytes, at most 86 bytes. Each bank fits 190
+records of that size. The full 32,640-byte file with 380 lines of 80 characters
+uses banks 4 and 5 only. Bank 6 has room for another 190 such lines.
+
+| Item | Layout in banks 4–6 |
+|---|---|
+| Reference | The top two bits select bank 4, 5 or 6 (values 1, 2 or 3). The low 14 bits give the offset. References span `0x4000–0xffff`. Zero means no line. Map the bank and use `0x8000 + offset`. |
+| `+0` (2 bytes) | Next line reference, or next free place when unused |
+| `+2` (2 bytes) | Line number |
+| `+4` (1 byte) | Size of the whole place in bytes, including any space left over on reuse |
+| `+5` (up to 81 bytes) | Up to 80 characters followed by NUL |
+| Free places | Deleting or replacing a line puts its old place first on the free list. TextEd takes the first place large enough, newest first. It uses the whole place and never splits or merges places. |
+
+`m` reports unused space as `0x10000` minus the next unused reference (zero bytes
+when the reference wraps to zero). It excludes free places. Once `l` opens the
+file, it clears the lines and free list and starts again in bank 4. Saving and
+reloading recovers space lost to edits. When no place fits, TextEd prints
+`Error. Out of memory.` and keeps the lines already in the buffer.
 
 ## The assembler: `basm` and `basm2`
 
@@ -797,38 +893,41 @@ files are read-only (`R`), so a build on drive A cannot change them. The table s
 | `CP.PRG` | `bdos/cp.prg` | SRX | 13/14 | 36 |
 | `RM.PRG` | `bdos/rm.prg` | SRX | 16/2 | 28 |
 | `CAT.PRG` | `bdos/cat.prg` | SRX | 17/14 | 35 |
-| `TEXTED.PRG` | `bdos/texted.prg` | RX | 20/1 | 72 |
-| `BLINK.PRG` | `build/asm/blink.prg` | RX | 24/9 | 140 |
-| `BCC.PRG` | `build/asm/bcc.prg` | RX | 33/5 | 159 |
-| `BCC2.PRG` | `build/asm/bcc2.prg` | RX | 43/4 | 148 |
-| `BCC3.PRG` | `build/asm/bcc3.prg` | RX | 52/8 | 149 |
-| `RUNTIME.O` | `bc/runtime.o` | R | 61/13 | 17 |
-| `STD.O` | `bdos/std.o` | R | 62/14 | 3 |
-| `STDA.O` | `bdos/stda.o` | R | 63/1 | 2 |
-| `STDIO.O` | `bdos/stdio.o` | R | 63/3 | 3 |
-| `STDIOA.O` | `bdos/stdioa.o` | R | 63/6 | 5 |
-| `STRINGS.O` | `bdos/strings.o` | R | 63/11 | 11 |
-| `STRINGSA.O` | `bdos/stringsa.o` | R | 64/6 | 3 |
-| `STDMEM.O` | `bdos/stdmem.o` | R | 64/9 | 9 |
-| `STDMEMA.O` | `bdos/stdmema.o` | R | 65/2 | 2 |
-| `BDOSTLS.O` | `bdos/bdostls.o` | R | 65/4 | 4 |
-| `BDOSARGS.O` | `bdos/bdosargs.o` | R | 65/8 | 15 |
-| `BDOSH.O` | `bdos/bdosh.o` | R | 66/7 | 11 |
-| `BDOSHA.O` | `bdos/bdosha.o` | R | 67/2 | 1 |
-| `BDIOH.O` | `bdos/bdioh.o` | R | 67/3 | 7 |
-| `RANDOM.O` | `bdos/random.o` | R | 67/10 | 1 |
-| `STD.H` | `bdos/std.h` | R | 67/11 | 3 |
-| `STDIO.H` | `bdos/stdio.h` | R | 67/14 | 6 |
-| `STRINGS.H` | `bdos/strings.h` | R | 68/4 | 5 |
-| `STDMEM.H` | `bdos/stdmem.h` | R | 68/9 | 2 |
-| `BDOSTLS.H` | `bdos/bdostls.h` | R | 68/11 | 1 |
-| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 68/12 | 4 |
-| `BDOSH.H` | `bdos/bdosh.h` | R | 69/0 | 8 |
-| `BDIOH.H` | `bdos/bdioh.h` | R | 69/8 | 84 |
-| `RANDOM.H` | `bdos/random.h` | R | 74/12 | 1 |
+| `TEXTED.PRG` | `bdos/texted.prg` | RX | 20/1 | 76 |
+| `BLINK.PRG` | `build/asm/blink.prg` | RX | 24/13 | 140 |
+| `BCC.PRG` | `build/asm/bcc.prg` | RX | 33/9 | 159 |
+| `BCC2.PRG` | `build/asm/bcc2.prg` | RX | 43/8 | 148 |
+| `BCC3.PRG` | `build/asm/bcc3.prg` | RX | 52/12 | 149 |
+| `RUNTIME.O` | `bc/runtime.o` | R | 62/1 | 17 |
+| `STD.O` | `bdos/std.o` | R | 63/2 | 3 |
+| `STDA.O` | `bdos/stda.o` | R | 63/5 | 2 |
+| `STDIO.O` | `bdos/stdio.o` | R | 63/7 | 3 |
+| `STDIOA.O` | `bdos/stdioa.o` | R | 63/10 | 5 |
+| `STRINGS.O` | `bdos/strings.o` | R | 63/15 | 11 |
+| `STRINGSA.O` | `bdos/stringsa.o` | R | 64/10 | 3 |
+| `STDMEM.O` | `bdos/stdmem.o` | R | 64/13 | 9 |
+| `STDMEMA.O` | `bdos/stdmema.o` | R | 65/6 | 2 |
+| `BDOSTLS.O` | `bdos/bdostls.o` | R | 65/8 | 4 |
+| `BDOSARGS.O` | `bdos/bdosargs.o` | R | 65/12 | 15 |
+| `BDOSH.O` | `bdos/bdosh.o` | R | 66/11 | 11 |
+| `BDOSHA.O` | `bdos/bdosha.o` | R | 67/6 | 1 |
+| `BDIOH.O` | `bdos/bdioh.o` | R | 67/7 | 7 |
+| `RANDOM.O` | `bdos/random.o` | R | 67/14 | 1 |
+| `BANK.O` | `bdos/bank.o` | R | 67/15 | 1 |
+| `BANKA.O` | `bdos/banka.o` | R | 68/0 | 2 |
+| `STD.H` | `bdos/std.h` | R | 68/2 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 68/5 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 68/11 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 69/0 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 69/2 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 69/3 | 4 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 69/7 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 69/15 | 84 |
+| `RANDOM.H` | `bdos/random.h` | R | 75/3 | 1 |
+| `BANK.H` | `bdos/bank.h` | R | 75/4 | 2 |
 
-After the 192 reserved sectors (boot, catalog, `BDOS.SYS`), the listed files use 1,005 of the 1,856 allocatable
-sectors, leaving **851 free sectors**. `./makedisc` prints the free count after each build. Use `ls -a` to check
+After the 192 reserved sectors (boot, catalog, `BDOS.SYS`), the listed files use 1,014 of the 1,856 allocatable
+sectors, leaving **842 free sectors**. `./makedisc` prints the free count after each build. Use `ls -a` to check
 the positions and lengths on a running system.
 
 The object set is closed: every module that a library object needs (its `NEED` records, its `#link`s) is also on the disc. Not on it:
@@ -862,8 +961,8 @@ committed. The linked images are 26,134 bytes for `BASM.PRG` and 22,207 bytes fo
 BASM has 4,864 bytes for PRE definitions, including the 128 bytes of chain heads.
 
 The disc holds the boot sector, the catalog and `BDOS.SYS` as on `os.bdd`, then the table below. The positions and
-lengths are from the bc128 build. The 622 sectors of the programs and headers after the 192 reserved ones
-leave **1,234 free sectors** of the 1,856 allocatable ones.
+lengths are from the bc128 build. The 624 sectors of the programs and headers after the 192 reserved ones
+leave **1,232 free sectors** of the 1,856 allocatable ones.
 
 | File | Source | Attributes | Start (track/sector) | Length (sectors) |
 |---|---|---|---|---|
@@ -885,8 +984,9 @@ leave **1,234 free sectors** of the 1,856 allocatable ones.
 | `BDOSH.H` | `bdos/bdosh.h` | R | 45/1 | 8 |
 | `BDIOH.H` | `bdos/bdioh.h` | R | 45/9 | 84 |
 | `RANDOM.H` | `bdos/random.h` | R | 50/13 | 1 |
+| `BANK.H` | `bdos/bank.h` | R | 50/14 | 2 |
 
-The nine headers are TextEd files (`kind=text`), so `#include stdio.h` in a source on drive B resolves on drive A (see
+The ten headers are TextEd files (`kind=text`), so `#include stdio.h` in a source on drive B resolves on drive A (see
 [06-bcc64.md](06-bcc64.md)).
 
 Boot `basm.bdd` in drive A and put the work disc in drive B. Both programs are on A, so they run from the `A>` prompt, and
@@ -935,8 +1035,8 @@ deleted, so no `.TOK` is left behind.
 ### Limits
 
 - A line is at most 80 characters (TextEd lines); a preprocessed line at most 120. `#include` nests at most 3 levels.
-- `#define` table 5,632 bytes including the heads (`texted` needs 4,678 bytes for 168 defines); identifier table 5,120 bytes, 256 names of
-  up to 15 characters (the corpus needs 160 identifiers); LINK list 256 bytes, 16 names. Numbers are at most `0xffff`.
+- `#define` table 5,632 bytes including the heads (`texted` needs 5,418 bytes for 205 defines); identifier table 5,120 bytes, 256 names of
+  up to 15 characters (`texted` uses 165 identifiers); LINK list 256 bytes, 16 names. Numbers are at most `0xffff`.
 - Only `NAME.TOK` is written, and it is written through the buffered write handle.
 - **Deletes.** A failed compile deletes its unfinished `NAME.TOK`. A delete keeps the catalog compact (D21), so files listed
   after the deleted one stay findable in the same session.

@@ -52,7 +52,7 @@ boot loader and flat builds (./bcc): .b ──bc──► .basm ──bc81asmc�
 - **Two ways to build a `.b`.** `./bcl path/name` (no `.b`) is the disc pipeline: `bc --obj path/name.b` writes `path/name.o`, then
   `blink.py path/name --map path/name.map` links it with `src/bc/runtime.o` and the library objects into `path/name.prg` (the file that
   goes on the disc) and a symbol map. `./buildos` builds `runtime.o`, the `*a.basm` module objects and one object per bdos library
-  (`std stdio strings stdmem bdostls bdosargs bdosh bdioh bdio random`) first, and links the kernel (`bdos/bdos.prg`);
+  (`std stdio strings stdmem bdostls bdosargs bdosh bdioh bdio random bank`) first, and links the kernel (`bdos/bdos.prg`);
   `buildtools` and `buildapps` run `./bcl` for each program; `buildasm` also builds the bcc64 library objects and links `build/asm/basm.prg`,
   `build/asm/basm2.prg` and `build/asm/blink.prg` (BLINK, #105). In object mode `#include X.b` reads `X.h` and links `X.o` (C13), so a library is compiled and linked once; with no `X.h`, `X.b` is a part of the including module and is pasted (C31, #252).
   `./bcc path/name` is the flat build (everything pasted into one `.basm`, assembled to `.btap`): the boot loader, `debug`, `fddtest`
@@ -222,6 +222,8 @@ without the other and the system breaks silently.
   - Bank 7 holds page 0 and the kernel at `0x0280` (13,223 bytes, `__end` at `0x3627`, limit `0x3ad0`).
     The used-sector map starts at `0x3ed0` and the file-name buffer at `0x3fd0`.
   - Programs use `0x4000–0xf7ff`. Bank 3 stays in slot 3. The CPU stack grows down from `0xf9ff` to `0xf800`.
+  - Disc programs keep bank 1 in slot 1. Follow the [data bank rules](docs/05-bdos.md#data-banks)
+    before mapping banks 4–6 into slot 2. The library checks nothing (D26).
   - bdio variables start at `0xfa00`, the command line at `0xfa52`, file buffers at `0xfb80` and the pending line
     at `0xfe00`. Common code starts at `0xfe40`. The start-up `KIL` stays at `0xffff`.
 
@@ -234,7 +236,7 @@ without the other and the system breaks silently.
   `blink.py --map` (same format, G17); `bdos.map` has no `sys_codeend`, it is checked by `__end`. `python3 scripts/check_memory_map.py`
   checks the addresses above against those maps after a build.
 - **Object files (BOF v2):** `bc81asmc --obj file.basm` writes `file.o` and `bc81asmc --dump file.o` prints it (#115,
-  A14, format in G15). `./buildos` builds `src/bc/runtime.o` from `src/bc/runtime.basm`, the 8 library module objects `src/bdos/<name>.o` from `src/bdos/<name>.basm` (#122) and, with `bc --obj`, one object per B library (`std.o`, `stdio.o`, …; #126). `src/blink.py` (#117) links objects: `blink.py` imports `bof.py`, `blink.py NAME --map FILE` also writes the symbol map, `blink.py --rom NAME` links a ROM image `NAME.b81` from an absolute main object and relocatable modules (no `RUNTIME`, all sections by default, `--gc` for bank 7 page 0, host only; `--assert`/`--assert-file` check `.assert`s at link; `docs/03-compiler.md`, #252), and `bc --obj file.b` (#121) writes `file.o` through
+  A14, format in G15). `./buildos` builds `src/bc/runtime.o` from `src/bc/runtime.basm`, the 9 library module objects `src/bdos/<name>.o` from `src/bdos/<name>.basm` (#122) and, with `bc --obj`, one object per B library (`std.o`, `stdio.o`, …; #126). `src/blink.py` (#117) links objects: `blink.py` imports `bof.py`, `blink.py NAME --map FILE` also writes the symbol map, `blink.py --rom NAME` links a ROM image `NAME.b81` from an absolute main object and relocatable modules (no `RUNTIME`, all sections by default, `--gc` for bank 7 page 0, host only; `--assert`/`--assert-file` check `.assert`s at link; `docs/03-compiler.md`, #252), and `bc --obj file.b` (#121) writes `file.o` through
   `bc81asmc --obj`, the module named after the source stem. With `--obj`, `#include X.b` reads `X.h` and adds `#link X` instead of pasting the body (C13), or pastes `X.b` as a part when no `X.h` exists (C31); a library lists its own dependencies (D15).
   `scripts/code_size.py` also measures the linked disc images as `prg/<stem>` rows.
   `bof.py` is the shared BOF v2 module (writer, reader, dump), so change the format there and in G15 together.

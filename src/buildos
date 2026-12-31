@@ -54,6 +54,10 @@ echo building bdosha object...
 $PY ./bc81asmc/bc81asmc.py --obj ./bdos/bdosha.basm
 check_exit_code $?
 
+echo building banka object...
+$PY ./bc81asmc/bc81asmc.py --obj ./bdos/banka.basm
+check_exit_code $?
+
 echo building bdioa object...
 $PY ./bc81asmc/bc81asmc.py --obj ./bdos/bdioa.basm
 check_exit_code $?
@@ -105,6 +109,10 @@ check_exit_code $?
 
 echo building random object...
 $PY ./bc/bc.py --obj ./bdos/random.b
+check_exit_code $?
+
+echo building bank object...
+$PY ./bc/bc.py --obj ./bdos/bank.b
 check_exit_code $?
 
 echo building bdos kernel...

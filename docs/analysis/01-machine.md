@@ -442,7 +442,8 @@ A bdos call switches slot 0 to bank 7. The caller's buffers in slots 1 and 2 sta
 | Slot | While a program runs | During a bdos call |
 |---|---|---|
 | 0 | bank 0: bcOS | **bank 7: bdos** |
-| 1, 2 | the program (banks 1, 2), or its data banks 4–6 | unchanged |
+| 1 | bank 1 with the disc program entry and runtime | unchanged |
+| 2 | bank 2 or a data bank (4–6) | unchanged |
 | 3 | bank 3: the program, then the **common area** at the top | unchanged |
 
 The rules that follow:
@@ -487,11 +488,13 @@ variables and 154 bytes for the CPU stack. These are observations on bc64+, not 
 The CPU stack grows down from the bottom part of the common area. An overflow reaches program
 memory first. The bdos data lie above the stack. The `ls` catalog buffer is now at `0xd800`.
 
-Programs use `0x4000–0xf7ff` (47,104 bytes). For #308, slot 1 holds the first 16 KB of the program.
-A data bank can use slot 2 if the program keeps live code and data out of that slot.
+Programs use `0x4000–0xf7ff` (47,104 bytes). The [bank library](../05-bdos.md#data-banks)
+switches slot 1 or 2 without checks. Only code below `0x4000`, such as bdos, can switch
+slot 1. A disc program keeps its image, B stack and heap clear of slot 2 to use it
+as a window. [TextEd](../05-bdos.md#texted-memory-map) uses it for 48 KB of line records.
 
-**Free banks** (4–6, and whatever a 128 program does not map) can also hold a RAM disc `M:` (a bdos driver; the
-toolchain's `.TOK` and `.IR` never touch a floppy) and BLINK overlays.
+The running program owns banks 4–6. The RAM disc `M:` (#309) needs a rule for sharing
+these banks with programs.
 
 **ROM.** bcOS stays as it is. In the 128 layout it can grow into bank 0's free space, because bank 0 is in slot 0
 whenever bcOS runs; the legacy layout keeps today's limit.

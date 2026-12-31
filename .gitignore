@@ -112,6 +112,7 @@ src/bdos/*.basm
 !src/bdos/stringsa.basm
 !src/bdos/stdmema.basm
 !src/bdos/bdosha.basm
+!src/bdos/banka.basm
 !src/bdos/bdioa.basm
 !src/bdos/bdosa.basm
 !src/bdos/fddtesta.basm
