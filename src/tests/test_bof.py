@@ -101,6 +101,17 @@ class HelloTests(unittest.TestCase):
 
 
 class RecordRoundTripTests(unittest.TestCase):
+    def test_placement_addresses(self):
+        w = bof.BofWriter('M')
+        w.addr(bof.ADDR_STACK, 0xc123)
+        w.addr(bof.ADDR_OVERLAY, 0x8000)
+        w.end()
+        data = w.getvalue()
+        self.assertEqual([r.fields for r in bof.read_records(data) if r.tag == bof.TAG_ADDR],
+                         [{'kind': 3, 'value': 0xc123}, {'kind': 4, 'value': 0x8000}])
+        self.assertIn('ADDR     #stack c123', bof.dump(data))
+        self.assertIn('ADDR     #overlay 8000', bof.dump(data))
+
     def test_each_record_kind(self):
         def build(w):
             w.need('LIB')
@@ -335,7 +346,7 @@ class WriterTests(unittest.TestCase):
         bad = [
             lambda: w.extrn('café'), lambda: w.extrn('x' * 256), lambda: w.extrn(''),
             lambda: w.sectabs(0x10, 'x' * 254), lambda: w.abs_symbol(1, 'x' * 254),
-            lambda: w.sectabs(0x10000, 's'), lambda: w.addr(3, 0), lambda: w.addr(0, -1),
+            lambda: w.sectabs(0x10000, 's'), lambda: w.addr(5, 0), lambda: w.addr(0, -1),
             lambda: w.label(0x8000), lambda: w.code(b'\x00', [(bof.FIX_ABS16, 0)]),
             lambda: w.code(b'\x00\x00', [(0x77, 0)]), lambda: w.code(b'\x00', [(bof.FIX_HI8, 1, 0)]),
             lambda: w.code(b'\x00', [(bof.FIX_HI8, 0, 0x10000)]),

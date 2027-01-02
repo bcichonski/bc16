@@ -50,10 +50,9 @@
 //                (BAI_O_VALUE: = 0, != 1, < 2, <= 3, > 4, >= 5) and the text
 //                'left op right' (BAI_O_STR).
 //   BAI_K_END    empty: the end of the statements.
-//   BAI_K_ADDR   3 bytes: a #code / #heap / #codelimit of the main file: the
-//   kind (byte, 0 code, 1 heap, 2 codelimit,
-//                the BOF ADDR kinds) and the address (word); pass 2 writes it
-//                as an ad record at that position.
+//   BAI_K_ADDR   3 bytes: the BOF ADDR kind (byte, 0 code, 1 heap,
+//                2 codelimit, 3 stack, 4 overlay) and the address (word).
+//                Pass 2 writes an ad record at that position.
 //
 // Writer:  basmi_wopen(Pctx, drive, Pcatname)       creates the file (an older
 // file of that name is deleted first)

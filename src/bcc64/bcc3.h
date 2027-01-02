@@ -110,7 +110,7 @@
 //     far; BCC3_POOLUSED bytes used in
 //     BCC3_POOL; BCC3_SNEXT the next LABEL number of read 2; BCC3_SBASE the
 //     LABEL number of the first string of the
-//     open function
+//     open function; BCC3_STACKRT the stub target id (__end or __stack)
 //   BCC3_NAME    0xda20  catalog name of the .IR (NUL-terminated); BCC3_OUT the
 //   .O name; BCC3_MOD the module name
 //   BCC3_RTN     0xda50  a runtime name (NUL-terminated, bcc3_rtname)
@@ -162,6 +162,7 @@
 #define BCC3_POOLUSED 0xda16
 #define BCC3_SNEXT 0xda18
 #define BCC3_SBASE 0xda1a
+#define BCC3_STACKRT 0xda1c
 #define BCC3_NAME 0xda20
 #define BCC3_OUT 0xda30
 #define BCC3_MOD 0xda40
@@ -197,7 +198,8 @@
 #define BCC3_RT_SHROLL 6
 #define BCC3_RT_LONG 7
 #define BCC3_RT_GT16 11
-#define BCC3_RT_COUNT 17
+#define BCC3_RT_STACK 17
+#define BCC3_RT_COUNT 18
 
 // machine code of the template lines (bc818x_isa)
 #define BCC3_X_MOVA 0x11

@@ -38,7 +38,7 @@
 //                                              2 ... in call order.
 //   bofw_need(Pctx, Pmodule)                   de record.
 //   bofw_addr(Pctx, kind, value)               ad record, kind BOFW_ADDR_CODE /
-//   HEAP / CODELIMIT.
+//   HEAP / CODELIMIT / STACK / OVERLAY.
 //   bofw_sectstat(Pctx, Pname)                 55 record.
 //   bofw_sectabs(Pctx, address, Pname)         5a record.
 //   bofw_globl(Pctx, Pname)                    91 record.
@@ -109,6 +109,8 @@
 #define BOFW_ADDR_CODE 0x00
 #define BOFW_ADDR_HEAP 0x01
 #define BOFW_ADDR_CODELIMIT 0x02
+#define BOFW_ADDR_STACK 0x03
+#define BOFW_ADDR_OVERLAY 0x04
 
 #define BOFW_C_HANDLE 0
 #define BOFW_C_DRIVE 1

@@ -15,6 +15,7 @@ class UndeclaredVariableError(CompilerError):
 
 STACKHEAD = "sys_stackhead"
 HEAPHEAD = "sys_heaphead"
+STACK_SYMBOL = "__stack"  # defined by blink from #stack
 END_SYMBOL = "__end"    # defined by blink: the address after the last placed byte
 HEAP_SYMBOL = "__heap"  # defined by blink from the #heap address (only when a module has #heap)
 MAX_SYMBOL_NAME = 255   # BOF v1 name limit (bof.MAX_CONTENT)
@@ -37,10 +38,11 @@ def _runtime_defs():
                 defs.setdefault(match.group(1), match.group(2))
     return defs
 
-def object_entry_text(main_label):
+def object_entry_text(main_label, addr_directives=()):
     '''Object mode (C13, D4/D5): the text of the entry stub and the program cells at the head of F_main's
     section (shared by Context.object_entry and the .IR expander, #131). On the bc8186 (ABI v2, #301) the stub
     also sets xsxi to the new stack head; it pushes nothing.'''
+    stack = STACK_SYMBOL if any(kind == 'stack' for kind, _ in addr_directives) else END_SYMBOL
     heap, heap_text = 'mov csci, :{0}'.format(HEAP_SYMBOL), HEAP_SYMBOL
     return """;MAIN ENTRYPOINT (falls through from runtime_entry)
 ;&STACKHEAD <- {0}
@@ -56,14 +58,14 @@ def object_entry_text(main_label):
                 ret
 {1}: .db 0x00, 0x00
 {2}: .db 0x00, 0x00
-""".format(END_SYMBOL, STACKHEAD, HEAPHEAD, heap_text, heap, main_label)
+""".format(stack, STACKHEAD, HEAPHEAD, heap_text, heap, main_label)
 
 def object_section(label, head, code, data):
     '''Object mode: one function's section: the entry head (main only), its code, then its strings.'''
     return '.sect {0}\n{1}{2}{3}\n'.format(label, head, code, data)
 
 def object_declarations(text, addr_directives, link_names, globals_, prototype_externs):
-    '''Object mode (C13, A14): the declarations before the sections `text`: #code/#heap/#codelimit and #link
+    '''Object mode (C13, A14): the declarations before the sections `text`: address directives and #link
     lines, .global for `globals_`, .extern for the prototypes without a body (declaration order) and then for
     every other label the code references (sorted), .def copies of referenced runtime constants.'''
     defined, referenced = object_refs(text)
@@ -238,7 +240,7 @@ class Context:
         # asm_extensions: accept the text form asm "..." (`bc --asm-extensions`, host only); an error otherwise
         self.asm_extensions = asm_extensions
         self.main_functions = None  # obj: names of the functions defined in the main source file (None: all)
-        self.addr_directives = []   # obj: [(kind 'code'/'heap'/'codelimit', address)] in source order
+        self.addr_directives = []   # [(kind, address)] in source order
         self.link_names = []        # obj: #link names, first-seen order
         self.module_labels = {}     # flat: F_name exported by a #link'ed .basm module -> module path (C14)
         self.module_fragments = []  # flat: [(module path, Fragment)] of the loaded modules, link then file order
@@ -382,6 +384,10 @@ class Context:
     def get_next_data_label(self):
         self.nextident += 1
         return "DATA{0:04x}".format(self.nextident)
+
+    @property
+    def stack_addr(self):
+        return dict(self.addr_directives).get('stack')
 
     def add_preamble(self):
         self.prepend(""";
@@ -635,10 +641,12 @@ class Context:
             else:
                 bc_log.trace('Dropped unused module routine {0} ({1})'.format(fragment.name, path))
         self.emit_host(runtime_tail.format(STACKHEAD, HEAPHEAD, hi(self.heap_segment_addr), lo(self.heap_segment_addr)))
-        # End-of-image label on the first assert line (costs no bytes), then the optional #codelimit assert
+        # End-of-image label on the first assert line (costs no bytes).
         self.emit_host('sys_codeend: .assert :sys_codeend < 0x{0:04x}\n'.format(self.heap_segment_addr))
         if self.code_limit_addr is not None:
             self.emit_host('.assert :sys_codeend < 0x{0:04x}\n'.format(self.code_limit_addr))
+        if self.stack_addr is not None:
+            self.emit_host('.assert :sys_codeend < 0x{0:04x}\n'.format(self.stack_addr))
 
     def object_entry(self, main_label):
         '''Object mode (C13, D4/D5): the entry stub and the program cells at the head of F_main's
@@ -647,11 +655,11 @@ class Context:
         #heap (A3): without it the default heap would lie inside bdos, so it is an error and no object is written.'''
         if not any(kind == 'heap' for kind, _ in self.addr_directives):
             self.add_error('object mode: a module with main needs #heap (the default heap would lie inside bdos)')
-        return object_entry_text(main_label)
+        return object_entry_text(main_label, self.addr_directives)
 
     def object_basm(self):
         '''Object mode (C13): the whole object-mode .basm (without the generated header) after every
-        function was emitted. Declarations first (A14): #code/#heap/#codelimit and #link lines,
+        function was emitted. Declarations first (A14): address directives and #link lines,
         .global for the functions of the main source file (functions of #included .b files keep
         local labels, D3a) and for the program cells, .extern for prototypes without a body and for
         every other label the code references, .def copies of referenced runtime constants. Then one
@@ -1424,12 +1432,18 @@ class PROGRAM(Instruction):
         else:
             last_command = 'ret'
 
-        entry = (""";MAIN ENTRYPOINT
-;&STACKHEAD <- STACKHEAD + 2
-                mov dsdi, :{1}
+        if context.stack_addr is None:
+            stack_init = """;&STACKHEAD <- STACKHEAD + 2
+                mov dsdi, :{0}
                 mov cs, 0x00
                 mov ci, 0x02
-                add csci, dsdi
+                add csci, dsdi""".format(STACKHEAD)
+        else:
+            stack_init = """;&STACKHEAD <- 0x{0:04x}
+                {1}""".format(context.stack_addr, context.load_csci(context.stack_addr))
+
+        entry = (""";MAIN ENTRYPOINT
+{6}
                 mov xsxi, csci
                 mov dsdi, :{1}
                 cal :poke16
@@ -1440,7 +1454,7 @@ class PROGRAM(Instruction):
                 cal :{0}
                 {3}
 ;FUNCTIONS""".format(function_data['label'], STACKHEAD, HEAPHEAD, last_command,
-                     context.load_csci(context.heap_segment_addr), context.heap_segment_addr))
+                     context.load_csci(context.heap_segment_addr), context.heap_segment_addr, stack_init))
         if context.code_segment_addr == PROGRAM_ADDR:
             # a program for bdos starts with the start-up check and the descriptor, like a linked one
             entry = runtime_entry + entry

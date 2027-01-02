@@ -14,7 +14,7 @@ bcc bdos/ls                                       # same via the console command
 cd src/bc && python3 -m unittest discover -s tests -t . -p "*_tests.py"   # grammar and codegen tests
 python3 scripts/code_size.py                      # code size of every program: Markdown table vs src/bc/code_size.csv
 python3 scripts/code_size.py --check              # optional, local: exit 1 if a program differs from its latest CSV row
-python3 scripts/code_size.py --record             # after an intended codegen change: append the changed rows to the CSV
+python3 scripts/code_size.py --record             # blocked since #307: missing bdos128.map
 cd src && python3 bc/bc.py --obj bdos/helloworld.b   # object mode (#121, C13): -> bdos/helloworld.obj.basm, then bdos/helloworld.o
 cd src && python3 bc/bc.py --tok bdos/ls.b        # token mode (#130, C25): -> bdos/ls.tok (the .TOK stream), lexing only
 cd src && python3 bc/bc.py --ir bdos/ls.b         # IR mode (#131, C27): object-mode compile that writes only bdos/ls.ir (the .IR stream)
@@ -32,8 +32,8 @@ they are `<file>: error: <message>`. Exit code 1. See `bc_log.py` and `bc_source
 `src/bc/code_size.csv` is the committed code-size log: header `date,program,start,bytes,basm_sha`, append-only,
 and the latest row per program is its expected state. `basm_sha` is a hash of the generated `.basm`, so a change of
 the same size is recorded too. Metrics only: nothing fails on a change; no test compares the programs with the CSV
-(`scripts/tests/test_code_size.py` tests the script on temp trees). When a codegen change is intended, running `--record`
-(it prints old -> new sizes) and committing the appended rows with the change is recommended. No golden `.basm` files are tracked.
+(`scripts/tests/test_code_size.py` tests the script on temp trees). Since #307 the missing `bdos128.map`
+blocks `scripts/code_size.py`, including `--record`. No golden `.basm` files are tracked.
 
 The compiler and its tests run on Linux, macOS and Windows with Python >= 3.10 (CI tests
 3.14); `parsy` is the only dependency. Internal compiler errors raise
@@ -65,6 +65,9 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   (reset on every `preprocess()`, so it does not leak between compiles), `#link NAME` (one identifier;
   recorded in `linkNames`, reset per compile, traced with `--verbose`, dropped from the source; a flat build
   pastes `NAME.basm` when it finds one (main folder, then `src/bdos`; no effect when it finds none, C14), `--obj` makes it a `de` record; a malformed one is an error), and drops `//` lines.
+- Placement (C35, G27): `#stack` and `#overlay` are `ADDR` kinds 3 and 4 through tokens, IR and BOF v2.
+  Only the module defining `main` can set `#stack`. Its stub then uses `__stack` instead of `__end`.
+  Flat B loads that address directly and checks the image end. It ignores `#overlay`.
 - Token mode (`--tok`, #130): `bc.py tokenize()` walks the main file and its includes line by line with the same
   `read_directive` / `apply_defines` rules as object mode (C13), keeps each line's file and line (10 × host line), and
   `bc_tok.py` lexes the text and writes or reads the `.TOK` bytes (`encode`, `decode`; format in `docs/03-compiler.md`, C25).
@@ -105,7 +108,7 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
 - **Code model:**
   - an expression's result is in `csci`, and a binary operator's right operand in `dsdi`;
   - intermediate values go on the CPU stack;
-  - variables live on a software stack at `sys_stackhead` (placed after the program image),
+  - variables live on a software stack at `sys_stackhead` (initially just past the image or at `#stack`),
     mirrored in callee-saved `xsxi` (G16). Use short frame moves through ±127 and long runtime calls beyond.
     The eight C21 entries in `runtime.basm` have no compiler user since #327 (they stay; #220 covers their removal).
     `runtime.basm` is stored on `srcbdos.bdd` and its assembled code on `bcc.bdd`, so even a comment edit there changes `srcbdos.bdd`.
@@ -162,7 +165,7 @@ outputs: ignored by git and never committed. Every `.basm` starts with `; genera
   and all programs (`./buildos && ./buildtools && ./buildapps && ./makedisc`), boot
   `os.bdd`, and smoke-test `ls`, `cat` and `texted`.
 - An intended change to the generated code should be recorded in `src/bc/code_size.csv` in the same commit
-  (`python3 scripts/code_size.py --record`); this is recommended, not enforced.
+  when possible. See the [#367 size log](../../docs/specs/plans/367-Choose-Where-Code-And-B-Stack-Go.sizes.md#size-log).
 - Operator precedence (B 1.5, #18) is C's, both when writing B and when changing the grammar (`bc_grammar.py`, one level each):
   - tightest to loosest: unary `#` `!` `~` > `* / %` > `+ -` > `<< >>` > `< <= > >=` > `= !=` > `&` > `|` > `&&` > `||`, every
     binary level left-associative; `=` is equality;

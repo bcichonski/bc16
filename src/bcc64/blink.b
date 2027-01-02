@@ -31,6 +31,11 @@ word blink_sec(byte s)
     return BL_SECS + (s * BL_SLEN);
 }
 
+word blink_ovl(byte mi)
+{
+    return BL_OVLS + (mi * BL_OLEN);
+}
+
 byte blink_mname(byte mi)
 {
     puts(blink_mod(mi) + BL_M_NAME);
@@ -70,9 +75,18 @@ byte blink_tname(byte mi, word t)
     puts((#(P + (t << 1))) + BL_N_NAME);
 }
 
+byte blink_putout()
+{
+    //prints the current output file, NAME.EXT
+    puts(#(BL_V_ONAME));
+    putc('.');
+    puts(BL_OUT + 8);
+}
+
 byte blink_fail(word Ptext, byte mi, word a, word b, word c, word d)
 {
-    //prints "blink: error: " and Ptext with: % the name of module mi; each of @
+    //prints "blink: error: " and Ptext with: % the name of module mi; * the
+    //current output file; each of @
     //(decimal), $ (hex), & (string),
     //^ (the name of fix target a of module mi) and ~ (the owner module a) takes
     //the next of a, b, c, d
@@ -112,6 +126,10 @@ byte blink_fail(word Ptext, byte mi, word a, word b, word c, word d)
             {
                 blink_mname(mi);
             }
+            else if(char = '*')
+            {
+                blink_putout();
+            }
             else
             {
                 putc(char);
@@ -129,12 +147,23 @@ byte blink_fail(word Ptext, byte mi, word a, word b, word c, word d)
     putnl();
 }
 
+byte blink_err2(word Ptext, byte mi, word a, word b)
+{
+    //the short calls keep the code small
+    blink_fail(Ptext, mi, a, b, 0, 0);
+}
+
+byte blink_err(word Ptext, byte mi)
+{
+    blink_fail(Ptext, mi, 0, 0, 0, 0);
+}
+
 byte blink_many(word Pwhat)
 {
     //a full table: reported once, pass 1 stops
     if(peek8(BL_V_FULL) = 0)
     {
-        blink_fail("too many &", 0, Pwhat, 0, 0, 0);
+        blink_err2("too many &", 0, Pwhat, 0);
     }
     poke8(BL_V_FULL, 1);
 }
@@ -149,7 +178,11 @@ word blink_kind(byte kind)
     {
         return "#heap";
     }
-    return "#codelimit";
+    if(kind = 2)
+    {
+        return "#codelimit";
+    }
+    return "#stack";
 }
 
 byte blink_enter(byte drive)
@@ -373,9 +406,9 @@ byte blink_patch(byte tag, word P, word a, word p, byte mi, word t)
 {
     //applies one fix at P: target address a, placeholder address p (blink.py
     //_patch, G5 sign-magnitude)
-    word d;
     word limit;
     word value;
+    byte neg;
 
     if(tag = BL_T_ABS16)
     {
@@ -395,30 +428,33 @@ byte blink_patch(byte tag, word P, word a, word p, byte mi, word t)
         poke8(P, a >> 8);
         return poke8(P + 2, a);
     }
+    //the distance a - p after this step; its sign comes from the comparison,
+    //because two areas can be more than 32 KB apart
     if(tag = BL_T_REL7)
     {
-        d <- a - p + 1;
+        a <- a + 1;
         limit <- 0x7f;
     }
     else
     {
-        d <- a - p - 1;
+        p <- p + 1;
         limit <- 0x7fff;
     }
-    if(d < 0x8000)
+    neg <- a < p;
+    if(neg)
     {
-        value <- d;
+        value <- p - a;
     }
     else
     {
-        value <- 0 - d;
+        value <- a - p;
     }
     if(value > limit)
     {
         if(P)
         {
-            blink_fail("relative jump to ^ out of range (used by module %)", mi,
-                t, 0, 0, 0);
+            blink_err2("relative jump to ^ out of range (used by module %)",
+                mi, t, 0);
         }
         return 1;
     }
@@ -426,7 +462,7 @@ byte blink_patch(byte tag, word P, word a, word p, byte mi, word t)
     {
         return 0;
     }
-    if(d >= 0x8000)
+    if(neg)
     {
         value <- value | (limit + 1);
     }
@@ -490,7 +526,7 @@ byte blink_emit(byte mi, byte only)
     M <- blink_mod(mi);
     if(blink_ropen(peek8(M + BL_M_DRV), M) = 0)
     {
-        blink_fail("cannot read %.O", mi, 0, 0, 0, 0);
+        blink_err("cannot read %.O", mi);
         return 0;
     }
     blink_rrec();
@@ -563,76 +599,64 @@ byte blink_emit(byte mi, byte only)
     blink_rclose();
 }
 
-byte blink_pass2()
+byte blink_isout(byte o)
 {
-    //creates NAME.PRG and writes the image; a failed write deletes the partial
-    //file
-    byte entry;
-    byte drive;
-    byte result;
-    byte handle;
-    byte n;
-    byte mi;
-    byte s;
-    word pos;
-    word gap;
-    word need;
+    //TRUE when output o is written: 0 is NAME.PRG, o > 0 is the overlay of
+    //module o (module 0, RUNTIME, is never one); an empty overlay has no file
+    if(o = 0)
+    {
+        return TRUE;
+    }
+    return (#(blink_ovl(o) + BL_O_SIZE)) != 0;
+}
 
-    drive <- peek8(BL_V_DRIVE);
-    entry <- blink_enter(drive);
-    result <- bdio_fcreate(BL_OUT, BDIO_FILE_ATTRIB_READ |
-        BDIO_FILE_ATTRIB_WRITE | BDIO_FILE_ATTRIB_EXEC);
-    //the gap bdio_fcreate chose: its first sector is the new entry's, the next
-    //free one is in FREETRACK/FREESECT
-    pos <- #(BDIO_VAR_FCAT_GAPEND);
-    gap <- ((pos >> 8) << 4) + (pos & 0x0f) + 1 -
-        ((peek8(BDIO_VAR_FCAT_FREETRACK) << 4) +
-        peek8(BDIO_VAR_FCAT_FREESECT));
-    blink_leave(entry, drive);
-    need <- ((#(BL_V_SIZE)) + 127) >> 7;
-    if(result = BDIO_FCREATE_FNAME_FOUND)
+byte blink_setout(byte o)
+{
+    //makes output o the current one: BL_OUT and BL_V_ONAME
+    word Pname;
+
+    Pname <- #(BL_V_NAME);
+    if(o)
     {
-        //an existing NAME.PRG is never touched
-        return blink_fail("&.PRG exists, delete it first", 0, #(BL_V_NAME),
-            0, 0, 0);
-    }
-    if(result != BDIO_FCREATE_OK)
-    {
-        gap <- 0;
-        if(result != BDIO_FILE_DISC_FULL)
-        {
-            return blink_fail("cannot create &.PRG", 0, #(BL_V_NAME), 0, 0, 0);
-        }
-    }
-    if(gap < need)
-    {
-        blink_fail("disc full: &.PRG needs @ sectors, "
-            "the largest free gap is @",
-            0, #(BL_V_NAME), need, gap, 0);
+        Pname <- blink_mod(o) + BL_M_NAME;
+        memcpy("OVR", BL_OUT + 8, 4);
     }
     else
     {
-        entry <- blink_enter(drive);
-        handle <- bdio_fbinopenw(BL_OUT, BDIO_FOPEN_MODE_SECTOR);
-        blink_leave(entry, drive);
-        if(handle >= BDIO_FOPEN_FNAME_NOTFOUND)
-        {
-            blink_fail("cannot create &.PRG", 0, #(BL_V_NAME), 0, 0, 0);
-        }
+        memcpy("PRG", BL_OUT + 8, 4);
     }
-    if(peek8(BL_V_ERR))
+    poke16(BL_V_ONAME, Pname);
+    memcpy(Pname - BL_M_NAME + BL_M_CAT, BL_OUT, 8);
+}
+
+byte blink_undo()
+{
+    //deletes the files this run created: every output below BL_V_MADE
+    byte entry;
+    byte drive;
+    byte o;
+
+    drive <- peek8(BL_V_DRIVE);
+    o <- 0;
+    while(o < peek8(BL_V_MADE))
     {
-        //only the empty file created above is deleted
-        if(result = BDIO_FCREATE_OK)
+        if(blink_isout(o))
         {
+            blink_setout(o);
             entry <- blink_enter(drive);
             bdio_fdelete(BL_OUT);
             blink_leave(entry, drive);
         }
-        return 0;
+        o <- o + 1;
     }
-    poke8(BL_V_WH, handle);
-    poke16(BL_V_OPOS, 0);
+}
+
+byte blink_root()
+{
+    //the sections of the root in image order
+    byte n;
+    byte mi;
+    byte s;
 
     blink_emit(0, peek8(BL_V_ENTRY));
     s <- peek8(BL_V_MAIN);
@@ -644,8 +668,89 @@ byte blink_pass2()
     mi <- 0;
     while(mi < n)
     {
-        blink_emit(mi, BL_NONE);
+        if((#(blink_ovl(mi) + BL_O_ADDR)) = 0)
+        {
+            blink_emit(mi, BL_NONE);
+        }
         mi <- mi + 1;
+    }
+}
+
+byte blink_write(byte o)
+{
+    //creates and writes output o; on an error the caller deletes the files
+    byte entry;
+    byte drive;
+    byte result;
+    byte handle;
+    byte attribs;
+    byte n;
+    word size;
+    word pos;
+    word gap;
+    word need;
+
+    blink_setout(o);
+    attribs <- BDIO_FILE_ATTRIB_READ | BDIO_FILE_ATTRIB_WRITE;
+    if(o)
+    {
+        size <- #(blink_ovl(o) + BL_O_SIZE);
+    }
+    else
+    {
+        size <- #(BL_V_SIZE);
+        attribs <- attribs | BDIO_FILE_ATTRIB_EXEC;
+    }
+    drive <- peek8(BL_V_DRIVE);
+    entry <- blink_enter(drive);
+    result <- bdio_fcreate(BL_OUT, attribs);
+    //the gap bdio_fcreate chose: its first sector is the new entry's, the next
+    //free one is in FREETRACK/FREESECT
+    pos <- #(BDIO_VAR_FCAT_GAPEND);
+    gap <- ((pos >> 8) << 4) + (pos & 0x0f) + 1 -
+        ((peek8(BDIO_VAR_FCAT_FREETRACK) << 4) +
+        peek8(BDIO_VAR_FCAT_FREESECT));
+    blink_leave(entry, drive);
+    need <- (size + 127) >> 7;
+    if(result = BDIO_FCREATE_FNAME_FOUND)
+    {
+        //an existing file is never touched
+        return blink_err("* exists, delete it first", 0);
+    }
+    if(result = BDIO_FCREATE_OK)
+    {
+        poke8(BL_V_MADE, o + 1);
+    }
+    else
+    {
+        gap <- 0;
+        if(result != BDIO_FILE_DISC_FULL)
+        {
+            return blink_err("cannot create *", 0);
+        }
+    }
+    if(gap < need)
+    {
+        return blink_err2("disc full: * needs @ sectors, the largest free gap "
+            "is @", 0, need, gap);
+    }
+    entry <- blink_enter(drive);
+    handle <- bdio_fbinopenw(BL_OUT, BDIO_FOPEN_MODE_SECTOR);
+    blink_leave(entry, drive);
+    if(handle >= BDIO_FOPEN_FNAME_NOTFOUND)
+    {
+        return blink_err("cannot create *", 0);
+    }
+    poke8(BL_V_WH, handle);
+    poke16(BL_V_OPOS, 0);
+
+    if(o)
+    {
+        blink_emit(o, BL_NONE);
+    }
+    else
+    {
+        blink_root();
     }
     pos <- #(BL_V_OPOS);
     if(pos)
@@ -660,21 +765,98 @@ byte blink_pass2()
     blink_leave(entry, drive);
     if((result != handle) && (peek8(BL_V_ERR) = 0))
     {
-        blink_fail("cannot write &.PRG", 0, #(BL_V_NAME), 0, 0, 0);
+        blink_err("cannot write *", 0);
+    }
+}
+
+byte blink_pass2()
+{
+    //writes NAME.PRG, then each overlay in module order; an error deletes the
+    //files created so far
+    byte n;
+    byte o;
+
+    //an existing X.OVR is found before the first file is created
+    n <- peek8(BL_V_NMOD);
+    o <- 1;
+    while(o < n)
+    {
+        if(blink_isout(o))
+        {
+            blink_setout(o);
+            if(blink_ropen(peek8(BL_V_DRIVE), BL_OUT))
+            {
+                blink_rclose();
+                return blink_err("* exists, delete it first", 0);
+            }
+        }
+        o <- o + 1;
+    }
+    o <- 0;
+    while((o < n) && (peek8(BL_V_ERR) = 0))
+    {
+        if(blink_isout(o))
+        {
+            blink_write(o);
+        }
+        o <- o + 1;
     }
     if(peek8(BL_V_ERR))
     {
-        entry <- blink_enter(drive);
-        bdio_fdelete(BL_OUT);
-        blink_leave(entry, drive);
+        blink_undo();
     }
+}
+
+byte blink_repovl()
+{
+    //the report line of each overlay
+    byte n;
+    byte o;
+    word O;
+
+    n <- peek8(BL_V_NMOD);
+    o <- 1;
+    while(o < n)
+    {
+        O <- blink_ovl(o);
+        if(#(O + BL_O_ADDR))
+        {
+            puts("blink: ");
+            blink_mname(o);
+            puts(" -> ");
+            if(blink_isout(o))
+            {
+                blink_setout(o);
+                blink_putout();
+            }
+            else
+            {
+                puts("no file");
+            }
+            puts(", ");
+            putdecw(#(O + BL_O_SIZE));
+            puts(" bytes at ");
+            putw(#(O + BL_O_ADDR));
+            putnl();
+        }
+        o <- o + 1;
+    }
+}
+
+byte blink_lsym(word Pname, word Pcell)
+{
+    //linker symbol Pname; the cell at Pcell gets its name entry
+    word E;
+
+    E <- blink_name(Pname);
+    poke8(E + BL_N_SEC, BL_ABSOLUTE);
+    poke16(Pcell, E);
 }
 
 byte main()
 {
     word Pargs;
     word P;
-    word E;
     word d;
     byte c;
 
@@ -687,6 +869,7 @@ byte main()
     }
 
     mzero(BL_VARS, BL_VARSLEN + BL_HASHLEN);
+    mzero(BL_OVLS, BL_OVLSLEN);
     poke8(BL_V_ENTRY, BL_NONE);
     poke8(BL_V_MAIN, BL_NONE);
     poke16(BL_V_NAMETOP, BL_NAMES);
@@ -712,20 +895,14 @@ byte main()
     poke8(P, NULLCHAR);
 
     //the linker symbols
-    E <- blink_name("__end");
-    poke8(E + BL_N_SEC, BL_ABSOLUTE);
-    poke16(BL_V_ENDE, E);
-    E <- blink_name("__heap");
-    poke8(E + BL_N_SEC, BL_ABSOLUTE);
-    poke16(BL_V_HEAPE, E);
+    blink_lsym("__end", BL_V_ENDE);
+    blink_lsym("__heap", BL_V_HEAPE);
+    blink_lsym("__stack", BL_V_STACKE);
 
     blink_addmod("RUNTIME", BL_LINKER);
     blink_addmod(Pargs, BL_LINKER);
     P <- blink_mod(peek8(BL_V_NMOD) - 1);
     poke16(BL_V_NAME, P + BL_M_NAME);
-    memcpy(P, BL_OUT, 8);
-    memcpy("PRG", BL_OUT + 8, 3);
-    poke8(BL_OUT + 11, NULLCHAR);
 
     c <- 0;
     while((c < peek8(BL_V_NMOD)) && (peek8(BL_V_FULL) = 0))
@@ -736,6 +913,7 @@ byte main()
     if((peek8(BL_V_INC) = 0) && (peek8(BL_V_FULL) = 0))
     {
         blink_mark();
+        blink_mainmod();
         blink_layout();
         blink_check();
     }
@@ -760,4 +938,5 @@ byte main()
     puts(" sections kept, ");
     putdecw(peek8(BL_V_NSEC) - peek8(BL_V_KEPT));
     putsnl(" dropped");
+    blink_repovl();
 }
