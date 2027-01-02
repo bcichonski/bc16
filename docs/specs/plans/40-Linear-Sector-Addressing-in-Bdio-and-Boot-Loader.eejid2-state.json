@@ -55,12 +55,12 @@
     "implementation": {
       "status": "done",
       "base_refs": {
-        "bc16": "29afc45"
+        "bc16": "29afc457c6a9a4f5feb4c891602ff771eef28766"
       }
     },
     "verification": {
       "status": "in_progress",
-      "round": 3,
+      "round": 1,
       "max_rounds": 3,
       "history": [
         {
@@ -130,6 +130,30 @@
             "CODE T5 — D20 (docs/specs/memory/design-decisions.md:2383-2390) lost the owner decision of #216: old 128 KB release discs need not work, so the emulator needs no read-past-end or grow-on-write logic, and reads past the end of such an image return whatever the host file gives; docs/CHANGELOG.md:727 cites '(owner, D20)' — original d5c4432:docs/specs/memory/design-decisions.md:2370 and :2376"
           ],
           "action": "bail_out"
+        },
+        {
+          "round": 1,
+          "run": 2,
+          "draw": 79,
+          "reviewers": [
+            "claude"
+          ],
+          "codex_verdict": null,
+          "snapshot": {
+            "bc16": "90357bb41be092110bc2f6301b8ae58c6ce7c5ee"
+          },
+          "gates": {
+            "bc16": {
+              "verify": "PASS: build, makesrcdisc, memory map, unit 3367, e2e quick 345, new modules 10, #367 placement modules 7",
+              "test_guard": "PASS"
+            }
+          },
+          "verdict": "FINDINGS",
+          "findings": [
+            "CODE T5 — #367's docs say code_size.py --record is blocked; #40 fixes it",
+            "CODE T5 — docs/06-bcc64.md BLINK row does not name its source"
+          ],
+          "action": "rework"
         }
       ],
       "previous_run": {

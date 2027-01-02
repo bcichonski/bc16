@@ -1152,6 +1152,7 @@ From `bc/history.txt`:
   105367 to 77385 bytes (-27982).
 
 Current sizes are in `src/bc/code_size.csv` (append-only; the latest row per program wins).
-Since #307, `scripts/code_size.py` expects a missing `bdos128.map` for the composite `BDOS.SYS`.
-This also blocks `--record`. See the [#367 measurements](specs/plans/367-Choose-Where-Code-And-B-Stack-Go.sizes.md#size-log).
-Size changes alone do not fail CI or the unit suite.
+`python3 scripts/code_size.py` prints them; `--check` (optional, local) exits 1 when a program's code differs from its
+latest row. Metrics only: nothing fails CI or the unit suite on a size change. After an intended
+codegen change, running `python3 scripts/code_size.py --record` and committing the appended rows with the change is recommended.
+The composite `BDOS.SYS` has no map of its own, so the tool takes its start address from `bdosinst.map` (#40).

@@ -87,8 +87,8 @@ objects (`bdos/*.o`, built by `./buildos`) with the bcc64 sources into `build/as
   the `.o` identity with `bc81asmc --obj`), with programs and goldens in
   `src/bc64/testdata/e2e/shared_modules_*`. A test copies `src/bdos/*.b|h` and `src/bcc64/*.b|h` with the `*a.basm` modules into one temp folder and
   compiles there.
-- Since #307 the missing `bdos128.map` blocks `scripts/code_size.py`, including `--record`.
-  See the [#367 size log](../../docs/specs/plans/367-Choose-Where-Code-And-B-Stack-Go.sizes.md#size-log).
+- Code size: `python3 scripts/code_size.py` measures each module (`module/rdr`, `module/pre`, `module/bofw` rows in
+  `src/bc/code_size.csv`).
 - PRE events 8 and 9 carry `#stack` and `#overlay`. Keep `ADDR` kinds 3 and 4 in sync across
   `.TOK`, `.IR`, `.BAI` and BOF v2. With `#stack` the BCC3 stub loads `__stack` (C35).
 - A single `.PRG` is at most 32,640 bytes (255 sectors), and B code costs about 27–30 bytes per code line here.
