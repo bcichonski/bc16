@@ -429,7 +429,7 @@ byte bcc3_func()
     if(ismain)
     {
         //bc_ast.object_entry_text (bc8186: mov xsxi, csci after the head)
-        bcc3_mv(BCC3_X_MOVCS, BCC3_R_RT | BCC3_RT_END);
+        bcc3_mv(BCC3_X_MOVCS, BCC3_R_RT | peek8(BCC3_STACKRT));
         bcc3_l2(BCC3_X_XSXI, BCC3_X_XSXICS);
         bcc3_mv(BCC3_X_MOVDS, BCC3_R_RT | BCC3_RT_STACKHEAD);
         bcc3_cal(BCC3_R_RT | BCC3_RT_POKE16);
@@ -572,7 +572,7 @@ byte bcc3_op(byte code)
         //read 1 keeps them: the object has every ADDR before the first NEED
         k <- bcc3_get();
         v <- bcc3_get16();
-        if(k > 2)
+        if(k > BOFW_ADDR_OVERLAY)
         {
             return bcc3_fail("unknown ADDR kind");
         }
@@ -581,6 +581,11 @@ byte bcc3_op(byte code)
             if(peek8(BCC3_NADDR) = BCC3_AMAX)
             {
                 return bcc3_fail("too many ADDR ops");
+            }
+            //The zeroed target is BCC3_RT_END unless read 1 finds #stack.
+            if(k = BOFW_ADDR_STACK)
+            {
+                poke8(BCC3_STACKRT, BCC3_RT_STACK);
             }
             P <- BCC3_ADDRS + (peek8(BCC3_NADDR) * 3);
             poke8(P, k);

@@ -21,7 +21,7 @@ numbers next to them are the stories in [CHANGELOG.md](CHANGELOG.md).
 | Question | Answer |
 |---|---|
 | How is a program built on the machine? | `bcc hello` runs BCC, BCC2, BCC3 and BLINK (#132). The files on the work disc progress from `.B` → `.TOK` → `.IR` → `.O` → `.PRG` |
-| Why three compiler programs? | A file holds at most 255 sectors (32,640 bytes). The image, B variable stack and heap share 47,104 bytes. The linked passes use 20,244 bytes (BCC), 18,858 (BCC2) and 18,978 (BCC3). |
+| Why three compiler programs? | A file holds at most 255 sectors (32,640 bytes). The image, B variable stack and heap share 47,104 bytes. The linked passes use 20,338 bytes (BCC), 18,858 (BCC2) and 19,030 (BCC3). |
 | Why no assembly text between compiler and assembler? | generated assembly is bigger than a disc (`texted.basm` was 208 KB); BCC3 writes machine code from about 30 fixed templates |
 | How are B and assembly mixed? | assembly lives in `.basm` modules that follow the frozen B ABI (G16) and export `F_name`; B keeps only a raw-byte `asm` statement; both compile to BOF v2 objects that BLINK joins |
 | How does the linker find the libraries? | from `#link` lines, carried in the objects as `NEED` records; `RUNTIME.O` is always linked first |
@@ -105,7 +105,7 @@ token, and a few tokens with a payload. The file starts with `'T'` and a version
 | `01` | `LINE` | `n(2)` | the tokens that follow are from texted line n. Written before the first token of every line that has tokens |
 | `02` | `FILE` | `len name` | the tokens that follow are from this file. Written lazily, before the next token, when its file differs from the last `FILE` written (entering or leaving an `#include`); always followed by a `LINE`. A header with only `#define`s writes none (#130, D4) |
 | `03` | `LINK` | `len name` | a `#link name` line |
-| `08` | `ADDR` | `kind(1) value(2)` | a `#code` (kind 0), `#heap` (1) or `#codelimit` (2) line |
+| `08` | `ADDR` | `kind(1) value(2)` | a `#code` (0), `#heap` (1), `#codelimit` (2), `#stack` (3) or `#overlay` (4) line |
 | `04` | `NEWID` | `len text` | an identifier seen for the first time. It gets the next number (0, 1, 2…) and counts as a use |
 | `05` | `IDW` | `n(2)` | identifier number n, for n ≥ 128 |
 | `06` | `NUM` | `value(2)` | a number: decimal, hex or `'c'`. All constants are 16-bit in B, so the spelling isn't kept |
@@ -127,7 +127,7 @@ token, and a few tokens with a payload. The file starts with `'T'` and a version
   markers, so BCC2 reports an error in a header by its own file name and line.
 - **Raw `asm` needs no token of its own:** the keyword, numbers, `:` + identifier, `hi` /
   `lo` (ordinary identifiers) and commas.
-- **`#code`, `#heap` and `#codelimit` are passed through** as `ADDR` tokens, like `#link`.
+- **`#code`, `#heap`, `#codelimit`, `#stack` and `#overlay` are passed through** as `ADDR` tokens, like `#link`.
   They describe the finished program, so only the linker can apply them.
 - **BCC's own errors:** a character that starts no token, an unterminated string or
   `'c'`, an `#include` that isn't found or is nested too deep, a full `#define` table.
@@ -173,6 +173,8 @@ payloads, the templates, the symbol and label rules is
 [C27](specs/memory/design-decisions.md#c27-the-ir-stack-machine-ir-of-bc---ir-131). The table of this sketch was
 replaced by the real one. What changed against the sketch, and why:
 
+- **Addresses (#367).** IR op `04` (`ADDR`) carries the same kind byte and 16-bit value as
+  token `08` and BOF record `ad`. The kinds are 0 code, 1 heap, 2 codelimit, 3 stack and 4 overlay.
 - **ABI v2 (#211):** the frame is addressed from `sys_stackhead` with negative offsets, so `ENTER F` / `LEAVE F` are the
   prologue and the epilogue and `ENDF` writes no `ret`: a separate `RET` does.
 - **Blocks (#212):** declarations leave nothing in the IR; scopes are only offsets.
@@ -346,14 +348,14 @@ A budget, in emulator instructions so it doesn't depend on the host (decision C2
 
 There are two drives. **Drive A holds the development disc and is only read. Drive B holds
 the work disc, and everything a project reads or writes is on it:** sources, headers of
-the project, temporary files, `.O` files and the `.PRG`. Both stay in their drives for a
+the project, temporary files, objects, the `.PRG` and any `.OVR` files. Both stay in their drives for a
 whole compile and link: **no disc swap** (decision C20, decided by the owner 2026-12-03).
-The double-sided format (#216) provides 1,856 allocatable sectors per disc. The #132 build
-uses 987 of those on the compiler disc, more than the old single-sided capacity of 832.
+The double-sided format (#216) provides 1,856 allocatable sectors per disc. The #367 build
+uses 1,038 of those on the compiler disc, more than the old single-sided capacity of 832.
 
 | Disc | Drive | Holds | Free sectors |
 |---|---|---|---:|
-| `bcc.bdd` (D16) | A | utilities, editor, BCC, BCC2, BCC3, BLINK, runtime, library objects and headers | 869 |
+| `bcc.bdd` (D16) | A | utilities, editor, BCC, BCC2, BCC3, BLINK, runtime, library objects and headers | 818 |
 | `work.bdd` (D16) | B | project sources and headers, temporary `.TOK` and `.IR` files, objects and programs | 1,856 at the start |
 
 Use `basm.bdd` in A to build assembly modules with BASM and BASM2.
@@ -402,7 +404,7 @@ at `bcc2` or `bcc3`. Each pass supplies the input drive explicitly to the next o
 **Input:** `NAME.B` and the `.H` files it includes, all in texted format. Including is
 nested at most 3 levels deep, the main file counted (3 read handles).
 
-**Output:** `NAME.O` and, after linking, `NAME.PRG` on the drive of `NAME.B`. `NAME.TOK` and `NAME.IR` exist only during
+**Output:** `NAME.O` and, after linking, `NAME.PRG` and any `.OVR` files on the drive of `NAME.B`. `NAME.TOK` and `NAME.IR` exist only during
 the compile: each pass deletes its input when it succeeds.
 
 BCC (lexer):
@@ -416,7 +418,7 @@ BCC (lexer):
 6. For `#define NAME value`: store it in the table. Elsewhere, replace whole identifiers
    that are in the table.
    For `#link name`: write a `LINK name` token. BCC2 copies it into the IR and BCC3
-   writes it as a `de` record. `#code`, `#heap` and `#codelimit` travel the same way, as
+   writes it as a `de` record. `#code`, `#heap`, `#codelimit`, `#stack` and `#overlay` travel the same way, as
    `ADDR` tokens and `ad` records.
 7. Write every other line as tokens, with a `LINE` marker when the line or file changes.
 8. At the end of the main file: write the end token, close, print `ok`.
@@ -443,8 +445,7 @@ output, leaves its input in place, and stops. Nothing is chained after an error.
 ### What the linker does
 
 **Command line:** `blink [drive:]name`. One name, without the extension: the main object,
-which also names the program. There are no address options: `#code`, `#heap` and
-`#codelimit` stay in the source and reach the linker inside the objects.
+which also names the program. There are no address options: `#code`, `#heap`, `#codelimit`, `#stack` and `#overlay` stay in the source and reach the linker inside the objects.
 The command line is too short for a list of objects, so **the linker finds the other
 objects from the content of the ones it reads.**
 
@@ -471,8 +472,8 @@ word util_sum(word a, word b);    #link stda       (the assembly routines)
 **Input:** `NAME.O`, `RUNTIME.O`, and every object reached through `NEED` records. Each is
 searched on the main object's drive, then on A.
 
-**Output:** one file, `NAME.PRG`, on the main object's drive. It is a raw image for
-`0x4000` by default. Both linkers reject a higher `#code`. A lower address is for a system image,
+**Output:** `NAME.PRG` and one `X.OVR` per overlay with kept bytes on the main object's drive.
+The root is a raw image for `0x4000` by default. Both linkers reject a higher `#code`. A lower address is for a system image,
 such as the bdos kernel at `0x0280`.
 
 1. Read the name from the command line. Start the module list with `RUNTIME` and `NAME`.
@@ -480,31 +481,23 @@ such as the bdos kernel at `0x0280`.
    (not found: error naming the module that needs it), check the `b0` record and the
    version, and read the records:
    - `de`: add the module to the end of the list, unless it's there already;
-   - `ad`: store the address. A different value for one already stored is an error;
+   - `ad`: store each address by kind. Only `#overlay` is per module. Conflicting values are errors.
    - store every section (size), every global (section, offset) and which symbols each
      section refers to. Skip `CODE` contents.
 
    Close it. Repeat until every module in the list has been read.
 3. Report a symbol defined twice, naming both modules.
-4. Mark the sections reachable from the roots (every `SECTABS` section, and the entry: the first
-   section of the first linked object, the runtime entry stub, which reaches `F_main`). Report every
-   undefined symbol that a marked section uses, with the module that uses it.
-5. Give each marked section its address, from the `#code` address (default `0x4000`), in
-   list order. The runtime entry
-   section is first.
-6. **Check the size before writing anything:**
-   - the image is over 32,640 bytes (255 sectors, the file-system limit): error
-     `program too big`, with the size;
-   - the image reaches the `#heap` or `#codelimit` address, or leaves too little room for
-     the stacks: error;
-   - the output disc has fewer free sectors than the image needs: error `disc full`.
-7. Delete an old `NAME.PRG` and create `NAME.PRG`.
-8. **Pass 2.** For each module in the list again, for each marked section: read each
-   `CODE` record into the buffer, apply the fix records that follow it, and write the bytes.
-9. Close. Print the program size and how many sections were kept and dropped.
-
-All errors are found in steps 1–6, so a failed link never leaves a partial `.PRG`, and
-never deletes the old one. The module list costs 8 bytes per module.
+4. Mark sections reachable from the runtime entry, the section defining `F_main` and every
+   `SECTABS` section. Report undefined symbols used by kept sections across the whole link.
+5. Place the root from `#code`, entry first, then the main section, then the remaining kept
+   relocatable sections in module and section order. Place each overlay from its own address.
+6. Check the root's 32,640-byte limit, the [placement rules](03-compiler.md#overlay-areas)
+   and relative jumps, including jumps between areas. Stack depth is up to the program.
+7. **Pass 2.** Read the kept code again, apply fixes and write the root, then the overlays
+   in module order. BLINK opens one output at a time and checks the gap bdio gives it.
+   It refuses existing files. On failure it deletes only files created by this run.
+8. Report root bytes and counts of kept and dropped sections for the whole link.
+   Report each overlay's size and address, even when it has zero bytes and no file.
 
 ## Mixing B and assembly
 
@@ -716,7 +709,7 @@ bytes. A reader that doesn't need a record skips it by its length.
 | `b0` | header | `version(1) module-name` | always the first record, so the tag is also the magic number |
 | `ee` | `EXTRN` | `name` | declares symbol number k (k = 0, 1, 2… in order of the `ee` records). The symbol may be defined in another module or in this one |
 | `de` | `NEED` | `module-name` | from `#link module-name`: `module-name.O` must be linked too; missing is an error |
-| `ad` | `ADDR` | `kind(1) value(2)` | from `#code` (kind 0), `#heap` (1) or `#codelimit` (2): an address of the finished program |
+| `ad` | `ADDR` | `kind(1) value(2)` | from `#code` (0), `#heap` (1), `#codelimit` (2), `#stack` (3) or `#overlay` (4): an address of the finished program |
 | `55` | `SECTSTAT` | `name` | starts a relocatable section: one function, plus its strings. The section offset starts at 0. The linker keeps it only if something kept refers to it |
 | `5a` | `SECTABS` | `address(2) name` | starts a section placed at `address`: never moved, always kept. The section offset starts at 0 |
 | `91` | `GLOBL` | `name` | the global symbol `name` is at the current section offset |
@@ -758,7 +751,7 @@ the fix records that follow it patch bytes inside it; each `offset` is a positio
   name like any other.
 
 - A `de` record is written for every `#link` line and an `ad` record for every `#code`,
-  `#heap` or `#codelimit` line, where they appear, repeats included. The linker ignores a
+  `#heap`, `#codelimit`, `#stack` or `#overlay` line, where they appear, repeats included. The linker ignores a
   module it already has.
 - An `ee` record also flushes the `CODE` record, so symbols can be declared at their
   first use. So do `de`, `ad` and `ab` records: bytes written before them are in a `CODE`
@@ -803,7 +796,7 @@ hold the target (`00 00`, `00 01`), the two 1-byte placeholders of the `mov csci
 where `#link` appears, before the section; each `ee` is written at its first use and
 flushes the `CODE` record before it, whose fix record follows it directly; the strings come
 after the function's code, behind their `LABEL`, which flushes the last `CODE` record. The
-source has no `#code` or `#heap` line, so there is no `ad` record. The section is
+source has no address directives, so there is no `ad` record. The section is
 `SECTSTAT`, so it has no address: the runtime entry stub (the first section of the first linked
 object, a dead-code root) reaches `F_main`, which keeps it. Linked at
 `0x602e`, local label 0 is `0x603f`, the address of `DATA0020` in the host build.
@@ -871,20 +864,19 @@ A section's offsets start at 0 either way, and fix-ups in a `SECTABS` section re
 any other.
 
 - **One section per function.** That makes dead-code elimination exact: the linker keeps a
-  section only if something it keeps refers to it, starting from the roots (every `SECTABS`
-  section and the entry, the first section of the first linked object). A B program's runtime
-  entry stub reaches `F_main`.
+  section if it is a root or a kept section refers to it. The roots are the entry,
+  the section defining `F_main` and every `SECTABS` section.
 - **`REL15`** is the sign-magnitude 15-bit encoding used by `jrx` and `clr`, and **`REL7`**
   the 7-bit one used by `jmr` (design decision G5). The linker must encode them the same way
   the assembler does, and reports a target out of range by the symbol's name.
-- **Local labels** are numbered per module (a module like `bdos` has 181). The linker keeps
-  them in an array of `2 × n` bytes while it handles that module.
-- **Symbols the linker defines:** `__end` (the end of the image: today's `sys_stackhead`
-  sits there and the variable stack grows from it) and `__heap` (the `#heap` address).
-- **Program addresses** come from the `ad` records of all linked objects: `#code` is the
-  base address (default `0x4000`), `#heap` the heap address, `#codelimit` an upper limit
-  for the end of the image. Two objects that give different values for the same one are a
-  link error naming both modules.
+- **Local labels** are numbered per module (a module like `bdos` has 181). BLINK stores each
+  label as a section byte and a two-byte offset.
+- **Linker symbols.** `__end` is the first address past the root. `#heap` defines `__heap`.
+  With `#stack` the main entry stub loads `__stack` in place of `__end`. This keeps the image
+  end meaningful when the B stack moves.
+- **Program addresses.** `#code` defaults to `0x4000`. The root must end below each supplied
+  limit (`#heap`, `#codelimit`, `#stack`). Only the module defining `F_main` may set `#stack`,
+  below `#heap`. Only `#overlay` may differ between modules.
 - **Libraries.** First version: plain `.o` files on the development disc, found through
   `NEED` records. Later: `LIBB.L`, the concatenated objects with an index of their
   global names at the start, so the linker reads only the members it needs.
@@ -896,18 +888,12 @@ any other.
    - a global symbol table (name in a string pool → section, offset);
    - a reference list per section: each external symbol it uses. Today's whole system has
      only a few hundred of these, at 2 bytes each.
-2. **Mark** the sections reachable from the roots: every `SECTABS` section and the entry, the first
-   section of the first linked object (for a B program: the runtime entry stub, which
-   reaches `F_main`), following the reference lists. Report undefined symbols that are reachable.
-3. **Lay out** the live sections from `0x4000` in order. Each one gets its address.
-4. **Pass 2, emit.** For each object, read it again. For each live section, keep its local
-   label offsets (the module's array from pass 1), apply the fix records, and write the bytes to
-   the single write handle. The output is today's `.PRG` format: a raw image loaded at
-   `0x4000`. The shell checks the [runtime descriptor](03-compiler.md#program-start-on-bc128) before entry.
-
-Memory: about 3 KB of tables for a program the size of `BDOS.SYS`. The linker itself is
-estimated at 600–900 lines of B, about 8–11 KB plus libraries. **It fits easily.** It
-reads one object at a time (one read handle) and writes one file (the one write handle).
+2. **Mark** from the [roots](#what-the-linker-does) through the reference lists in all areas.
+3. **Lay out** the root and each overlay separately. `BL_OVLS` holds the address and size for
+   each module in 128 bytes at `0xdc00`. See the [memory map](06-bcc64.md#memory-map-blinkh).
+4. **Pass 2, emit.** Apply fixes using the common symbol table and the module's local labels.
+   Write each raw image in layout order. Only the root has a
+   [runtime descriptor](03-compiler.md#program-start-on-bc128) for the shell.
 
 A two-pass design is needed because the output can't be patched afterwards: all addresses
 must be known before the first byte is written.
@@ -931,37 +917,38 @@ requests the next command and returns. BLINK ends the build. Running the result 
 - A failed pass requests nothing. Start-up and runtime fatal recovery discard a pending line.
   Return codes and batch scripts remain separate work (#44).
 
-**2. Overlays: one program, with parts loaded on demand.** This is the classic CP/M and
-Turbo Pascal technique.
-- The program is split into a **root**, which is always loaded at `0x4000`, and
-  **overlays**, which share one region after the root. Each overlay is its own file
-  (`PROG.OV1`, `PROG.OV2`, …), linked at the overlay region's base address.
-- The linker generates a stub for each overlay entry point. The stub loads the overlay if
-  it isn't the current one, then jumps.
-- Loading needs **no new bdos call**: `bdio_fbinopenr` + `bdio_fbinread` already read
-  whole sectors to any address.
-- **Rules:**
-  - overlays call only the root, or their own functions;
-  - data shared between overlays lives in the root;
-  - the user picks the overlay groups (`blink -o parse.o,expr.o -o gen.o`).
-- Program size is then limited by the disc, not by memory. An overlay switch costs one
-  file open plus a few KB of DMA: cheap.
-- For the compiler, adding a pass is simpler than overlays. Overlays are for programs that
-  can't be split into steps with a file between them, like an editor or a game.
+The compiler uses three programs today (C20) because passing `.TOK` and `.IR` files
+between passes was simpler than managing overlays. #365 aims to merge passes on bc128.
+Overlays also suit programs like editors and games that are hard to split into steps
+with a file between them.
 
-**3. Data in files, not in memory.** For the data side: a compiler keeps its symbol tables
-in memory but streams everything else, and texted could page its buffer. This is a
-per-program design choice, not infrastructure.
+**2. Placement and overlays (#367, C35, G27).** On bc128 a root can extend into slot 2.
+Move the B stack into bank 3 with `#stack 0xc000` and set `#heap` above it. Keep the routines
+used during a bank switch in fixed memory. The CPU stack stays in common memory.
 
-**4. Plan B: extend the file system.** Use a 2-byte file length in catalog v2 (bdos 1.1b,
-already on the bdos roadmap). It removes the 32 KB file limit, but not the 47,104-byte memory
-limit, so overlays are still needed above that. It changes the catalog format, which
-touches `bdio.b`, `ls`, `cp`, `rm`, `cha`, `format`, `makedisc` and the e2e catalog reader.
-That's why it's plan B: worth it only if plan A turns out not to be enough.
+Put `#overlay ADDR` in a module's source and link it with the root. One link lets the
+root and overlays call each other by name and share the runtime. Each nonempty overlay
+is a raw `X.OVR` file. The program can load it into fixed memory in bank 3, load different
+files into the same space in turn, or map different banks at the same address in slot 2.
+The area ends at the slot boundary or `0xf800`, whichever comes first. Allow for whole
+128-byte sectors. Zero kept bytes mean no size or position checks.
 
-**5. Hardware options** (not part of either plan; they change the machine): bank-switched
-memory behind an I/O port, or the bigger 80 × 32 discs of roadmap item 7. The bigger discs
-would remove the development-disc squeeze (the compiler disc `bcc.bdd` has 841 sectors free).
+The program [loads each file](05-bdos.md#loading-an-overlay) and checks the sector count.
+It saves and restores the mapping around calls. A call to another bank goes through fixed
+root code. A function's strings stay with it. Copy them out before switching banks.
+The owner left call stubs out of the toolchain. #310 covers a loader library and loading
+on demand.
+
+**3. Streaming data.** The compiler keeps symbol tables in memory and passes tokens and
+IR through files. This bounds the memory needed for intermediate data.
+
+**4. Plan B – extend the file system.** A 2-byte file length in catalog v2 would remove
+the 32,640-byte file limit. The image, B variable stack and heap would still share
+47,104 bytes. The new catalog format would require changes to `bdio.b`, `ls`, `cp`, `rm`,
+`cha`, `format`, `makedisc` and the e2e catalog reader.
+
+**5. Bigger discs** (they change the machine): the 80 × 32 discs of roadmap item 7 would remove the
+development-disc squeeze (the compiler disc `bcc.bdd` has 818 sectors free).
 The loader and bdio now use [linear sectors](05-bdos.md#disc-geometry) (#40).
 Only `test_e2e_geometry` built and booted 80 × 32 in the emulator. No compiler disc
 ships with that geometry.

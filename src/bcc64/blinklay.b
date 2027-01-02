@@ -11,11 +11,11 @@ byte blink_define(word Pname, byte mi, byte s, word value)
         m <- peek8(E + BL_N_MOD);
         if(m = mi)
         {
-            return blink_fail("duplicate symbol &: defined twice in module %",
-                mi, E + BL_N_NAME, 0, 0, 0);
+            return blink_err2("duplicate symbol &: defined twice in module %",
+                mi, E + BL_N_NAME, 0);
         }
-        return blink_fail("duplicate symbol &: defined by ~ and module %", mi,
-            E + BL_N_NAME, m, 0, 0);
+        return blink_err2("duplicate symbol &: defined by ~ and module %", mi,
+            E + BL_N_NAME, m);
     }
     poke8(E + BL_N_SEC, s);
     poke8(E + BL_N_MOD, mi);
@@ -144,19 +144,57 @@ byte blink_label(byte mi, byte s)
     poke16(P + 1, #(blink_sec(s) + BL_S_SIZE));
 }
 
+byte blink_addovl(byte mi, word addr)
+{
+    //#overlay addr of module mi: the first value counts; a rejected one leaves
+    //the module in the root
+    word O;
+    word old;
+
+    if(mi = 0)
+    {
+        return blink_err("module % cannot be an overlay: it has the entry",
+            mi);
+    }
+    if(addr < BL_MINOVL)
+    {
+        return blink_err2("module %: #overlay $ is below $", mi, addr,
+            BL_MINOVL);
+    }
+    O <- blink_ovl(mi);
+    old <- #(O + BL_O_ADDR);
+    if(old = 0)
+    {
+        return poke16(O + BL_O_ADDR, addr);
+    }
+    if(old != addr)
+    {
+        blink_err2("conflicting #overlay in module %: $ and $", mi, old, addr);
+    }
+}
+
 byte blink_addr(byte mi)
 {
     //ADDR kind value: the first value of a kind is kept, another value is a
-    //conflict
+    //conflict; #overlay counts for its own module only
     byte kind;
     word value;
     word A;
 
     kind <- peek8(BL_REC);
     value <- (peek8(BL_REC + 1) << 8) | peek8(BL_REC + 2);
-    if(kind > 2)
+    if(kind > 4)
     {
         return 1;
+    }
+    if(kind = 4)
+    {
+        blink_addovl(mi, value);
+        return 0;
+    }
+    if(kind = 3)
+    {
+        poke8(BL_V_STKS + mi, 1);
     }
     A <- BL_V_ADDRS + (kind << 2);
     if(peek8(A) = 0)
@@ -210,12 +248,10 @@ byte blink_pass1(byte mi)
         d <- peek8(M + BL_M_BY);
         if(d = BL_LINKER)
         {
-            return blink_fail("module % not found "
-                "(%.O, needed by the command line)",
-                mi, 0, 0, 0, 0);
+            return blink_err("module % not found (%.O, needed by the command "
+                "line)", mi);
         }
-        return blink_fail("module % not found (%.O, needed by ~)", mi, d,
-            0, 0, 0);
+        return blink_err2("module % not found (%.O, needed by ~)", mi, d, 0);
     }
     poke8(M + BL_M_DRV, d);
     poke8(M + BL_M_SEC0, peek8(BL_V_NSEC));
@@ -358,13 +394,13 @@ byte blink_pass1(byte mi)
     if(done = 2)
     {
         poke8(BL_V_INC, 1);
-        blink_fail("module %: bad object %.O", mi, 0, 0, 0, 0);
+        blink_err("module %: bad object %.O", mi);
     }
     if(done = 3)
     {
         poke8(BL_V_INC, 1);
-        blink_fail("module %: %.O is for the legacy layout, compile it again",
-            mi, 0, 0, 0, 0);
+        blink_err("module %: %.O is for the legacy layout, compile it again",
+            mi);
     }
 }
 
@@ -395,11 +431,14 @@ byte blink_tsec(byte mi, word t)
     P <- #(M + BL_M_SYM);
     E <- #(P + (t << 1));
     s <- peek8(E + BL_N_SEC);
-    if((s = BL_ABSOLUTE) && (E = (#(BL_V_HEAPE))) &&
-        (peek8(BL_V_ADDRS + 4) = 0))
+    if(s = BL_ABSOLUTE)
     {
-        //G17 D12: no #heap, no __heap
-        return BL_NONE;
+        //G17 D12: no #heap, no __heap; no #stack, no __stack
+        if(((E = (#(BL_V_HEAPE))) && (peek8(BL_V_HEAP) = 0)) ||
+            ((E = (#(BL_V_STACKE))) && (peek8(BL_V_STACK) = 0)))
+        {
+            return BL_NONE;
+        }
     }
     return s;
 }
@@ -486,7 +525,7 @@ byte blink_undef(byte mi, word t)
         poke16(P + 2, key);
         poke8(BL_V_NRPT, n + 1);
     }
-    blink_fail("undefined symbol ^ (used by module %)", mi, t, 0, 0, 0);
+    blink_err2("undefined symbol ^ (used by module %)", mi, t, 0);
 }
 
 byte blink_mark()
@@ -515,8 +554,7 @@ byte blink_mark()
     }
     if(peek8(blink_mod(0) + BL_M_NSEC) = 0)
     {
-        blink_fail("module % has no sections: there is no entry", 0,
-            0, 0, 0, 0);
+        blink_err("module % has no sections: there is no entry", 0);
     }
     else
     {
@@ -527,12 +565,12 @@ byte blink_mark()
     s <- peek8(E + BL_N_SEC);
     if(s = BL_NONE)
     {
-        blink_fail("undefined symbol F_main", 0, 0, 0, 0, 0);
+        blink_err("undefined symbol F_main", 0);
     }
     else if(s = BL_ABSOLUTE)
     {
-        blink_fail("symbol F_main of ~ is not in a section", 0,
-            peek8(E + BL_N_MOD), 0, 0, 0);
+        blink_err2("symbol F_main of ~ is not in a section", 0,
+            peek8(E + BL_N_MOD), 0);
     }
     else
     {
@@ -584,10 +622,45 @@ byte blink_mark()
     }
 }
 
+byte blink_mainmod()
+{
+    //the rules that need the module of F_main: it is no overlay, and only it
+    //has #stack (its entry stub loads __stack)
+    word O;
+    byte mmod;
+    byte n;
+    byte i;
+
+    i <- peek8(BL_V_MAIN);
+    if(i = BL_NONE)
+    {
+        return 0;
+    }
+    mmod <- peek8(blink_sec(i) + BL_S_MOD);
+    O <- blink_ovl(mmod);
+    if(#(O + BL_O_ADDR))
+    {
+        blink_err("module % cannot be an overlay: it defines F_main", mmod);
+        poke16(O + BL_O_ADDR, 0);
+    }
+    n <- peek8(BL_V_NMOD);
+    i <- 0;
+    while(i < n)
+    {
+        if((i != mmod) && peek8(BL_V_STKS + i))
+        {
+            blink_err2("#stack in module %: only ~, which defines F_main, can "
+                "have it", i, mmod, 0);
+        }
+        i <- i + 1;
+    }
+}
+
 byte blink_place(byte s)
 {
-    //appends kept SECTSTAT section s to the image (once)
+    //appends kept SECTSTAT section s to the image or to its overlay (once)
     word S;
+    word O;
     word end;
     word size;
     byte flags;
@@ -603,8 +676,16 @@ byte blink_place(byte s)
         return 0;
     }
     poke8(S + BL_S_FLG, flags | BL_F_PLACED);
-    end <- #(BL_V_END);
     size <- #(S + BL_S_SIZE);
+    O <- blink_ovl(peek8(S + BL_S_MOD));
+    end <- #(O + BL_O_ADDR);
+    if(end)
+    {
+        //an object is under 32 KB, so the size of an overlay fits a word
+        poke16(S + BL_S_ADDR, end + (#(O + BL_O_SIZE)));
+        return poke16(O + BL_O_SIZE, (#(O + BL_O_SIZE)) + size);
+    }
+    end <- #(BL_V_END);
     poke16(S + BL_S_ADDR, end);
     if((end + size) < end)
     {
@@ -617,7 +698,7 @@ byte blink_place(byte s)
 byte blink_layout()
 {
     //from #code: the entry, F_main's section, then the other kept SECTSTAT
-    //sections in module/section order
+    //sections in module/section order; an overlay's from its own address
     byte n;
     byte s;
     byte kept;
@@ -630,7 +711,7 @@ byte blink_layout()
     }
     if(code > BL_DEFCODE)
     {
-        blink_fail("#code $: a program starts at $", 0, code, BL_DEFCODE, 0, 0);
+        blink_err2("#code $: a program starts at $", 0, code, BL_DEFCODE);
     }
     poke16(BL_V_CODE, code);
     poke16(BL_V_END, code);
@@ -650,13 +731,70 @@ byte blink_layout()
     }
     poke8(BL_V_KEPT, kept);
     poke16((#(BL_V_ENDE)) + BL_N_VAL, #(BL_V_END));
-    poke16((#(BL_V_HEAPE)) + BL_N_VAL, #(BL_V_ADDRS + 6));
+    poke16((#(BL_V_HEAPE)) + BL_N_VAL, #(BL_V_HEAP + 2));
+    poke16((#(BL_V_STACKE)) + BL_N_VAL, #(BL_V_STACK + 2));
+}
+
+byte blink_inovl(byte mi, byte kind, word bytes)
+{
+    //the address of kind (#heap or #stack) inside the bytes that the sectors
+    //of overlay mi take is an error
+    word A;
+    word addr;
+    word value;
+
+    A <- BL_V_ADDRS + (kind << 2);
+    addr <- #(blink_ovl(mi) + BL_O_ADDR);
+    value <- #(A + 2);
+    if(peek8(A) && (value >= addr) && ((value - addr) < bytes))
+    {
+        blink_fail("& $ is inside overlay % ($-$)", mi, blink_kind(kind),
+            value, addr, addr + bytes - 1);
+    }
+}
+
+byte blink_ckovl(byte mi)
+{
+    //the checks of overlay mi: above the root's end, its area (to the end of
+    //the 16 KB slot, or to the common area), #stack and #heap
+    word O;
+    word addr;
+    word size;
+    word n;
+    word aend;
+
+    O <- blink_ovl(mi);
+    addr <- #(O + BL_O_ADDR);
+    size <- #(O + BL_O_SIZE);
+    if(size = 0)
+    {
+        return 0;
+    }
+    if((peek8(BL_V_OVF) = 0) && ((#(BL_V_END)) > addr))
+    {
+        blink_err2("image end $ is above overlay % at $", mi, #(BL_V_END),
+            addr);
+    }
+    aend <- COM_BASE;
+    if(addr < 0xc000)
+    {
+        aend <- (addr & 0xc000) + 0x4000;
+    }
+    n <- (size + 127) >> 7;
+    if((addr >= aend) || ((n << 7) > (aend - addr)))
+    {
+        return blink_fail("overlay % too big: @ bytes (@ sectors) at $, "
+            "its area ends at $", mi, size, n, addr, aend);
+    }
+    blink_inovl(mi, 3, n << 7);
+    blink_inovl(mi, 1, n << 7);
 }
 
 byte blink_check()
 {
     //the size checks of blink.py: too big, beyond the address space, reaching
-    //#heap or #codelimit, SECTABS with bytes
+    //#heap, #codelimit or #stack, #stack above #heap, the overlays, SECTABS
+    //with bytes
     word end;
     word size;
     word A;
@@ -670,16 +808,16 @@ byte blink_check()
     size <- #(BL_V_SIZE);
     if(size > BL_MAXIMAGE)
     {
-        blink_fail("program too big: @ bytes, at most 32640", 0, size, 0, 0, 0);
+        blink_err2("program too big: @ bytes, at most 32640", 0, size, 0);
     }
     if(peek8(BL_V_OVF))
     {
-        blink_fail("image end 1$ is beyond the address space", 0, end, 0, 0, 0);
+        blink_err2("image end 1$ is beyond the address space", 0, end, 0);
     }
     else
     {
         kind <- 1;
-        while(kind <= 2)
+        while(kind <= 3)
         {
             A <- BL_V_ADDRS + (kind << 2);
             if(peek8(A) && (end >= (#(A + 2))))
@@ -689,6 +827,19 @@ byte blink_check()
             }
             kind <- kind + 1;
         }
+    }
+    if(peek8(BL_V_STACK) && peek8(BL_V_HEAP) &&
+        ((#(BL_V_STACK + 2)) >= (#(BL_V_HEAP + 2))))
+    {
+        blink_err2("#stack $ is not below #heap $", 0, #(BL_V_STACK + 2),
+            #(BL_V_HEAP + 2));
+    }
+    n <- peek8(BL_V_NMOD);
+    mi <- 0;
+    while(mi < n)
+    {
+        blink_ckovl(mi);
+        mi <- mi + 1;
     }
     n <- peek8(BL_V_NSEC);
     s <- 0;
@@ -737,8 +888,7 @@ byte blink_owrite(byte sectors)
         blink_leave(entry, drive);
         if(done != sectors)
         {
-            blink_fail("disc full: cannot write &.PRG", 0, #(BL_V_NAME),
-                0, 0, 0);
+            blink_err("disc full: cannot write *", 0);
         }
     }
     poke16(BL_V_OPOS, 0);
@@ -746,7 +896,7 @@ byte blink_owrite(byte sectors)
 
 byte blink_oput(word P, word n)
 {
-    //appends n bytes to the image
+    //appends n bytes to the current output
     word chunk;
     word pos;
 

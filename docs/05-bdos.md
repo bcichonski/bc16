@@ -270,10 +270,13 @@ returned by `bank_map` and `bank_restore`. Neither call reports success or failu
   Map only banks 4–6 or the slot's own default bank (1 or 2).
 - **A disc program that maps slot 1 removes its own running code.** Programs load at
   `0x4000`. Only code below `0x4000`, such as the kernel in bank 7, can use slot 1.
-- Keep all live code, runtime routines, strings, B variables, stacks and heap outside
-  the slot you switch. For slot 2, both the image and the B stack must stay below
-  `0x8000`. The stack grows up from `__end` on each call. Use `#codelimit` to leave
-  room for the deepest call. Set `#heap 0xc000` for 14 KB of heap in bank 3.
+- Keep the B stack, heap and any data you need across a switch outside slot 2.
+  For a small image, use `#codelimit 0x7c00` to leave room for the stack below
+  `0x8000` and `#heap 0xc000` for 14 KB of heap in bank 3.
+- A larger root may reach into slot 2. Use `#stack 0xc000` and `#heap 0xe000`
+  in the module with `main` to give the B stack 8 KB in bank 3. Check the map.
+  All code that runs during a switch, including the mapping routines, must stay visible.
+  Restore the original bank before calling root code there.
 - Banks 4–6 keep their contents between programs. Fill a bank before reading it.
   A window address refers to your data only while its bank is mapped. A buffer that
   crosses `0xbfff` continues in bank 3. Map the next data bank separately.
@@ -304,6 +307,48 @@ byte readBank(byte handle)
 
 On return or a fatal error, even inside bdos, the shell regains `0x7123`.
 The next program starts with `0x0123`. Refusing a program leaves the mapping unchanged.
+
+### Loading an overlay
+
+A module `four.b` with `#overlay 0x8000` and a reachable function gives
+`FOUR.OVR`. Link it with `#link four`. For a file of one sector on the active
+drive, this root code loads it into bank 4. The catalog name has eight characters
+padded with spaces, then the three characters of the extension.
+
+```b
+#include bdosh.b
+#include bank.b
+
+byte load(word name, word addr, byte sectors)
+{
+    byte handle;
+    byte count;
+    handle <- bdio_fbinopenr(name, 0);
+    if(handle >= 0xe0) { return 0; }
+    count <- bdio_fbinread(handle, addr, sectors);
+    bdio_fclose(handle);
+    return count = sectors;
+}
+
+byte loadfour()
+{
+    word saved;
+    byte ok;
+    saved <- bank_get();
+    bank_map(2, 4);
+    ok <- load("FOUR    OVR", BANK_WINDOW, 1);
+    bank_restore(saved);
+    return ok;
+}
+```
+
+Use the reported byte count rounded up to sectors of 128 bytes. If `loadfour()`
+returns zero, stop. Otherwise save the mapping, map bank 4 again, call the
+function by name and restore the mapping. Code in slot 2 must leave its bank
+in place. To call a different bank, go through a fixed root function that
+restores the caller's bank before returning. Copy strings to fixed memory
+before a switch. [Pointers into an overlay](03-compiler.md#code-strings-and-pointers-in-a-bank)
+work only while it is loaded and visible.
 
 ### Running programs from another layout
 
@@ -762,7 +807,7 @@ Use `-h` for help in each tool. File arguments accept a drive prefix: `[d:]name.
 | `calc` | `calc` | On `utils.bdd`, so run `b:` first. Calculator v1.1, a bdos program (v1.1 adds input validation and the error messages): `h` help, `q` quit, and `+`, `-`, `*`, `/` on two operands (asked for with `1>` and `2>`, the result is printed after `res>`). An operand is a decimal number from 0 to 65535; anything else prints `error: bad number` and the operation stops there. Results are unsigned 16-bit and wrap modulo 65536 (`3-5` gives 65534), and `/` truncates (`100/7` gives 14). Dividing by 0 prints `error: division by zero`. Any other command prints `error: unknown command, type h for help` |
 | `basm` | `basm [d:]name` | assembler pass 1 (`BASM.PRG`, on `basm.bdd`): reads `NAME.BAS`, writes `NAME.BAI` on the same drive. Silent on success. See "The assembler" below |
 | `basm2` | `basm2 [d:]name` | assembler pass 2 (`BASM2.PRG`, on `basm.bdd`): reads `NAME.BAI`, writes the object `NAME.O` on the same drive and deletes `NAME.BAI`. Silent on success |
-| `blink` | `blink [d:]name` | linker (`BLINK.PRG`, on `bcc.bdd`): links `NAME.O`, `RUNTIME.O` and the modules they need into `NAME.PRG`. Prints one report line. See "The linker" below |
+| `blink` | `blink [d:]name` | linker (`BLINK.PRG`, on `bcc.bdd`): links `NAME.O`, `RUNTIME.O` and the modules they need into `NAME.PRG` and any `.OVR` files. Reports each area. See "The linker" below |
 | `bcc` | `bcc [d:]name [-c\|-s]` | compiler pass 1 (`BCC.PRG`, on `bcc.bdd`): reads `NAME.B`, writes `NAME.TOK`. On success prints `ok` and normally chains `bcc2`. See "The compiler: `bcc`" below |
 | `bcc2` | `bcc2 [d:]name [-c\|-s]` | compiler pass 2 (`BCC2.PRG`, on `bcc.bdd`): reads `NAME.TOK`, writes `NAME.IR` and deletes `NAME.TOK`. On success prints `ok` and normally chains `bcc3`. See "The compiler, pass 2: `bcc2`" below |
 | `bcc3` | `bcc3 [d:]name [-c\|-s]` | compiler pass 3 (`BCC3.PRG`, on `bcc.bdd`): reads `NAME.IR`, writes the object `NAME.O` and deletes `NAME.IR`. On success prints `ok` and normally chains `blink`. See "The compiler, pass 3: `bcc3`" below |
@@ -868,7 +913,7 @@ is printed.
 - A line is at most 80 characters, not counting its number and its line end. `#include` nests at most 3 levels.
 - Names are 8+3 catalog names.
 - Pass 2 holds about 150 names of 8 characters. A full name table gives the error `too many names`.
-- `#code`, `#heap` and `#codelimit` of the main file are written as `ad` records, in source order, as `bc81asmc --obj` does.
+- `#code`, `#heap`, `#codelimit`, `#stack` and `#overlay` of the main file or a part are written as `ad` records, in source order, as `bc81asmc --obj` does.
   In an included header such a line is the error `unexpected line in a header`, as on the host.
 - Names (labels, `:refs`, and the names of `.def`, `.global`, `.extern` and `.sect`) may start with `_`, as on the host.
 - `.assert` is checked as on the host. A relocatable operand (an `.extern`, or a label outside an `.org` file) gives the
@@ -882,13 +927,13 @@ is printed.
 
 ## The linker: `blink`
 
-The linker runs on the BC64 as one program, `BLINK.PRG`, on the compiler disc `bcc.bdd`. It links the same objects as
+The linker runs on bc128 as one program, `BLINK.PRG`, on the compiler disc `bcc.bdd`. It links the same objects as
 `src/blink.py` and writes the same bytes. The design, the memory map and the measured sizes are in [06-bcc64.md](06-bcc64.md).
 
 ### Command
 
 ```
-blink [d:]name     NAME.O + RUNTIME.O + the modules they need -> NAME.PRG on the drive of NAME.O
+blink [d:]name     NAME.O + RUNTIME.O + dependencies -> NAME.PRG and any X.OVR files
 ```
 
 - `name` is the file name without its extension (an extension given is ignored). `d:` selects the drive; the default is the
@@ -896,9 +941,10 @@ blink [d:]name     NAME.O + RUNTIME.O + the modules they need -> NAME.PRG on the
 - Input: `NAME.O`, `RUNTIME.O` and every module reached through the `NEED` records (module `X` is the file `X.O`). Each one is
   searched on the drive of `NAME.O` first, then on drive A. So with `bcc.bdd` in A, `blink b:prog` reads `PROG.O` on B and
   takes `RUNTIME.O` and the library objects from A (or from B, if B has them).
-- Output: `NAME.PRG` on the drive of `NAME.O`, with the attributes `R`, `W` and `X`. Only the sections that the entry
-  (`F_main`) reaches are kept, in the layout order of `blink.py`.
-- **An existing `NAME.PRG` is an error: delete it first** (`rm [d:]name.prg`). `blink` never touches it.
+- BLINK writes the root `NAME.PRG` (RWX) on the drive of `NAME.O`. Each overlay with kept bytes
+  gets a raw `X.OVR` (RW) there, named for its module. Both linkers use the same
+  [layout and checks](03-compiler.md#overlay-areas).
+- Delete old outputs first with `rm`. BLINK refuses to replace an existing `NAME.PRG` or `X.OVR`.
 - Module names are at most 8 characters.
 - While the file is written, bdio prints a dot for every 8 sectors, so dots come before the report line.
 
@@ -906,16 +952,18 @@ blink [d:]name     NAME.O + RUNTIME.O + the modules they need -> NAME.PRG on the
 
 ```
 blink: PROG -> PROG.PRG, 1234 bytes, 20 sections kept, 112 dropped
+blink: FOUR -> FOUR.OVR, 96 bytes at 8000
+blink: UNUSED -> no file, 0 bytes at 9000
 ```
 
-The numbers are the size of the image in bytes, and the sections kept and dropped, as `blink.py` counts them.
+The first line gives the root size and section counts for the whole link. Each overlay line
+gives its size and address. Zero kept bytes mean no file and no size or position checks.
 
 ### Errors
 
-An error prints `blink: error: text` and the link stops. Most errors are
-found before `NAME.PRG` is created, so a failed link writes nothing. Only the three errors about the new file (disc full
-for the image, a short write in the second pass, a failed close) come after it is created, and in each of them `blink` deletes
-that new `NAME.PRG`, so a failed link never leaves a file on the disc. In the texts below `%` stands for a module name,
+An error prints `blink: error: text` and the link stops. BLINK checks placement and relative jumps
+before writing. It writes the root first, then overlays in module order. If a later step fails,
+it deletes only the files it created in this run. In the texts below `%` stands for a module name,
 `Y` for another module, `X` for a symbol, `A`, `E`, `H` and `N`/`M` for numbers (addresses are hexadecimal).
 
 | Message | Meaning |
@@ -932,12 +980,21 @@ that new `NAME.PRG`, so a failed link never leaves a file on the disc. In the te
 | `undefined symbol X (used by module %)` | a kept section uses a symbol that no module defines |
 | `duplicate symbol X: defined twice in module %` | a symbol is defined twice in one module |
 | `duplicate symbol X: defined by module Y and module %` | a symbol is defined by two modules |
-| `conflicting #heap: E in module Y, H in module %` | two `ad` records give different addresses (also `#code` and `#codelimit`) |
-| `image end E reaches #heap H` | the image ends at or above the `#heap` (also `#codelimit`) |
+| `conflicting #heap: E in module Y, H in module %` | two `ad` records give different addresses (also `#code`, `#codelimit` and `#stack`) |
+| `image end E reaches #heap H` | the image ends at or above the `#heap` (also `#codelimit` and `#stack`) |
+| `#stack in module %: only module Y, which defines F_main, can have it` | move the directive to the module with `main` |
+| `#stack A is not below #heap H` | no room for the B stack |
+| `module % cannot be an overlay: it has the entry` | `RUNTIME` must stay in the root |
+| `module % cannot be an overlay: it defines F_main` | the main module must stay in the root |
+| `module %: #overlay A is below 4000` | address below program memory |
+| `conflicting #overlay in module %: A and H` | two addresses in one module |
+| `image end E is above overlay % at A` | the root extends into the overlay area |
+| `overlay % too big: N bytes (M sectors) at A, its area ends at E` | whole sectors would cross the slot boundary or enter common memory |
+| `#stack A is inside overlay % (E-H)` | stack or heap starts in an occupied sector (also `#heap`) |
 | `image end 1E is beyond the address space` | the image passes `0xffff` (the end is written with a leading 1) |
 | `program too big: N bytes, at most 32640` | the image is over the limit of one PRG |
 | `section N of module % at A has M bytes: a .PRG holds only the image` | a section at an absolute address (`SECTABS`) has bytes |
-| `relative jump to X out of range (used by module %)` | a relative jump (`jr`, `jmr`) cannot reach its target. X is a symbol, or `MODULE label n` |
+| `relative jump to X out of range (used by module %)` | a relative jump (`jmr`, `jrx`, `clr`) is out of range. The check also covers jumps between areas. X is a symbol, or `MODULE label n` |
 | `NAME.PRG exists, delete it first` | an old `NAME.PRG` is on the drive; it is not touched |
 | `disc full: NAME.PRG needs N sectors, the largest free gap is M` | the image does not fit the gap that bdio chose for the new file; `blink` deletes the empty `NAME.PRG` it created |
 | `cannot create NAME.PRG` | the catalog or the disc refused the file |
@@ -945,7 +1002,7 @@ that new `NAME.PRG`, so a failed link never leaves a file on the disc. In the te
 | `cannot write NAME.PRG` | closing the output failed (`bdio_fclose`); the new `NAME.PRG` is deleted |
 | `too many modules` (also `sections`, `symbols`, `labels`, `references`, `relative jumps`, `names`) | a table is full (the sizes are in [06-bcc64.md](06-bcc64.md)); nothing is written |
 
-The only file that `blink` ever deletes is a `NAME.PRG` that it created itself.
+The file errors above also apply to `X.OVR`. The message names the affected file.
 
 ### The compiler disc (`bcc.bdd`)
 
@@ -963,46 +1020,46 @@ files are read-only (`R`), so a build on drive A cannot change them. The table s
 | `RM.PRG` | `bdos/rm.prg` | SRX | 16/2 | 28 |
 | `CAT.PRG` | `bdos/cat.prg` | SRX | 17/14 | 35 |
 | `TEXTED.PRG` | `bdos/texted.prg` | RX | 20/1 | 76 |
-| `BLINK.PRG` | `build/asm/blink.prg` | RX | 24/13 | 140 |
-| `BCC.PRG` | `build/asm/bcc.prg` | RX | 33/9 | 159 |
-| `BCC2.PRG` | `build/asm/bcc2.prg` | RX | 43/8 | 148 |
-| `BCC3.PRG` | `build/asm/bcc3.prg` | RX | 52/12 | 149 |
-| `RUNTIME.O` | `bc/runtime.o` | R | 62/1 | 17 |
-| `STD.O` | `bdos/std.o` | R | 63/2 | 3 |
-| `STDA.O` | `bdos/stda.o` | R | 63/5 | 2 |
-| `STDIO.O` | `bdos/stdio.o` | R | 63/7 | 3 |
-| `STDIOA.O` | `bdos/stdioa.o` | R | 63/10 | 5 |
-| `STRINGS.O` | `bdos/strings.o` | R | 63/15 | 11 |
-| `STRINGSA.O` | `bdos/stringsa.o` | R | 64/10 | 3 |
-| `STDMEM.O` | `bdos/stdmem.o` | R | 64/13 | 9 |
-| `STDMEMA.O` | `bdos/stdmema.o` | R | 65/6 | 2 |
-| `BDOSTLS.O` | `bdos/bdostls.o` | R | 65/8 | 4 |
-| `BDOSARGS.O` | `bdos/bdosargs.o` | R | 65/12 | 15 |
-| `BDOSH.O` | `bdos/bdosh.o` | R | 66/11 | 10 |
-| `BDOSHA.O` | `bdos/bdosha.o` | R | 67/5 | 1 |
-| `BDIOH.O` | `bdos/bdioh.o` | R | 67/6 | 8 |
-| `RANDOM.O` | `bdos/random.o` | R | 67/14 | 1 |
-| `BANK.O` | `bdos/bank.o` | R | 67/15 | 1 |
-| `BANKA.O` | `bdos/banka.o` | R | 68/0 | 2 |
-| `STD.H` | `bdos/std.h` | R | 68/2 | 3 |
-| `STDIO.H` | `bdos/stdio.h` | R | 68/5 | 6 |
-| `STRINGS.H` | `bdos/strings.h` | R | 68/11 | 5 |
-| `STDMEM.H` | `bdos/stdmem.h` | R | 69/0 | 2 |
-| `BDOSTLS.H` | `bdos/bdostls.h` | R | 69/2 | 1 |
-| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 69/3 | 4 |
-| `BDOSH.H` | `bdos/bdosh.h` | R | 69/7 | 8 |
-| `BDIOH.H` | `bdos/bdioh.h` | R | 69/15 | 85 |
-| `RANDOM.H` | `bdos/random.h` | R | 75/4 | 1 |
-| `BANK.H` | `bdos/bank.h` | R | 75/5 | 2 |
+| `BLINK.PRG` | `build/asm/blink.prg` | RX | 24/13 | 163 |
+| `BCC.PRG` | `build/asm/bcc.prg` | RX | 35/0 | 159 |
+| `BCC2.PRG` | `build/asm/bcc2.prg` | RX | 44/15 | 148 |
+| `BCC3.PRG` | `build/asm/bcc3.prg` | RX | 54/3 | 149 |
+| `RUNTIME.O` | `bc/runtime.o` | R | 63/8 | 17 |
+| `STD.O` | `bdos/std.o` | R | 64/9 | 3 |
+| `STDA.O` | `bdos/stda.o` | R | 64/12 | 2 |
+| `STDIO.O` | `bdos/stdio.o` | R | 64/14 | 3 |
+| `STDIOA.O` | `bdos/stdioa.o` | R | 65/1 | 5 |
+| `STRINGS.O` | `bdos/strings.o` | R | 65/6 | 11 |
+| `STRINGSA.O` | `bdos/stringsa.o` | R | 66/1 | 3 |
+| `STDMEM.O` | `bdos/stdmem.o` | R | 66/4 | 9 |
+| `STDMEMA.O` | `bdos/stdmema.o` | R | 66/13 | 2 |
+| `BDOSTLS.O` | `bdos/bdostls.o` | R | 66/15 | 4 |
+| `BDOSARGS.O` | `bdos/bdosargs.o` | R | 67/3 | 15 |
+| `BDOSH.O` | `bdos/bdosh.o` | R | 68/2 | 10 |
+| `BDOSHA.O` | `bdos/bdosha.o` | R | 68/12 | 1 |
+| `BDIOH.O` | `bdos/bdioh.o` | R | 68/13 | 8 |
+| `RANDOM.O` | `bdos/random.o` | R | 69/5 | 1 |
+| `BANK.O` | `bdos/bank.o` | R | 69/6 | 1 |
+| `BANKA.O` | `bdos/banka.o` | R | 69/7 | 2 |
+| `STD.H` | `bdos/std.h` | R | 69/9 | 3 |
+| `STDIO.H` | `bdos/stdio.h` | R | 69/12 | 6 |
+| `STRINGS.H` | `bdos/strings.h` | R | 70/2 | 5 |
+| `STDMEM.H` | `bdos/stdmem.h` | R | 70/7 | 2 |
+| `BDOSTLS.H` | `bdos/bdostls.h` | R | 70/9 | 1 |
+| `BDOSARGS.H` | `bdos/bdosargs.h` | R | 70/10 | 4 |
+| `BDOSH.H` | `bdos/bdosh.h` | R | 70/14 | 8 |
+| `BDIOH.H` | `bdos/bdioh.h` | R | 71/6 | 85 |
+| `RANDOM.H` | `bdos/random.h` | R | 76/11 | 1 |
+| `BANK.H` | `bdos/bank.h` | R | 76/12 | 2 |
 
-After the 192 reserved sectors (boot, catalog, `BDOS.SYS`), the listed files use 1,015 of the 1,856 allocatable
-sectors, leaving **841 free sectors**. `./makedisc` prints the free count after each build. Use `ls -a` to check
+After the 192 reserved sectors (boot, catalog, `BDOS.SYS`), the listed files use 1,038 of the 1,856 allocatable
+sectors, leaving **818 free sectors**. `./makedisc` prints the free count after each build. Use `ls -a` to check
 the positions and lengths on a running system.
 
 The object set is closed: every module that a library object needs (its `NEED` records, its `#link`s) is also on the disc. Not on it:
 `bdio`, `bdioa` and `bdosa` (BDOS-internal) and `fddtesta` (fddtest only). Each library header is a TextEd file (`kind=text`).
 `BLINK.PRG` (`build/asm/blink.prg`, attributes `RX`) is on it, built by `./buildasm` like the assembler programs (#105). The three
-compiler passes follow it. See [linked sizes](06-bcc64.md#linked-images-after-chaining-132) for byte counts before sector padding.
+compiler passes follow it. See [linked sizes](06-bcc64.md#linked-images-on-bc128-367) for byte counts before sector padding.
 
 ### The work disc (`work.bdd`)
 
@@ -1026,7 +1083,7 @@ the build still succeeds. The source discs are not part of `./makedisc` or the r
 other discs, then the file tools `LS`, `CP`, `RM` and `CAT` (from track 12, sector 0, D16), then `BASM.PRG` and `BASM2.PRG`. The two programs are built by `./buildasm`,
 which `./buildapps` calls, into the ignored folder `src/build/asm/` (`./bcl` links `basm.prg` and `basm2.prg` there, with the bdos library
 objects copied in, the bcc64 libraries built with `bc --obj` and `basma`, `basm2a` and `prea` assembled with `bc81asmc --obj`). The disc is not
-committed. The linked images are 26,134 bytes for `BASM.PRG` and 22,207 bytes for `BASM2.PRG`.
+committed. The linked images are 26,228 bytes for `BASM.PRG` and 22,207 bytes for `BASM2.PRG`.
 BASM has 4,864 bytes for PRE definitions, including the 128 bytes of chain heads.
 
 The disc holds the boot sector, the catalog and `BDOS.SYS` as on `os.bdd`, then the table below. The positions and
@@ -1202,7 +1259,7 @@ errors are BCC3's own limits and checks (BCC2 did the language checks):
 | `label out of range`, `label not defined` | a label number over the table, or a jump to a label that is not laid out |
 | `jump out of range` | a same-section relative jump that does not reach its target |
 | `unknown raw asm item` | an `ASMB` item that is not a byte, a name, `hi( )` or `lo( )` |
-| `unknown ADDR kind` | an `ADDR` kind other than `#code`, `#heap` and `#codelimit` |
+| `unknown ADDR kind` | an `ADDR` kind outside 0–4 |
 | `too many ADDR ops` | more than 8 |
 | `too many symbols` | more than 160 |
 | `too many names` | the names of the module over 3,072 bytes |

@@ -11,7 +11,7 @@
 // names the libraries it needs.
 // PRE reads a source file through RDR, follows #include, keeps a #define table,
 // replaces defined names and hands
-// #link, #code, #heap and #codelimit to the caller as events.
+// #link, #code, #heap, #codelimit, #stack and #overlay to the caller as events.
 //
 // State: the context block of PRE_CTX_LEN bytes and the define table area, both
 // provided by the caller (fixed
@@ -56,11 +56,11 @@
 //                         PRE_LINE          an expanded line is ready:
 //                         pre_text, with rdr_lineno / rdr_catname;
 //                         PRE_EV_LINK       #link NAME: pre_text holds NAME;
-//                         PRE_EV_CODE, PRE_EV_HEAP, PRE_EV_CODELIMIT
-//                                           #code / #heap / #codelimit X:
+//                         PRE_EV_CODE, PRE_EV_HEAP, PRE_EV_CODELIMIT,
+//                         PRE_EV_STACK, PRE_EV_OVERLAY
 //                                           pre_value holds X (the BOF ADDR
 //                                           kind is
-//                                           result - PRE_EV_CODE: 0, 1, 2);
+//                                           result - PRE_EV_CODE (0..4));
 //                         PRE_EOF           end of the main file;
 //                         PRE_ERR           an error was printed, the caller
 //                         stops (and calls pre_close).
@@ -69,13 +69,12 @@
 //   pre_text(Pctx)        the expanded line or the #link name, NUL-terminated,
 //   valid until the next pre_next.
 //   pre_value(Pctx)       the 16-bit value of the last #code / #heap /
-//   #codelimit event.
+//   #codelimit / #stack / #overlay event.
 //
 // Directives: a line whose first non-blank text is # and one of the words
-// include, define, link, code, heap,
-// codelimit, followed by a blank or the end of the line. Any other line (an
-// unknown #word too) is expanded and
-// passed on.
+// include, define, link, code, heap, codelimit, stack, overlay, followed by a
+// blank or the end of the line. Any other line (an unknown #word too) is
+// expanded and passed on.
 //   #include NAME.EXT     NAME.EXT is looked up on the main file's drive, then
 //   on drive A; with an A: or B:
 //                         prefix only on that drive. The file is read next (RDR
@@ -87,7 +86,7 @@
 //                         "redefined: NAME" and the new value
 //                         wins. A full table is an error.
 //   #link NAME            exactly one identifier.
-//   #code X, #heap X, #codelimit X
+//   #code X, #heap X, #codelimit X, #stack X, #overlay X
 //                         X is hex, with or without 0x, at most 0xffff, never
 //                         define-expanded.
 // A malformed directive is the error "malformed #word".
@@ -112,6 +111,8 @@
 #define PRE_EV_CODE 0x05
 #define PRE_EV_HEAP 0x06
 #define PRE_EV_CODELIMIT 0x07
+#define PRE_EV_STACK 0x08
+#define PRE_EV_OVERLAY 0x09
 
 #define PRE_MAXLINE 120
 #define PRE_CTX_LEN 730
@@ -124,6 +125,8 @@
 #define PRE_D_CODE 4
 #define PRE_D_HEAP 5
 #define PRE_D_CODELIMIT 6
+#define PRE_D_STACK 7
+#define PRE_D_OVERLAY 8
 
 #define PRE_CH_TAB 0x09
 #define PRE_CH_DQUOTE 0x22

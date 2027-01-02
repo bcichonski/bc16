@@ -137,7 +137,7 @@ cd src/bc && python3 -m unittest discover -s tests -t . -p "*_tests.py"         
 cd scripts && python3 -m unittest discover -s tests -t . -p "test_*.py"         # one suite: release (scripts/make_release.py, scripts/make_web.py)
 python3 scripts/code_size.py                             # code size of every program vs src/bc/code_size.csv (report)
 python3 scripts/code_size.py --check                     # optional, local: exit 1 when a program differs from its latest CSV row
-python3 scripts/code_size.py --record                    # after an intended codegen change: append the changed rows to the CSV
+python3 scripts/code_size.py --record                    # blocked since #307: missing bdos128.map
 python3 scripts/check_memory_map.py                      # after a build: check the G2 addresses in the symbol maps (exit 1 on a violation)
 python3 scripts/make_web.py                              # after a build: assemble the web console site into dist/web/ (serve: python3 -m http.server -d dist/web)
 cd src && python3 -m unittest bc64.tests.test_cpu.CpuTests.test_CLC16_opcodes   # one test (same form elsewhere)
@@ -224,6 +224,8 @@ without the other and the system breaks silently.
   - Programs use `0x4000–0xf7ff`. Bank 3 stays in slot 3. The CPU stack grows down from `0xf9ff` to `0xf800`.
   - Disc programs keep bank 1 in slot 1. Follow the [data bank rules](docs/05-bdos.md#data-banks)
     before mapping banks 4–6 into slot 2. The library checks nothing (D26).
+    `#stack` moves the B stack. `#overlay` puts one module in its own `.ovr` file (C35, G27).
+    Keep the stack and switching routines visible. The program loads overlays and restores the mapping.
   - bdio variables start at `0xfa00`, the command line at `0xfa52`, file buffers at `0xfb80` and the pending line
     at `0xfe00`. Common code starts at `0xfe40`. The start-up `KIL` stays at `0xffff`.
 

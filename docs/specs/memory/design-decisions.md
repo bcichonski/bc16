@@ -220,18 +220,19 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - **placement:** the entry first, so it is at `#code`; then `F_main`'s section, so the entry, which falls through, reaches
     `main`; then the other kept `SECTSTAT` sections in module-list order and section order. A `SECTABS` section keeps its address
     and is not part of the appended image;
-  - **linker symbols:** `__end` is the address after the last placed byte; `__heap` is the `#heap` value, defined only when an
-    object sets `#heap`. Both are defined by the linker, and an object defining either is a duplicate-symbol error;
+  - **linker symbols (#367).** `__end` follows the last root byte. `__heap` and `__stack` are defined
+    only with their directives. All three names are reserved. G27 adds separate overlay areas,
+    `.ovr` files, report lines and maps to the root layout and output below.
   - **checks, before any output:** the appended image over 32,640 bytes (255 sectors) is `program too big`; an end address that
-    reaches `#heap` or `#codelimit` is an error. Relative jumps (`REL7`, `REL15`) that are out of range are errors naming the
+    reaches `#heap`, `#codelimit` or `#stack` is an error. Relative jumps (`REL7`, `REL15`) that are out of range are errors naming the
     symbol (a local label as `MODULE label n`), found by the same pass 2 that builds the image;
   - **errors and output:** every error is printed on stderr as `blink: error: <message>`, and the exit status is `1`. A failed link
     creates no file and leaves an old `NAME.prg` as it was: the image is written through a temp file, only after every check
     passed. A successful link prints `blink: NAME -> NAME.prg, N bytes, K sections kept, D dropped` and exits `0`;
   - **determinism:** the same objects give byte-identical output;
-  - **map (#126):** `--map FILE` also writes the global symbols of the link in the `bc81asmc --map` text format: the first line
+  - **map (#126):** `--map FILE` also writes the global symbols of the root in the `bc81asmc --map` text format: the first line
     `; bc81asmc map NAME.prg (linked by blink)`, then `; org 0xHHHH end 0xHHHH` (`#code` and `__end`), then one
-    `0xHHHH label NAME` line per global symbol (`__end`, and `__heap` when defined), sorted by address, then name. It is
+    `0xHHHH label NAME` line per global symbol (`__end`, plus `__heap` and `__stack` when defined), sorted by address, then name. It is
     written only by a clean link, through a temp file, so an error creates no map and leaves an old one as it was.
     `scripts/check_memory_map.py` reads it; a linked `bdos.map` has no `sys_codeend`, so it is checked by `__end < 0x3ad0`.
 - **Trade-offs:** requiring `F_main` also for an assembly-only program is the conservative reading of the issue, and `__heap`
@@ -482,6 +483,23 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   the `texted.b` compile fell from 83,203,726 to 55,191,007 guest instructions (−33.67 %), `ls -a b:` from 136,226 to 78,946 and
   `cat -c` of a text file from 1,572,502 to 1,168,833. Tables and commands:
   `docs/specs/plans/356-Asm-Modules-Bc8186-Frame-Instructions.sizes.md`.
+
+### G27. One link places the root and writes separate overlays (#367)
+- **Purpose.** Put code in fixed memory or in a bank on bc128. One symbol table lets all areas
+  call each other by name and share one runtime. The mark step covers the whole link.
+- **Placement.** The root follows G17. Each overlay takes its kept sections in order from its
+  own address, at least `0x4000`. Neither `RUNTIME` nor the module defining `F_main` can move.
+  ROM links reject overlays. Different overlays may share an address.
+- **Checks.** With kept bytes, the root must end at or below the overlay address. Round the
+  size up to 128-byte sectors. They must fit in the slot below `0xf800` and must exclude
+  the `#stack` and `#heap` addresses. Both linkers check relative jumps across areas.
+- **Output.** The first line reports root bytes and section counts across all areas. Each
+  overlay gets a size and address line. Zero kept bytes skip size and position checks and
+  write no file. Otherwise module X gives `X.OVR` beside `NAME.PRG`. The host stages the
+  `.prg`, `.ovr` and requested maps as one set. Each overlay file gets a separate map
+  beside the root map because addresses can repeat.
+- **Trade-off.** Programs load whole sectors, check the count and handle bank switches.
+  Neither linker generates call stubs or checks the mapping. See the [rules](../../03-compiler.md#code-strings-and-pointers-in-a-bank).
 
 ## Emulator (`src/bc64.py`, `src/bc64/`)
 
@@ -1099,6 +1117,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
 ---
 
 ### A15. `#code`, `#heap` and `#codelimit` lines write `ad` records with `--obj` and do nothing in a flat build
+- **#367.** The same assembler rules apply to `#stack` (kind 3) and `#overlay` (kind 4), C35.
 - **Purpose:** let `bc --obj` (#121) pass the B program's `#code`, `#heap` and `#codelimit` addresses on to the linker
   as `ad` records (G15), so that the object file carries them as the B compiler's directives do (issue #121, D6).
 - **Rationale:**
@@ -1107,14 +1126,14 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - the lines are pre-pass lines, like `#link` (A13): they are blanked to `;` and keep every line number, so a flat
     build assembles to the same bytes with or without them, and no flat output changes (`code_size.py --check`);
   - one `ad` record per line, in source order, repeats included: the linker sees the same sequence the source gave, and
-    the record carries no meaning beyond its kind and value (`ADDR_CODE`, `ADDR_HEAP`, `ADDR_CODELIMIT` in `src/bof.py`);
+    the record carries no meaning beyond its kind and value (`ADDR_CODE`, `ADDR_HEAP`, `ADDR_CODELIMIT`, `ADDR_STACK`, `ADDR_OVERLAY` in `src/bof.py`);
   - a malformed line is a positioned error in both modes, like a bad `#link`, so an object never silently drops one;
   - the records are placed with the `NEED` records by line, so a relocatable module's record order follows its source;
   - supersedes the note in A14 that `ad` records have no assembler syntax.
-  - identifiers may start with `_` (A2, T5), so an object can reference the linker symbols `__end` and `__heap` (G17) with `.extern` and `:name`; flat builds are unchanged.
+  - identifiers may start with `_` (A2, T5), so an object can reference the linker symbols `__end`, `__heap` and `__stack` (G17) with `.extern` and `:name`; flat builds are unchanged.
 - **Usage:**
   - `#code 0x4000` and `#heap 0xd000` in a program or `#codelimit 0x3ad0` in the kernel give `ADDR` records in `bc81asmc --dump file.o`.
-  - the syntax and the error text are in `docs/02-assembler.md`, "`#code`, `#heap` and `#codelimit`".
+  - the syntax and the error text are in `docs/02-assembler.md`, "Address directives".
 - **Trade-offs:** the assembler does not check that the addresses make sense (a `#heap` below `#code`, or a
   `#codelimit` past the heap): that is the linker's check (`blink.py`, "conflicting" and "image end" errors), not the
   assembler's, so a bad value reaches the `.o` and fails at link time.
@@ -1349,8 +1368,8 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     `os_metacall`) is copied as a `.def`;
   - one section per function, `.sect F_name`, holding the code and then its strings. The compiler does no dead-code
     elimination; the linker keeps what a link reaches (G17);
-  - `#link` becomes `de`; `#code`, `#heap` and `#codelimit` become `ad` records;
-  - the entry stub is at the head of `F_main`'s section: it sets `sys_stackhead` to `__end` and `sys_heaphead` to `__heap`,
+  - `#link` becomes `de`; `#code`, `#heap`, `#codelimit`, `#stack` and `#overlay` become `ad` records;
+  - the entry stub is at the head of `F_main`'s section: it sets `sys_stackhead` to `__end` (or `__stack` with `#stack`, C35) and `sys_heaphead` to `__heap`,
     calls `F_main` and returns. The two cells `sys_stackhead` and `sys_heaphead` follow the `ret`, so they are never run.
     `runtime_entry` falls through into the stub;
   - a module that defines `main` must have a `#heap` line (A3): without it the default heap address would lie below program memory
@@ -1449,7 +1468,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
     and evaluated by pass 2 in read 2, as `bc81asmc --obj` does (#198). Blank lines are accepted, since they write no bytes, and
     `runtime.basm` comments are wrapped to 80 characters so the file can be read on the BC64, which changes no output;
     the same holds for the library modules `src/bdos/*a.basm` and `bdioh.h` (#122, T8);
-  - `#code`, `#heap` and `#codelimit` of the main file are `ad` records (A15): pass 2 writes them in source order with the
+  - `#code`, `#heap`, `#codelimit`, `#stack` and `#overlay` of the main file are `ad` records (A15): pass 2 writes them in source order with the
     `NEED` records, as `bc81asmc --obj` does. In an included header they are an error. Names may start with `_`;
   - the programs are built by `src/buildasm` (called by `buildapps`) into the ignored `src/build/asm/`; the disc `basm.bdd`
     (`src/basm.bddmanifest`) is built by `./makedisc`, is not committed, and is in the bc64 release zip (D16);
@@ -1511,11 +1530,14 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   file on a disc that has no way to undo it, so everything that can be checked is checked before `NAME.PRG` is touched.
 - **Usage:**
   - `blink [d:]name` (`src/bcc64/blink.b`, `blink.h`; `BLINK.PRG` on `bcc.bdd`). Objects are searched on the drive of `NAME.O`,
-    then on A. One program, no overlays, and no RDR, PRE or BOFW;
+    then on A. BLINK uses no RDR, PRE or BOFW.
+  - **#367 (G27).** BLINK writes `NAME.PRG` (RWX), then each nonempty `X.OVR` (RW) in module
+    order. It refuses existing outputs and on failure deletes only files created by this run.
+    `BL_OVLS` adds 32 address and size pairs at `0xdc00` (128 bytes).
   - layout order: `RUNTIME`'s entry section (its first section) at `#code`, then the section that defines `F_main`, then the
     other kept SECTSTAT sections in module-list order, then section order; SECTABS sections stay at their addresses, are
     roots, and one with bytes is an error;
-  - the checks run before the write: pass 1, the mark, the layout, the image-size and `#heap`/`#codelimit` checks, and the
+  - the checks run before the write: pass 1, the mark, the layout, the area and `#heap`/`#codelimit`/`#stack` checks, and the
     relative jumps. A relative fix whose target is in its own section is checked at the end of that section; the fixes to
     other sections are stored and checked after the layout;
   - an existing `NAME.PRG` is an error and is never touched; the user deletes it first (owner decision, #105 A2). Disc full is
@@ -2080,6 +2102,18 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Trade-offs:** the map costs one entry per preprocessed line. A `#define` value inside a line maps to the first character
   of the name, so a position in a long substituted value is coarse.
 
+### C35. `#stack` places the B stack and `#overlay` places one module (#367)
+- **Purpose.** Let a bc128 program use slot 2 even when its image exceeds 16 KB.
+- **Format.** Both lines take a hex address like `#heap`. Kinds 3 and 4 fit the existing
+  `ADDR` records in `.TOK`, `.IR`, `.BAI` and BOF v2. No record layout changes.
+- **Stack.** Only the module defining `F_main` may set `#stack`. Its stub then uses `__stack`
+  instead of `__end`, which still means the end of the root. The root must end below
+  `#stack` and the stack must start below `#heap`. Flat B loads the address directly and
+  asserts that the image ends below it. The CPU stack is unchanged.
+- **Overlay.** Put `#overlay` in the module source. A shared B header would move every
+  includer. Naming the area locally avoids carrying a module name in each address record.
+  Flat B ignores the line. G27 covers the link and the files.
+
 ---
 
 ## bdos (`src/bdos/`)
@@ -2333,7 +2367,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - the free sectors are recorded in `docs/05-bdos.md`, and the discs are described in the README release notes.
 - **Rejected alternatives:** plain-text headers on the disc (against the TextEd rule; a reader would then need both formats on the BC64);
   a separate script for the new discs (`./makedisc` already builds the others).
-- **Trade-offs:** the compiler disc has 841 free sectors in the #40 build, so every later tool story spends some of them; the library files are
+- **Trade-offs:** the compiler disc has 818 free sectors in the #40 build, so every later tool story spends some of them; the library files are
   read-only, so a build on drive A cannot change them.
 - **Related:** C13, C16, D6, D8, D10, D14, D15.
 
@@ -2501,6 +2535,8 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   bdos in bank 7. Restricting the library to slot 2 would cost the kernel a window.
   A disc program removes its own code if it switches slot 1. It can switch slot 2
   when the image and B stack stay below it and the heap starts at `0xc000`.
+  C35 also lets a larger program put the B stack in bank 3 and keep the code
+  needed during a switch in fixed memory.
 - **Line storage.** [TextEd](../../05-bdos.md#texted-memory-map) maps banks 4–6
   into slot 2. A window pointer loses its meaning on a switch. A word reference
   keeps the bank selector (1–3) in the top two bits and the offset in the low 14.
@@ -2616,7 +2652,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
     | `b0` | header | `version(1) module-name` | always first, so the tag is also the magic number |
     | `ee` | `EXTRN` | `name` | declares symbol number k (k = 0, 1, 2… in order of the `ee` records); defined in this or another module |
     | `de` | `NEED` | `module-name` | from `#link module-name`: `module-name.O` must be linked too; missing is an error |
-    | `ad` | `ADDR` | `kind(1) value(2)` | from `#code` (kind 0), `#heap` (1) or `#codelimit` (2): an address of the finished program |
+    | `ad` | `ADDR` | `kind(1) value(2)` | from `#code` (0), `#heap` (1), `#codelimit` (2), `#stack` (3) or `#overlay` (4) (C35, same BOF v2 record) |
     | `55` | `SECTSTAT` | `name` | starts a relocatable section (one function plus its strings); the section offset starts at 0; kept only if something kept refers to it |
     | `5a` | `SECTABS` | `address(2) name` | starts a section placed at `address`: never moved, always kept; the section offset starts at 0 |
     | `91` | `GLOBL` | `name` | the global symbol `name` is at the current section offset |
@@ -2642,8 +2678,8 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
     the fix records follow their `CODE` record directly, in tag order `f1`, `f2`, `f8`, `f9`, `fa`, `fb`, with offsets ascending,
     empty lists not written, and a list over 255 bytes continued in another record with the same tag; every symbol a fix refers to
     is declared by an `ee` record before the `CODE` record that uses it, written at its first use (a call within the module goes
-    through an `ee` too; `91` defines a name but allocates no number); a `de` for every `#link` and an `ad` for every `#code`, `#heap`
-    or `#codelimit` line is written where it appears, repeats included;
+    through an `ee` too; `91` defines a name but allocates no number); a `de` for every `#link` and an `ad` for every `#code`, `#heap`,
+    `#codelimit`, `#stack` or `#overlay` line is written where it appears, repeats included;
   - sections: a `SECTSTAT` (`55`) section is relocatable and the linker keeps it only if something it keeps refers to it. A
     `SECTABS` (`5a`) section is placed at the absolute `address(2)` instead of being appended to the image; it is not moved, it is
     always kept, and overlapping another section is a link error naming both. An `.org` file assembled with `--obj` is one

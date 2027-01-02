@@ -164,7 +164,7 @@ Where each error class points (the column of the first character of the named pl
 | `asm "…"` without `--asm-extensions`; a raw `asm` item error | the `asm` statement |
 | String longer than 254 bytes | the opening quote of the first piece |
 | Function with a body also defined by a module (flat mode); function symbol too long (object mode) | the function declaration |
-| `#define`, `#link`, `#code`, `#heap` or `#codelimit` malformed; `#include` not found or cyclic; object mode's "neither X.h nor X.b"; redefinition warning | the `#` of the directive line, in the file that holds it |
+| `#define`, `#link`, `#code`, `#heap`, `#codelimit`, `#stack` or `#overlay` malformed; `#include` not found or cyclic; object mode's "neither X.h nor X.b"; redefinition warning | the `#` of the directive line, in the file that holds it |
 
 Syntax errors use the assembler's wording: with at most five expected items the message is `syntax error: expected a, b or c`;
 with more it is `unexpected 'token'`, `unexpected end of line` or `unexpected end of file`. The join error keeps its own text.
@@ -229,6 +229,8 @@ The preprocessor works line by line, before parsing:
 | `#code 0xHHHH` | address of the code (`.org`). Flat default `0x1000`. Linked programs default to `0x4000` |
 | `#heap 0xHHHH` | start of the heap used by `malloc`. Default `0x3000` |
 | `#codelimit 0xHHHH` | optional second limit: the program's image must end below this address. Reset for every compile, so it has no default. `bdos.b` uses `0x3ad0` |
+| `#stack 0xHHHH` | initial B stack head (hex, optional `0x`, up to `0xffff`). Put it in the module with `main`. By default the stack starts just past the image |
+| `#overlay 0xHHHH` | load address of this module in a separate file. Same hex syntax as `#stack`. Flat B ignores the line |
 | `// …` | a line starting with `//` is dropped |
 
 A `#define` value is not rescanned, and numbers are scanned whole, so `0x10` is never matched by a define named `x10`. `MAXLINE` is not matched by a define named `MAX`.
@@ -453,12 +455,12 @@ cd src && ./bcl bdos/helloworld                       # the two commands above i
 - **Externs.** A prototype without a body becomes `.extern F_name`. So does every other label the code references, such as
   `sys_stackhead`, `sys_heaphead` or a runtime routine. Runtime constants that are `.def`s in `runtime.basm` (for example
   `os_metacall`) are copied as `.def` lines instead, so the object does not need them from another module.
-- **Directives.** `#link NAME` becomes a `de` record (a module the object needs). `#code`, `#heap` and `#codelimit` become
+- **Directives.** `#link NAME` becomes a `de` record (a module the object needs). `#code`, `#heap`, `#codelimit`, `#stack` and `#overlay` become
   `ad` records with their addresses.
 - **Sections.** One section per function, `.sect F_name`: its code, then its strings. There is no dead-code elimination in
   the compiler; `blink.py` keeps only the sections a link reaches.
-- **Entry stub.** The head of `F_main`'s section holds the program entry. It sets `sys_stackhead` to `__end` (the end
-  of the image, defined by the linker), sets `sys_heaphead` to `__heap` (the linker defines it from the `#heap` line),
+- **Entry stub.** The head of `F_main`'s section holds the program entry. It sets `sys_stackhead` to `__stack` with `#stack`
+  or `__end` by default. It sets `sys_heaphead` to `__heap` (the linker defines it from the `#heap` line),
   then `cal :F_main` and `ret`. `sys_stackhead` and `sys_heaphead` are
   the two 2-byte cells after the `ret`, so they are never executed. `runtime_entry` falls through into this stub.
 - **`#heap` is required with `main`.** A module that defines `main` and has no `#heap` line is an error:
@@ -557,7 +559,7 @@ big-endian: `LINE 10` is `01 00 0a`, `NUM 0` is `06 00 00`. Lengths are one byte
 | `05` | `IDW` | `n(2)` | identifier number n, for n ≥ 128 |
 | `06` | `NUM` | `value(2)` | a decimal, `0x` hex or `'c'` number, as a 16-bit value |
 | `07` | `STR` | `len bytes` | a string literal of 0 to 255 bytes, without the quotes (B strings have no escapes) |
-| `08` | `ADDR` | `kind(1) value(2)` | `#code` (kind 0), `#heap` (kind 1) or `#codelimit` (kind 2); repeats are kept |
+| `08` | `ADDR` | `kind(1) value(2)` | `#code` (0), `#heap` (1), `#codelimit` (2), `#stack` (3) or `#overlay` (4); repeats are kept |
 | `09` | `STRW` | `len(2) bytes` | a string literal of 256 bytes or more, with a big-endian length (no source makes one since #108, D17) |
 | `10`–`16` | keywords | – | `word` `byte` `if` `else` `while` `return` `asm` |
 | `20`–`28` | punctuation | – | `(` `)` `{` `}` `,` `;` `:` `<-` `***` |
@@ -589,7 +591,7 @@ Keywords are recognised only as whole identifiers. `hi` and `lo` are ordinary id
   substituted text is lexed. A define's value can be any tokens, and a defined name never reaches the stream (no `NEWID`).
 - **Dropped text.** A line starting with `//` is dropped, and a `//` outside a string or char literal starts a comment to the
   end of the line. Blank lines and indentation leave nothing in the stream.
-- **Addresses.** `#code`, `#heap` and `#codelimit` are `ADDR` tokens with kind 0, 1 and 2. Only the linker applies them.
+- **Addresses.** `#code`, `#heap`, `#codelimit`, `#stack` and `#overlay` use `ADDR` kinds 0–4 in both `.TOK` and `.IR`.
 - **Strings (D11, D17).** A string of 0 to 255 bytes is `STR`; one of 256 bytes or more is `STRW`. Since #108 a source cannot
   give a string of more than 254 bytes, so `bc --tok` and BCC never write a `STRW` from a source; BCC2 still reads one from a
   host-made `.tok`. The format itself is unchanged.
@@ -664,7 +666,7 @@ string a two-byte length, so a string may exceed 255 bytes.
 | `01` | `SYM` | `len name` | no code. Declares function symbol k (0, 1, 2… in order): `F_name` |
 | `02` | `SYMA` | `len name` | no code. Declares an assembly label used by raw `asm` (`:poke16`), numbered on in the same sequence |
 | `03` | `LINK` | `len name` | `#link NAME` (a `de` record) |
-| `04` | `ADDR` | `kind(1) value(2)` | `#code` (kind 0), `#heap` (1) or `#codelimit` (2), as in `.TOK` |
+| `04` | `ADDR` | `kind(1) value(2)` | `#code` (0), `#heap` (1), `#codelimit` (2), `#stack` (3) or `#overlay` (4), as in `.TOK` |
 | `10` | `FUNC` | `sym(2) flags(1)` | `.sect F_name` and the label; flag bit 0 = global; `main` gets the entry stub and cells at its head |
 | `11` | `ENDF` | – | no code; the function's strings follow |
 | `12` | `RET` | – | `ret` |
@@ -704,7 +706,7 @@ string a two-byte length, so a string may exceed 255 bytes.
 - **Symbols.** `SYM` is written for every declared function in declaration order, so a prototype without a body is a symbol too
   (an `.extern` in the object). It is not the order of first use of doc 07's sketch. `SYMA` is written at the first use of a label
   in a raw `asm`, numbered on after the `SYM`s. `CALL`, `FUNC` and `ASMB` items refer to symbols by number. Runtime helpers
-  (`stackvar8gt16`, `peek16`, `eq16`, `divc`, …), `__end`, `__heap` and the runtime `.def` constants are never in the IR: the
+  (`stackvar8gt16`, `peek16`, `eq16`, `divc`, …), `__end`, `__heap`, `__stack` and the runtime `.def` constants are never in the IR: the
   reader derives them from the templates it expands.
 - **Labels.** Local jump labels are numbered 0, 1, 2… per module in the order the compiler allocates them. Their text names
   (`LABEL0003`) are the host's own and are not in the IR.
@@ -712,7 +714,7 @@ string a two-byte length, so a string may exceed 255 bytes.
   at `ENDF`, in the order they were used.
 - **`FUNC`.** Opens the function's section `.sect F_name`. The flag is global for `main` and for every function of the main
   source file, local for a function of an included file. The section of `main` starts with the entry stub (`&STACKHEAD <-
-  __end`, `&HEAPHEAD <- __heap`, `cal :F_main`, `ret`) and the `sys_stackhead` and `sys_heaphead` cells. The ops of a body follow:
+  __end` or `&STACKHEAD <- __stack` with `#stack`, `&HEAPHEAD <- __heap`, `cal :F_main`, `ret`) and the `sys_stackhead` and `sys_heaphead` cells. The ops of a body follow:
   `ENTER F`, …, `LEAVE F`, `RET`; `ENDF` closes the section.
 
 `#heap 0x3000`, `word puts(word s);` and `word main() { puts("hi"); return 0; }` are the example, and it comes out byte
@@ -735,7 +737,7 @@ for byte (39 bytes; the test `bc_ir_tests.py` pins them):
 
 **Tools: `bc_ir.py`.** `python3 bc/bc_ir.py --dump FILE.ir` prints one op per line with its payload (symbols with their names,
 labels as `L<n>`) and exits 1 with `bc_ir: FILE.ir: <message>` for a file that is not a valid `.IR`. `--expand FILE.ir` writes
-the object-mode `.basm` of the IR to `FILE.ir.basm`: the declarations (`#code`, `#heap`, `#codelimit`, `#link`, `.global`,
+the object-mode `.basm` of the IR to `FILE.ir.basm`: the declarations (`#code`, `#heap`, `#codelimit`, `#stack`, `#overlay`, `#link`, `.global`,
 `.extern`, `.def`), then one `.sect` per function with the templates and the strings. Assembling a copy of it named `NAME.basm`
 with `bc81asmc --obj` (the module is named after the file stem) gives the same `.o` as `bc --obj` for the source `NAME.b`. The
 identity is tested for every program and library of the `.TOK` corpus (`bc_ir_corpus_tests.py`); comments and the spelling of
@@ -744,9 +746,7 @@ the local labels in the expanded `.basm` differ from the host's, the object does
 ## Linker: `blink.py`
 
 `src/blink.py` is the host linker for BOF v2 objects (G15, #117). It joins the objects that `bc81asmc --obj` writes
-into one raw program image. Its rules are recorded in [G17](specs/memory/design-decisions.md#g17-the-reference-linker-fixes-the-link-rules-that-blink-will-copy);
-this section says how to run it and what it reports. It implements the algorithm that BLINK will run on the BC64, so
-a link here is a test of the object format and of that algorithm.
+into a raw root image and any overlays. BLINK on bc128 follows the same placement rules (G17, G27).
 
 ### Command line
 
@@ -758,13 +758,16 @@ cd src && python3 blink.py --rom [--gc] NAME [--out FILE] [--lib DIR] [--map FIL
 - `NAME` is a module name or a path (`hello`, `build/hello`, `hello.o`). The main object is `NAME.o` (lower case).
   A path is relative to the current folder, and the main object's folder is the first place searched.
 - `--lib DIR` sets the library folder. The default is `src/bc/`, the folder of `runtime.o` (`./buildos` writes it).
-- `--map FILE` also writes the global symbols of the link, in the text format of `bc81asmc --map`: a first comment line naming the
+- `--map FILE` also writes the global symbols of the root, in the text format of `bc81asmc --map`: a first comment line naming the
   module (`; bc81asmc map NAME.prg (linked by blink)`), `; org 0xHHHH end 0xHHHH` (`#code` and `__end`), then one
-  `0xHHHH label NAME` line per global symbol (`__end`, and `__heap` when defined), sorted by address, then name. Like the `.prg` it is
+  `0xHHHH label NAME` line per global symbol (`__end`, plus `__heap` and `__stack` when defined), sorted by address, then name. Like the `.prg` it is
   written only by a clean link. `scripts/check_memory_map.py` reads it (decision G17).
-- On success it writes `NAME.prg` beside the main object and prints one line on stdout:
-  `blink: NAME -> NAME.prg, N bytes, K sections kept, D dropped`, where `N` is the size of the appended image,
-  `K` the sections in the output (SECTABS included) and `D` the sections dropped.
+- The host writes the outputs as one set. It stages `NAME.prg` and the raw `x.ovr` files beside the main object.
+  With `--map FILE`, each `x.ovr` gets its own `x.map` beside FILE. Separate maps let modules share addresses.
+  The host puts the files in place only after all writes succeed.
+- The first report line is `blink: NAME -> NAME.prg, N bytes, K sections kept, D dropped`.
+  N counts root bytes. K and D cover the whole link. Each overlay has a line such as
+  `blink: FOUR -> four.ovr, 96 bytes at 8000` or `blink: UNUSED -> no file, 0 bytes at 9000`.
 - `NAME.prg` is a raw image. Both linkers default to `#code 0x4000`, the bdos load address.
   Higher values fail the link. Lower values are for system images such as the kernel at
   `0x0280`. ROM links are separate.
@@ -803,7 +806,7 @@ At other addresses it keeps the four `mov a, 0xff` instructions.
   local label. Each reached section is kept; every other section is dropped. A symbol that no module defines is an
   error only when a kept section uses it. A dropped section's undefined symbols are not an error.
 - **Layout** from `#code`: the entry first, so it is at `#code`; then `F_main`'s section, so the entry falls through
-  into `main`; then the other kept SECTSTAT sections in module-list order and section order. SECTABS sections keep
+  into `main`; then the remaining root sections in module-list order and section order. SECTABS sections keep
   their own addresses and are not part of the appended image.
 - The entry falls through into `F_main`'s section, where the object-mode entry stub (see
   [Object mode](#object-mode-bc---obj)) calls `F_main` and returns.
@@ -813,23 +816,56 @@ At other addresses it keeps the four `mov a, 0xff` instructions.
 - `__end` is the address after the last placed byte of the appended image. It is defined by every link.
 - `__heap` is the `#heap` value from an `ad` record. It is defined only when an object sets `#heap`; a reference to it
   without `#heap` is `undefined symbol __heap`.
-- An object that defines `__end` or `__heap` is a duplicate-symbol error.
+- `__stack` is defined only with `#stack`. It leaves `__end` at the end of the root.
+- A program object that defines any of these three names gives a duplicate-symbol error.
 
 ### Size checks
 
-These run before any output is written:
+The link fails before writing output in these cases.
 
-- the appended image is over 32,640 bytes (255 sectors): `program too big`;
-- the end address (one past the last byte) reaches `#heap` or `#codelimit` (`end >= limit`): the error names the end
-  address and the limit. A `#heap` or `#codelimit` that is at or below `#code` gives the same error.
+- The root image exceeds 32,640 bytes (255 sectors), giving `program too big`.
+- The end address (one past the last byte) reaches `#heap`, `#codelimit` or `#stack` (`end >= limit`).
+- `#stack` appears outside the module defining `F_main`, has conflicting values or is at or above `#heap` when set.
+
+### Overlay areas
+
+Put `#overlay 0x8000`, for example, in `four.b` or `four.basm`. A B header would apply the line to
+every includer. Link the module as usual with `#link four`. The root holds the kept sections of modules without
+`#overlay`. It includes one copy of shared runtime and library routines. One global symbol table and
+one mark step cover all areas. Calls can go in either direction by name.
+
+- Each overlay starts at its own address. Its kept relocatable sections follow in section order.
+  Different modules may share an address in different banks or load there in turn.
+- Both linkers reject addresses below `0x4000`, different values in one module, and overlays in
+  `RUNTIME` or the module defining `F_main`. The host also rejects overlays in ROM links.
+- With zero kept bytes an overlay gets a report line only. The linker skips size and position checks and writes no file or map.
+- Otherwise the root must end at or below the overlay address. Round the byte count up to whole
+  128-byte sectors from that address. They must fit before the next 16 KB slot boundary, or before
+  `0xf800` in slot 3. Neither `#stack` nor `#heap` may point inside those sectors, including the padding.
+
+### Code, strings and pointers in a bank
+
+The program loads its own overlays and checks the sector count. Neither linker checks the mapping
+or generates call stubs. See the [bc128 loading example](05-bdos.md#loading-an-overlay).
+
+- A root that extends into slot 2 can switch that slot only from fixed code. The usual root order is
+  runtime entry, main section, remaining runtime, other main-file functions in source order, then
+  modules in first-seen order. Define mapping helpers early. Put `#include bank.b` and `#link banka` before
+  large modules. Do the same for other assembly helpers you need there. Check their addresses in the map.
+- While a bank is mapped, run only fixed code or code in that bank. Code in slot 2 cannot switch
+  itself out or use the same slot as a data window. Call another bank through a fixed root function
+  that saves the mapping, maps the target and restores the caller's bank before returning.
+- A function's strings live with its code. A pointer into an overlay works only while that overlay
+  is loaded and visible. Copy strings to fixed memory before a call that changes the mapping.
+  Keep the B stack outside the window so arguments and saved results survive the switch.
+  Allow for stack and heap growth yourself. The linkers check only their starting addresses.
 
 ### Pass 2 and the relative-jump check
 
 Pass 2 builds the image in memory, applying the fix records as the assembler encodes them (G15, G5): `ABS16` is the
 2-byte address, `HI8`/`LO8` one byte of it, `HILO` the high byte at the offset and the low byte at offset + 2. `REL7`
 (`jmr`) and `REL15` (`jrx`, `clr`) are sign-magnitude distances from the placeholder, and a distance outside +-127 or
-+-32767 is an error that names the **symbol** (a local label is named `MODULE label n`). That is the same check the
-assembler makes for a flat program, now made by the linker.
++-32767 is an error that names the **symbol** (a local label is named `MODULE label n`). Both linkers also check relative jumps between areas.
 
 ### Errors and exit codes
 
@@ -843,15 +879,15 @@ exit code `1`, before any output is written.
 | `module M: TAG record at offset N is outside a section` | a `CODE`, `GLOBL` or `LABEL` record comes before any section |
 | `module M: local label N is defined twice` | two `LABEL` records give the same label number in one module |
 | `#code AAAA: a program starts at 4000` | the link address exceeds the program start |
-| `conflicting #code: AAAA in module M, BBBB in module N` | two modules give `#code`, `#heap` or `#codelimit` different values |
+| `conflicting #code: AAAA in module M, BBBB in module N` | different values for `#code`, `#heap`, `#codelimit` or `#stack` |
 | `duplicate symbol S: defined twice in module M` | one module defines the global twice |
-| `duplicate symbol S: defined by A and B` | two modules define it; `A` may be `the linker` for `__end` and `__heap` |
+| `duplicate symbol S: defined by A and B` | two modules define it; `A` may be `the linker` for `__end`, `__heap` and `__stack` |
 | `module M has no sections: there is no entry` | `RUNTIME` has no section to be the entry |
 | `undefined symbol F_main` | no module defines `F_main` |
 | `symbol F_main of module M is not in a section` | `F_main` is a `.def` constant, not a label |
 | `undefined symbol S (used by module M)` | a kept section refers to `S`, which no module defines |
 | `program too big: N bytes, at most 32640` | the appended image is too large |
-| `image end AAAA reaches #heap BBBB` (or `#codelimit`) | the end address reaches the limit |
+| `image end AAAA reaches #heap BBBB` (or `#codelimit`, `#stack`) | the end address reaches the limit |
 | `image end AAAAA is beyond the address space` | the end address is above `0xffff` |
 | `S (a-b) overlaps T (c-d)` | two placed areas overlap: the image and a SECTABS section, or two SECTABS sections |
 | `section 'x' of module M at AAAA has N bytes: NAME.prg holds only the image at #code CCCC` | a SECTABS section with bytes; an empty one (labels or `.def`s only) is fine |
@@ -879,8 +915,8 @@ host-only mode: BLINK on the BC64 has none.
   transitively across sections and modules. The other sections are dropped. Their labels are omitted from the map,
   and undefined references in them are ignored. An undefined reference in a kept section is an error. The link
   summary reports the kept and dropped counts. `--gc` without `--rom` is a usage error.
-- `__end` (the address after the last placed byte) is defined; `__heap` is not. `#code` is ignored, and the program
-  limits (32,640 bytes, `#heap`, `#codelimit`) do not apply.
+- `__end` (the address after the last placed byte) is defined; `__heap` and `__stack` are undefined.
+  `#overlay` is an error. `#code` and the program limits (32,640 bytes, `#heap`, `#codelimit`, `#stack`) are ignored.
 - Errors, besides those of a program link (undefined symbol, duplicate global, relative jump out of range):
   `ROM link: the main module M has no absolute section (.org)`, `ROM link: section 'x' of module M at AAAA is a
   second absolute section (only the main object has one)`, and `image end AAAAA is beyond the address space` when the
@@ -950,8 +986,8 @@ $ echo $?
   also in a value context, so no `psh`/`pop` is emitted for it. A chained comparison falls back to the value code. A comparison
   in a value context (assignment, `return`, argument) is unchanged: `0`/`1` for `=`, `>`, `>=`, `0`/`0x00ff` for `!=`, `<`, `<=`.
 - **Variables:** variables don't live on the CPU stack. They live in a separate **software
-  stack** whose pointer is `sys_stackhead`, placed just after the program image and growing
-  upwards. A function moves `sys_stackhead` forward by its own frame size in its prologue
+  stack** whose pointer is `sys_stackhead`, initially pointing just past the image or at the `#stack` address.
+  The stack grows upwards. A function moves `sys_stackhead` forward by its own frame size in its prologue
   and back before it returns; a call stores the arguments at `sys_stackhead` +n and `cal`s
   the function (G16). A function's own variables are at negative offsets from
   `sys_stackhead`, and its arguments are its first locals. For the frame moves and long runtime calls see
@@ -968,7 +1004,7 @@ $ echo $?
 - **Build-time checks:** the last line is `sys_codeend: .assert :sys_codeend < 0x<heap>`, so the
   assembler fails the build if the image reaches the `#heap` address. The label costs no bytes.
   With `#codelimit 0xHHHH`, a second line `.assert :sys_codeend < 0xHHHH` checks the same label
-  against that limit. A failure is reported as `assertion failed` (see [02-assembler.md](02-assembler.md)).
+  against that limit. Flat B loads `#stack` directly and adds the same strict check for it. A failure is reported as `assertion failed` (see [02-assembler.md](02-assembler.md)).
 
 ### Dead-code elimination
 
@@ -994,7 +1030,7 @@ $ echo $?
   can only shrink, so no relative jump goes out of range.
 - **Sections:** each runtime fragment is one `.sect` of `src/bc/runtime.basm` (C11). `bc81asmc --obj` turns the
   same file into `src/bc/runtime.o` (module `RUNTIME`, one section per routine), which `blink.py` (#117) links
-  on the host and BLINK (#126) will link on the machine.
+  on the host and BLINK links on bc128.
 
 ### Runtime stdlib (`runtime.basm`, assembly)
 
@@ -1116,7 +1152,6 @@ From `bc/history.txt`:
   105367 to 77385 bytes (-27982).
 
 Current sizes are in `src/bc/code_size.csv` (append-only; the latest row per program wins).
-`python3 scripts/code_size.py` prints them; `--check` (optional, local) exits 1 when a program's code differs from its
-latest row. Metrics only: nothing fails CI or the unit suite on a size change. After an intended
-codegen change, running `python3 scripts/code_size.py --record` and committing the appended rows with the change is recommended.
-The CI unit job on Python 3.14 adds the table to the job summary.
+Since #307, `scripts/code_size.py` expects a missing `bdos128.map` for the composite `BDOS.SYS`.
+This also blocks `--record`. See the [#367 measurements](specs/plans/367-Choose-Where-Code-And-B-Stack-Go.sizes.md#size-log).
+Size changes alone do not fail CI or the unit suite.

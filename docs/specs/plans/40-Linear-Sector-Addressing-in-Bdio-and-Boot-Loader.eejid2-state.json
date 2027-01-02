@@ -10,7 +10,7 @@
     "codex": {
       "ready": true,
       "companion": "/home/agent/.claude-plugins/cache/openai-codex/codex/1.0.6/scripts/codex-companion.mjs",
-      "review_gate": false,
+      "review_gate": true,
       "reason": null
     }
   },
@@ -55,11 +55,11 @@
     "implementation": {
       "status": "done",
       "base_refs": {
-        "bc16": "d5c4432fb7aaf84542d4f1098c17670f1d93ef86"
+        "bc16": "29afc45"
       }
     },
     "verification": {
-      "status": "blocked",
+      "status": "in_progress",
       "round": 3,
       "max_rounds": 3,
       "history": [
@@ -132,10 +132,13 @@
           "action": "bail_out"
         }
       ],
-      "reason": "round cap (3) reached with two docs findings on T5; reworked afterwards, not re-reviewed: CODE T5 — The bdos roadmap in docs/05-bdos.md:1422 loses part of the catalog v2 / load-address recommendation (#39, #42): use of the RTC for file dates, 'and a manifest in it (still no directories, still simple allocation)' — original d5c4432:docs/05-bdos.md:1350-1351 | CODE T5 — D20 (docs/specs/memory/design-decisions.md:2383-2390) lost the owner decision of #216: old 128 KB release discs need not work, so the emulator needs no read-past-end or grow-on-write logic, and reads past the end of such an image return whatever the host file gives; docs/CHANGELOG.md:727 cites '(owner, D20)' — original d5c4432:docs/specs/memory/design-decisions.md:2370 and :2376"
+      "previous_run": {
+        "rounds": 3,
+        "reason": "round cap (3) reached with two docs findings on T5; reworked afterwards, not re-reviewed: CODE T5 — The bdos roadmap in docs/05-bdos.md:1422 loses part of the catalog v2 / load-address recommendation (#39, #42): use of the RTC for file dates, 'and a manifest in it (still no directories, still simple allocation)' — original d5c4432:docs/05-bdos.md:1350-1351 | CODE T5 — D20 (docs/specs/memory/design-decisions.md:2383-2390) lost the owner decision of #216: old 128 KB release discs need not work, so the emulator needs no read-past-end or grow-on-write logic, and reads past the end of such an image return whatever the host file gives; docs/CHANGELOG.md:727 cites '(owner, D20)' — original d5c4432:docs/specs/memory/design-decisions.md:2370 and :2376"
+      }
     },
     "finalize": {
-      "status": "done",
+      "status": "pending",
       "mode": "bail_out",
       "pr_urls": [
         {
@@ -146,8 +149,7 @@
       ]
     },
     "pr_monitor": {
-      "status": "skipped",
-      "reason": "bail-out draft PR",
+      "status": "pending",
       "repos": {}
     }
   },
@@ -173,6 +175,7 @@
     "points:8 estimated against #216 (5), #308 (5), #257 (8)",
     "Retention: more than 5 plans in docs/specs/plans; oldest #132 has no changelog entry, not deleted",
     "scripts/code_size.py --record fails on clean master too (missing bdos128.map)",
-    "After round 3 only README.md and docs changed (docs/05-bdos.md, docs/07-toolchain-design.md, design-decisions.md); unit suite and test guard re-run green, e2e not re-run"
+    "After round 3 only README.md and docs changed (docs/05-bdos.md, docs/07-toolchain-design.md, design-decisions.md); unit suite and test guard re-run green, e2e not re-run",
+    "2027-01-02: owner re-ran /grind2. Merged origin/master 29afc45 (#367), so the tree changed and verification restarts with a fresh round budget for this run; base_ref moved to the merged master commit"
   ]
 }

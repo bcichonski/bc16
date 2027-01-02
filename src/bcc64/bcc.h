@@ -16,8 +16,8 @@
 // PRE runs in object mode (pre_objmode): #include X.b reads X.H and gives a
 // LINK X. #link and those LINKs are
 // written once per compile, in first-seen order, as spelled in the source;
-// #code / #heap / #codelimit give an ADDR
-// token (kind 0 / 1 / 2) each time. Every expanded line is lexed as bc_tok.lex
+// #code / #heap / #codelimit / #stack / #overlay give an ADDR token (kind
+// 0 / 1 / 2 / 3 / 4) each time. Every expanded line is lexed as bc_tok.lex
 // does (keywords, identifiers,
 // numbers up to 0xffff, 'c', "string", symbols by longest match). Identifiers
 // are numbered in order of first

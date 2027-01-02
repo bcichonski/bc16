@@ -267,7 +267,7 @@ Every shipped disc is logically double-sided: 128 tracks of 16 sectors of 128 by
 - `utils.bdd` (drive B): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 1,738 sectors are free.
 - `bcc.bdd` (drive A): the compiler disc. The compiler passes `bcc` (`.B` to `.TOK`), `bcc2` (`.TOK` to `.IR`) and `bcc3`
   (`.IR` to `.O`), the linker `blink` (`.O` to `.PRG`), the editor `texted`, the file tools `ls`, `cp`, `rm` and `cat`, the
-  runtime, the library objects and their headers. 841 sectors are free.
+  runtime, the library objects and their headers. 818 sectors are free.
 - `basm.bdd` (drive A): the assembler `basm` (`BASM.PRG`, pass 1, and `BASM2.PRG`, pass 2), the file tools `ls`, `cp`, `rm`
   and `cat` and the library headers. 1,231 sectors are free.
 - `work.bdd` (drive B): an empty disc for your own files (only the system files); 1,856 sectors are free.

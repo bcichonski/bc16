@@ -25,3 +25,10 @@ The linked images match the table above. `prg/bdos128` covers all 13,641 bytes o
 checks the installer bytes. `prg/format` is 6,611 bytes. The flat builds of the
 kernel, `format` and BLINK shrank by 990, 468 and 60 bytes respectively. The other
 16 rows have new hashes at unchanged sizes.
+
+## After the merge with #367 (2027-01-02)
+
+#367 grew BLINK on master. The table above compares the builds before that merge. On the merged tree
+`blink.prg` is 20,843 bytes against 20,903 on master (-60, -0.29%) and ends at `0x916b`. The kernel,
+`BDOS.SYS` and `format.prg` keep the #40 sizes above. `bcc.bdd` has 818 free sectors, as on master.
+`code_size.py --record` appended 7 rows for the merged build.

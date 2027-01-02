@@ -50,6 +50,18 @@ class BlinkMapTests(unittest.TestCase):
                     self.assertGreaterEqual(address, d["BL_VARS"])
                     self.assertLess(address + 1, d["BL_VARS"] + d["BL_VARSLEN"])
 
+    def test_overlay_table_lies_between_the_names_and_the_common_area(self):
+        d = defines()
+        self.assertEqual(0xdc00, d["BL_OVLS"])
+        self.assertGreaterEqual(d["BL_OVLS"], d["BL_NAMESEND"])
+        self.assertLessEqual(d["BL_OVLS"] + d["BL_OVLSLEN"], 0xf800)
+        self.assertEqual(d["BL_MAXMOD"] * d["BL_OLEN"], d["BL_OVLSLEN"])  # cleared as a whole
+
+    def test_stack_flags_have_a_byte_per_module(self):
+        d = defines()
+        self.assertGreaterEqual(d["BL_V_STKS"], d["BL_V_STACK"] + 4)
+        self.assertLessEqual(d["BL_V_STKS"] + d["BL_MAXMOD"], d["BL_VARS"] + d["BL_VARSLEN"])
+
 
 if __name__ == "__main__":
     unittest.main()
