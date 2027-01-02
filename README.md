@@ -261,15 +261,15 @@ Unpack the zip, then `cd bc64-v2.0/src && ./run` (Python 3.10 or later is needed
 machine, start it with `bcc.bdd` (or `basm.bdd`) in drive A and `work.bdd` (or a copy) in drive B.
 
 ### What is on the discs
-Every disc is logically double-sided: 128 tracks of 16 sectors of 128 bytes (256 KB), and every disc boots.
+Every shipped disc is logically double-sided: 128 tracks of 16 sectors of 128 bytes (256 KB), and every disc boots.
 - `os.bdd` (drive A): boot, bdos (`BDOS.SYS`), the system utilities `ls`, `cp`, `rm`, `format`, `cha` and `cat`,
-  the `hellowrd` sample and the sample file `TEST.B`. 1,637 sectors are free.
-- `utils.bdd` (drive B): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 1,741 sectors are free.
+  the `hellowrd` sample and the sample file `TEST.B`. 1,638 sectors are free.
+- `utils.bdd` (drive B): the apps `texted` (text editor), `calc`, `hellowrd` and `theodore`. 1,738 sectors are free.
 - `bcc.bdd` (drive A): the compiler disc. The compiler passes `bcc` (`.B` to `.TOK`), `bcc2` (`.TOK` to `.IR`) and `bcc3`
   (`.IR` to `.O`), the linker `blink` (`.O` to `.PRG`), the editor `texted`, the file tools `ls`, `cp`, `rm` and `cat`, the
-  runtime, the library objects and their headers. 869 sectors are free.
+  runtime, the library objects and their headers. 818 sectors are free.
 - `basm.bdd` (drive A): the assembler `basm` (`BASM.PRG`, pass 1, and `BASM2.PRG`, pass 2), the file tools `ls`, `cp`, `rm`
-  and `cat` and the library headers. 1,256 sectors are free.
+  and `cat` and the library headers. 1,231 sectors are free.
 - `work.bdd` (drive B): an empty disc for your own files (only the system files); 1,856 sectors are free.
 
 With `bcc.bdd` in A and a TextEd source `HELLO.B` on B, type **`bcc b:hello`**. After each successful pass the shell
@@ -324,7 +324,7 @@ The BC64 roadmap is complete:
 | 4 | TextEd and game new versions | done (TextEd v1.2 #1, theodore v1.1 #2) |
 | 5 | compiler: drop unused code, cheaper frames | done (#16, #211–#214) |
 | 6 | bdos 1.1b: catalog with dates and load addresses | moved to bdos 2.0 in bc64-2 (#39, #42) |
-| 7 | bigger discs | done as logically double-sided discs (#216); linear sector addressing (#40) moved to bc64-2 |
+| 7 | bigger discs | Done. Shipped discs use 128 × 16 (#216). The loader and bdio use [linear sectors](docs/05-bdos.md#disc-geometry) (#40). Only `test_e2e_geometry` built and booted 80 × 32 in the emulator. |
 | 8 | assembler on the BC64 | done (BASM, #119) |
 | 9 | compiler on the BC64 | done (BCC, BCC2, BCC3, BLINK; #105–#108) |
 | 10 | networking | moved to bc64-2 |
@@ -398,7 +398,7 @@ same as BC16 plus
       - WRITEERROR: 0xe3 (returned for a write with track/sector out of range, a short write, or a host OSError)
 
   - uses direct memory access to read entire sector
-  - double drive for 3" floppy disks, logically double-sided: 128 tracks of 16 sectors of 128 bytes = 256 KB (tracks 64-127 are the logical second side)
+  - double drive for 3" floppy disks, default geometry: 128 tracks of 16 sectors of 128 bytes = 256 KB (tracks 64-127 are the logical second side)
 
 
 # BC16

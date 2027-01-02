@@ -82,7 +82,7 @@ The design is in [01-machine.md](01-machine.md#memory-bc128); phase 1's numbers 
 | 2.6 | [#310](https://github.com/bcichonski/bc16/issues/310) | Loader library and loading overlays on demand. The owner left call stubs out of the toolchain. | [05](05-bcc.md#4-blink) |
 | 2.7 | [#311](https://github.com/bcichonski/bc16/issues/311) | name the machine (BC128) and release | [01](01-machine.md#name) |
 | 2.8 ✅ | [#367](https://github.com/bcichonski/bc16/issues/367) | **Done (C35, G27).** `#stack` places the B stack. `#overlay` places code in fixed or banked memory on bc128. Both linkers write a separate `.OVR` file for each overlay with kept bytes. | [compiler](../03-compiler.md), [07](../07-toolchain-design.md#programs-bigger-than-memory) |
-| 2.9 | [#364](https://github.com/bcichonski/bc16/issues/364), [#365](https://github.com/bcichonski/bc16/issues/365), [#366](https://github.com/bcichonski/bc16/issues/366) | #364–#366 can use `#stack` and `#overlay` for one assembler, fewer compiler passes and a single linker with tables in data banks. **#366 must make room first.** BLINK is 20,903 bytes and ends at `0x91a7`. Only 601 bytes of code room remain below `#heap 0x9400`, down from 3,638. The owner sets the order. The release (2.7) does not wait for it. | [06-bcc64](../06-bcc64.md) |
+| 2.9 | [#364](https://github.com/bcichonski/bc16/issues/364), [#365](https://github.com/bcichonski/bc16/issues/365), [#366](https://github.com/bcichonski/bc16/issues/366) | #364–#366 can use `#stack` and `#overlay` for one assembler, fewer compiler passes and a single linker with tables in data banks. **#366 must make room first.** BLINK is 20,843 bytes and ends at `0x916b`. Only 661 bytes of code room remain below `#heap 0x9400`, down from 3,638. The owner sets the order. The release (2.7) does not wait for it. | [06-bcc64](../06-bcc64.md) |
 
 **Exit:** BC128 boots both layouts: the legacy disc runs every bc64 and bc64+ program unchanged, and the 128 system disc
 runs programs built for its layout with access to data banks.
@@ -91,7 +91,7 @@ runs programs built for its layout with access to data banks.
 
 | Step | Issue | What | Page |
 |---|---|---|---|
-| 3.1 | [#39](https://github.com/bcichonski/bc16/issues/39), [#40](https://github.com/bcichonski/bc16/issues/40), [#42](https://github.com/bcichonski/bc16/issues/42) | bdos 2.0: catalog v2, linear sectors, the boot descriptor; converter to a new image; v1 read path | [03](03-bcos-bdos.md#3-the-format-change-catalog-v2) |
+| 3.1 | [#39](https://github.com/bcichonski/bc16/issues/39), [#40](https://github.com/bcichonski/bc16/issues/40), [#42](https://github.com/bcichonski/bc16/issues/42) | bdos 2.0: catalog v2, linear sectors (**done** in bdio and the loader on v1, #40), the boot descriptor; converter to a new image; v1 read path. **Open** #39 (catalog v2 and boot descriptor) and #42 (load addresses). | [03](03-bcos-bdos.md#3-the-format-change-catalog-v2) |
 | 3.2 | [#362](https://github.com/bcichonski/bc16/issues/362) | Stop a bdio write past 255 sectors with an error. The sector count wraps and the write reports success. | [bdio](../05-bdos.md#buffered-io) |
 | 3.3 | [#363](https://github.com/bcichonski/bc16/issues/363) | Save texts over 32 KB in TextEd with catalog v2. Depends on #39 in step 3.1. | [TextEd](../05-bdos.md#texted-file-format) |
 

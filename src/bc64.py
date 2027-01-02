@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 
 from bc64.bc64_machine import Bc64, MACHINES, DEFAULT_MACHINE, import_rom, MEMORY_SIZE, TOP_ADDRESS, STACK_TOP
-from bc64 import bc64_env
+from bc64 import bc64_env, bc64_io
 from bc64 import bc64_mem
 import argparse
 import json
@@ -39,6 +39,9 @@ def build_parser():
     parser.add_argument('trace', nargs='?', help='any word here turns the per-instruction trace on')
     parser.add_argument('--disk-a', metavar='FILE', help='disk image answered to the "Disk A name:" prompt')
     parser.add_argument('--disk-b', metavar='FILE', help='disk image answered to the "Disk B name:" prompt')
+    parser.add_argument('--floppy-geometry', type=bc64_io.parse_geometry,
+                        metavar='TRACKSxSECTORS',
+                        help='geometry of both drives (default 128x16)')
     parser.add_argument('--no-floppy', action='store_true',
                         help='do not attach a floppy drive (port 0x08 reads 0x00); conflicts with --disk-a and --disk-b')
     parser.add_argument('--tape-dir', metavar='DIR', help='directory where *.btap tape files are read and written')
@@ -136,6 +139,8 @@ def _normalize_protect_rom_argv(argv, parser):
 def parse_args(argv):
     parser = build_parser()
     args = parser.parse_args(_normalize_protect_rom_argv(argv, parser))
+    if args.no_floppy and args.floppy_geometry is not None:
+        parser.error('--no-floppy cannot be combined with --floppy-geometry')
     if args.no_floppy and (args.disk_a is not None or args.disk_b is not None):
         parser.error('--no-floppy cannot be combined with --disk-a or --disk-b')
     return args
@@ -174,7 +179,8 @@ def main(argv):
             print(f"bc64: {error}", file=sys.stderr)
             return 2
         computer = Bc64(env, trace, args.no_floppy, args.random_seed, args.machine,
-                        protect_rom=args.protect_rom, rom_ranges=rom_ranges)
+                        protect_rom=args.protect_rom, rom_ranges=rom_ranges,
+                        floppy_geometry=args.floppy_geometry)
         if args.rom is not None:
             import_rom(args.rom, env, computer.mem)
         computer.write_top_kil()

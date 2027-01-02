@@ -1,71 +1,46 @@
-byte bdio_fcat_var(byte track, byte sector)
+byte bdio_fcat_readsect(word sector, word PsectorBuf)
 {
-    poke8(BDIO_VAR_FCAT_SCAN_TRACK, track);
-    poke8(BDIO_VAR_FCAT_SCAN_SECT, sector);
+    // reads a catalog sector to PsectorBuf
+    // stores its linear number in BDIO_VAR_FCAT_SCANSECT
+    // returns fdd state
+
+    byte result;
+
+    result <- bdio_iosec(FDD_CMD_READ, sector, PsectorBuf);
+
+    if (result = FDD_RESULT_OK)
+    {
+        poke16(BDIO_VAR_FCAT_SCANSECT, sector);
+    }
+
+    return result;
 }
 
 byte bdio_fcat_scanfirst(word PsectorBuf)
 {
     // method that initiates catalog scan
-    // reads first sector to BDIO_TMP_SECTBUF
-    // stores current track and sector in BDIO_VAR_FCAT_SCAN_TRACK and
-    // BDIO_VAR_FCAT_SCAN_SECT
+    // reads first sector to PsectorBuf
     // returns fdd state
 
-    byte track;
-    byte sector;
-    byte result;
-
-    track <- BDIO_FCAT_STARTTRACK;
-    sector <- BDIO_FCAT_STARTSECTOR;
-
-    result <- bdio_iosec(FDD_CMD_READ, track, sector, PsectorBuf);
-
-    if (result = FDD_RESULT_OK) 
-    {
-        bdio_fcat_var(track, sector);
-    }
-
-    return result;
+    return bdio_fcat_readsect(BDIO_DISC_FCATFIRSTSECT, PsectorBuf);
 }
 
 byte bdio_fcat_scannext(word PsectorBuf)
 {
     // method continues catalog read
-    // reads next sector to PsectorBuf
-    // stores current track and sector in BDIO_VAR_FCAT_SCAN_TRACK and
-    // BDIO_VAR_FCAT_SCAN_SECT
+    // reads the sector after BDIO_VAR_FCAT_SCANSECT to PsectorBuf
     // returns fdd state or BDIO_RESULT_ENDOFCAT
 
-    byte track;
-    byte sector;
-    byte result;
-    word tracksector;
-    
-    track <- peek8(BDIO_VAR_FCAT_SCAN_TRACK);
-    sector <- peek8(BDIO_VAR_FCAT_SCAN_SECT);
-    result <- FDD_RESULT_OK;
+    word sector;
 
-    tracksector <- bdio_tracksector_add(track, sector, 1);
-    track <- tracksector >> 8;
-    sector <- tracksector & 0xff;
+    sector <- (#(BDIO_VAR_FCAT_SCANSECT)) + 1;
 
-    if(track > BDIO_FCAT_ENDTRACK)
+    if(sector > BDIO_DISC_FCATLASTSECT)
     {
-        result <- BDIO_RESULT_ENDOFCAT;
-    }
-    
-    if(result = FDD_RESULT_OK)
-    {
-        result <- bdio_iosec(FDD_CMD_READ, track, sector, PsectorBuf);
-
-        if (result = FDD_RESULT_OK) 
-        {
-            bdio_fcat_var(track, sector);
-        }
+        return BDIO_RESULT_ENDOFCAT;
     }
 
-    return result;
+    return bdio_fcat_readsect(sector, PsectorBuf);
 }
 
 word bdio_markused(word first, word end)
@@ -95,25 +70,15 @@ word bdio_markused(word first, word end)
 byte bdio_fcat_scanmem(word PsectorBuf, byte mark)
 {
     byte freeentry;
-    byte freetrack;
-    byte freesector;
     word Pentry;
     word PlastAddr;
-    word freetracksector;
     byte currentry;
-    byte currtrack;
-    byte currsector;
     byte currsectlen;
-    word currfreetracksector;
     byte firstempty;
     word extfirst;
     word extend;
 
     freeentry <- peek8(BDIO_VAR_FCAT_FREEENTRY);
-    freetrack <- peek8(BDIO_VAR_FCAT_FREETRACK);
-    freesector <- peek8(BDIO_VAR_FCAT_FREESECT);
-
-    freetracksector <- (freetrack << 8) | freesector;
 
     Pentry <- PsectorBuf;
     PlastAddr <- PsectorBuf + BDIO_SECTBUF_LEN;
@@ -126,16 +91,16 @@ byte bdio_fcat_scanmem(word PsectorBuf, byte mark)
 
         if(currsectlen > 0)
         {
-            currtrack <- peek8(Pentry + BDIO_FCAT_ENTRYOFF_STARTTRACK);
-            currsector <- peek8(Pentry + BDIO_FCAT_ENTRYOFF_STARTSECTOR);
+            extfirst <- bdio_getstart(Pentry);
+            extend <- extfirst + currsectlen;
 
-            currfreetracksector <- bdio_tracksector_add(currtrack, currsector,
-                currsectlen);
+            if((#(BDIO_VAR_FCAT_FREESECT)) < extend)
+            {
+                poke16(BDIO_VAR_FCAT_FREESECT, extend);
+            }
 
             //the extent's part inside the allocatable area (clipped to the
             //disc, never wraps)
-            extfirst <- (currtrack << 4) + currsector;
-            extend <- extfirst + currsectlen;
             if(extend > BDIO_DISC_SECTORS)
             {
                 extend <- BDIO_DISC_SECTORS;
@@ -152,16 +117,6 @@ byte bdio_fcat_scanmem(word PsectorBuf, byte mark)
                 {
                     bdio_markused(extfirst, extend);
                 }
-            }
-
-            if (freetracksector < currfreetracksector)
-            {
-                freetracksector <- currfreetracksector;
-                currtrack <- freetracksector >> 8;
-                currsector <- freetracksector & 0x0f;     
-
-                poke8(BDIO_VAR_FCAT_FREETRACK, currtrack);
-                poke8(BDIO_VAR_FCAT_FREESECT, currsector);
             }
         }
         else
@@ -236,8 +191,7 @@ word bdio_fcat_ffindmem(word Pfnameext, word PsectorBuf)
 byte bdio_fcat_scan(byte mark)
 {
     //reads file catalog
-    //initializes variables BDIO_VAR_FCAT_FREEENTRY, BDIO_VAR_FCAT_FREETRACK,
-    //BDIO_VAR_FCAT_FREESECT
+    //initializes variables BDIO_VAR_FCAT_FREEENTRY, BDIO_VAR_FCAT_FREESECT
     //(highest used end) and BDIO_VAR_FCAT_TOTALFREE (free sectors of the
     //allocatable area)
     //mark: also build the used-sector map at BDIO_USEDMAP_ADDR (reserved
@@ -246,8 +200,7 @@ byte bdio_fcat_scan(byte mark)
     byte result;
 
     poke8(BDIO_VAR_FCAT_FREEENTRY, BDIO_FCAT_FREEENTRY_FULL);
-    poke8(BDIO_VAR_FCAT_FREETRACK, 0x00);
-    poke8(BDIO_VAR_FCAT_FREESECT, 0x00);
+    poke16(BDIO_VAR_FCAT_FREESECT, 0x0000);
     poke16(BDIO_VAR_FCAT_TOTALFREE, BDIO_DISC_ALLOCSECTORS);
 
     if(mark)
@@ -286,7 +239,7 @@ byte bdio_fcat_read()
     byte result;
 
     result <- bdio_fcat_scan(FALSE);
-    poke16(BDIO_VAR_FCAT_GAPEND, BDIO_DISC_ENDTRACKSECT);
+    poke16(BDIO_VAR_FCAT_GAPEND, BDIO_DISC_SECTORS);
 
     return result;
 }
@@ -295,8 +248,8 @@ byte bdio_findgap()
 {
     //picks the largest free run of the used-sector map in the allocatable area
     //(the tail of the disc counts; on a tie the lowest start wins)
-    //sets BDIO_VAR_FCAT_FREETRACK/FREESECT to its start and
-    //BDIO_VAR_FCAT_GAPEND to its end
+    //sets BDIO_VAR_FCAT_FREESECT to its start and BDIO_VAR_FCAT_GAPEND to its
+    //end
     //returns TRUE when a free sector was found
     word sect;
     word step;
@@ -355,11 +308,8 @@ byte bdio_findgap()
 
     if(bestlen)
     {
-        poke8(BDIO_VAR_FCAT_FREETRACK, beststart >> 4);
-        poke8(BDIO_VAR_FCAT_FREESECT, beststart & 0x0f);
-        runstart <- beststart + bestlen;
-        poke16(BDIO_VAR_FCAT_GAPEND, ((runstart >> 4) << 8) | (runstart &
-            0x0f));
+        poke16(BDIO_VAR_FCAT_FREESECT, beststart);
+        poke16(BDIO_VAR_FCAT_GAPEND, beststart + bestlen);
     }
 
     return (bestlen != 0);
@@ -399,41 +349,25 @@ word bdio_ffindfile(word Pfnameext)
 
 word bdio_getfreesect()
 {
-    byte freetrack;
-    byte freesector;
-    word freetracksector;
-    word nextfreetracksector;
+    //takes the next free linear sector
+    word sector;
 
-    freetrack <- peek8(BDIO_VAR_FCAT_FREETRACK);
-    freesector <- peek8(BDIO_VAR_FCAT_FREESECT);
+    sector <- #(BDIO_VAR_FCAT_FREESECT);
+    poke16(BDIO_VAR_FCAT_FREESECT, sector + 1);
 
-    freetracksector <- (freetrack << 8) | freesector;
-    nextfreetracksector <- bdio_tracksector_add(freetrack, freesector, 1);
-    freetrack <- nextfreetracksector >> 8;
-    freesector <- nextfreetracksector & 0x0f;
-    
-    poke8(BDIO_VAR_FCAT_FREETRACK, freetrack);
-    poke8(BDIO_VAR_FCAT_FREESECT, freesector);
-
-    return freetracksector;
+    return sector;
 }
 
 byte bdio_new_fcat(word Pfnameext, byte attribs)
 {
     //creates a new entry in fcat table
     //and reads the proper sector of fcat table to BDIO_TMP_SECTBUF
-    //track and sector in which this entry resides is taken from
-    //BDIO_VAR_FCAT_FREETRACK and BDIO_VAR_FCAT_FREESECT
-    //initializes entry with the start track and sector
+    //(BDIO_VAR_FCAT_SCANSECT is that sector)
+    //the file starts at the sector in BDIO_VAR_FCAT_FREESECT
     //returns fdd state
 
     byte result;
     byte entryNo;
-    byte track;
-    byte sector;
-    byte ftrack;
-    byte fsector;
-    word tracksector;
     word Pentry;
 
     result <- BDIO_RESULT_ENDOFCAT;
@@ -441,28 +375,18 @@ byte bdio_new_fcat(word Pfnameext, byte attribs)
 
     if(entryNo != BDIO_FCAT_FREEENTRY_FULL)
     {
-        sector <- entryNo >> 3;
-        tracksector <- bdio_tracksector_add(BDIO_FCAT_STARTTRACK,
-            BDIO_FCAT_STARTSECTOR, sector);
-        track <- tracksector >> 8;
-        sector <- tracksector & 0xff;
-
-        result <- bdio_iosec(FDD_CMD_READ, track, sector, BDIO_TMP_SECTBUF);
+        result <- bdio_fcat_readsect(BDIO_DISC_FCATFIRSTSECT + (entryNo >> 3),
+            BDIO_TMP_SECTBUF);
 
         if(result = FDD_RESULT_OK)
         {
-            tracksector <- bdio_getfreesect();
-            ftrack <- tracksector >> 8;
-            fsector <- tracksector & 0xff; 
-
             Pentry <- (entryNo & 0x07) << 4;
             Pentry <- BDIO_TMP_SECTBUF + Pentry;
 
             mzero(Pentry, BDIO_FCAT_ENTRY_LENGTH);
 
             poke8(Pentry + BDIO_FCAT_ENTRYOFF_NUMBER, entryNo);
-            poke8(Pentry + BDIO_FCAT_ENTRYOFF_STARTTRACK, ftrack);
-            poke8(Pentry + BDIO_FCAT_ENTRYOFF_STARTSECTOR, fsector);
+            bdio_setstart(Pentry, bdio_getfreesect());
             poke8(Pentry + BDIO_FCAT_ENTRYOFF_SECTLEN, 0x01);
 
             attribs <- attribs | BDIO_FILE_ATTRIB_WRITE;
@@ -471,7 +395,6 @@ byte bdio_new_fcat(word Pfnameext, byte attribs)
                 BDIO_FCAT_ENTRY_NAMELEN);
 
             poke8(BDIO_VAR_FCAT_FREEENTRY, entryNo + 1);
-            bdio_fcat_var(track, sector);
         }
     }
 

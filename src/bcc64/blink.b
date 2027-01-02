@@ -705,11 +705,8 @@ byte blink_write(byte o)
     entry <- blink_enter(drive);
     result <- bdio_fcreate(BL_OUT, attribs);
     //the gap bdio_fcreate chose: its first sector is the new entry's, the next
-    //free one is in FREETRACK/FREESECT
-    pos <- #(BDIO_VAR_FCAT_GAPEND);
-    gap <- ((pos >> 8) << 4) + (pos & 0x0f) + 1 -
-        ((peek8(BDIO_VAR_FCAT_FREETRACK) << 4) +
-        peek8(BDIO_VAR_FCAT_FREESECT));
+    //free one is in FREESECT
+    gap <- (#(BDIO_VAR_FCAT_GAPEND)) + 1 - (#(BDIO_VAR_FCAT_FREESECT));
     blink_leave(entry, drive);
     need <- (size + 127) >> 7;
     if(result = BDIO_FCREATE_FNAME_FOUND)

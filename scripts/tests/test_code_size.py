@@ -422,6 +422,89 @@ class LinkedImages(TempTree):
         self.assertEqual(1, code)
         self.assertIn("prg/ls: link build failed", err)
 
+    def test_composed_image_takes_the_installer_start_and_the_whole_image_hash(self):
+        installer = b"\x19\x00\x15\x74"
+        image = installer + b"\x55" * 20
+        folder = self.make_composed(image, installer, 0x0f00)
+        found = code_size.measure_image(os.path.join(folder, "bdos128.prg"))
+        self.assertEqual((0x0f00, len(image)), (found.start, found.size))
+        self.assertEqual(hashlib.sha256(image).hexdigest()[:12], found.sha)
+
+    def test_composed_image_is_refused_when_it_does_not_begin_with_the_installer_bytes(self):
+        folder = self.make_composed(b"\x01\x02\x03\x04", b"\x19\x00", 0x0f00)
+        with self.assertRaisesRegex(ValueError, "bdos128.prg does not begin with the bytes of bdosinst.bin"):
+            code_size.measure_image(os.path.join(folder, "bdos128.prg"))
+
+    def test_composed_image_without_its_part_map_is_refused(self):
+        installer = b"\x19\x00"
+        folder = self.make_composed(installer + b"\x01", installer, 0x0f00)
+        os.remove(os.path.join(folder, "bdosinst.map"))
+        self.assertTrue(os.path.isfile(os.path.join(folder, "bdosinst.bin")))
+        with self.assertRaisesRegex(ValueError, "bdos128.prg has no map"):
+            code_size.measure_image(os.path.join(folder, "bdos128.prg"))
+
+    def test_composed_image_without_its_part_binary_is_refused(self):
+        installer = b"\x19\x00"
+        folder = self.make_composed(installer + b"\x01", installer, 0x0f00)
+        os.remove(os.path.join(folder, "bdosinst.bin"))
+        self.assertTrue(os.path.isfile(os.path.join(folder, "bdosinst.map")))
+        with self.assertRaisesRegex(ValueError, "bdos128.prg has no map"):
+            code_size.measure_image(os.path.join(folder, "bdos128.prg"))
+
+    def test_composed_image_is_a_prg_row_from_its_installer_part(self):
+        installer = b"\x19\x00\x15"
+        image = installer + b"\x77" * 10
+        self.write("src/disc.bddmanifest", "BDOS.SYS  build/bdos128/bdos128.prg  SR  role=system\n")
+        with unittest.mock.patch.object(code_size, "build_linked", fake_composed(image, installer, 0x0f00)):
+            self.assertEqual(0, self.run_main("--record")[0])
+        self.assertEqual(2, len(self.csv_lines()))
+        self.assertIn(",prg/bdos128,0x0f00,%d,%s" % (len(image), hashlib.sha256(image).hexdigest()[:12]),
+                      self.csv_lines()[1])
+
+    def test_other_image_without_a_map_still_fails_and_record_writes_nothing(self):
+        self.write("src/utils.bddmanifest", "LS.PRG  bdos/ls.prg  RX\n")
+
+        def build(root, tmp):
+            path = os.path.join(tmp, "src", "bdos", "ls.prg")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(b"abcd")
+            return os.path.join(tmp, "src"), None
+
+        with unittest.mock.patch.object(code_size, "build_linked", build):
+            code, _, err = self.run_main("--record")
+        self.assertEqual(1, code)
+        self.assertIn("prg/ls: linked image not measured", err)
+        self.assertFalse(os.path.exists(self.csv))
+
+    def make_composed(self, image, part, org):
+        """A temp build folder with bdos128.prg (image) and, when given, the installer's bin and map."""
+        folder = tempfile.mkdtemp(prefix="composed_", dir=self.tmp)
+        with open(os.path.join(folder, "bdos128.prg"), "wb") as handle:
+            handle.write(image)
+        if part is not None:
+            with open(os.path.join(folder, "bdosinst.bin"), "wb") as handle:
+                handle.write(part)
+            with open(os.path.join(folder, "bdosinst.map"), "w", encoding="utf8") as handle:
+                handle.write("; bc81asmc map bdosinst.bin (linked by blink)\n; org 0x%04x end 0x0fea\n" % org)
+        return folder
+
+
+def fake_composed(image, part, org):
+    """A build_linked seam: writes build/bdos128/bdos128.prg in tmp/src, with the installer's bin and map."""
+    def build(root, tmp):
+        src = os.path.join(tmp, "src")
+        folder = os.path.join(src, "build", "bdos128")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "bdos128.prg"), "wb") as handle:
+            handle.write(image)
+        with open(os.path.join(folder, "bdosinst.bin"), "wb") as handle:
+            handle.write(part)
+        with open(os.path.join(folder, "bdosinst.map"), "w", encoding="utf8") as handle:
+            handle.write("; bc81asmc map bdosinst.bin (linked by blink)\n; org 0x%04x end 0x0fea\n" % org)
+        return src, None
+    return build
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -149,7 +150,17 @@ class TestRealImages(unittest.TestCase):
         self.assertEqual(parsed.org, 0x0000)
 
     def test_boot(self):
-        parsed = self.check(BOOT)
+        src = read(BOOT)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ctx = bc81asmc.assemble_text(src, BOOT)
+        listing = bc81asmc_listing.format_listing(src, ctx)
+        image = bytearray()
+        for address, data, _ in parse_rows(listing):
+            if data:
+                self.assertEqual(int(address, 16), ctx.startaddr + len(image))
+                image.extend(int(b, 16) for b in data.split())
+        self.assertEqual(bytes(image), bytes(ctx.bytes))
+        parsed = bc81asmc_listing.read_map(bc81asmc_listing.format_map(os.path.basename(BOOT), ctx))
         self.assertEqual(parsed.org, 0x0e00)
 
 
@@ -215,6 +226,7 @@ class TestCli(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path('out.map')))
 
     def test_bcos_btap_identical_with_flags(self):
+        shutil.copy(os.path.join(os.path.dirname(BOOT), 'bdioh.h'), self.dir)
         for src, name in ((BCOS, 'bcos'), (BOOT, 'boot')):
             with open(self.path(name + '.basm'), 'w', encoding='utf8', newline='') as f:
                 f.write(bcos_rom.joined_text() if src == BCOS else read(src))

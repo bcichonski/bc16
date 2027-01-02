@@ -59,14 +59,14 @@ byte bdio_fsetattr(word Pfnameext, byte attribs)
     return bdio_call(BDIO_FSETATTR, Pfnameext, attribs << 8);
 }
 
-byte bdio_readsect(byte track, byte sector, word Pmembuf)
+byte bdio_readsect(word sector, word Pmembuf)
 {
-    return bdio_call(BDIO_READSECTOR, (track << 8) | sector, Pmembuf);
+    return bdio_call(BDIO_READSECTOR, sector, Pmembuf);
 }
 
-byte bdio_writesect(byte track, byte sector, word Pmembuf)
+byte bdio_writesect(word sector, word Pmembuf)
 {
-    return bdio_call(BDIO_WRITESECTOR, (track << 8) | sector, Pmembuf);
+    return bdio_call(BDIO_WRITESECTOR, sector, Pmembuf);
 }
 
 word bdio_fbinbufread(byte fhandle, word Pmembuf, word bytes)

@@ -1,7 +1,7 @@
 // completes a new file descriptor: the caller has already stored the values
 // of the descriptor (the "struct" is the descriptor itself, at Pfdesc, with
 // the BDIO_FDESCRIPTOROFF_* fields; there are too many values for parameters):
-// CURRTRACK, CURRSECT, SEQLEN, FCATENTRYNO, FCATTRACK, FCATSECT, ACCESSMODE.
+// CURRSECT, SEQLEN, FCATENTRYNO, FCATSECT, ACCESSMODE.
 // this sets the number (fdescNo | fdescMode), CURRSEQ = 0 and BUFFCOUNTER = 0
 // and returns the number
 byte bdio_new_fdesc(word Pfdesc, byte fdescNo, byte fdescMode)
@@ -33,19 +33,8 @@ byte bdio_getfree_fdesc_internal(word Pfcat, word Pfdesc, byte maxfd, byte mode)
 
     if(fdescNumber = BDIO_FDESCRIPTOR_NUMBERFREE)
     {
-        byte track;
-        byte sector;
         byte sectlen;
-        byte fcatEntryNo;
-        byte fcattrack;
-        byte fcatsector;
         byte fdescMode;
-
-        fcatEntryNo <- peek8(Pfcat + BDIO_FCAT_ENTRYOFF_NUMBER);
-        fcattrack <- peek8(BDIO_VAR_FCAT_SCAN_TRACK);
-        fcatsector <- peek8(BDIO_VAR_FCAT_SCAN_SECT);
-        track <- peek8(Pfcat + BDIO_FCAT_ENTRYOFF_STARTTRACK);
-        sector <- peek8(Pfcat + BDIO_FCAT_ENTRYOFF_STARTSECTOR);
 
         if(Pfdesc = BDIO_VAR_FDESCTAB_WRITE)
         {
@@ -59,12 +48,12 @@ byte bdio_getfree_fdesc_internal(word Pfcat, word Pfdesc, byte maxfd, byte mode)
             sectlen <- peek8(Pfcat + BDIO_FCAT_ENTRYOFF_SECTLEN);
         }
 
-        poke8(Pfdesc + BDIO_FDESCRIPTOROFF_CURRTRACK, track);
-        poke8(Pfdesc + BDIO_FDESCRIPTOROFF_CURRSECT, sector);
+        poke16(Pfdesc + BDIO_FDESCRIPTOROFF_CURRSECT, bdio_getstart(Pfcat));
         poke8(Pfdesc + BDIO_FDESCRIPTOROFF_SEQLEN, sectlen);
-        poke8(Pfdesc + BDIO_FDESCRIPTOROFF_FCATENTRYNO, fcatEntryNo);
-        poke8(Pfdesc + BDIO_FDESCRIPTOROFF_FCATTRACK, fcattrack);
-        poke8(Pfdesc + BDIO_FDESCRIPTOROFF_FCATSECT, fcatsector);
+        poke8(Pfdesc + BDIO_FDESCRIPTOROFF_FCATENTRYNO,
+            peek8(Pfcat + BDIO_FCAT_ENTRYOFF_NUMBER));
+        poke16(Pfdesc +
+            BDIO_FDESCRIPTOROFF_FCATSECT, #(BDIO_VAR_FCAT_SCANSECT));
         poke8(Pfdesc + BDIO_FDESCRIPTOROFF_ACCESSMODE, mode);
         fdescNo <- bdio_new_fdesc(Pfdesc, fdescNo, fdescMode);
     }
@@ -201,16 +190,14 @@ byte bdio_fbin_internal(byte fhandle, word Pmembuf, byte sectors, byte descMode)
         byte sectorscount;
         byte currSeq;
         byte seqLen;
-        byte track;
-        byte sector;
-        word tracksector;
+        word sector;
+        word nextsector;
 
         Pfdesc <- bdio_getfdesc_addr(fhandle);
         sectorscount <- 0;
         currSeq <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_CURRSEQ);
         seqLen <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_SEQLEN);
-        track <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_CURRTRACK);
-        sector <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_CURRSECT);
+        sector <- #(Pfdesc + BDIO_FDESCRIPTOROFF_CURRSECT);
         byte discfull;
         byte wres;
         discfull <- 0;
@@ -225,17 +212,17 @@ byte bdio_fbin_internal(byte fhandle, word Pmembuf, byte sectors, byte descMode)
         {
             if(descMode = BDIO_FDESCRIPTOR_NUMBERREAD)
             {
-                bdio_iosec(FDD_CMD_READ, track, sector, Pmembuf);
-                tracksector <- bdio_tracksector_add(track, sector, 1);
+                bdio_iosec(FDD_CMD_READ, sector, Pmembuf);
+                nextsector <- sector + 1;
             }
             else
             {
-                if(((track << 8) | sector) < #(BDIO_VAR_FCAT_GAPEND))
+                if(sector < #(BDIO_VAR_FCAT_GAPEND))
                 {
-                    wres <- bdio_iosec(FDD_CMD_WRITE, track, sector, Pmembuf);
+                    wres <- bdio_iosec(FDD_CMD_WRITE, sector, Pmembuf);
                     if(wres = FDD_RESULT_OK)
                     {
-                        tracksector <- bdio_getfreesect();
+                        nextsector <- bdio_getfreesect();
                         poke16(BDIO_VAR_FCAT_TOTALFREE,
                             (#(BDIO_VAR_FCAT_TOTALFREE)) - 1);
                     }
@@ -260,8 +247,7 @@ byte bdio_fbin_internal(byte fhandle, word Pmembuf, byte sectors, byte descMode)
                 sectorscount <- sectorscount + 1;
                 currSeq <- currSeq + 1;
 
-                track <- tracksector >> 8;
-                sector <- tracksector & 0xff;
+                sector <- nextsector;
 
                 if((currSeq & 0x07) = 0x07)
                 {
@@ -271,8 +257,7 @@ byte bdio_fbin_internal(byte fhandle, word Pmembuf, byte sectors, byte descMode)
         }
 
         poke8(Pfdesc + BDIO_FDESCRIPTOROFF_CURRSEQ, currSeq);
-        poke8(Pfdesc + BDIO_FDESCRIPTOROFF_CURRTRACK, track);
-        poke8(Pfdesc + BDIO_FDESCRIPTOROFF_CURRSECT, sector);
+        poke16(Pfdesc + BDIO_FDESCRIPTOROFF_CURRSECT, sector);
 
         if(descMode != BDIO_FDESCRIPTOR_NUMBERREAD)
         {
@@ -303,8 +288,7 @@ byte bdio_fclose(byte fhandle)
         {
             //we need to update fcat entry based on fdesc
             byte fcatNo;
-            byte fcattrack;
-            byte fcatsector;
+            word fcatsector;
             byte fcatseclen;
             word PfcatEntry;
             byte mode;
@@ -328,22 +312,19 @@ byte bdio_fclose(byte fhandle)
             } 
 
             fcatNo <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_FCATENTRYNO);
-            fcattrack <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_FCATTRACK);
-            fcatsector <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_FCATSECT);
+            fcatsector <- #(Pfdesc + BDIO_FDESCRIPTOROFF_FCATSECT);
             fcatseclen <- peek8(Pfdesc + BDIO_FDESCRIPTOROFF_SEQLEN);
 
-            result <- bdio_iosec(FDD_CMD_READ, fcattrack, fcatsector,
-                BDIO_TMP_SECTBUF);
+            result <- bdio_fcat_readsect(fcatsector, BDIO_TMP_SECTBUF);
 
             if(result = FDD_RESULT_OK)
             {
-                bdio_fcat_var(fcattrack, fcatsector);
                 PfcatEntry <- (fcatNo & 0x07) << 4;
                 PfcatEntry <- BDIO_TMP_SECTBUF + PfcatEntry;
 
                 poke8(PfcatEntry + BDIO_FCAT_ENTRYOFF_SECTLEN, fcatseclen);
 
-                result <- bdio_iosec(FDD_CMD_WRITE, fcattrack, fcatsector,
+                result <- bdio_iosec(FDD_CMD_WRITE, fcatsector,
                     BDIO_TMP_SECTBUF);
                 if(result = FDD_RESULT_OK)
                 {
@@ -474,16 +455,16 @@ byte bdio_load(word Pfnameext)
     return result;
 }
 
-byte bdio_fcat_delete(word PfcatEntry, byte track, byte sector)
+byte bdio_fcat_delete(word PfcatEntry, word sector)
 {
-    //deletes the entry found in BDIO_TAB_SCANSECTBUF (sector track/sector) and
-    //keeps the catalog compact:
+    //deletes the entry found in BDIO_TAB_SCANSECTBUF (read from sector)
+    //and keeps the catalog compact:
     //the last used entry (fresh scan) moves into its row (all but the number
     //byte), the last row gets length 0
     //leaves BDIO_VAR_FCAT_FREEENTRY at the new end, returns fdd state
     byte result;
     byte last;
-    word tracksector;
+    word lastsector;
     word Pbuf;
     word Plast;
 
@@ -502,10 +483,8 @@ byte bdio_fcat_delete(word PfcatEntry, byte track, byte sector)
         if((last >> 3) != (peek8(PfcatEntry + BDIO_FCAT_ENTRYOFF_NUMBER) >> 3))
         {
             Pbuf <- BDIO_TMP_SECTBUF;
-            tracksector <- bdio_tracksector_add(BDIO_FCAT_STARTTRACK,
-                BDIO_FCAT_STARTSECTOR, last >> 3);
-            result <- bdio_iosec(FDD_CMD_READ, tracksector >> 8, tracksector &
-                0xff, Pbuf);
+            lastsector <- BDIO_DISC_FCATFIRSTSECT + (last >> 3);
+            result <- bdio_iosec(FDD_CMD_READ, lastsector, Pbuf);
         }
     }
 
@@ -514,14 +493,12 @@ byte bdio_fcat_delete(word PfcatEntry, byte track, byte sector)
         Plast <- Pbuf + ((last & 0x07) << 4);
         memcpy(Plast + 1, PfcatEntry + 1, BDIO_FCAT_ENTRY_LENGTH - 1);
         poke8(Plast + BDIO_FCAT_ENTRYOFF_SECTLEN, 0x00);
-        result <- bdio_iosec(FDD_CMD_WRITE, track, sector,
-            BDIO_TAB_SCANSECTBUF);
+        result <- bdio_iosec(FDD_CMD_WRITE, sector, BDIO_TAB_SCANSECTBUF);
     }
 
     if((result = FDD_RESULT_OK) && (Pbuf != BDIO_TAB_SCANSECTBUF))
     {
-        result <- bdio_iosec(FDD_CMD_WRITE, tracksector >> 8, tracksector &
-            0xff, Pbuf);
+        result <- bdio_iosec(FDD_CMD_WRITE, lastsector, Pbuf);
     }
 
     if(result = FDD_RESULT_OK)
@@ -537,8 +514,7 @@ byte bdio_finternal(word Pfnameext, byte mode, byte attribs)
     word PfcatEntry;
     byte fhandle;
     byte fddres;
-    byte fcattrack;
-    byte fcatsector;
+    word fcatsector;
 
     fhandle <- BDIO_FILE_FDD_NOT_READY;
     //1. check drive state
@@ -553,12 +529,11 @@ byte bdio_finternal(word Pfnameext, byte mode, byte attribs)
         if(PfcatEntry != BDIO_FNAME_NOTFOUND)
         {
             fhandle <- BDIO_FILE_SAVEERR;
-            fcattrack <- peek8(BDIO_VAR_FCAT_SCAN_TRACK);
-            fcatsector <- peek8(BDIO_VAR_FCAT_SCAN_SECT);
+            fcatsector <- #(BDIO_VAR_FCAT_SCANSECT);
 
             if(mode = BDIO_FILE_INTERNALMODE_DELETE)
             {
-                fddres <- bdio_fcat_delete(PfcatEntry, fcattrack, fcatsector);
+                fddres <- bdio_fcat_delete(PfcatEntry, fcatsector);
             }
             else
             {
@@ -567,7 +542,7 @@ byte bdio_finternal(word Pfnameext, byte mode, byte attribs)
                     poke8(PfcatEntry + BDIO_FCAT_ENTRYOFF_ATTRIBS, attribs);
                 }
 
-                fddres <- bdio_iosec(FDD_CMD_WRITE, fcattrack, fcatsector,
+                fddres <- bdio_iosec(FDD_CMD_WRITE, fcatsector,
                     BDIO_TAB_SCANSECTBUF);
             }
 
@@ -586,8 +561,7 @@ byte bdio_fcreate(word Pfnameext, byte attribs)
     word PfcatEntry;
     byte fhandle;
     byte fddres;
-    byte fcattrack;
-    byte fcatsector;
+    word fcatsector;
 
     fhandle <- BDIO_FCREATE_FDD_NOT_READY;
     //1. check drive state
@@ -616,12 +590,11 @@ byte bdio_fcreate(word Pfnameext, byte attribs)
 
                     if(fddres = FDD_RESULT_OK)
                     {
-                        fcattrack <- peek8(BDIO_VAR_FCAT_SCAN_TRACK);
-                        fcatsector <- peek8(BDIO_VAR_FCAT_SCAN_SECT);
+                        fcatsector <- #(BDIO_VAR_FCAT_SCANSECT);
 
                         fhandle <- BDIO_FCREATE_SAVEERR;
-                        fddres <- bdio_iosec(FDD_CMD_WRITE, fcattrack,
-                            fcatsector, BDIO_TMP_SECTBUF);
+                        fddres <- bdio_iosec(FDD_CMD_WRITE, fcatsector,
+                            BDIO_TMP_SECTBUF);
 
                         if(fddres = FDD_RESULT_OK)
                         {

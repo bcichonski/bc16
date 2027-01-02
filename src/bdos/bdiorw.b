@@ -243,12 +243,12 @@ word bdio_dispatch(byte regA, word regCSCI, word regDSDI)
     else
     if(regA = BDIO_READSECTOR)
     {
-        result <- bdio_iosec(FDD_CMD_READ, regCS, regCI, regDSDI);
+        result <- bdio_iosec(FDD_CMD_READ, regCSCI, regDSDI);
     }
     else
     if(regA = BDIO_WRITESECTOR)
     {
-        result <- bdio_iosec(FDD_CMD_WRITE, regCS, regCI, regDSDI);
+        result <- bdio_iosec(FDD_CMD_WRITE, regCSCI, regDSDI);
     }
 
     word PmembufLen;

@@ -39,9 +39,9 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   Use those releases for their full maps and tools (D25).
 - **Current bc128 map** ([D24](#d24-bdos-on-bc128-306), `src/bdos/bdioh.h`)
   - bank 0 at boot has bcOS at `0x0000`, the boot sector at `0x0e00` and the installer at `0x0f00`.
-  - bank 7 in slot 0 has page 0 at `0x0000–0x027f` and the 13,223-byte kernel at `0x0280–0x3626`.
-    The variable stack starts at `__end` (`0x3627`). The code limit is `0x3ad0`.
-    The used-sector map occupies `0x3ed0–0x3fcf` and the shell name buffer `0x3fd0–0x3fff`.
+  - bank 7 in slot 0 has page 0 at `0x0000–0x027f` and the 12,233-byte kernel at `0x0280–0x3248`.
+    The variable stack starts at `__end` (`0x3249`). The code limit is `0x3ad0`.
+    The default used-sector map occupies `0x3ed0–0x3fcf` (D27) and the shell name buffer `0x3fd0–0x3fff`.
   - programs use `0x4000–0xf7ff` in slots 1–3. The heap stops before the common area.
   - bank 3 stays in slot 3. The CPU stack grows down from `0xf9ff` to `0xf800`.
     bdio variables, descriptors and fatal state start at `0xfa00`. The command line starts at `0xfa52`.
@@ -100,7 +100,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - `.db :label`;
   - the `.btap` preamble address and length;
   - FDD DMA configuration;
-  - packed bdio parameters (`track<<8|sector`, `handle<<8|count`).
+  - bdio linear sector words (D27) and packed file parameters (`handle<<8|count`).
 - **Trade-offs:** none significant; just never assume little-endian, as on x86 or Z80.
 
 ### G7. Errors are returned as status codes, never raised
@@ -118,7 +118,7 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   - FDD statuses (`0x10`, `0xe1`-`0xe3`) are a separate domain from bdio results and share values with them
     (FDD `0xe3` write failure, bdio `0xe3` reading not allowed): bdio maps an FDD failure to a bdio code of its
     own (a failed data-sector write is `0xf4`, #60) and never passes the raw status on as a bdio result; the raw
-    sector calls `0x00`/`0x01` return the FDD status (see E17);
+    sector calls `0x00`/`0x01` return zero for READY and the FDD status on failure (E17, D27);
   - bcOS: `error` prints and continues; `fatal` prints and halts;
   - B functions return a `result` byte that callers compare against named constants in
     `bdioh.b`;
@@ -873,6 +873,19 @@ as a rule, with its purpose, rationale, usage and trade-offs.
   Reserving `F` limits the protocol to 15 banks. Empty ports raise `KeyError` on the flat machines, so
   software must know the chip is present before reading it.
 - **Related:** E1, E3, E20, G20, [D24](#d24-bdos-on-bc128-306), [memory bus chip](../../01-emulator.md#memory-bus-chip).
+
+### E24. One floppy geometry for both drives (#40)
+
+- **Decision.** `FloppyDriveV1` uses its instance geometry for range checks, file offsets
+  and blank images. The default stays 128 × 16 with 128 bytes per sector (D20).
+  Port `0x8` still takes a track byte and a sector byte.
+- **Usage.** Set both drives with `bc64.py --floppy-geometry TRACKSxSECTORS` and use
+  `ftool --geometry TRACKSxSECTORS` before the disc command. Use decimal tracks 1–255
+  and 16, 32, 64 or 128 sectors per track. The emulator rejects the option with `--no-floppy`.
+  Manifest `at=T/S` always means linear sector `T × 16 + S`, so one manifest works for both builds.
+- **Limit.** Geometry is a build constant in bdos and the loader (D27). A mismatch between
+  that build, the image and the drives is not detected. Only `test_e2e_geometry` built and
+  booted 80 × 32 in the emulator. No shipped disc uses it.
 
 ---
 
@@ -2128,18 +2141,18 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - it is added to `buildtools`/`buildapps`, `makedisc` (its `btap2bin` line) and `src/disc.bddmanifest`.
 - **Trade-offs:** every command loads from disk; no pipes or scripts yet (roadmap).
 
-### D3. BFS: flat catalog, contiguous files, append-only allocation
+### D3. BFS: flat v1 catalog and contiguous files
 - **Purpose:** the simplest file system that supports create, read, write and delete.
 - **Rationale:** a fixed 16-byte catalog entry (number, start track/sector, length in
-  sectors, attributes, 8+3 name) needs no allocation bitmap.
+  sectors, attributes, 8+3 name) needs no on-disc allocation bitmap.
 - **Usage:**
   - names are upper case and space-padded (`"LS      PRG"`); use `bdio_fnormalize` to
     convert;
   - attributes are R `0x01`, W `0x02`, X `0x04`, S `0x80`;
-  - new space is always allocated after the last used sector (`bdio_getfreesect`);
+  - new files take the largest free gap (D12). bdio converts the v1 start to a linear word (D27).
   - files are written append-only.
 - **Trade-offs:**
-  - fragmentation, since deleted space isn't reused;
+  - a contiguous file can fill its gap while other gaps are free.
   - at most 255 sectors (about 32 KB) per file and 248 entries per disk;
   - no directories or dates (bdos 2.0 roadmap).
 
@@ -2197,7 +2210,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Purpose:** catalog lengths and start tracks come from the real files, and a disc that does not fit fails the build.
 - **Rationale:** the hand-made binary catalog drifted from the builds (`CP.PRG` was truncated, so `cp` failed). The tool places files back to back and checks every limit before it writes anything.
 - **Usage:**
-  - the manifest is `src/disc.bddmanifest`: one file per line, `NAME.EXT SOURCE ATTRIBS [OPTIONS]`, where the options are `role=boot|catalog|system` (the first three lines, in order), `at=T/S` (exact start) and `max=N` (a fixed slot of at most N sectors). The layout requirements of the system disc are stated there;
+  - the manifest is `src/disc.bddmanifest`: one file per line, `NAME.EXT SOURCE ATTRIBS [OPTIONS]`, where the options are `role=boot|catalog|system` (the first three lines, in order), `at=T/S` (linear sector `T × 16 + S` in every geometry, S from 0 to 15) and `max=N` (a fixed slot of at most N sectors). The layout requirements of the system disc are stated there;
   - `BDOS.SYS` has a catalogued slot of 160 sectors, zero after the bdos build; the boot loader reads only up to
     the last sector of the file, which `mkdisc` sets in the boot sector (D22);
   - all 248 catalog entries are numbered, as `format` does; at most 247 are used, so the catalog is never full;
@@ -2238,12 +2251,14 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Purpose:** reuse the sectors that `rm` frees, so a disc no longer fills up for good after a few create and delete cycles, without moving any file.
 - **Rationale:** the size of a file is unknown when it is created, so a rule that picks a gap that fits would need the size up front, and growing a file in place would move others. Choosing the largest gap and never moving a file touches no other file; the cost is that a file that grows past its gap is cut at the gap end. The reserved area is fixed by constants, not by catalog entries, so a damaged or hand-edited catalog cannot send a write into the boot sector, the catalog or the BDOS range. The used-sector map is built only in `fcreate`, the one place that allocates, so a drive change reads only the free-sector total that `ls` shows.
 - **Usage:**
-  - reserved, never allocated: boot 0/0, catalog 0/1–1/15 and BDOS 2/0–11/15 (`BDIO_DISC_BOOTSECT`, `BDIO_DISC_FCATFIRSTSECT`/`LASTSECT`, `BDIO_DISC_BDOSFIRSTSECT`/`LASTSECT`); allocatable 12/0..127/15, 1,856 sectors (`BDIO_DISC_ALLOCFIRSTSECT` up to `BDIO_DISC_SECTORS`, D20);
-  - `fcreate` builds the used-sector map at `0x3ed0` (`BDIO_USEDMAP_ADDR`, 256 bytes) from a fresh catalog scan, takes the longest free run (the tail of the disc counts; on a tie the lowest start wins), starts the entry at its start with length 1 and limits the write handle to the gap end; with no free sector it returns `BDIO_FILE_DISC_FULL` (`0xf3`) and writes no catalog entry;
+  - Reserve linear sector 0 for boot, `0x01–0x1f` for the catalog and `0x20–0xbf` for BDOS.
+    Allocation starts at `0xc0` and stops before `BDIO_DISC_SECTORS` (D27).
+    The default build has 1,856 allocatable sectors (D20).
+  - `fcreate` builds the default used-sector map at `0x3ed0` (`BDIO_USEDMAP_ADDR`, 256 bytes) from a fresh catalog scan, takes the longest free run (the tail of the disc counts; on a tie the lowest start wins), starts the entry at its start with length 1 and limits the write handle to the gap end; with no free sector it returns `BDIO_FILE_DISC_FULL` (`0xf3`) and writes no catalog entry;
   - a write that needs a sector at or past the gap end writes nothing more; `fclose` then saves the catalog entry with the sectors that were written and returns `BDIO_FILE_DISC_FULL` instead of the handle. The file is never moved and no other file is touched;
   - `ftool importtext` uses the same rule and tie-break, and fails with `disc full` before it writes when the text does not fit the largest gap;
   - `ls` prints the total free sectors of the allocatable area (`BDIO_VAR_FCAT_TOTALFREE`), computed at catalog read; the used-sector map is not built there;
-  - one error value, `0xf3`, covers both places (one value per meaning, #38); `0xf4`–`0xfe` stay free.
+  - one error value, `0xf3`, covers both places (one value per meaning, #38). A failed data write gives `0xf4` on close. `0xf5`–`0xfa`, `0xfc` and `0xfe` stay free.
 - **Trade-offs:** the largest-gap rule can leave several small gaps that no file can use, so a disc can report `disc full` while some free sectors remain; a file that outgrew its gap keeps the sectors that fit and must be removed by hand. `DEFRAG` (moving files together) is a follow-up. Creating a file while the write handle is open is not supported (not guarded).
 
 ### D13. The bdio entry is a stub in `bdioa.basm` that calls the B function `bdio_dispatch`; programs start through `bdio_run` (#125)
@@ -2301,7 +2316,7 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Usage:**
   - **library layout (bdos):** `X.h` (defines and prototypes), `X.b`, and `Xa.basm` for assembly routines; the objects are
     `std stdio strings stdmem bdostls bdosargs bdosh bdioh bdio random bank`. `bdioh` is a library too (`bdioh.b` has
-    `bdio_tracksector_add` and `bdio_printexecres`); `bdio.h` is new and holds the prototypes of `bdio.b` (the bdio defines stay in
+    `bdio_getstart`, `bdio_setstart` and `bdio_printexecres`); `bdio.h` is new and holds the prototypes of `bdio.b` (the bdio defines stay in
     `bdioh.h`; `bdio` is in the shared libs of `src/tests/e2e_areas.py`, so `bdio.b` and `bdio.h` trigger every e2e area);
   - **dependency lines:** a library `X.b` starts with `#include X.h`, then `#include Y.h` and `#link Y` for each library it
     uses (and `#link Xa` for its module). In `X.o` they are `de` records, which blink follows transitively, so a program names
@@ -2348,11 +2363,11 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
   - `mkdisc` prints the free sectors. `makedisc` builds `os.bdd`, `utils.bdd`, `bcc.bdd`, `basm.bdd` and `work.bdd`.
   - the bc64 release zip ships the five images as built outputs next to the ROM (`scripts/make_release.py` `BC64_BUILT_FILES`); a missing
     one is refused with the build hint;
-  - BLINK and BCC are not on the compiler disc yet: each later story (#105, #106–#108) adds its program line to `bcc.bddmanifest`;
+  - `bcc.bddmanifest` includes BLINK and all three BCC passes.
   - the free sectors are recorded in `docs/05-bdos.md`, and the discs are described in the README release notes.
 - **Rejected alternatives:** plain-text headers on the disc (against the TextEd rule; a reader would then need both formats on the BC64);
   a separate script for the new discs (`./makedisc` already builds the others).
-- **Trade-offs:** the compiler disc has about 392 free sectors, so every later tool story spends some of them; the library files are
+- **Trade-offs:** the compiler disc has 818 free sectors in the #40 build, so every later tool story spends some of them; the library files are
   read-only, so a build on drive A cannot change them.
 - **Related:** C13, C16, D6, D8, D10, D14, D15.
 
@@ -2399,15 +2414,15 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Trade-offs:** the program's memory may be corrupted after the escape, and its open file handles are
   not closed (follow-up #230). bdos's own faults still halt, because no program is running then.
 
-### D20. Every disc has 128 tracks (256 KB, 1,856 allocatable sectors); tracks 64–127 are a logical second side (#216)
+### D20. The default disc has 128 tracks (256 KB, 1,856 allocatable sectors); tracks 64–127 are a logical second side (#216)
 - **Purpose:** give one disc room for the development disc of phase 3.1 (the compiler passes, BLINK, the library objects and headers, about 900–985 sectors), which does not fit in the 832 allocatable sectors of a 64-track disc.
-- **Rationale:** the emulator has no sides or heads, so a second side is only a range of track numbers. Doubling the tracks to 128 keeps the linear sector numbering (`track × 16 + sector`) and bdio's unsigned word compares, which now go up to `0x8000`. The owner's comment on #216 is that old 128 KB release discs need not work here, so the emulator needs no read-past-end or grow-on-write logic: every disc this repo builds or creates is 256 KB.
+- **Rationale:** the emulator has no sides or heads, so a second side is only a range of track numbers. Doubling the tracks to 128 keeps the linear sector numbering (`track × 16 + sector`) and bdio's unsigned word compares. The owner's comment on #216 is that old 128 KB release discs need not work here, so the emulator needs no read-past-end or grow-on-write logic: every disc this repo builds or creates by default is 256 KB.
 - **Usage:**
-  - the drive has 128 tracks (`FloppyDriveV1.TRACKS`): 128 × 16 × 128 B = 262,144 B per disc. `ftool`, `ftool mkdisc` and the e2e harness derive their sizes from it, and a new empty disc is 256 KB;
-  - bdio geometry (`bdioh.h`): `FDD_TRACKS` `0x80`, `BDIO_DISC_SECTORS` `0x0800` (2,048), `BDIO_DISC_ALLOCSECTORS` `0x0740` (1,856, allocatable 12/0..127/15), `BDIO_DISC_ENDTRACKSECT` `0x8000`. The constants are literal hex, so BASM reads them as written; `test_bdioh_disc_full` keeps them consistent;
-  - `ls` on an empty disc shows 1,856 free sectors (`0740`);
+  - by default the drive has 128 tracks (`FloppyDriveV1.TRACKS`): 128 × 16 × 128 B = 262,144 B per disc. `ftool`, `ftool mkdisc` and the e2e harness derive their default sizes from it, and a new empty disc is 256 KB;
+  - default bdio geometry (`bdioh.h`): `FDD_TRACKS` `0x80`, `BDIO_DISC_SECTORS` `0x0800` (2,048), `BDIO_DISC_ALLOCSECTORS` `0x0740` (1,856, allocatable 12/0..127/15). The constants are literal hex, so BASM reads them as written; `test_bdioh_disc_full` keeps them consistent;
+  - `ls` on an empty formatted disc shows 1,856 free sectors (`0740`);
   - the five file buffers are in the common area. The used-sector map stays in bank 7 (G2, D12).
-- **Trade-offs:** a 128 KB image from an older release is not supported; reads past its end return whatever the host file gives. The roadmap row 48k in doc 08 still says old images keep working; the status PR that follows fixes it. Addressing beyond 128 tracks (#40, linear 80 × 32) is a later geometry change.
+- **Trade-offs:** a 128 KB image from an older release is not supported; reads past its end return whatever the host file gives. For the 80 × 32 test build see D27 and E24.
 
 ### D21. bdio_fdelete keeps the catalog compact (#247)
 - **Purpose:** a delete must not hide the files listed after the deleted one for the rest of the session. BCC, BCC2, BASM,
@@ -2433,7 +2448,12 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 
 ### D22. `mkdisc` sets the last sector that the boot loader reads, in the boot sector (#45)
 - **Purpose:** the boot loader reads `BDOS.SYS` by its real length, not the 160-sector slot, without loader code that finds the length and without a catalog read.
-- **Rationale:** `mkdisc` is the only step that has the final boot file and the kernel together, and it costs no loader bytes. The loader has 0 free bytes (124 usable), so a length read in the loader must be tightened to fit. Two such options fit, and they were rejected for the reasons below.
+- **Rationale:** `mkdisc` is the only step that has the final boot file and the kernel together, and it costs no loader bytes. The #45 loader used all 124 bytes before the signature, so a length read in the loader had to be tightened to fit. Two such options fit, and they were rejected for the reasons below.
+  The #40 loader uses 110 and pads the next 14 with zeros. It compares the low byte of
+  its 16-bit linear counter with the patched operand. Each sector in the slot has a unique
+  low byte. The current 13,641-byte file takes 107 reads from `0x20` through `0x8a`.
+  The loader checks for READY once after each read. A load error prints `err` and
+  returns to the bcOS monitor.
 - **Options compared** (measured for #45 on bc64 and bc64+, with every loader read counted; byte counts are of the 124 usable loader bytes):
   - patch the last sector in `mkdisc` (chosen): built and booted on both profiles; loader code unchanged (124 bytes, 0 free), 109 reads (160 before); a larger `BDOS.SYS` written raw over the slot (116 sectors) does not boot; no existing test changes;
   - count the sectors before the loader is assembled, with a generated header: built and assembled, not booted separately, because its bytes equal the chosen option's (124 bytes, 109 reads). Rejected: `boot.basm` no longer assembles from a clean clone, and 5 assembler tests and 1 layout test fail;
@@ -2483,7 +2503,8 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Programs.** `bdio_run` calls `com_run` to enter programs at `0x4000`. A fatal returns through
   `com_fatal` to the same cleanup in `bdio_run`. See the [bc128 map](../../05-bdos.md#bc128-layout).
 - **Build.** `./buildos` runs `bdos128.py` to combine installer, common code, page 0 and kernel.
-  All discs share this 14,631-byte `BDOS.SYS` and the addresses in `bdioh.h`. The legacy map
+  The 12,233-byte kernel starts at `0x0280` and has `__end` at `0x3249` (G2).
+  All shipped discs share this 13,641-byte `BDOS.SYS` and the addresses in `bdioh.h`. The legacy map
   belongs to releases through `bc64-v2.0`.
 
 ### D25. Programs for bc128 (#307)
@@ -2525,6 +2546,27 @@ overall. PRE stores names as written. See the [final measurements](../../06-bcc6
 - **Limits.** TextEd checks the 32,640-byte file limit before creating a file.
   It keeps an oversized text in memory instead of splitting it across files.
   The running program owns banks 4–6. Sharing them with a RAM disc belongs to #309.
+
+### D27. Linear sectors in bdio and the boot loader (#40)
+
+- **Decision.** Geometry is a build constant shared through the literal
+  [geometry block](../../05-bdos.md#disc-geometry) in `bdioh.h`. A mismatch between
+  the build, disc and drive is not detected (E24). The default is 128 × 16. Only
+  `test_e2e_geometry` built and booted 80 × 32 in the emulator. That build moves
+  the used-sector map to `0x3e90` for 320 bytes. It still ends before `0x3fd0`.
+- **Reason.** A linear word lets the loader, bdio, `format` and BLINK count and compare
+  sectors across track boundaries. The v1 bytes stay compatible. Catalog v2 (#39)
+  and load addresses (#42) remain open.
+- **Conversions.** The loader (D22) and `bdio_iosec` shift and mask the sector for
+  drive commands. For a sector at or beyond the disc end, `bdio_iosec` sends track
+  `0xff` to prevent wraparound. The drive reports `0xe2` for a read or `0xe3` for a write.
+  `bdio_getstart` and `bdio_setstart` convert the v1 entry's track and sector bytes.
+- **Layout.** `BDIO_VAR_FCAT_SCANSECT` at `0xfa02`, `BDIO_VAR_FCAT_FREESECT` at `0xfa05`
+  and the exclusive `BDIO_VAR_FCAT_GAPEND` at `0xfa0a` are big-endian linear words.
+  Each 10-byte descriptor holds `CURRSECT` at +2 and `FCATSECT` at +6 in the same form.
+- **Callers.** Update and rebuild callers of `bdio_readsect(sector, buffer)` (`0x00`)
+  and `bdio_writesect(sector, buffer)` (`0x01`). Pass the linear word in `CSCI` and
+  the address in `DSDI`. The two-argument wrappers replace the old three-argument calls.
 
 ### G12. Only sources are committed; build before test; generated `.basm` files say so
 - **Purpose:** keep build output out of the history, so PRs show only real changes, and make every test run on binaries built from the sources in the same run (#90, #92).

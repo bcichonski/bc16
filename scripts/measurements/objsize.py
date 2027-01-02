@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 DEFAULT = ['bc81asmc/bcOS/bcos.basm', 'bdos/boot.basm', 'bdos/helloworld.obj.basm', 'bdos/bdos.obj.basm',
            'bdos/strings.obj.basm', 'bdos/bdio.obj.basm', 'bdos/texted.obj.basm', 'bc/runtime.basm']
@@ -39,7 +40,11 @@ def main():
     for rel in files:
         with tempfile.TemporaryDirectory() as work:
             copy = os.path.join(work, os.path.basename(rel).replace('.obj.basm', '.basm'))  # module name as bc --obj
-            shutil.copy(os.path.join(src, rel), copy)
+            source = Path(src) / rel
+            shutil.copy(source, copy)
+            # Includes, even nested ones, resolve beside the main source.
+            for header in source.parent.glob('*.h'):
+                shutil.copy(header, work)
             before = assemble(old, copy, work)
             after = assemble(src, copy, work)
         recs = bof.read_records(after)

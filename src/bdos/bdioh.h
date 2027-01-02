@@ -1,6 +1,16 @@
-#define FDD_PORT 0x08
+// Disc geometry (begin). At most 255 tracks, power-of-two sectors per track.
+// Keep these as literal values for B, BASM and the memory map checker.
 #define FDD_TRACKS 0x80
 #define FDD_SECTORS 0x10
+#define FDD_SECTSHIFT 0x04
+#define FDD_SECTMASK 0x0f
+#define BDIO_DISC_SECTORS 0x0800
+#define BDIO_DISC_ALLOCSECTORS 0x0740
+#define BDIO_USEDMAP_ADDR 0x3ed0
+#define BDIO_USEDMAP_LEN 0x0100
+// Disc geometry (end).
+
+#define FDD_PORT 0x08
 
 #define FDD_CMD_CONFIG 0x0f1
 #define FDD_CMD_READ 0xf2
@@ -15,9 +25,6 @@
 
 #define BDIO_DRIVEA 0x00
 #define BDIO_DRIVEB 0x01
-#define BDIO_FCAT_STARTTRACK 0x00
-#define BDIO_FCAT_STARTSECTOR 0x01
-#define BDIO_FCAT_ENDTRACK 0x01
 #define BDIO_FCAT_ENTRYOFF_NUMBER 0x00
 #define BDIO_FCAT_ENTRYOFF_STARTTRACK 0x01
 #define BDIO_FCAT_ENTRYOFF_STARTSECTOR 0x02
@@ -31,29 +38,22 @@
 
 #define BDIO_FREEMAP_FULL 0x0000
 
-// Disc layout, as linear sectors (track * 16 + sector); positions compared
-//   as track << 8 | sector words.
-// Reserved, never allocated (whatever the catalog says): boot sector 0/0,
-//   catalog 0/1..1/15, and the whole BDOS range 2/0..11/15
-//   (sectors 0x20..0xbf). boot.basm loads only the part of that range
-//   that BDOS.SYS uses.
-// Allocatable area: 12/0..127/15 (linear 0xc0..0x7ff, 0x740 sectors).
+// A disc position is one linear sector number everywhere. Only bdio_iosec
+//   turns it into track and sector for the drive, and only bdio_getstart and
+//   bdio_setstart (bdioh.b) read and write the pair in a catalog entry.
+// Reserved linear sectors: boot 0, catalog 1..0x1f, BDOS 0x20..0xbf.
+// boot.basm loads only the part of the slot that BDOS.SYS uses.
 #define BDIO_DISC_BOOTSECT 0x00
 #define BDIO_DISC_FCATFIRSTSECT 0x01
 #define BDIO_DISC_FCATLASTSECT 0x1f
 #define BDIO_DISC_BDOSFIRSTSECT 0x20
 #define BDIO_DISC_BDOSLASTSECT 0xbf
 #define BDIO_DISC_ALLOCFIRSTSECT 0xc0
-#define BDIO_DISC_SECTORS 0x0800
-#define BDIO_DISC_ALLOCSECTORS 0x0740
-#define BDIO_DISC_ENDTRACKSECT 0x8000
 
 // Used-sector map built by bdio_fcreate: one bit per sector (byte = sector
 //   >> 3, bit 0x80 >> (sector & 7)),
 // 1 = used. The first BDIO_USEDMAP_RESERVEDLEN bytes cover the reserved
 //   sectors 0..0xbf.
-#define BDIO_USEDMAP_ADDR 0x3ed0
-#define BDIO_USEDMAP_LEN 0x100
 #define BDIO_USEDMAP_RESERVEDLEN 0x18
 #define BDIO_FNAME_NOTFOUND 0x0000
 #define BDIO_FNAME_ENDOFCAT 0x0001
@@ -61,12 +61,12 @@
 
 #define BDIO_FDESCRIPTOROFF_NUMBER 0x00
 #define BDIO_FDESCRIPTOROFF_FCATENTRYNO 0x01
-#define BDIO_FDESCRIPTOROFF_CURRTRACK 0x02
-#define BDIO_FDESCRIPTOROFF_CURRSECT 0x03
+// word: next linear sector to read or write
+#define BDIO_FDESCRIPTOROFF_CURRSECT 0x02
 #define BDIO_FDESCRIPTOROFF_CURRSEQ 0x04
 #define BDIO_FDESCRIPTOROFF_SEQLEN 0x05
-#define BDIO_FDESCRIPTOROFF_FCATTRACK 0x06
-#define BDIO_FDESCRIPTOROFF_FCATSECT 0x07
+// word: linear catalog sector that holds the file's entry
+#define BDIO_FDESCRIPTOROFF_FCATSECT 0x06
 #define BDIO_FDESCRIPTOROFF_BUFFCOUNTER 0x08
 #define BDIO_FDESCRIPTOROFF_ACCESSMODE 0x09
 #define BDIO_FDESCRIPTOR_READ_MAX 0x03
@@ -178,18 +178,18 @@
 #define COM_DATA 0xfa00
 #define BDIO_VAR_LASTERROR 0xfa00
 #define BDIO_VAR_ACTIVEDRV 0xfa01
-#define BDIO_VAR_FCAT_SCAN_TRACK 0xfa02
-#define BDIO_VAR_FCAT_SCAN_SECT 0xfa03
+// word: linear catalog sector read last (bdio_fcat_readsect)
+#define BDIO_VAR_FCAT_SCANSECT 0xfa02
 #define BDIO_VAR_FCAT_FREEENTRY 0xfa04
-#define BDIO_VAR_FCAT_FREETRACK 0xfa05
-#define BDIO_VAR_FCAT_FREESECT 0xfa06
+// word: next linear sector that a write takes
+#define BDIO_VAR_FCAT_FREESECT 0xfa05
 // pending write-stop code of the write handle (reset to 0 when a write
 //   handle is opened): BDIO_FILE_DISC_FULL once a write hit
 //   BDIO_VAR_FCAT_GAPEND, BDIO_FILE_WRITEERR once a sector write failed;
 //   the first stop wins and fclose returns it
 #define BDIO_VAR_DISCFULL 0xfa07
 #define BDIO_VAR_FCAT_PLASTFOUND 0xfa08
-// word, track << 8 | sector: the write handle never writes at or past it
+// word: the write handle never writes at or past this linear sector
 //   (gap end; disc end after fcat_read)
 #define BDIO_VAR_FCAT_GAPEND 0xfa0a
 // word: free sectors of the allocatable area (computed by fcat_read,
@@ -248,5 +248,6 @@
 #define BDIO_FBINBUFREAD_ERROR 0x00
 #define BDIO_FBINBUFWRITE_ERROR 0x00
 
-word bdio_tracksector_add(byte track, byte sector, byte sectorlen)
+word bdio_getstart(word Pentry)
+byte bdio_setstart(word Pentry, word sector)
 byte bdio_printexecres(byte execres)

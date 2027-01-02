@@ -34,7 +34,7 @@ def get_machine(name):
 
 class Bc64:
     def __init__(self, env, debug, no_floppy=False, random_seed=None, machine=DEFAULT_MACHINE,
-                 protect_rom=None, rom_ranges=None):
+                 protect_rom=None, rom_ranges=None, floppy_geometry=None):
         self.profile = get_machine(machine)
         self.instructions_executed = None
         self.io = bc64_io.IOBus()
@@ -53,7 +53,8 @@ class Bc64:
         if no_floppy:
             self.floppydrive = bc64_io.NoFloppyDrive()
         else:
-            self.floppydrive = bc64_io.FloppyDriveV1(env, self.mem)
+            geometry = floppy_geometry or bc64_io.DEFAULT_GEOMETRY
+            self.floppydrive = bc64_io.FloppyDriveV1(env, self.mem, *geometry)
         
         self.io.add_device(self.keyboard)
         self.io.add_device(self.printer)

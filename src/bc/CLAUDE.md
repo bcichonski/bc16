@@ -14,7 +14,7 @@ bcc bdos/ls                                       # same via the console command
 cd src/bc && python3 -m unittest discover -s tests -t . -p "*_tests.py"   # grammar and codegen tests
 python3 scripts/code_size.py                      # code size of every program: Markdown table vs src/bc/code_size.csv
 python3 scripts/code_size.py --check              # optional, local: exit 1 if a program differs from its latest CSV row
-python3 scripts/code_size.py --record             # blocked since #307: missing bdos128.map
+python3 scripts/code_size.py --record             # after an intended codegen change: append the changed rows to the CSV
 cd src && python3 bc/bc.py --obj bdos/helloworld.b   # object mode (#121, C13): -> bdos/helloworld.obj.basm, then bdos/helloworld.o
 cd src && python3 bc/bc.py --tok bdos/ls.b        # token mode (#130, C25): -> bdos/ls.tok (the .TOK stream), lexing only
 cd src && python3 bc/bc.py --ir bdos/ls.b         # IR mode (#131, C27): object-mode compile that writes only bdos/ls.ir (the .IR stream)
@@ -32,8 +32,8 @@ they are `<file>: error: <message>`. Exit code 1. See `bc_log.py` and `bc_source
 `src/bc/code_size.csv` is the committed code-size log: header `date,program,start,bytes,basm_sha`, append-only,
 and the latest row per program is its expected state. `basm_sha` is a hash of the generated `.basm`, so a change of
 the same size is recorded too. Metrics only: nothing fails on a change; no test compares the programs with the CSV
-(`scripts/tests/test_code_size.py` tests the script on temp trees). Since #307 the missing `bdos128.map`
-blocks `scripts/code_size.py`, including `--record`. No golden `.basm` files are tracked.
+(`scripts/tests/test_code_size.py` tests the script on temp trees). When a codegen change is intended, running `--record`
+(it prints old -> new sizes) and committing the appended rows with the change is recommended. No golden `.basm` files are tracked.
 
 The compiler and its tests run on Linux, macOS and Windows with Python >= 3.10 (CI tests
 3.14); `parsy` is the only dependency. Internal compiler errors raise

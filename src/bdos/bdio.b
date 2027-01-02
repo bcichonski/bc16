@@ -51,19 +51,29 @@ word bdio_get_procstackhead()
 
 word bdio_get_sysstackhead()
 
-byte bdio_iosec(byte fddcmd, byte track, byte sector, word Pmembuf) 
+byte bdio_iosec(byte fddcmd, word sector, word Pmembuf)
 {
-    //low level function to configure dma and read or write sector there
+    //low level function to configure dma and read or write a linear sector
+    //the only place that makes a track and a sector for the drive
     //returns fdd state
 
     byte result;
+    byte track;
     result <- bdio_configure(Pmembuf);
 
     if (result = FDD_RESULT_OK)
     {
+        //past the disc end: a track no geometry has, so the drive refuses it
+        //(the track byte alone would wrap to a valid track)
+        track <- 0xff;
+        if (sector < BDIO_DISC_SECTORS)
+        {
+            track <- sector >> FDD_SECTSHIFT;
+        }
+
         bdio_fddout(fddcmd);
         bdio_fddout(track);
-        bdio_fddout(sector);
+        bdio_fddout(sector & FDD_SECTMASK);
 
         result <- bdio_checkstate();
     }

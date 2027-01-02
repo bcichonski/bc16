@@ -947,6 +947,12 @@ the 32,640-byte file limit. The image, B variable stack and heap would still sha
 47,104 bytes. The new catalog format would require changes to `bdio.b`, `ls`, `cp`, `rm`,
 `cha`, `format`, `makedisc` and the e2e catalog reader.
 
+**5. Bigger discs** (they change the machine): the 80 × 32 discs of roadmap item 7 would remove the
+development-disc squeeze (the compiler disc `bcc.bdd` has 818 sectors free).
+The loader and bdio now use [linear sectors](05-bdos.md#disc-geometry) (#40).
+Only `test_e2e_geometry` built and booted 80 × 32 in the emulator. No compiler disc
+ships with that geometry.
+
 ## Measurements behind the design
 
 These numbers were measured while the tools were planned. They explain the code-model changes of #211–#214 and are the

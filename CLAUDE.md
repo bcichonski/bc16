@@ -137,7 +137,7 @@ cd src/bc && python3 -m unittest discover -s tests -t . -p "*_tests.py"         
 cd scripts && python3 -m unittest discover -s tests -t . -p "test_*.py"         # one suite: release (scripts/make_release.py, scripts/make_web.py)
 python3 scripts/code_size.py                             # code size of every program vs src/bc/code_size.csv (report)
 python3 scripts/code_size.py --check                     # optional, local: exit 1 when a program differs from its latest CSV row
-python3 scripts/code_size.py --record                    # blocked since #307: missing bdos128.map
+python3 scripts/code_size.py --record                    # after an intended codegen change: append the changed rows to the CSV
 python3 scripts/check_memory_map.py                      # after a build: check the G2 addresses in the symbol maps (exit 1 on a violation)
 python3 scripts/make_web.py                              # after a build: assemble the web console site into dist/web/ (serve: python3 -m http.server -d dist/web)
 cd src && python3 -m unittest bc64.tests.test_cpu.CpuTests.test_CLC16_opcodes   # one test (same form elsewhere)
@@ -219,7 +219,7 @@ without the other and the system breaks silently.
   `bdio_call` there in bank 7. The stub calls `bdio_dispatch` (D13).
 - **[bc128 memory map](docs/05-bdos.md#bc128-layout).** Ports `0x6` and `0x4` map slots 0–1 and 2–3.
   - Bank 0 holds bcOS at `0x0000–0x0d3d`, the boot sector at `0x0e00` and the installer at `0x0f00`.
-  - Bank 7 holds page 0 and the kernel at `0x0280` (13,223 bytes, `__end` at `0x3627`, limit `0x3ad0`).
+  - Bank 7 holds page 0 and the kernel at `0x0280` (12,233 bytes, `__end` at `0x3249`, limit `0x3ad0`).
     The used-sector map starts at `0x3ed0` and the file-name buffer at `0x3fd0`.
   - Programs use `0x4000–0xf7ff`. Bank 3 stays in slot 3. The CPU stack grows down from `0xf9ff` to `0xf800`.
   - Disc programs keep bank 1 in slot 1. Follow the [data bank rules](docs/05-bdos.md#data-banks)
@@ -242,6 +242,9 @@ without the other and the system breaks silently.
   `bc81asmc --obj`, the module named after the source stem. With `--obj`, `#include X.b` reads `X.h` and adds `#link X` instead of pasting the body (C13), or pastes `X.b` as a part when no `X.h` exists (C31); a library lists its own dependencies (D15).
   `scripts/code_size.py` also measures the linked disc images as `prg/<stem>` rows.
   `bof.py` is the shared BOF v2 module (writer, reader, dump), so change the format there and in G15 together.
+- **Disc geometry (D27, E24).** The loader and bdio share the literal constants in `src/bdos/bdioh.h`.
+  Use linear sector words in memory and for calls `0x00` and `0x01`. Match the build, image and both drives.
+  See [Disc geometry](docs/05-bdos.md#disc-geometry) for the 128 × 16 default and the 80 × 32 test build.
 - **Disk layout:** the boot loader range and the catalog location are requirements stated in
   `src/disc.bddmanifest`, and `ftool mkdisc` checks them. A file over its `max=` also fails the build.
 
